@@ -41,7 +41,13 @@ export function useProjectEnvironments(
 ) {
   const [cache, setCache] = useState<Record<string, ProjectEnvironmentsEntry>>({})
   const cacheRef = useRef<Record<string, ProjectEnvironmentsEntry>>({})
-  const inFlight = useRef(new Set<string>())
+  // Request identity, not just presence: a stale resolution must not clear a
+  // newer request's in-flight entry for the same project.
+  const inFlight = useRef(new Map<string, number>())
+  const requestSeq = useRef(0)
+  // Bumped whenever the cache is invalidated; a load may only publish (or
+  // settle in-flight state) while its captured generation is still current.
+  const generation = useRef(0)
   const keyById = useRef(new Map<string, ProjectKey>())
 
   useEffect(() => {
@@ -62,23 +68,29 @@ export function useProjectEnvironments(
       if (cacheRef.current[projectId]?.status === "ready") return
       const project = keyById.current.get(projectId)
       if (!project) return
-      inFlight.current.add(projectId)
+      const requestGeneration = generation.current
+      const requestId = ++requestSeq.current
+      inFlight.current.set(projectId, requestId)
       publish(projectId, { status: "loading" })
       try {
         const rows = await service.listEnvironments(project.name)
+        if (generation.current !== requestGeneration) return
         const latest = keyById.current.get(projectId)
         publish(projectId, {
           status: "ready",
           environments: withDerivedDefault(rows, latest?.defaultEnvironmentId),
         })
       } catch (cause) {
+        if (generation.current !== requestGeneration) return
         publish(projectId, {
           status: "error",
           message:
             cause instanceof Error ? cause.message : "Environments could not be loaded.",
         })
       } finally {
-        inFlight.current.delete(projectId)
+        if (inFlight.current.get(projectId) === requestId) {
+          inFlight.current.delete(projectId)
+        }
       }
     },
     [publish, service],
@@ -88,6 +100,7 @@ export function useProjectEnvironments(
   // environment CRUD via the detail screen) bumps the revision and drops
   // the cache; expanded projects refetch on demand.
   useEffect(() => {
+    generation.current += 1
     cacheRef.current = {}
     inFlight.current.clear()
     setCache({})
@@ -95,6 +108,7 @@ export function useProjectEnvironments(
 
   useEffect(() => {
     if (!enabled) {
+      generation.current += 1
       cacheRef.current = {}
       inFlight.current.clear()
       setCache({})

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { ArrowUpRight, RefreshCw, ScrollText } from "lucide-react"
 
 import { DetailItem, DetailList } from "@/components/layout/section"
@@ -40,33 +40,50 @@ export function ExecutionDetailSheet({
   const [loading, setLoading] = useState(false)
   const [tracing, setTracing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Only the newest request may publish. A late response for a previously
+  // opened execution would otherwise replace the data under the current header.
+  const request = useRef(0)
 
   const load = useCallback(
     async (mode: "detail" | "trace" = "detail") => {
       if (!executionId) return
-      if (mode === "trace") setTracing(true)
-      else setLoading(true)
+      const requestId = ++request.current
+      setLoading(mode === "detail")
+      setTracing(mode === "trace")
       setError(null)
       try {
         const result =
           mode === "trace"
             ? await service.getExecutionTrace(executionId)
             : await service.getExecution(executionId)
+        if (requestId !== request.current) return
         setDetails(result)
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "The execution could not be loaded.")
+        if (requestId === request.current) {
+          setError(cause instanceof Error ? cause.message : "The execution could not be loaded.")
+        }
       } finally {
-        setLoading(false)
-        setTracing(false)
+        if (requestId === request.current) {
+          setLoading(false)
+          setTracing(false)
+        }
       }
     },
     [executionId, service],
   )
 
   useEffect(() => {
-    if (executionId) {
+    if (!executionId) {
+      request.current += 1
       setDetails(null)
-      void load()
+      setLoading(false)
+      setTracing(false)
+      return
+    }
+    setDetails(null)
+    void load()
+    return () => {
+      request.current += 1
     }
   }, [executionId, load])
 

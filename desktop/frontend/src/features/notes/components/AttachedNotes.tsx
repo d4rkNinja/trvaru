@@ -208,6 +208,12 @@ export function AttachedNotes({
     setError(null)
     try {
       const content = await service.reveal({ reference: note.id, credential: credentialRef, confirmed: true })
+      /*
+       * Close the viewer before the editor opens. It is only hidden while an
+       * edit is active, so keeping it set would reopen it after the save.
+       */
+      setViewing(null)
+      setRevealed(null)
       setEditing(note)
       setEditingContent(content)
     } catch (cause) {

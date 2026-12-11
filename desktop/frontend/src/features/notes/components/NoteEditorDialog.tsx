@@ -1,5 +1,6 @@
 import { useRef, useState } from "react"
 
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,12 +48,37 @@ export function NoteEditorDialog({
   const paneRef = useRef<NoteEditorPaneHandle | null>(null)
   const [dirty, setDirty] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  // Guards against overlapping saves before React commits `saving`: a second
+  // write with the same expected revision would make the first one conflict.
+  const savingRef = useRef(false)
 
   function requestClose() {
     if (dirty) {
+      setSaveError(null)
       setConfirmDiscard(true)
     } else {
       onClose()
+    }
+  }
+
+  async function saveAndClose() {
+    if (savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    setSaveError(null)
+    try {
+      if (await paneRef.current?.save()) {
+        setConfirmDiscard(false)
+        return
+      }
+      setSaveError(paneRef.current?.saveError() ?? "The note could not be saved.")
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : "The note could not be saved.")
+    } finally {
+      savingRef.current = false
+      setSaving(false)
     }
   }
 
@@ -96,7 +122,16 @@ export function NoteEditorDialog({
           ) : null}
         </DialogContent>
       </Dialog>
-      <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+      <AlertDialog
+        open={confirmDiscard}
+        onOpenChange={(next) => {
+          // Keep the confirmation (and any failure message) on screen while a
+          // save is in flight so the operator always sees the outcome.
+          if (!next && savingRef.current) return
+          setConfirmDiscard(next)
+          if (!next) setSaveError(null)
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
@@ -104,23 +139,28 @@ export function NoteEditorDialog({
               This note draft stays in memory only. Closing now discards it permanently.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {saveError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{saveError}</AlertDescription>
+            </Alert>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogCancel disabled={saving}>Keep editing</AlertDialogCancel>
             <div className="flex gap-2">
               <Button
                 variant="outline"
-                onClick={async () => {
-                  if (await paneRef.current?.save()) {
-                    setConfirmDiscard(false)
-                  }
-                }}
+                disabled={saving}
+                aria-busy={saving}
+                onClick={() => void saveAndClose()}
               >
-                Save and close
+                {saving ? "Saving…" : "Save and close"}
               </Button>
               <AlertDialogAction
+                disabled={saving}
                 onClick={() => {
                   setConfirmDiscard(false)
                   setDirty(false)
+                  setSaveError(null)
                   onClose()
                 }}
               >

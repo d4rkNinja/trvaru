@@ -8,11 +8,14 @@ export interface AnalyticsResource<T> {
 }
 
 /**
- * Loads one analytics query with cancellation and keeps the last good data
- * visible while a new period loads.
+ * Loads one analytics query with cancellation.
  *
- * A null loader means the request is not valid yet (for example an incomplete
- * custom range): the hook then keeps the previous result instead of querying.
+ * When the request parameters change, the previous result and error are
+ * discarded so the rendered state always describes the current request. A
+ * null loader means the request is not valid yet (for example an oversized
+ * custom range): the hook then clears the previous period's result instead of
+ * querying. A manual reload keeps the last good data until the new result
+ * arrives, because it repeats the same request rather than changing it.
  */
 export function useAnalyticsResource<T>(
   load: (() => Promise<T>) | null,
@@ -24,9 +27,21 @@ export function useAnalyticsResource<T>(
   const [nonce, setNonce] = useState(0)
   const loadRef = useRef(load)
   loadRef.current = load
+  const previousDeps = useRef<DependencyList | null>(null)
 
   useEffect(() => {
+    const previous = previousDeps.current
+    const parametersChanged =
+      previous === null ||
+      previous.length !== deps.length ||
+      deps.some((value, index) => !Object.is(value, previous[index]))
+    previousDeps.current = deps
+
     const current = loadRef.current
+    if (parametersChanged) {
+      setData(null)
+      setError(null)
+    }
     if (!current) {
       setLoading(false)
       return

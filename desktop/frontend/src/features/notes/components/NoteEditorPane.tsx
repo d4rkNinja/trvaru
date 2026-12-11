@@ -64,6 +64,8 @@ export interface NoteEditorPaneHandle {
   /** Persists the current draft. Resolves true only after the engine confirms. */
   save(): Promise<boolean>
   isDirty(): boolean
+  /** Message from the most recent failed save, or null when it succeeded. */
+  saveError(): string | null
 }
 
 type ViewMode = "edit" | "preview" | "split"
@@ -131,6 +133,10 @@ export const NoteEditorPane = forwardRef<
   const undoStack = useRef<Snapshot[]>([])
   const redoStack = useRef<Snapshot[]>([])
   const savedSelection = useRef<{ start: number; end: number } | null>(null)
+  // Guards against overlapping saves before React commits the busy state:
+  // two writes with the same expectedRevision would make one conflict.
+  const savingRef = useRef(false)
+  const lastSaveError = useRef<string | null>(null)
   const isNew = existing === null
   const isMarkdown = format === "markdown"
 
@@ -179,6 +185,7 @@ export const NoteEditorPane = forwardRef<
   useImperativeHandle(ref, () => ({
     save: () => persist(false),
     isDirty: () => dirty,
+    saveError: () => lastSaveError.current,
   }))
 
   const snapshotNow = useCallback((): Snapshot => {
@@ -417,11 +424,14 @@ export const NoteEditorPane = forwardRef<
   }
 
   async function persist(forceDowngradeConfirmed: boolean): Promise<boolean> {
-    if (busy) return false
+    if (savingRef.current) return false
     if (existing?.sensitivity === "sensitive" && !sensitive && !forceDowngradeConfirmed && !downgradePending) {
+      lastSaveError.current = "Confirm the sensitivity downgrade in the editor before saving."
       setDowngradePending(true)
       return false
     }
+    savingRef.current = true
+    lastSaveError.current = null
     setBusy(true)
     setPhase("saving")
     setError(null)
@@ -464,10 +474,13 @@ export const NoteEditorPane = forwardRef<
       onSaved(receipt)
       return true
     } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "The note could not be saved."
+      lastSaveError.current = message
       setPhase("failed")
-      setError(cause instanceof Error ? cause.message : "The note could not be saved.")
+      setError(message)
       return false
     } finally {
+      savingRef.current = false
       setBusy(false)
     }
   }

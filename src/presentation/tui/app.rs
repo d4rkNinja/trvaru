@@ -200,7 +200,22 @@ pub(crate) fn run(
         let wait = state.transition.as_ref().map_or(search_wait, |transition| {
             search_wait.min(transition.remaining())
         });
+        // A background execution reports through a channel, so wake
+        // periodically while one is pending instead of blocking on input.
+        let wait = if state.projects.pending_run.is_some() {
+            wait.min(std::time::Duration::from_millis(50))
+        } else {
+            wait
+        };
         if !event::poll(wait).map_err(|error| AppError::unclassified(error.to_string()))? {
+            if super::projects::poll_run_completion(&mut state) {
+                last_activity = Instant::now();
+                dirty = true;
+                continue;
+            }
+            if state.projects.pending_run.is_some() {
+                continue;
+            }
             if state
                 .transition
                 .as_ref()
@@ -246,6 +261,10 @@ pub(crate) fn run(
                 dirty = true;
             }
             _ => {}
+        }
+        if super::projects::poll_run_completion(&mut state) {
+            last_activity = Instant::now();
+            dirty = true;
         }
     }
     Ok(if state.lock_requested {

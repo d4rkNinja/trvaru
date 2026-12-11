@@ -100,6 +100,14 @@ impl LocalLockGuard {
         fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()))
     }
 
+    /// Identity of the object actually locked through the open descriptor.
+    /// The path can be re-pointed by an adopter, so the guard must remember
+    /// the inode it holds, not the one the path named before the flock.
+    fn file_identity(file: &fs::File) -> Option<(u64, u64)> {
+        use std::os::unix::fs::MetadataExt as _;
+        file.metadata().ok().map(|m| (m.dev(), m.ino()))
+    }
+
     fn still_mine(&self) -> bool {
         match (&self.identity, Self::inode_identity(&self.path)) {
             (Some(mine), Some(current)) => *mine == current,
@@ -377,9 +385,21 @@ impl LockPort for LocalLocking {
                 match options.open(path_ref) {
                     Ok(mut file) => {
                         if let Err(error) = flock_exclusive(&file) {
+                            // Never unlink here: a stale-lock adopter may
+                            // already have replaced the path with its own
+                            // live lock, and this descriptor does not prove
+                            // ownership of the current path entry.
                             drop(file);
-                            let _ = fs::remove_file(path_ref);
                             return Err(error);
+                        }
+                        let identity = LocalLockGuard::file_identity(&file);
+                        // An adopter can unlink this inode between create and
+                        // flock. Closing over the orphaned inode must never be
+                        // reported as a successful acquisition.
+                        if identity.is_none()
+                            || LocalLockGuard::inode_identity(path_ref) != identity
+                        {
+                            return Err(busy());
                         }
                         let written = (|| -> Result<(), std::io::Error> {
                             file.write_all(metadata)?;
@@ -387,14 +407,16 @@ impl LockPort for LocalLocking {
                             Ok(())
                         })();
                         if let Err(e) = written {
-                            drop(file);
+                            // Still holding the flock and the verified path:
+                            // removing here cannot delete a successor's lock.
                             let _ = fs::remove_file(path_ref);
+                            drop(file);
                             return Err(io_failed("writing lock metadata", &e));
                         }
                         return Ok(Box::new(LocalLockGuard {
                             path: path_ref.to_path_buf(),
                             lock_id: path_ref.to_string_lossy().into_owned(),
-                            identity: LocalLockGuard::inode_identity(path_ref),
+                            identity,
                             _file: file,
                         }));
                     }

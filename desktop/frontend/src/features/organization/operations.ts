@@ -1,4 +1,5 @@
 import type { CredentialSummary } from "@/features/credentials/contracts"
+import { sanitizeDisplayText } from "@/features/onboarding/contracts/validation"
 import type { OrganizationService, TagDetails, TagMutationReceipt } from "./contracts"
 
 export { TAG_COLORS, tagColorLabel } from "./tag-colors"
@@ -41,18 +42,33 @@ export function moveCredentialsToFolder(
   })
 }
 
+export interface TagMutationFailure {
+  credentialId: string
+  credentialName: string
+  /** Sanitized, bounded engine message. Never raw terminal content. */
+  message: string
+}
+
+export interface TagMutationOutcome {
+  succeeded: CredentialSummary[]
+  failed: TagMutationFailure[]
+}
+
 /**
  * Assign or unassign tags on a set of credentials. The engine exposes
  * per-credential association mutation, so the operation loops per credential
- * and partial failures are aggregated and surfaced rather than hidden.
+ * and returns exactly which credentials changed and which did not. A partial
+ * result is never reported as success: callers must surface the failures and
+ * refresh the succeeded credentials before offering a retry.
  */
 export async function mutateTagsOnCredentials(
   service: OrganizationService,
   items: CredentialSummary[],
   tags: string[],
   assign: boolean,
-): Promise<void> {
-  const failures: string[] = []
+): Promise<TagMutationOutcome> {
+  const succeeded: CredentialSummary[] = []
+  const failed: TagMutationFailure[] = []
   for (const item of items) {
     try {
       const request = {
@@ -62,11 +78,36 @@ export async function mutateTagsOnCredentials(
       }
       if (assign) await service.tagAssign(request)
       else await service.tagUnassign(request)
+      succeeded.push(item)
     } catch (cause) {
-      failures.push(`${item.name}: ${cause instanceof Error ? cause.message : "failed"}`)
+      const raw = cause instanceof Error ? cause.message : "The engine rejected the change."
+      failed.push({
+        credentialId: item.id,
+        credentialName: item.name,
+        message: sanitizeDisplayText(raw, 240).trim() || "The engine rejected the change.",
+      })
     }
   }
-  if (failures.length > 0) {
-    throw new Error(`Some credentials could not be updated — ${failures.join("; ")}`)
+  return { succeeded, failed }
+}
+
+/**
+ * Aggregated, human-readable partial result. Names and engine messages are
+ * sanitized for terminal-grade hostility before they reach the interface.
+ */
+export function describeTagMutationOutcome(outcome: TagMutationOutcome): string {
+  const MAX_LISTED = 5
+  const total = outcome.succeeded.length + outcome.failed.length
+  function summarize(entries: string[]): string {
+    if (entries.length <= MAX_LISTED) return entries.join(", ")
+    return `${entries.slice(0, MAX_LISTED).join(", ")}, and ${entries.length - MAX_LISTED} more`
   }
+  const succeededNames = summarize(outcome.succeeded.map((item) => sanitizeDisplayText(item.name, 128)))
+  const failedNames = summarize(
+    outcome.failed.map(
+      (item) => `${sanitizeDisplayText(item.credentialName, 128)} (${item.message})`,
+    ),
+  )
+  const succeededPart = succeededNames ? ` (${succeededNames})` : ""
+  return `${outcome.succeeded.length} of ${total} credentials updated${succeededPart}. Failed: ${failedNames}.`
 }

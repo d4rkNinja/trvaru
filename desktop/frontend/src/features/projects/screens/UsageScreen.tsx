@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   Activity,
   ArrowDown,
@@ -324,6 +324,10 @@ export function UsageScreen({
   const [eventsLoadingMore, setEventsLoadingMore] = useState(false)
   const [eventsError, setEventsError] = useState<string | null>(null)
   const [eventsLoaded, setEventsLoaded] = useState(false)
+  // Monotonic id for event requests. The page effect and load-more share it,
+  // so a response issued under an older filter set can never append rows or
+  // move the cursor once that filter set has been replaced.
+  const eventsRequestId = useRef(0)
 
   const dashboardQuery = request
     ? {
@@ -436,9 +440,13 @@ export function UsageScreen({
   // Timeline events load only when their view is open, cursor-paginated.
   useEffect(() => {
     if (view !== "events") return
+    const requestId = ++eventsRequestId.current
     let cancelled = false
+    const isCurrent = () => !cancelled && requestId === eventsRequestId.current
     ;(async () => {
       setEventsLoading(true)
+      // The page reset supersedes any load-more still in flight for the old filter set.
+      setEventsLoadingMore(false)
       setEventsError(null)
       setEvents([])
       setEventsCursor(undefined)
@@ -453,25 +461,30 @@ export function UsageScreen({
           until: request?.until,
           limit: EVENTS_PAGE_SIZE,
         })
-        if (!cancelled) {
+        if (isCurrent()) {
           setEvents(pageResult.items)
           setEventsCursor(pageResult.nextCursor)
           setEventsLoaded(true)
         }
       } catch (cause) {
-        if (!cancelled) {
+        if (isCurrent()) {
           setEventsError(cause instanceof Error ? cause.message : "Events could not be loaded.")
           setEventsLoaded(true)
         }
       } finally {
-        if (!cancelled) setEventsLoading(false)
+        if (isCurrent()) setEventsLoading(false)
       }
     })()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      // Also invalidate load-more: its rows belong to the filter set being replaced.
+      eventsRequestId.current += 1
+    }
   }, [service, view, projectId, environmentId, credentialFilter, eventTypeFilter, request?.since, request?.until, refreshNonce])
 
   async function loadMoreEvents() {
     if (!eventsCursor || eventsLoadingMore) return
+    const requestId = eventsRequestId.current
     setEventsLoadingMore(true)
     setEventsError(null)
     try {
@@ -484,15 +497,18 @@ export function UsageScreen({
         limit: EVENTS_PAGE_SIZE,
         cursor: eventsCursor,
       })
+      if (requestId !== eventsRequestId.current) return
       setEvents((current) => {
         const seen = new Set(current.map((event) => event.id))
         return [...current, ...pageResult.items.filter((event) => !seen.has(event.id))]
       })
       setEventsCursor(pageResult.nextCursor)
     } catch (cause) {
+      if (requestId !== eventsRequestId.current) return
       setEventsError(cause instanceof Error ? cause.message : "More events could not be loaded.")
     } finally {
-      setEventsLoadingMore(false)
+      // A superseded request must not clear the loading flag of a newer one.
+      if (requestId === eventsRequestId.current) setEventsLoadingMore(false)
     }
   }
 
@@ -603,9 +619,22 @@ export function UsageScreen({
     (currentPage + 1) * PAGE_SIZE,
   )
 
+  // A data refresh replaces the execution rows with a new array identity for
+  // the same query, so the reset keys on the query itself: only a changed
+  // filter or period selection starts over at the first page.
+  const executionsQueryKey = JSON.stringify([
+    projectId,
+    environmentId,
+    range.preset,
+    range.custom?.since ?? "",
+    range.custom?.until ?? "",
+    status,
+    search,
+  ])
+
   useEffect(() => {
     setPage(0)
-  }, [executions, status, search])
+  }, [executionsQueryKey])
 
   const statusOptions = useMemo(() => {
     if (stats) return stats.byStatus.map((item) => item.id)

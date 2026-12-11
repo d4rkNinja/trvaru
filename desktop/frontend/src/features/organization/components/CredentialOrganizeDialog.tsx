@@ -13,7 +13,12 @@ import {
 import { Label } from "@/components/ui/label"
 import type { CredentialSummary } from "@/features/credentials/contracts"
 import type { OrganizationService } from "../contracts"
-import { moveCredentialsToFolder, mutateTagsOnCredentials } from "../operations"
+import {
+  describeTagMutationOutcome,
+  moveCredentialsToFolder,
+  mutateTagsOnCredentials,
+  type TagMutationOutcome,
+} from "../operations"
 import { FolderPicker } from "./FolderPicker"
 import { TagPicker } from "./TagPicker"
 
@@ -29,7 +34,9 @@ export interface CredentialOrganizeRequest {
  * screen so the bulk-action bar and row context menus invoke the same
  * operation flow. Credential movement is one atomic engine operation; tag
  * assignment loops per credential because the engine exposes per-credential
- * association mutation, and partial failures are surfaced rather than hidden.
+ * association mutation. A partial tag result stays visible, refreshes the
+ * credentials that did change, and retries only the ones that failed so an
+ * already-mutated credential is never re-sent with a stale revision.
  */
 export function CredentialOrganizeDialog({
   request,
@@ -46,20 +53,24 @@ export function CredentialOrganizeDialog({
   const [tags, setTags] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [tagOutcome, setTagOutcome] = useState<TagMutationOutcome | null>(null)
+  const [completedTagIds, setCompletedTagIds] = useState<ReadonlySet<string>>(new Set())
 
   useEffect(() => {
     if (!request) return
     setFolder("")
     setTags([])
     setError(null)
+    setTagOutcome(null)
+    setCompletedTagIds(new Set())
   }, [request])
 
-  async function run(action: () => Promise<unknown>) {
+  async function runMove() {
     if (!request || busy) return
     setBusy(true)
     setError(null)
     try {
-      await action()
+      await moveCredentialsToFolder(service, request.items, folder || undefined)
       const items = request.items
       onClose()
       onCompleted(items)
@@ -70,8 +81,51 @@ export function CredentialOrganizeDialog({
     }
   }
 
+  async function runTagMutation(assign: boolean) {
+    if (!request || busy) return
+    // Already-succeeded credentials are excluded: their local revision is
+    // stale after the engine mutation, so re-sending them would only produce
+    // revision conflicts and could never be a correct retry.
+    const pending = request.items.filter((item) => !completedTagIds.has(item.id))
+    if (pending.length === 0) {
+      onClose()
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setTagOutcome(null)
+    try {
+      const outcome = await mutateTagsOnCredentials(service, pending, tags, assign)
+      if (outcome.succeeded.length > 0) {
+        setCompletedTagIds((current) => {
+          const next = new Set(current)
+          for (const item of outcome.succeeded) next.add(item.id)
+          return next
+        })
+        // Refresh engine-backed views immediately, even for a partial batch.
+        onCompleted(outcome.succeeded)
+      }
+      if (outcome.failed.length === 0) {
+        onClose()
+      } else {
+        setTagOutcome(outcome)
+        setError(describeTagMutationOutcome(outcome))
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The operation failed.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const items = request?.items ?? []
   const kind = request?.kind ?? null
+  const tagButtonLabel =
+    tagOutcome && tagOutcome.failed.length > 0
+      ? "Retry failed"
+      : kind === "add-tags"
+        ? "Add tags"
+        : "Remove tags"
 
   return (
     <Dialog open={request !== null} onOpenChange={(next) => { if (!next) onClose() }}>
@@ -105,11 +159,15 @@ export function CredentialOrganizeDialog({
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
           {kind === "move" ? (
-            <Button type="button" disabled={busy} onClick={() => void run(() => moveCredentialsToFolder(service, items, folder || undefined))}>Move</Button>
-          ) : kind === "add-tags" ? (
-            <Button type="button" disabled={busy || tags.length === 0} onClick={() => void run(() => mutateTagsOnCredentials(service, items, tags, true))}>Add tags</Button>
+            <Button type="button" disabled={busy} onClick={() => void runMove()}>Move</Button>
           ) : (
-            <Button type="button" disabled={busy || tags.length === 0} onClick={() => void run(() => mutateTagsOnCredentials(service, items, tags, false))}>Remove tags</Button>
+            <Button
+              type="button"
+              disabled={busy || tags.length === 0}
+              onClick={() => void runTagMutation(kind === "add-tags")}
+            >
+              {tagButtonLabel}
+            </Button>
           )}
         </DialogFooter>
       </DialogContent>

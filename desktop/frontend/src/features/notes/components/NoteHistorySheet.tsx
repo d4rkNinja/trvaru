@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Eye, History, RotateCcw } from "lucide-react"
 
 import { formatTimestamp } from "@/lib/format"
@@ -51,9 +51,14 @@ export function NoteHistorySheet({
   const [restorePending, setRestorePending] = useState<NoteHistoryEntry | null>(null)
   const [restoring, setRestoring] = useState(false)
   const archived = includeArchived
+  // Only the newest request may publish. A late response for a previously
+  // viewed note would otherwise list its versions under the current title and
+  // misdirect the reveal gate.
+  const request = useRef(0)
 
   const refresh = useCallback(async () => {
     if (!note) return
+    const requestId = ++request.current
     setLoading(true)
     setError(null)
     try {
@@ -63,22 +68,31 @@ export function NoteHistorySheet({
         includeArchived: archived,
         limit: 100,
       })
+      if (requestId !== request.current) return
       setEntries(rows)
     } catch (cause) {
+      if (requestId !== request.current) return
       setEntries(null)
       setError(cause instanceof Error ? cause.message : "Note history could not be loaded.")
     } finally {
-      setLoading(false)
+      if (requestId === request.current) setLoading(false)
     }
   }, [note, credential, archived, service])
 
   useEffect(() => {
     if (!note) {
+      request.current += 1
       setEntries(null)
       setRestorePending(null)
+      setLoading(false)
       return
     }
+    setEntries(null)
+    setRestorePending(null)
     void refresh()
+    return () => {
+      request.current += 1
+    }
   }, [note, refresh])
 
   async function restore(entry: NoteHistoryEntry) {

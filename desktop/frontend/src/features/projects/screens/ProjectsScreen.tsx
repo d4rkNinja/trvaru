@@ -224,6 +224,14 @@ export function ProjectsScreen({
   const [validationOpen, setValidationOpen] = useState(false)
   const [validating, setValidating] = useState(false)
   const loadToken = useRef(0)
+  // Environment loads carry their own generation. The project token only
+  // changes on project switches, so without this a slow response for a
+  // previously selected environment could overwrite the current one.
+  const environmentToken = useRef(0)
+  // A failed project load clears its loaded marker and bumps this counter,
+  // which re-runs the load effect when the operator retries.
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [projectLoadFailed, setProjectLoadFailed] = useState(false)
 
   const environments = projectDetails?.environments ?? []
   const activeEnvironment = environments.find((item) => item.name === selectedEnvironment) ?? null
@@ -270,9 +278,10 @@ export function ProjectsScreen({
     // that environment instead of the project's default. Read directly
     // from the prop so effect ordering cannot drop it.
     void openProject(selectedProject, controlledEnvironment ?? undefined)
-    // openProject is intentionally invoked once per externally selected name.
+    // openProject is intentionally invoked once per externally selected name
+    // (or explicit retry attempt).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedProject])
+  }, [selectedProject, loadAttempt])
 
   // Starts at zero so a create request raised before this screen mounted
   // (for example from the projects inventory) still opens exactly once.
@@ -388,6 +397,8 @@ export function ProjectsScreen({
 
   async function openProject(name: string, preferredEnvironment?: string) {
     const token = ++loadToken.current
+    // Invalidate any environment load still in flight for the previous project.
+    environmentToken.current += 1
     onSelectProject(name)
     setProjectDetails(null)
     setEnvironmentDetails(null)
@@ -398,6 +409,7 @@ export function ProjectsScreen({
     setValidation(null)
     setSelectedVariableIds(new Set())
     setError(null)
+    setProjectLoadFailed(false)
     try {
       const details = await service.getProject(name)
       if (token !== loadToken.current) return
@@ -409,43 +421,58 @@ export function ProjectsScreen({
         ? details.environments.find((item) => item.id === details.project.defaultEnvironmentId)
         : undefined
       const next = preferred ?? fallback ?? details.environments[0]
-      if (next) await openEnvironment(name, next.name, token)
+      if (next) await openEnvironment(name, next.name)
     } catch (cause) {
-      if (token === loadToken.current) setError(message(cause, "The project could not be loaded."))
+      if (token === loadToken.current) {
+        // Let the same project be loaded again: the effect is keyed on the
+        // project name, so keeping the marker would leave the workspace stuck.
+        loadedProject.current = ""
+        setProjectLoadFailed(true)
+        setError(message(cause, "The project could not be loaded."))
+      }
     }
   }
 
-  async function openEnvironment(project: string, environment: string, token = loadToken.current) {
+  async function openEnvironment(project: string, environment: string) {
+    const token = ++environmentToken.current
     setSelectedEnvironment(environment)
     setLoadingEnvironment(true)
     setSelectedVariableIds(new Set())
     try {
       const details = await service.getEnvironment(project, environment)
-      if (token !== loadToken.current) return
+      if (token !== environmentToken.current) return
       setEnvironmentDetails(details)
       try {
         // Strict validation: required-but-empty direct values are errors,
         // not a separate state the table has to guess at.
         const report = await service.validateEnvironment(project, environment, true)
-        if (token === loadToken.current) setValidation(report)
+        if (token === environmentToken.current) setValidation(report)
       } catch {
-        if (token === loadToken.current) setValidation(null)
+        if (token === environmentToken.current) setValidation(null)
       }
     } catch (cause) {
-      if (token === loadToken.current) {
+      if (token === environmentToken.current) {
         setEnvironmentDetails(null)
         setError(message(cause, "The environment could not be loaded."))
       }
     } finally {
-      if (token === loadToken.current) setLoadingEnvironment(false)
+      if (token === environmentToken.current) setLoadingEnvironment(false)
     }
   }
 
   async function refreshCurrent(selectEnvironment?: string) {
     if (!selectedProject) return
-    const details = await service.getProject(selectedProject).catch(() => null)
+    let details: { project: ProjectSummary; environments: EnvironmentSummary[] } | null = null
+    try {
+      details = await service.getProject(selectedProject)
+    } catch (cause) {
+      // A failed refresh must not close the environment the operator is
+      // working in: keep the last known good details and report the error.
+      setError(message(cause, "The project could not be refreshed."))
+    }
     if (details) setProjectDetails(details)
     onProjectsChanged()
+    if (!details) return
     const target = selectEnvironment ?? selectedEnvironment
     if (target && details?.environments.some((item) => item.name === target)) {
       await openEnvironment(selectedProject, target)
@@ -619,7 +646,33 @@ export function ProjectsScreen({
               <Alert variant="destructive">
                 <AlertDescription className="flex items-center justify-between gap-2">
                   <span>{error}</span>
-                  <Button type="button" variant="ghost" size="xs" onClick={() => setError(null)}>Dismiss</Button>
+                  <span className="flex shrink-0 items-center gap-1">
+                    {projectLoadFailed ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => {
+                          setError(null)
+                          setProjectLoadFailed(false)
+                          setLoadAttempt((current) => current + 1)
+                        }}
+                      >
+                        Retry
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => {
+                        setError(null)
+                        setProjectLoadFailed(false)
+                      }}
+                    >
+                      Dismiss
+                    </Button>
+                  </span>
                 </AlertDescription>
               </Alert>
             </PageBody>

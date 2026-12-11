@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { act, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
@@ -413,5 +413,117 @@ describe("usage screen", () => {
     const headings = screen.getAllByRole("heading", { level: 3 }).map((node) => node.textContent)
     expect(headings.indexOf("Credential usage ranking")).toBeLessThan(headings.indexOf("Execution activity"))
     expect(headings.indexOf("Execution activity")).toBeGreaterThan(-1)
+  })
+
+  it("discards a load-more page that resolves after the filters changed", async () => {
+    const user = userEvent.setup()
+    const staleEvent: UsageEvent = {
+      ...event,
+      id: "event_stale",
+      sequence: 9,
+      eventType: "stale-page-marker",
+      status: "completed",
+    }
+    const freshEvent: UsageEvent = {
+      ...event,
+      id: "event_fresh",
+      sequence: 2,
+      eventType: "process-started",
+      status: "running",
+    }
+    let resolveStale: (page: { items: UsageEvent[]; nextCursor?: string }) => void = () => undefined
+    const listUsageEvents = vi.fn<ProjectsService["listUsageEvents"]>((query) => {
+      if (query?.cursor === "cursor-1") {
+        // The operator's next page stays in flight until the test settles it.
+        return new Promise<{ items: UsageEvent[]; nextCursor?: string }>((resolve) => {
+          resolveStale = resolve
+        })
+      }
+      if (query?.cursor === "cursor-2") return Promise.resolve({ items: [] })
+      if (query?.projectId) return Promise.resolve({ items: [freshEvent], nextCursor: "cursor-2" })
+      return Promise.resolve({ items: [event], nextCursor: "cursor-1" })
+    })
+    const listProjects = vi.fn<ProjectsService["listProjects"]>(async () => [
+      {
+        id: "project_1",
+        vaultId: "vault_1",
+        name: "Backend",
+        description: "",
+        environmentCount: 0,
+        variableCount: 0,
+        revision: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ])
+    render(
+      <UsageScreen
+        service={makeService({
+          listUsageEvents,
+          listProjects,
+          listEnvironments: vi.fn(async () => []),
+        })}
+        dashboardService={makeDashboardService()}
+      />,
+    )
+    await screen.findByText("/bin/echo")
+    await user.click(screen.getByRole("tab", { name: "All activity" }))
+    expect(await screen.findByText("execution-requested")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Load more events" }))
+    // The Project filter changes while the next page is still in flight.
+    await user.click(screen.getByLabelText("Project"))
+    await user.click(await screen.findByRole("option", { name: "Backend" }))
+    expect(await screen.findByText("process-started")).toBeInTheDocument()
+
+    await act(async () => {
+      resolveStale({ items: [staleEvent], nextCursor: "cursor-stale" })
+    })
+
+    // The stale page must neither append rows nor move the cursor.
+    expect(screen.queryByText("stale-page-marker")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Load more events" }))
+    expect(listUsageEvents).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: "cursor-2" }))
+  })
+
+  it("keeps the executions page across a data refresh and resets it on a filter change", async () => {
+    const user = userEvent.setup()
+    const executions: UsageExecution[] = Array.from({ length: 12 }, (_, index) => ({
+      ...execution,
+      id: `exec_${index}`,
+      executable: `/bin/run-${String(index).padStart(2, "0")}`,
+    })).reverse()
+    const { rerender } = render(
+      <UsageScreen
+        service={makeService({ listExecutions: vi.fn(async () => executions) })}
+        dashboardService={makeDashboardService()}
+      />,
+    )
+    await screen.findByText("/bin/run-11")
+    await user.click(screen.getByRole("button", { name: "Next" }))
+    expect(screen.getByText(/Page 2 of 2/)).toBeInTheDocument()
+    expect(screen.getByText("/bin/run-00")).toBeInTheDocument()
+
+    // A refresh resolves a new array identity for the same query.
+    const refreshed = executions.map((row) =>
+      row.id === "exec_0" ? { ...row, executable: "/bin/refreshed" } : row,
+    )
+    rerender(
+      <UsageScreen
+        service={makeService({ listExecutions: vi.fn(async () => refreshed) })}
+        dashboardService={makeDashboardService()}
+      />,
+    )
+    // Let the refreshed response and every effect it triggers settle before
+    // asserting, so an intermediate render cannot satisfy the check.
+    await act(async () => {})
+    // The rows are replaced by the fresh response, but the page is preserved.
+    expect(screen.getByText("/bin/refreshed")).toBeInTheDocument()
+    expect(screen.queryByText("/bin/run-00")).not.toBeInTheDocument()
+    expect(screen.getByText(/Page 2 of 2/)).toBeInTheDocument()
+
+    await user.type(screen.getByRole("textbox", { name: "Search executions" }), "run-")
+    expect(screen.getByText(/Page 1 of 2/)).toBeInTheDocument()
+    expect(screen.getByText("/bin/run-11")).toBeInTheDocument()
   })
 })

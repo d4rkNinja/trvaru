@@ -33,6 +33,7 @@ export const RANGE_PRESETS: Array<{ id: RangePreset; label: string }> = [
 
 const HOUR_MS = 3_600_000
 const DAY_MS = 86_400_000
+const MAX_CUSTOM_RANGE_MS = 90 * DAY_MS
 
 function parseLocalDate(value: string): Date | undefined {
   if (!value) return undefined
@@ -56,11 +57,30 @@ function rangeLabel(draft: { since: string; until: string }): string {
   return "Choose dates"
 }
 
+type CustomRangeIssue = "incomplete" | "inverted" | "oversized"
+
+/**
+ * Reports why a custom range cannot be queried, or null when it is valid.
+ *
+ * Shared with the filter control so the field never accepts a range that
+ * rangeRequest would silently refuse.
+ */
+function customRangeIssue(
+  custom: { since: string; until: string } | null,
+): CustomRangeIssue | null {
+  if (!custom?.since || !custom.until) return "incomplete"
+  const since = new Date(`${custom.since}T00:00:00`).getTime()
+  const until = new Date(`${custom.until}T23:59:59.999`).getTime()
+  if (!Number.isFinite(since) || !Number.isFinite(until)) return "incomplete"
+  if (since >= until) return "inverted"
+  return until - since > MAX_CUSTOM_RANGE_MS ? "oversized" : null
+}
+
 /**
  * Maps a preset to the bounded analytics request.
  *
- * Returns undefined for an incomplete or inverted custom range so the
- * dashboard keeps its previous data instead of querying an invalid window.
+ * Returns undefined for an incomplete, inverted, or oversized custom range so
+ * the dashboard never queries an invalid window.
  */
 export function rangeRequest(
   preset: RangePreset,
@@ -68,12 +88,10 @@ export function rangeRequest(
   now: number,
 ): DashboardRequest | undefined {
   if (preset === "custom") {
-    if (!custom?.since || !custom.until) return undefined
+    if (!custom || customRangeIssue(custom) !== null) return undefined
     const since = new Date(`${custom.since}T00:00:00`).getTime()
     const until = new Date(`${custom.until}T23:59:59.999`).getTime()
-    if (!Number.isFinite(since) || !Number.isFinite(until) || since >= until) return undefined
     const span = until - since
-    if (span > 90 * DAY_MS) return undefined
     return {
       since: new Date(since).toISOString(),
       until: new Date(until).toISOString(),
@@ -136,9 +154,8 @@ export function DashboardRangeFilter({
   useEffect(() => {
     setDraft(custom ?? { since: "", until: "" })
   }, [custom])
-  const invalid =
-    preset === "custom" &&
-    (!draft.since || !draft.until || draft.since > draft.until)
+  const draftIssue = customRangeIssue(draft)
+  const invalid = preset === "custom" && draftIssue !== null
 
   return (
     <div className="flex flex-wrap items-end gap-2">
@@ -206,6 +223,7 @@ export function DashboardRangeFilter({
             variant="outline"
             disabled={invalid}
             onClick={() => {
+              if (customRangeIssue(draft) !== null) return
               onCustomChange(draft)
               setCalendarOpen(false)
             }}
@@ -214,7 +232,9 @@ export function DashboardRangeFilter({
           </Button>
           {invalid ? (
             <p className="text-xs text-destructive" role="alert">
-              Choose a start and end date within 90 days, start first.
+              {draftIssue === "oversized"
+                ? "Choose a range of 90 days or less."
+                : "Choose a start and end date within 90 days, start first."}
             </p>
           ) : null}
         </div>

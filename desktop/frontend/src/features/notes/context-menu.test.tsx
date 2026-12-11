@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -235,6 +235,36 @@ describe("secure notes draft preservation", () => {
     )
   })
 
+  it("locks the unsaved-draft dialog while saving and surfaces a rejected save", async () => {
+    const user = userEvent.setup()
+    let rejectSave!: (reason: Error) => void
+    const pendingSave = new Promise<never>((_, reject) => {
+      rejectSave = reject
+    })
+    const update = vi.fn(() => pendingSave)
+    const service = makeNoteService([standalone, note("note_2", "Second note")], { update })
+    await renderScreen(service)
+    fireEvent.contextMenu(rowOf("Recovery procedure"))
+    await user.click(await screen.findByRole("menuitem", { name: "Edit…" }))
+    const content = await screen.findByLabelText("Content")
+    await user.type(content, " unsaved edit")
+    await user.click(screen.getByText("Second note"))
+    const dialog = await screen.findByRole("alertdialog")
+    const saveAndSwitch = within(dialog).getByRole("button", { name: "Save and switch" })
+    const discard = within(dialog).getByRole("button", { name: "Discard draft" })
+    await user.click(saveAndSwitch)
+    await waitFor(() => expect(saveAndSwitch).toBeDisabled())
+    expect(discard).toBeDisabled()
+    // The busy guard must reject a second click, not issue a second write
+    // with the same expectedRevision.
+    await user.click(saveAndSwitch)
+    expect(update).toHaveBeenCalledTimes(1)
+    rejectSave(new Error("revision conflict"))
+    expect(await within(dialog).findByText("revision conflict")).toBeInTheDocument()
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    await waitFor(() => expect(saveAndSwitch).not.toBeDisabled())
+  })
+
   it("toggling the archive filter asks before discarding a dirty draft", async () => {
     const user = userEvent.setup()
     await renderScreen(makeNoteService([standalone]))
@@ -328,6 +358,27 @@ describe("attached notes context menu", () => {
         credential: { id: "cred_1" },
         confirmed: true,
       }),
+    )
+  })
+
+  it("does not reopen the viewer after editing a viewed attached note", async () => {
+    const user = userEvent.setup()
+    const service = makeNoteService([attached])
+    await renderAttached(service)
+    await user.click(screen.getByRole("button", { name: "Open" }))
+    const viewer = await screen.findByRole("dialog")
+    await user.click(within(viewer).getByRole("button", { name: "Reveal content" }))
+    await user.click(await screen.findByRole("button", { name: "Reveal note" }))
+    expect(await within(viewer).findByText("secret content")).toBeInTheDocument()
+    await user.click(within(viewer).getByRole("button", { name: "Edit" }))
+    const content = await screen.findByLabelText("Content")
+    await user.clear(content)
+    await user.type(content, "edited content")
+    await user.click(screen.getByRole("button", { name: "Save note" }))
+    await waitFor(() => expect(service.update).toHaveBeenCalled())
+    // The viewer was only hidden while editing; it must stay closed after save.
+    await waitFor(() =>
+      expect(screen.queryByText(/Attached to this credential/)).not.toBeInTheDocument(),
     )
   })
 

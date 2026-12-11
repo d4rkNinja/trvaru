@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use zeroize::Zeroizing;
@@ -117,10 +118,20 @@ pub(crate) struct RunDraft {
     pub(crate) environment_ids: BTreeSet<String>,
     pub(crate) working_directory: String,
     pub(crate) timeout_ms: Option<u64>,
-    pub(crate) capture_output: bool,
     pub(crate) focus: usize,
     pub(crate) outcome: Option<RunOutcome>,
     pub(crate) outcome_scroll: usize,
+}
+
+/// Result delivered by the background managed-run worker.
+pub(crate) enum RunCompletion {
+    Finished {
+        outcome: RunOutcome,
+        execution_id: String,
+        status: String,
+        failed: bool,
+    },
+    Failed(String),
 }
 
 impl RunDraft {
@@ -136,7 +147,6 @@ impl RunDraft {
             environment_ids,
             working_directory: String::new(),
             timeout_ms: Some(30_000),
-            capture_output: true,
             focus: 0,
             outcome: None,
             outcome_scroll: 0,
@@ -191,11 +201,9 @@ impl RunDraft {
                 || "disabled".to_owned(),
                 |milliseconds| format!("{}s", milliseconds / 1000),
             ),
-            if self.capture_output {
-                "yes".to_owned()
-            } else {
-                "no (child inherits the terminal)".to_owned()
-            },
+            // The TUI owns the alternate screen; a child can never inherit
+            // it, so capture is not optional here.
+            "always (TUI)".to_owned(),
             "press Enter to run".to_owned(),
         ]
     }
@@ -225,6 +233,9 @@ pub(crate) struct Workspace {
     pub(crate) pending_credential: Option<String>,
     /// Project name staged before the duplicate-values picker.
     pub(crate) pending_project_name: Option<String>,
+    /// In-flight managed execution. The event loop polls it so the interface
+    /// never blocks on a child process.
+    pub(crate) pending_run: Option<Receiver<RunCompletion>>,
 }
 
 impl Workspace {
@@ -1038,9 +1049,10 @@ fn handle_run_key(state: &mut AppState, key: KeyEvent) {
             );
         }
         RunKeyAction::ToggleCapture => {
-            if let Some(run) = state.projects.run.as_mut() {
-                run.capture_output = !run.capture_output;
-            }
+            state.set_status(
+                "The TUI always captures output so a child cannot corrupt the interface; run from the CLI to stream it.",
+                false,
+            );
         }
         RunKeyAction::OpenConfirm => open_run_confirm(state),
         RunKeyAction::PopArgument => {
@@ -1141,9 +1153,6 @@ fn open_run_confirm(state: &mut AppState) {
         ),
         "The child receives resolved values in its environment; this is process hygiene, not a sandbox.".to_owned(),
     ];
-    if !run.capture_output {
-        lines.push("Output capture is off: the child writes directly to this terminal.".to_owned());
-    }
     if sensitive_total > 0 {
         lines.push(format!(
             "{sensitive_total} sensitive variable(s) resolve into the child environment; credential references enforce their reveal policy."
@@ -1158,10 +1167,14 @@ fn open_run_confirm(state: &mut AppState) {
     );
 }
 
-/// Executes the built command synchronously on the interface thread. The
-/// child's output is captured and redacted by the service; no secret value is
-/// rendered here.
+/// Starts the built command on a worker thread. The TUI owns the alternate
+/// screen and raw mode, so the child never inherits the terminal; captured,
+/// redacted output is rendered in the run panel when it finishes.
 fn execute_run(org: &OrgServices, state: &mut AppState) {
+    if state.projects.pending_run.is_some() {
+        state.set_status("An execution is already running.", true);
+        return;
+    }
     let Some(project) = project(state) else {
         state.set_status("No project selected.", true);
         return;
@@ -1190,35 +1203,73 @@ fn execute_run(org: &OrgServices, state: &mut AppState) {
         conflict_strategy: None,
         confirmed: true,
         timeout_ms: run.timeout_ms,
-        capture_output: run.capture_output,
+        // A child that inherited the alternate screen would paint over the
+        // interface and lose line discipline, so TUI runs always capture.
+        capture_output: true,
         request_source: "tui".to_owned(),
         agent_id: None,
     };
-    match org.execution.run_managed(request) {
-        Ok(result) => {
-            let outcome = RunOutcome {
-                status: result.status.clone(),
-                exit_code: result.exit_code,
-                duration_ms: result.duration_ms,
-                timed_out: result.timed_out,
-                output_limit: result.output_limit,
-                stdout: output_lines(result.stdout.as_ref()),
-                stderr: output_lines(result.stderr.as_ref()),
-            };
+    let execution = org.execution.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let completion = match execution.run_managed(request) {
+            Ok(result) => {
+                let outcome = RunOutcome {
+                    status: result.status.clone(),
+                    exit_code: result.exit_code,
+                    duration_ms: result.duration_ms,
+                    timed_out: result.timed_out,
+                    output_limit: result.output_limit,
+                    stdout: output_lines(result.stdout.as_ref()),
+                    stderr: output_lines(result.stderr.as_ref()),
+                };
+                RunCompletion::Finished {
+                    outcome,
+                    execution_id: result.execution_id,
+                    status: result.status,
+                    failed: result.exit_code.is_some_and(|code| code != 0),
+                }
+            }
+            Err(error) => RunCompletion::Failed(error.to_string()),
+        };
+        let _ = sender.send(completion);
+    });
+    state.projects.pending_run = Some(receiver);
+    state.set_status("Execution started; the result will appear here.", false);
+}
+
+/// Applies one finished background execution. Returns true when UI state
+/// changed and a redraw is needed.
+pub(crate) fn poll_run_completion(state: &mut AppState) -> bool {
+    let completion = match state.projects.pending_run.as_ref().map(Receiver::try_recv) {
+        Some(Ok(completion)) => completion,
+        Some(Err(TryRecvError::Empty)) | None => return false,
+        Some(Err(TryRecvError::Disconnected)) => {
+            state.projects.pending_run = None;
+            state.set_status("The execution worker stopped without a result.", true);
+            return true;
+        }
+    };
+    state.projects.pending_run = None;
+    match completion {
+        RunCompletion::Finished {
+            outcome,
+            execution_id,
+            status,
+            failed,
+        } => {
             if let Some(run) = state.projects.run.as_mut() {
                 run.outcome = Some(outcome);
                 run.outcome_scroll = 0;
             }
             state.set_status(
-                format!(
-                    "Execution {} finished: {}.",
-                    result.execution_id, result.status
-                ),
-                result.exit_code.is_some_and(|code| code != 0),
+                format!("Execution {execution_id} finished: {status}."),
+                failed,
             );
         }
-        Err(error) => state.set_status(error.to_string(), true),
+        RunCompletion::Failed(message) => state.set_status(message, true),
     }
+    true
 }
 
 /// Converts captured bytes into sanitized display lines. The service already
@@ -2172,7 +2223,11 @@ pub(crate) fn history_rows() -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProjectFocus, RunDraft, VariableDraft, clamp, step};
+    use super::super::state::AppState;
+    use super::{
+        ProjectFocus, RunCompletion, RunDraft, RunOutcome, VariableDraft, clamp,
+        poll_run_completion, step,
+    };
 
     #[test]
     fn focus_cycles_both_directions() {
@@ -2201,6 +2256,59 @@ mod tests {
         assert_eq!(index, 1);
         clamp(&mut index, 0);
         assert_eq!(index, 0);
+    }
+
+    #[test]
+    fn background_run_completion_updates_outcome_and_status() {
+        let mut state = AppState::new(None);
+        state.projects.run = Some(RunDraft::new(Some("env_1")));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        state.projects.pending_run = Some(receiver);
+        sender
+            .send(RunCompletion::Finished {
+                outcome: RunOutcome {
+                    status: "completed".to_owned(),
+                    exit_code: Some(0),
+                    duration_ms: 12,
+                    timed_out: false,
+                    output_limit: false,
+                    stdout: vec!["ok".to_owned()],
+                    stderr: vec![],
+                },
+                execution_id: "exec_1".to_owned(),
+                status: "completed".to_owned(),
+                failed: false,
+            })
+            .expect("send completion");
+        assert!(poll_run_completion(&mut state));
+        assert!(state.projects.pending_run.is_none());
+        let outcome = state
+            .projects
+            .run
+            .as_ref()
+            .and_then(|run| run.outcome.as_ref())
+            .expect("outcome recorded");
+        assert_eq!(outcome.stdout, vec!["ok".to_owned()]);
+        assert!(state.status.contains("exec_1") && state.status.contains("completed"));
+        assert!(!state.status_is_error);
+        assert!(
+            !poll_run_completion(&mut state),
+            "nothing pending after completion"
+        );
+    }
+
+    #[test]
+    fn background_run_failure_is_reported_as_an_error() {
+        let mut state = AppState::new(None);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        state.projects.pending_run = Some(receiver);
+        sender
+            .send(RunCompletion::Failed("child exploded".to_owned()))
+            .expect("send failure");
+        assert!(poll_run_completion(&mut state));
+        assert!(state.status.contains("child exploded"));
+        assert!(state.status_is_error);
+        assert!(state.projects.pending_run.is_none());
     }
 
     #[test]

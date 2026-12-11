@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
@@ -212,5 +212,78 @@ describe("projects workspace screen", () => {
     )
     expect(await screen.findByText("backend offline")).toBeInTheDocument()
     expect(screen.queryByText("API_TOKEN")).not.toBeInTheDocument()
+  })
+
+  it("ignores a late environment response after the operator switches environments", async () => {
+    const user = userEvent.setup()
+    let resolveDev: (details: EnvironmentDetails) => void = () => undefined
+    const pendingDev = new Promise<EnvironmentDetails>((resolve) => {
+      resolveDev = resolve
+    })
+    const prodVariable: EnvironmentVariable = {
+      ...variable,
+      id: "var_prod",
+      name: "PROD_ONLY",
+      credentialId: "item_2",
+    }
+    const service = makeService({
+      getEnvironment: vi.fn((_project: string, name: string) =>
+        name === "dev" ? pendingDev : Promise.resolve(environmentDetails(prod, [prodVariable])),
+      ),
+    })
+    renderProjects(service)
+    // The project load starts the deferred dev environment request.
+    await waitFor(() => expect(service.getEnvironment).toHaveBeenCalledWith("Backend", "dev"))
+    await user.click(screen.getByRole("tab", { name: /prod/ }))
+    expect(await screen.findByText("PROD_ONLY")).toBeInTheDocument()
+
+    // dev settles after prod: the stale response must not publish.
+    await act(async () => {
+      resolveDev(environmentDetails(dev, [variable]))
+      await pendingDev
+    })
+
+    expect(screen.queryByText("API_TOKEN")).not.toBeInTheDocument()
+    expect(screen.getByText("PROD_ONLY")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: /prod/ })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("retries a failed project load instead of staying stuck", async () => {
+    const user = userEvent.setup()
+    const getProject = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("backend offline"))
+      .mockResolvedValue({ project, environments: [dev, prod] })
+    renderProjects(makeService({ getProject }))
+
+    expect(await screen.findByText("backend offline")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+
+    expect(await screen.findByText("API_TOKEN")).toBeInTheDocument()
+    expect(getProject).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument()
+  })
+
+  it("keeps the open environment when a refresh fails", async () => {
+    const user = userEvent.setup()
+    const getProject = vi
+      .fn()
+      .mockResolvedValueOnce({ project, environments: [dev, prod] })
+      .mockRejectedValueOnce(new Error("refresh unavailable"))
+    const service = makeService({
+      getProject,
+      removeVariable: vi.fn(async () => ({ vaultRevision: 2 })),
+    })
+    renderProjects(service)
+    await screen.findByText("API_TOKEN")
+
+    await user.click(screen.getByRole("button", { name: "Actions for API_TOKEN" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Remove" }))
+    await user.click(await screen.findByRole("button", { name: "Remove variable" }))
+
+    expect(await screen.findByText("refresh unavailable")).toBeInTheDocument()
+    // Last known good selection survives the failed refresh.
+    expect(screen.getByText("API_TOKEN")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: /dev/ })).toHaveAttribute("aria-selected", "true")
   })
 })

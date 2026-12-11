@@ -174,6 +174,8 @@ export function SecureNotesScreen({
   const [editSession, setEditSession] = useState<EditSession>(null)
   const [paneDirty, setPaneDirty] = useState(false)
   const [pendingTransition, setPendingTransition] = useState<PendingTransition>(null)
+  const [pendingBusy, setPendingBusy] = useState(false)
+  const [pendingError, setPendingError] = useState<string | null>(null)
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null)
   const [revealed, setRevealed] = useState<{ noteId: string; content: string } | null>(null)
   const [historyNote, setHistoryNote] = useState<NoteMetadata | null>(null)
@@ -184,6 +186,7 @@ export function SecureNotesScreen({
   const isSplit = useSplitLayout(splitRef)
   const request = useRef(0)
   const paneRef = useRef<NoteEditorPaneHandle | null>(null)
+  const pendingBusyRef = useRef(false)
   const searchRef = useRef<HTMLInputElement | null>(null)
   const initialLayout = useRef(readPaneLayout())
 
@@ -312,6 +315,7 @@ export function SecureNotesScreen({
 
   function guardedTransition(transition: Exclude<PendingTransition, null>) {
     if (paneDirty && editSession) {
+      setPendingError(null)
       setPendingTransition(transition)
       return
     }
@@ -320,13 +324,33 @@ export function SecureNotesScreen({
 
   async function resolvePending(saveFirst: boolean) {
     const transition = pendingTransition
-    if (!transition) return
-    if (saveFirst) {
-      const saved = (await paneRef.current?.save()) ?? false
-      if (!saved) return
+    if (!transition || pendingBusyRef.current) return
+    if (!saveFirst) {
+      setPendingError(null)
+      setEditSession(null)
+      transitionNow(transition)
+      return
     }
-    setEditSession(null)
-    transitionNow(transition)
+    pendingBusyRef.current = true
+    setPendingBusy(true)
+    setPendingError(null)
+    try {
+      const saved = (await paneRef.current?.save()) ?? false
+      if (!saved) {
+        // The editor renders its own error behind this modal, so repeat the
+        // failure here instead of leaving the dialog looking inert.
+        setPendingError(
+          paneRef.current?.saveError() ??
+            "The draft could not be saved. Resolve the editor error or discard the draft.",
+        )
+        return
+      }
+      setEditSession(null)
+      transitionNow(transition)
+    } finally {
+      pendingBusyRef.current = false
+      setPendingBusy(false)
+    }
   }
 
   function selectNote(note: NoteMetadata) {
@@ -344,6 +368,7 @@ export function SecureNotesScreen({
   /** Duplicates only after any dirty editor draft is resolved. */
   function requestDuplicate(note: NoteMetadata) {
     if (editSession && paneDirty) {
+      setPendingError(null)
       setPendingTransition({ kind: "duplicate", note })
       return
     }
@@ -353,6 +378,7 @@ export function SecureNotesScreen({
   /** Opens the editor only after any dirty editor draft is resolved. */
   function requestEdit(note: NoteMetadata) {
     if (editSession && paneDirty) {
+      setPendingError(null)
       setPendingTransition({ kind: "edit", note })
       return
     }
@@ -948,7 +974,9 @@ export function SecureNotesScreen({
       <AlertDialog
         open={pendingTransition !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingTransition(null)
+          if (open || pendingBusyRef.current) return
+          setPendingTransition(null)
+          setPendingError(null)
         }}
       >
         <AlertDialogContent>
@@ -959,12 +987,19 @@ export function SecureNotesScreen({
               the draft held only in memory.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {pendingError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{pendingError}</AlertDescription>
+            </Alert>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <Button type="button" variant="outline" onClick={() => void resolvePending(false)}>
+            <AlertDialogCancel disabled={pendingBusy}>Keep editing</AlertDialogCancel>
+            <Button type="button" variant="outline" disabled={pendingBusy} onClick={() => void resolvePending(false)}>
               Discard draft
             </Button>
-            <AlertDialogAction onClick={() => void resolvePending(true)}>Save and switch</AlertDialogAction>
+            <AlertDialogAction loading={pendingBusy} onClick={() => void resolvePending(true)}>
+              Save and switch
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
