@@ -99,6 +99,18 @@ fn validation(message: impl Into<String>) -> OnboardingError {
     onb_error(FailureCategory::Validation, message)
 }
 
+fn destination_validation_error(
+    name: &str,
+    error: &crate::security::protection::ProtectionError,
+) -> OnboardingError {
+    let message = format!("{name}: {}", error.message());
+    if error.kind() == ProtectionErrorKind::InvalidPath {
+        validation(message)
+    } else {
+        onb_error(FailureCategory::UnsafeDestination, message)
+    }
+}
+
 /// Guidance appended to every post-mutation failure. The wording is definite
 /// rather than hedged because retention is deterministic on every failure
 /// path: initialization never deletes artifacts after the datastore mutation
@@ -1375,12 +1387,9 @@ impl OnboardingEngine<'_> {
             return Err(validation("recovery file path is empty"));
         }
         let path = self.protected(recovery_file)?;
-        self.fs.validate_new_file_destination(&path).map_err(|e| {
-            onb_error(
-                FailureCategory::UnsafeDestination,
-                format!("recovery file: {}", e.message()),
-            )
-        })
+        self.fs
+            .validate_new_file_destination_with_creatable_parent(&path)
+            .map_err(|e| destination_validation_error("recovery file", &e))
     }
 
     pub fn onboarding_validate_storage(
@@ -1394,9 +1403,9 @@ impl OnboardingEngine<'_> {
                     return Err(validation("data file path is empty"));
                 }
                 let path = self.protected(data_file)?;
-                self.fs.validate_new_file_destination(&path).map_err(|e| {
-                    onb_error(FailureCategory::UnsafeDestination, e.message().to_string())
-                })?;
+                self.fs
+                    .validate_new_file_destination_with_creatable_parent(&path)
+                    .map_err(|e| destination_validation_error("data file", &e))?;
                 Ok(())
             }
             StorageSelection::MongoDb {
@@ -1619,6 +1628,29 @@ impl OnboardingEngine<'_> {
                 "MongoDB inspection URI is accepted only for MongoDB storage",
             ));
         }
+
+        // Incomplete-setup inspection is a preflight surface for paths the
+        // caller is asking to initialize. Invalid creation destinations must
+        // remain validation errors here; they must not be misread as existing
+        // artifacts and reported as an uncertain partial installation.
+        let validate_destination = |path: &str, name: &str| -> Result<(), OnboardingError> {
+            let protected = self
+                .protected(path)
+                .map_err(|_| validation(format!("{name} path is invalid")))?;
+            self.fs
+                .validate_file_path_shape(&protected)
+                .map_err(|error| validation(format!("{name} path is invalid: {}", error.message())))
+        };
+        if let StorageSelection::File { data_file } = &storage {
+            validate_destination(data_file, "data file")?;
+        }
+        validate_destination(&key_file, "key file")?;
+        validate_destination(&recovery_file, "recovery file")?;
+        validate_destination(&anchor_path_for(&key_file), "key anchor file")?;
+        validate_destination(
+            &recovery_anchor_path_for(&recovery_file),
+            "recovery anchor file",
+        )?;
 
         let inspect = |path: &str| -> PathOccupant {
             self.protected(path)
@@ -2010,12 +2042,9 @@ impl OnboardingEngine<'_> {
             (&anchor_path, "anchor file"),
             (&recovery_anchor_path, "recovery anchor file"),
         ] {
-            self.fs.validate_new_file_destination(path).map_err(|e| {
-                onb_error(
-                    FailureCategory::UnsafeDestination,
-                    format!("{name}: {}", e.message()),
-                )
-            })?;
+            self.fs
+                .validate_new_file_destination(path)
+                .map_err(|e| destination_validation_error(name, &e))?;
             if !self
                 .fs
                 .inspect_path(path)
@@ -2045,9 +2074,9 @@ impl OnboardingEngine<'_> {
                         )
                     })?;
             }
-            self.fs.validate_new_file_destination(&path).map_err(|e| {
-                onb_error(FailureCategory::UnsafeDestination, e.message().to_string())
-            })?;
+            self.fs
+                .validate_new_file_destination(&path)
+                .map_err(|e| destination_validation_error("data file", &e))?;
             if !self
                 .fs
                 .inspect_path(&path)

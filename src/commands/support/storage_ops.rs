@@ -52,7 +52,7 @@ fn text_outcome(text: impl Into<String>) -> Result<CommandOutcome, AppError> {
 fn json_outcome(value: &Value) -> Result<CommandOutcome, AppError> {
     Ok(CommandOutcome::with_stdout(format!(
         "{}\n",
-        serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".into())
+        serde_json::to_string(value).unwrap_or_else(|_| "{}".into())
     )))
 }
 

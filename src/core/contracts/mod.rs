@@ -24,6 +24,8 @@ pub enum ProjectRootStoreError {
     InvalidIdentifiers,
     #[error("project root mappings could not be read or written")]
     Unavailable,
+    #[error("another project root mapping operation is in progress")]
+    Conflict,
 }
 
 impl ProjectRootStoreError {
@@ -33,6 +35,7 @@ impl ProjectRootStoreError {
         match self {
             Self::Malformed | Self::Unsafe | Self::Unavailable => "internal",
             Self::NotDirectory | Self::InvalidIdentifiers => "validation",
+            Self::Conflict => "conflict",
         }
     }
 }
@@ -44,14 +47,24 @@ impl ProjectRootStoreError {
 /// consumed through this contract so interface adapters never depend on
 /// concrete infrastructure types.
 pub trait ProjectRootStore: Send + Sync {
-    /// Returns the mapped root for one triple, or `None` when unmapped.
-    fn project_root(&self, profile_id: &str, vault_id: &str, project_id: &str) -> Option<PathBuf>;
+    /// Returns the mapped root for one triple in the active profile-config
+    /// directory, or `None` when unmapped. `config_dir` is the same non-secret
+    /// profile-registry override used to unlock the vault; desktop callers pass
+    /// `None` because desktop onboarding deliberately uses the platform default.
+    fn project_root(
+        &self,
+        config_dir: Option<&str>,
+        profile_id: &str,
+        vault_id: &str,
+        project_id: &str,
+    ) -> Option<PathBuf>;
     /// Records the absolute root for one project on this machine.
     ///
     /// # Errors
     /// Returns a category-tagged store error on invalid input or failure.
     fn set_project_root(
         &self,
+        config_dir: Option<&str>,
         profile_id: &str,
         vault_id: &str,
         project_id: &str,
@@ -63,6 +76,7 @@ pub trait ProjectRootStore: Send + Sync {
     /// Returns a category-tagged store error on invalid input or failure.
     fn clear_project_root(
         &self,
+        config_dir: Option<&str>,
         profile_id: &str,
         vault_id: &str,
         project_id: &str,
@@ -175,7 +189,7 @@ impl CommandInvocation {
 /// instead of printing directly from business logic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandOutcome {
-    exit_code: u8,
+    exit_code: i32,
     stdout: Option<String>,
 }
 
@@ -191,7 +205,7 @@ impl CommandOutcome {
 
     /// Child-mirroring outcome with an explicit process exit code.
     #[must_use]
-    pub fn with_exit_code(exit_code: u8, stdout: Option<String>) -> Self {
+    pub fn with_exit_code(exit_code: i32, stdout: Option<String>) -> Self {
         Self { exit_code, stdout }
     }
 
@@ -205,9 +219,10 @@ impl CommandOutcome {
         }
     }
 
-    /// Process exit code. Future supervised executions may mirror child codes.
+    /// Process exit code. Supervised executions mirror native child codes,
+    /// including Windows values outside the Unix 8-bit range.
     #[must_use]
-    pub fn exit_code(&self) -> u8 {
+    pub fn exit_code(&self) -> i32 {
         self.exit_code
     }
 

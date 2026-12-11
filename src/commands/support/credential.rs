@@ -44,7 +44,7 @@ use crate::modules::credential::domain::{
 use crate::modules::credential::service::{
     AccessStatus, CredentialService, RevealFieldRequest, RevealedFieldValue, UnlockRequest,
 };
-use crate::presentation::terminal::sanitize_control_text;
+use crate::presentation::terminal::{sanitize_control_text, sanitize_control_text_single_line};
 use crate::security::secrets::SecretString;
 
 /// Resolves the composed credential service.
@@ -70,6 +70,10 @@ pub(crate) fn credential_error(error: CredentialError) -> AppError {
         CredentialError::NotFound => (
             ErrorCode::CredentialMissing,
             "The requested credential object was not found.".to_owned(),
+        ),
+        CredentialError::ExecutableNotFound => (
+            ErrorCode::ExecutionFailed,
+            "The managed executable was not found or could not be started.".to_owned(),
         ),
         CredentialError::ArtifactMissing => (
             ErrorCode::CredentialMissing,
@@ -416,14 +420,18 @@ fn field_state_text(state: FieldValueState) -> String {
 pub(crate) fn details_text(details: &CredentialDetails) -> String {
     use std::fmt::Write as _;
     let mut output = String::new();
-    let _ = writeln!(output, "Name: {}", sanitize_control_text(&details.name));
+    let _ = writeln!(
+        output,
+        "Name: {}",
+        sanitize_control_text_single_line(&details.name)
+    );
     let _ = writeln!(output, "Id: {}", details.id.as_str());
     let _ = writeln!(output, "Template: {}", details.template_id.as_str());
     if let Some(description) = &details.description {
         let _ = writeln!(
             output,
             "Description: {}",
-            sanitize_control_text(description)
+            sanitize_control_text_single_line(description)
         );
     }
     if !details.tags.is_empty() {
@@ -433,7 +441,7 @@ pub(crate) fn details_text(details: &CredentialDetails) -> String {
             details
                 .tags
                 .iter()
-                .map(|tag| sanitize_control_text(tag))
+                .map(|tag| sanitize_control_text_single_line(tag))
                 .collect::<Vec<_>>()
                 .join(", ")
         );
@@ -446,7 +454,7 @@ pub(crate) fn details_text(details: &CredentialDetails) -> String {
         let _ = writeln!(
             output,
             "  {} ({}) — {}",
-            sanitize_control_text(&field.label),
+            sanitize_control_text_single_line(&field.label),
             field.field_type.legacy_wire_name(),
             field_state_text(field.value_state),
         );
@@ -458,7 +466,7 @@ pub(crate) fn details_text(details: &CredentialDetails) -> String {
 pub(crate) fn summary_text(summaries: &[CredentialSummary]) -> String {
     let mut output = String::new();
     for summary in summaries {
-        output.push_str(&sanitize_control_text(&summary.name));
+        output.push_str(&sanitize_control_text_single_line(&summary.name));
         output.push('\n');
     }
     output
@@ -530,12 +538,27 @@ pub(crate) fn reveal(
         })
         .map_err(credential_error)?;
     let text = revealed_text(&value);
+    Ok(CommandOutcome::with_stdout(revealed_output(
+        &text,
+        base64,
+        std::io::stdout().is_terminal(),
+    )))
+}
+
+/// Renders a revealed value for its destination.
+///
+/// A secret is untrusted terminal input like any other stored text: when it is
+/// displayed on a terminal, control and bidi sequences are escaped so they can
+/// never be interpreted. Piped output stays byte-exact (and base64 is always
+/// exact) so scripts can consume the real value.
+fn revealed_output(text: &str, base64: bool, terminal: bool) -> String {
     if base64 {
-        let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
-        Ok(CommandOutcome::with_stdout(encoded))
-    } else {
-        Ok(CommandOutcome::with_stdout(text.to_string()))
+        return base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
     }
+    if terminal {
+        return crate::shared::text::sanitize_control_text(text);
+    }
+    text.to_owned()
 }
 
 /// Chooses the primary secret field for flat `--reveal`: the `value` key when
@@ -804,6 +827,28 @@ pub(crate) fn confirm_interactive(prompt: &str) -> Result<bool, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revealed_output_escapes_terminal_controls_only_for_terminals() {
+        let hostile = "value\u{1b}]52;c;cGF5bG9hZA==\u{7}\u{202e}txt.exe";
+        let terminal = revealed_output(hostile, false, true);
+        assert!(!terminal.contains('\u{1b}'));
+        assert!(!terminal.contains('\u{202e}'));
+        assert!(terminal.contains("\\u001b"));
+        assert_eq!(revealed_output(hostile, false, false), hostile);
+    }
+
+    #[test]
+    fn revealed_output_base64_is_always_exact() {
+        use base64::Engine as _;
+
+        let hostile = "value\u{1b}]0;title\u{7}";
+        let encoded = revealed_output(hostile, true, true);
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("base64");
+        assert_eq!(decoded, hostile.as_bytes());
+    }
 
     #[test]
     fn field_type_parsing_accepts_wire_names() {

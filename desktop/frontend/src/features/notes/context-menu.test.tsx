@@ -208,6 +208,50 @@ describe("secure notes screen context menu", () => {
   })
 })
 
+
+describe("secure notes draft preservation", () => {
+  it("pinning the note under edit keeps the draft instead of remounting the editor", async () => {
+    const user = userEvent.setup()
+    let revision = 2
+    const service = makeNoteService([standalone], {
+      list: vi.fn(async () => [{ ...standalone, revision }]),
+      pin: vi.fn(async () => {
+        revision = 3
+        return { noteId: "note_1", noteRevision: revision, vaultRevision: 5 }
+      }),
+    })
+    await renderScreen(service)
+    fireEvent.contextMenu(rowOf("Recovery procedure"))
+    await user.click(await screen.findByRole("menuitem", { name: "Edit…" }))
+    const content = await screen.findByLabelText("Content")
+    await user.type(content, " draft that must survive")
+    fireEvent.contextMenu(rowOf("Recovery procedure"))
+    await user.click(await screen.findByRole("menuitem", { name: "Pin" }))
+    await waitFor(() => expect(service.pin).toHaveBeenCalledWith({ reference: "note_1" }))
+    await waitFor(() =>
+      expect((screen.getByLabelText("Content") as HTMLTextAreaElement).value).toContain(
+        "draft that must survive",
+      ),
+    )
+  })
+
+  it("toggling the archive filter asks before discarding a dirty draft", async () => {
+    const user = userEvent.setup()
+    await renderScreen(makeNoteService([standalone]))
+    fireEvent.contextMenu(rowOf("Recovery procedure"))
+    await user.click(await screen.findByRole("menuitem", { name: "Edit…" }))
+    const content = await screen.findByLabelText("Content")
+    await user.type(content, " unsaved archive draft")
+    await user.click(screen.getByRole("button", { name: "Archived" }))
+    expect(await screen.findByText("Unsaved note draft")).toBeInTheDocument()
+    // Keep editing restores the draft untouched.
+    await user.click(screen.getByRole("button", { name: "Keep editing" }))
+    expect((screen.getByLabelText("Content") as HTMLTextAreaElement).value).toContain(
+      "unsaved archive draft",
+    )
+  })
+})
+
 describe("attached notes context menu", () => {
   const credential = {
     id: "cred_1",

@@ -115,7 +115,11 @@ pub fn bootstrap() -> AppContext {
     let run_configurations = Arc::new(RunConfigurationService::new(credential.clone()));
     let usage = Arc::new(UsageService::new(credential.clone()));
     let process = Arc::new(LocalProcessRunner::new());
-    let roots = Arc::new(FsProjectRootResolver::new(filesystem.clone(), None));
+    let roots = Arc::new(FsProjectRootResolver::new(
+        filesystem.clone(),
+        locking.clone(),
+        None,
+    ));
     let execution = Arc::new(ExecutionService::new(
         projects.clone(),
         environments.clone(),

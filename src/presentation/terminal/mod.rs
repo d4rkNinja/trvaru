@@ -1,6 +1,6 @@
 //! Terminal safety and capability primitives.
 
-pub use crate::shared::text::sanitize_control_text;
+pub use crate::shared::text::{sanitize_control_text, sanitize_control_text_single_line};
 
 /// Terminal color policy for machine-safe output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

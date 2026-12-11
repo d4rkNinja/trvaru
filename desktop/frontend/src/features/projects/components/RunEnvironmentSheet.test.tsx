@@ -85,6 +85,24 @@ describe("run panel", () => {
     )
   })
 
+
+  it("clearing the command disarms Run so the previous command cannot execute", async () => {
+    const service = makeService()
+    const user = userEvent.setup()
+    renderSheet(service)
+
+    const command = screen.getByLabelText("Command")
+    await user.type(command, "echo hello")
+    const runButton = await screen.findByRole("button", { name: /^Run$/ })
+    await waitFor(() => expect(runButton).not.toBeDisabled())
+
+    await user.clear(command)
+    await waitFor(() => expect(runButton).toBeDisabled())
+    expect(screen.queryByText("/work/demo")).not.toBeInTheDocument()
+    await user.click(runButton)
+    expect(service.run).not.toHaveBeenCalled()
+  })
+
   it("blocks the run when preflight fails", async () => {
     const service = makeService({
       previewRun: vi.fn(async () => {
@@ -108,8 +126,19 @@ describe("run panel", () => {
     expect(screen.getByText(/saved definition is authoritative/)).toBeInTheDocument()
     await waitFor(() =>
       expect(service.previewRun).toHaveBeenCalledWith(
-        expect.objectContaining({ runConfigurationId: "runconfig_1" }),
+        expect.objectContaining({
+          runConfigurationId: "runconfig_1",
+          environments: [],
+          executable: "",
+          arguments: [],
+        }),
       ),
+    )
+    expect(service.previewRun).toHaveBeenCalledWith(
+      expect.not.objectContaining({
+        timeoutMs: expect.any(Number),
+        conflictStrategy: expect.any(String),
+      }),
     )
   })
 

@@ -99,6 +99,38 @@ mod tests {
     }
 
     #[test]
+    fn storage_validation_accepts_exactly_one_creatable_missing_parent() {
+        let dir = test_dir();
+        let crypto = RustCryptoPrimitives::new();
+        let fs = LocalProtectedFileSystem::new();
+        let locking = LocalLocking::new();
+        let stores = LocalDatabaseStoreFactory::new();
+        let clock = crate::core::types::time::SystemClock;
+        let engine = engine(&crypto, &fs, &locking, &stores, &clock);
+        let valid = dir
+            .join("missing")
+            .join("kavrix.vault")
+            .to_string_lossy()
+            .into_owned();
+        engine
+            .onboarding_validate_storage(&StorageSelection::File { data_file: valid }, None)
+            .expect("one missing artifact directory is valid before initialization");
+        let invalid = dir
+            .join("missing")
+            .join("deeper")
+            .join("kavrix.vault")
+            .to_string_lossy()
+            .into_owned();
+        assert!(
+            engine
+                .onboarding_validate_storage(&StorageSelection::File { data_file: invalid }, None,)
+                .is_err(),
+            "deeper missing directory chains must remain validation failures"
+        );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
     fn passphrase_policy_allows_eight_byte_master_but_requires_sixteen_byte_recovery() {
         let crypto = RustCryptoPrimitives::new();
         let fs = LocalProtectedFileSystem::new();
@@ -162,6 +194,21 @@ mod tests {
             path: &ProtectedPathBuf,
         ) -> Result<(), crate::security::protection::ProtectionError> {
             self.inner.validate_new_file_destination(path)
+        }
+
+        fn validate_file_path_shape(
+            &self,
+            path: &ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.validate_file_path_shape(path)
+        }
+
+        fn validate_new_file_destination_with_creatable_parent(
+            &self,
+            path: &ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner
+                .validate_new_file_destination_with_creatable_parent(path)
         }
 
         fn inspect_path(
@@ -263,6 +310,21 @@ mod tests {
             path: &ProtectedPathBuf,
         ) -> Result<(), crate::security::protection::ProtectionError> {
             self.inner.validate_new_file_destination(path)
+        }
+
+        fn validate_file_path_shape(
+            &self,
+            path: &ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.validate_file_path_shape(path)
+        }
+
+        fn validate_new_file_destination_with_creatable_parent(
+            &self,
+            path: &ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner
+                .validate_new_file_destination_with_creatable_parent(path)
         }
 
         fn inspect_path(

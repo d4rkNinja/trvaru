@@ -144,11 +144,25 @@ fn pid_is_alive(pid: u32) -> bool {
 }
 
 /// Parses `{"ownerPid":N,...}`-shaped lock documents strictly enough to
-/// prove the holder identity; foreign or malformed content is never adopted.
-fn lock_holder_pid(bytes: &[u8]) -> Option<u32> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    let value: serde_json::Value = serde_json::from_str(text.trim_end()).ok()?;
-    let object = value.as_object()?;
+/// prove the holder identity and lock purpose. Every non-pid field must match
+/// the metadata this acquisition intended to publish; foreign, underspecified,
+/// overspecified, or malformed content is never adopted.
+fn lock_holder_pid(bytes: &[u8], expected_metadata: &[u8]) -> Option<u32> {
+    let parse = |bytes: &[u8]| -> Option<serde_json::Map<String, serde_json::Value>> {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let value: serde_json::Value = serde_json::from_str(text.trim_end()).ok()?;
+        value.as_object().cloned()
+    };
+    let object = parse(bytes)?;
+    let expected = parse(expected_metadata)?;
+    if object.len() != expected.len()
+        || object
+            .keys()
+            .any(|key| key != "ownerPid" && object.get(key) != expected.get(key))
+        || object.keys().any(|key| !expected.contains_key(key))
+    {
+        return None;
+    }
     let pid = object.get("ownerPid")?.as_u64()?;
     u32::try_from(pid).ok().filter(|pid| *pid > 0)
 }
@@ -213,7 +227,10 @@ fn create_exclusive(path: &std::path::Path) -> Result<std::fs::File, std::io::Er
 
 #[cfg(windows)]
 impl LocalLocking {
-    fn try_adopt_stale_lock(path: &std::path::Path) -> Result<(), ProtectionError> {
+    fn try_adopt_stale_lock(
+        path: &std::path::Path,
+        expected_metadata: &[u8],
+    ) -> Result<(), ProtectionError> {
         use std::io::{Read as _, Seek as _};
         // The mutual-exclusion linchpin: opening with no sharing fails while
         // any live holder (or adopter) keeps the file open, so only one
@@ -241,7 +258,7 @@ impl LocalLocking {
         // create_new and metadata write. Nonempty malformed/foreign metadata
         // stays busy because its provenance cannot be proven.
         if !bytes.is_empty() {
-            let pid = lock_holder_pid(&bytes).ok_or_else(busy)?;
+            let pid = lock_holder_pid(&bytes, expected_metadata).ok_or_else(busy)?;
             if pid_is_alive(pid) {
                 return Err(busy());
             }
@@ -267,7 +284,10 @@ impl LocalLocking {
     }
 
     #[cfg(unix)]
-    fn try_adopt_stale_lock(path: &std::path::Path) -> Result<(), ProtectionError> {
+    fn try_adopt_stale_lock(
+        path: &std::path::Path,
+        expected_metadata: &[u8],
+    ) -> Result<(), ProtectionError> {
         let mut file = match Self::open_existing_no_follow(path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -313,7 +333,7 @@ impl LocalLocking {
         // Nonempty malformed/foreign metadata remains busy rather than being
         // deleted because its provenance cannot be proven.
         if !bytes.is_empty() {
-            let pid = lock_holder_pid(&bytes).ok_or_else(busy)?;
+            let pid = lock_holder_pid(&bytes, expected_metadata).ok_or_else(busy)?;
             if pid_is_alive(pid) {
                 return Err(busy());
             }
@@ -385,7 +405,7 @@ impl LockPort for LocalLocking {
                                 "lock is held by another process",
                             ));
                         }
-                        Self::try_adopt_stale_lock(path_ref)?;
+                        Self::try_adopt_stale_lock(path_ref, metadata)?;
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                         return Err(err(
@@ -457,7 +477,7 @@ impl LocalLocking {
                             "lock is held by another process",
                         ));
                     }
-                    Self::try_adopt_stale_lock(path_ref)?;
+                    Self::try_adopt_stale_lock(path_ref, metadata)?;
                 }
                 Err(e)
                     if e.kind() == std::io::ErrorKind::PermissionDenied
@@ -550,6 +570,29 @@ mod tests {
     }
 
     #[test]
+    fn foreign_purpose_lock_is_never_adopted() {
+        let dir = test_dir("foreign-purpose");
+        let locking = LocalLocking::new();
+        let path = ProtectedPathBuf::new(dir.join("store.lock")).expect("path");
+        std::fs::write(
+            path.as_path(),
+            "{\"ownerPid\":4194303,\"purpose\":\"foreign-purpose\"}\n",
+        )
+        .expect("plant foreign lock");
+        let metadata = format!(
+            "{{\"ownerPid\":{},\"purpose\":\"database-file\"}}",
+            std::process::id()
+        );
+        let Err(error) = locking.try_acquire(&path, metadata.as_bytes()) else {
+            panic!("foreign-purpose lock must not be acquired")
+        };
+        assert_eq!(error.kind(), ProtectionErrorKind::Busy);
+        let planted = std::fs::read_to_string(path.as_path()).expect("foreign lock remains");
+        assert!(planted.contains("foreign-purpose"));
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
     fn malformed_lock_is_never_adopted() {
         let dir = test_dir("malformed");
         let locking = LocalLocking::new();
@@ -576,7 +619,10 @@ mod tests {
             "{\"ownerPid\":4194303,\"purpose\":\"database-file\"}\n",
         )
         .expect("plant stale lock");
-        let metadata = format!("{{\"ownerPid\":{}}}", std::process::id());
+        let metadata = format!(
+            "{{\"ownerPid\":{},\"purpose\":\"database-file\"}}",
+            std::process::id()
+        );
         let guard = locking.try_acquire(&path, metadata.as_bytes());
         match guard {
             Ok(guard) => drop(guard),
@@ -603,7 +649,10 @@ mod tests {
             let path = path.clone();
             let barrier = barrier.clone();
             threads.push(std::thread::spawn(move || {
-                let metadata = format!("{{\"ownerPid\":{}}}", std::process::id());
+                let metadata = format!(
+                    "{{\"ownerPid\":{},\"purpose\":\"database-file\"}}",
+                    std::process::id()
+                );
                 let guard = locking.try_acquire(&path, metadata.as_bytes());
                 let won = guard.is_ok();
                 // Keep a winning guard alive until every contender has finished
@@ -624,11 +673,23 @@ mod tests {
 
     #[test]
     fn holder_pid_parsing_is_strict() {
+        let expected = b"{\"ownerPid\":456,\"purpose\":\"x\"}";
         assert_eq!(
-            lock_holder_pid(b"{\"ownerPid\":123,\"purpose\":\"x\"}"),
+            lock_holder_pid(b"{\"ownerPid\":123,\"purpose\":\"x\"}", expected),
             Some(123)
         );
-        assert_eq!(lock_holder_pid(b"{\"ownerPid\":-1}"), None);
-        assert_eq!(lock_holder_pid(b"garbage"), None);
+        assert_eq!(
+            lock_holder_pid(b"{\"ownerPid\":123,\"purpose\":\"foreign\"}", expected),
+            None
+        );
+        assert_eq!(
+            lock_holder_pid(
+                b"{\"ownerPid\":123,\"purpose\":\"x\",\"extra\":true}",
+                expected
+            ),
+            None
+        );
+        assert_eq!(lock_holder_pid(b"{\"ownerPid\":-1}", expected), None);
+        assert_eq!(lock_holder_pid(b"garbage", expected), None);
     }
 }

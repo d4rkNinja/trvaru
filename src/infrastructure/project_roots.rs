@@ -13,12 +13,14 @@
 //! file this build cannot parse.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{Value, json};
 
 use crate::modules::profile::access::default_config_dir;
-use crate::security::protection::{PathOccupant, ProtectedFileSystemPort, ProtectionErrorKind};
+use crate::security::protection::{
+    LockGuard, LockPort, PathOccupant, ProtectedFileSystemPort, ProtectionErrorKind,
+};
 use crate::shared::paths::ProtectedPathBuf;
 use crate::shared::serialization::canonical_json;
 use crate::shared::validation::is_legacy_opaque_id;
@@ -27,6 +29,11 @@ pub const PROJECT_ROOTS_VERSION: u32 = 1;
 pub const PROJECT_ROOTS_MAX_BYTES: u64 = 256 * 1024;
 pub const PROJECT_ROOTS_MAX_MAPPINGS: usize = 256;
 const PROJECT_ROOTS_FILE: &str = "project-roots.json";
+/// A loaded machine can deschedule a writer for seconds before it reaches the
+/// tiny mapping critical section; a short wait turns ordinary contention into
+/// a spurious conflict. The wait stays bounded and a malformed or
+/// persistently held lock still fails closed.
+const PROJECT_ROOTS_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Machine-local mapping failure. Messages are operator-safe statics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -41,6 +48,8 @@ pub enum ProjectRootsError {
     InvalidIdentifiers,
     #[error("project root mappings could not be read or written")]
     Unavailable,
+    #[error("another project root mapping operation is in progress")]
+    Conflict,
 }
 
 impl ProjectRootsError {
@@ -50,6 +59,7 @@ impl ProjectRootsError {
         match self {
             Self::Malformed | Self::Unsafe | Self::Unavailable => "internal",
             Self::NotDirectory | Self::InvalidIdentifiers => "validation",
+            Self::Conflict => "conflict",
         }
     }
 }
@@ -64,6 +74,7 @@ struct RootMapping {
 
 pub(crate) struct FsProjectRootResolver {
     fs: Arc<dyn ProtectedFileSystemPort>,
+    locking: Arc<dyn LockPort>,
     config_dir: Option<String>,
     write_lock: Mutex<()>,
 }
@@ -157,27 +168,113 @@ fn mappings_from_bytes(bytes: &[u8]) -> Result<Vec<RootMapping>, ProjectRootsErr
     Ok(mappings)
 }
 
+type MutationGuards<'a> = (ProtectedPathBuf, MutexGuard<'a, ()>, Box<dyn LockGuard>);
+
 impl FsProjectRootResolver {
-    pub(crate) fn new(fs: Arc<dyn ProtectedFileSystemPort>, config_dir: Option<String>) -> Self {
+    pub(crate) fn new(
+        fs: Arc<dyn ProtectedFileSystemPort>,
+        locking: Arc<dyn LockPort>,
+        config_dir: Option<String>,
+    ) -> Self {
         Self {
             fs,
+            locking,
             config_dir,
             write_lock: Mutex::new(()),
         }
     }
 
-    fn store_path(&self) -> Result<ProtectedPathBuf, ProjectRootsError> {
-        let base = self
-            .config_dir
-            .as_ref()
-            .map_or_else(default_config_dir, PathBuf::from);
+    fn store_path(&self, config_dir: Option<&str>) -> Result<ProtectedPathBuf, ProjectRootsError> {
+        let base = config_dir.map_or_else(
+            || {
+                self.config_dir
+                    .as_ref()
+                    .map_or_else(default_config_dir, PathBuf::from)
+            },
+            PathBuf::from,
+        );
         ProtectedPathBuf::new(base.join(PROJECT_ROOTS_FILE)).map_err(|_| ProjectRootsError::Unsafe)
+    }
+
+    fn lock_path(path: &ProtectedPathBuf) -> Result<ProtectedPathBuf, ProjectRootsError> {
+        ProtectedPathBuf::new(format!("{}.lock", path.as_path().display()))
+            .map_err(|_| ProjectRootsError::Unsafe)
+    }
+
+    /// Starts one atomic read-modify-write mutation. The in-process mutex and
+    /// cross-process lock rendezvous on the same active config directory; the
+    /// lock is held across the read and atomic replacement so concurrent CLI,
+    /// desktop, and TUI processes cannot silently overwrite each other.
+    fn begin_mutation(
+        &self,
+        config_dir: Option<&str>,
+    ) -> Result<MutationGuards<'_>, ProjectRootsError> {
+        let path = self.store_path(config_dir)?;
+        if let Some(parent) = path.as_path().parent() {
+            let parent = ProtectedPathBuf::new(parent.to_path_buf())
+                .map_err(|_| ProjectRootsError::Unsafe)?;
+            self.fs
+                .ensure_owner_only_directory(&parent)
+                .map_err(|_| ProjectRootsError::Unsafe)?;
+        }
+        let local_guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| ProjectRootsError::Unavailable)?;
+        let lock_path = Self::lock_path(&path)?;
+        let metadata = format!(
+            "{{\"ownerPid\":{},\"purpose\":\"project-root-mappings\"}}\n",
+            std::process::id()
+        );
+        // The primitive lock is deliberately nonblocking. Mapping mutations
+        // are small read-modify-write critical sections, so serialize ordinary
+        // concurrent writers with a bounded retry instead of surfacing a
+        // spurious conflict whenever processes start together. A malformed or
+        // persistently held lock still fails closed after the bounded wait.
+        let deadline = std::time::Instant::now() + PROJECT_ROOTS_LOCK_WAIT;
+        let mut attempt = 0u32;
+        let cross_process_guard = loop {
+            match self.locking.try_acquire(&lock_path, metadata.as_bytes()) {
+                Ok(guard) => break guard,
+                Err(error) => {
+                    let retryable = matches!(
+                        error.kind(),
+                        ProtectionErrorKind::Busy | ProtectionErrorKind::Exists
+                    );
+                    if !retryable || std::time::Instant::now() >= deadline {
+                        return Err(match error.kind() {
+                            ProtectionErrorKind::Busy | ProtectionErrorKind::Exists => {
+                                ProjectRootsError::Conflict
+                            }
+                            ProtectionErrorKind::Unsafe => ProjectRootsError::Unsafe,
+                            _ => ProjectRootsError::Unavailable,
+                        });
+                    }
+                    attempt = attempt.saturating_add(1);
+                    let jitter = {
+                        let mut byte = [0u8; 1];
+                        if getrandom::getrandom(&mut byte).is_ok() {
+                            u64::from(byte[0] % 5)
+                        } else {
+                            0
+                        }
+                    };
+                    std::thread::sleep(std::time::Duration::from_millis(
+                        2 + jitter + u64::from(attempt.min(8)),
+                    ));
+                }
+            }
+        };
+        Ok((path, local_guard, cross_process_guard))
     }
 
     /// Reads all mappings. A missing file is an empty store; a malformed
     /// file is an error so writers never silently overwrite it.
-    fn read_mappings(&self) -> Result<Vec<RootMapping>, ProjectRootsError> {
-        let path = self.store_path()?;
+    fn read_mappings(
+        &self,
+        config_dir: Option<&str>,
+    ) -> Result<Vec<RootMapping>, ProjectRootsError> {
+        let path = self.store_path(config_dir)?;
         match self.fs.read_owner_only_file(&path, PROJECT_ROOTS_MAX_BYTES) {
             Ok(bytes) => mappings_from_bytes(&bytes),
             Err(error) if error.kind() == ProtectionErrorKind::NotFound => Ok(Vec::new()),
@@ -185,8 +282,12 @@ impl FsProjectRootResolver {
         }
     }
 
-    fn write_mappings(&self, mappings: &[RootMapping]) -> Result<(), ProjectRootsError> {
-        let path = self.store_path()?;
+    fn write_mappings(
+        &self,
+        config_dir: Option<&str>,
+        mappings: &[RootMapping],
+    ) -> Result<(), ProjectRootsError> {
+        let path = self.store_path(config_dir)?;
         if let Some(parent) = path.as_path().parent() {
             let parent = ProtectedPathBuf::new(parent.to_path_buf())
                 .map_err(|_| ProjectRootsError::Unsafe)?;
@@ -215,9 +316,11 @@ impl FsProjectRootResolver {
             && is_legacy_opaque_id(project_id)
     }
 
-    /// Records the absolute root for one project on this machine.
+    /// Records the absolute root for one project on this machine in the active
+    /// profile-config directory.
     pub(crate) fn set_project_root(
         &self,
+        config_dir: Option<&str>,
         profile_id: &str,
         vault_id: &str,
         project_id: &str,
@@ -234,11 +337,8 @@ impl FsProjectRootResolver {
         if root_text.len() > 4_096 || root_text.chars().any(char::is_control) {
             return Err(ProjectRootsError::NotDirectory);
         }
-        let _guard = self
-            .write_lock
-            .lock()
-            .map_err(|_| ProjectRootsError::Unavailable)?;
-        let mut mappings = self.read_mappings()?;
+        let (_path, _local_guard, _cross_process_guard) = self.begin_mutation(config_dir)?;
+        let mut mappings = self.read_mappings(config_dir)?;
         mappings.retain(|mapping| {
             !(mapping.profile_id == profile_id
                 && mapping.vault_id == vault_id
@@ -253,12 +353,14 @@ impl FsProjectRootResolver {
         if mappings.len() > PROJECT_ROOTS_MAX_MAPPINGS {
             return Err(ProjectRootsError::Malformed);
         }
-        self.write_mappings(&mappings)
+        self.write_mappings(config_dir, &mappings)
     }
 
-    /// Removes the local root mapping for one project, if present.
+    /// Removes the local root mapping for one project in the active
+    /// profile-config directory, if present.
     pub(crate) fn clear_project_root(
         &self,
+        config_dir: Option<&str>,
         profile_id: &str,
         vault_id: &str,
         project_id: &str,
@@ -266,11 +368,8 @@ impl FsProjectRootResolver {
         if !Self::identifiers_valid(profile_id, vault_id, project_id) {
             return Err(ProjectRootsError::InvalidIdentifiers);
         }
-        let _guard = self
-            .write_lock
-            .lock()
-            .map_err(|_| ProjectRootsError::Unavailable)?;
-        let mut mappings = self.read_mappings()?;
+        let (_path, _local_guard, _cross_process_guard) = self.begin_mutation(config_dir)?;
+        let mut mappings = self.read_mappings(config_dir)?;
         let before = mappings.len();
         mappings.retain(|mapping| {
             !(mapping.profile_id == profile_id
@@ -278,7 +377,7 @@ impl FsProjectRootResolver {
                 && mapping.project_id == project_id)
         });
         if mappings.len() != before {
-            self.write_mappings(&mappings)?;
+            self.write_mappings(config_dir, &mappings)?;
         }
         Ok(())
     }
@@ -292,45 +391,60 @@ impl From<ProjectRootsError> for crate::core::contracts::ProjectRootStoreError {
             ProjectRootsError::NotDirectory => Self::NotDirectory,
             ProjectRootsError::InvalidIdentifiers => Self::InvalidIdentifiers,
             ProjectRootsError::Unavailable => Self::Unavailable,
+            ProjectRootsError::Conflict => Self::Conflict,
         }
     }
 }
 
 impl crate::core::contracts::ProjectRootStore for FsProjectRootResolver {
-    fn project_root(&self, profile_id: &str, vault_id: &str, project_id: &str) -> Option<PathBuf> {
+    fn project_root(
+        &self,
+        config_dir: Option<&str>,
+        profile_id: &str,
+        vault_id: &str,
+        project_id: &str,
+    ) -> Option<PathBuf> {
         <Self as crate::modules::execution::ProjectRootResolver>::project_root(
-            self, profile_id, vault_id, project_id,
+            self, config_dir, profile_id, vault_id, project_id,
         )
     }
 
     fn set_project_root(
         &self,
+        config_dir: Option<&str>,
         profile_id: &str,
         vault_id: &str,
         project_id: &str,
         root: &Path,
     ) -> Result<(), crate::core::contracts::ProjectRootStoreError> {
-        self.set_project_root(profile_id, vault_id, project_id, root)
+        self.set_project_root(config_dir, profile_id, vault_id, project_id, root)
             .map_err(crate::core::contracts::ProjectRootStoreError::from)
     }
 
     fn clear_project_root(
         &self,
+        config_dir: Option<&str>,
         profile_id: &str,
         vault_id: &str,
         project_id: &str,
     ) -> Result<(), crate::core::contracts::ProjectRootStoreError> {
-        self.clear_project_root(profile_id, vault_id, project_id)
+        self.clear_project_root(config_dir, profile_id, vault_id, project_id)
             .map_err(crate::core::contracts::ProjectRootStoreError::from)
     }
 }
 
 impl crate::modules::execution::ProjectRootResolver for FsProjectRootResolver {
-    fn project_root(&self, profile_id: &str, vault_id: &str, project_id: &str) -> Option<PathBuf> {
+    fn project_root(
+        &self,
+        config_dir: Option<&str>,
+        profile_id: &str,
+        vault_id: &str,
+        project_id: &str,
+    ) -> Option<PathBuf> {
         if !Self::identifiers_valid(profile_id, vault_id, project_id) {
             return None;
         }
-        let mappings = self.read_mappings().ok()?;
+        let mappings = self.read_mappings(config_dir).ok()?;
         mappings
             .iter()
             .find(|mapping| {

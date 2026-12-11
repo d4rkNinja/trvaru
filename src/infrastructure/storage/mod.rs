@@ -107,7 +107,12 @@ impl DatabaseStorePort for FileDatabaseStore<'_> {
     ) -> Result<(), StoreError> {
         let _mutation_lock = self.acquire_mutation_lock()?;
         let mut container = self.read_container()?.ok_or(StoreError::Invalid)?;
-        if container.database.revision != expected_revision
+        // The container is authoritative for which database it holds: never
+        // splice a caller's database over a different identity merely because
+        // its revision happens to match.
+        if container.database.id != database.id
+            || vault.database_id != database.id
+            || container.database.revision != expected_revision
             || database.revision != expected_revision + 1
         {
             return Err(StoreError::Conflict);
@@ -1172,5 +1177,175 @@ mod tests {
         assert_eq!(creations.load(Ordering::Relaxed), 3);
         let _ = make("a");
         assert_eq!(creations.load(Ordering::Relaxed), 4);
+    }
+
+    const DIGEST: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const TIMESTAMP: &str = "2024-01-01T00:00:00.000Z";
+
+    fn sample_envelope(
+        database_id: &str,
+        vault_id: Option<&str>,
+        entity_type: &str,
+        entity_id: &str,
+        purpose: &str,
+        revision: u64,
+    ) -> crate::modules::database::crypto::DatabaseEnvelope {
+        use crate::modules::database::crypto::{DatabaseAad, DatabaseEnvelope};
+        use crate::security::crypto::{AEAD_NONCE_BYTES, AEAD_TAG_BYTES};
+
+        DatabaseEnvelope {
+            nonce: [1u8; AEAD_NONCE_BYTES],
+            ciphertext: vec![1, 2, 3],
+            tag: [2u8; AEAD_TAG_BYTES],
+            aad: DatabaseAad {
+                version: 1,
+                database_id: database_id.into(),
+                vault_id: vault_id.map(str::to_owned),
+                entity_type: entity_type.into(),
+                entity_id: entity_id.into(),
+                purpose: purpose.into(),
+                schema_version: 1,
+                key_version: 1,
+                revision,
+                metadata_digest: DIGEST.into(),
+            },
+            key_version: 1,
+        }
+    }
+
+    fn sample_database(
+        id: &str,
+        revision: u64,
+    ) -> crate::modules::database::documents::DatabaseDocument {
+        use crate::modules::database::crypto::ROOT_WRAP_CONTEXT;
+        use crate::modules::database::documents::{DatabaseDocument, KeySlot, SlotDerivation};
+
+        let slot_id = format!("slot_{id}");
+        DatabaseDocument {
+            id: id.into(),
+            schema_version: 1,
+            cryptographic_version: 1,
+            current_key_version: 1,
+            key_slot: KeySlot {
+                slot_version: 1,
+                id: slot_id.clone(),
+                slot_type: "portable-key".into(),
+                state: "active".into(),
+                key_version: 1,
+                derivation: SlotDerivation {
+                    salt: vec![1u8; 32],
+                    context: ROOT_WRAP_CONTEXT.into(),
+                },
+                wrapped_database_root: sample_envelope(
+                    id,
+                    None,
+                    "wrapped-database-root",
+                    &slot_id,
+                    "database-root",
+                    0,
+                ),
+                created_at: TIMESTAMP.into(),
+                revoked_at: None,
+            },
+            recovery_slots: vec![],
+            revision,
+            encrypted_catalog: sample_envelope(
+                id,
+                None,
+                "database-catalog",
+                id,
+                "catalog",
+                revision,
+            ),
+            catalog_metadata_digest: DIGEST.into(),
+            created_at: TIMESTAMP.into(),
+            updated_at: TIMESTAMP.into(),
+        }
+    }
+
+    fn sample_vault(
+        database_id: &str,
+        id: &str,
+    ) -> crate::modules::database::documents::VaultDocument {
+        use crate::modules::database::documents::VaultDocument;
+        use crate::modules::vault::payload::{VaultAad, VaultEnvelope};
+        use crate::security::crypto::{AEAD_NONCE_BYTES, AEAD_TAG_BYTES};
+
+        VaultDocument {
+            database_id: database_id.into(),
+            id: id.into(),
+            schema_version: 1,
+            cryptographic_version: 1,
+            current_key_version: 1,
+            database_revision: 1,
+            revision: 0,
+            wrapped_vault_root: sample_envelope(
+                database_id,
+                Some(id),
+                "wrapped-vault-root",
+                id,
+                "vault-root",
+                0,
+            ),
+            encrypted_payload: VaultEnvelope {
+                nonce: [3u8; AEAD_NONCE_BYTES],
+                ciphertext: vec![4, 5, 6],
+                tag: [4u8; AEAD_TAG_BYTES],
+                aad: VaultAad {
+                    version: 1,
+                    vault_id: id.into(),
+                    entity_type: "vault-payload".into(),
+                    entity_id: id.into(),
+                    group_id: None,
+                    parent_id: None,
+                    purpose: "vault-payload".into(),
+                    schema_version: 1,
+                    key_version: 1,
+                },
+                revision: 0,
+                metadata_digest: DIGEST.into(),
+                key_version: 1,
+            },
+            payload_metadata_digest: DIGEST.into(),
+            created_at: TIMESTAMP.into(),
+            updated_at: TIMESTAMP.into(),
+        }
+    }
+
+    #[test]
+    fn transactional_vault_creation_rejects_a_foreign_database_identity() {
+        use super::{DatabaseStorePort, FileDatabaseStore, StoreError};
+        use crate::infrastructure::filesystem::LocalProtectedFileSystem;
+        use crate::shared::paths::ProtectedPathBuf;
+
+        let directory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("kavrix-test-tmp")
+            .join(format!(
+                "storage-identity-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |duration| duration.as_nanos())
+            ));
+        std::fs::create_dir_all(&directory).expect("create test directory");
+        let path = ProtectedPathBuf::new(directory.join("kavrix.vault")).expect("protected path");
+        let fs = LocalProtectedFileSystem;
+        let mut store = FileDatabaseStore::new(&fs, path);
+
+        store
+            .create_database(&sample_database("db_first", 0))
+            .expect("seed container");
+        // Same revision, different database identity: a revision-only check
+        // would splice the second database over the first.
+        let error = store
+            .create_vault_transactional(
+                &sample_database("db_second", 1),
+                0,
+                &sample_vault("db_second", "vault_second"),
+            )
+            .expect_err("foreign database identity must be rejected");
+        assert_eq!(error, StoreError::Conflict);
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

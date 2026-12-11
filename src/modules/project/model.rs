@@ -249,7 +249,7 @@ pub(crate) fn validate_run_configuration(
             .all(|name| valid_display_name(name, 128))
         && record
             .timeout_ms
-            .is_none_or(|timeout| timeout <= MAX_TIMEOUT_MS)
+            .is_none_or(|timeout| (1..=MAX_TIMEOUT_MS).contains(&timeout))
         && record
             .conflict_strategy
             .as_deref()

@@ -143,15 +143,19 @@ describe("credential row context menu", () => {
     }
   })
 
-  it("selects the row when the menu opens", async () => {
-    await renderScreen([summary("item_1", "Router admin")])
+  it("selects the row when the menu opens without navigating away from the narrow list", async () => {
+    const service = await renderScreen([summary("item_1", "Router admin")])
     fireEvent.contextMenu(rowOf("Router admin"))
     await waitFor(() => expect(screen.getByRole("menu")).toBeInTheDocument())
-    // The open menu aria-hides the background; closing it reveals the selection outcome.
-    fireEvent.keyDown(document, { key: "Escape" })
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Router admin" })).toBeInTheDocument(),
+      expect(service.get).toHaveBeenCalledWith(
+        expect.objectContaining({ reference: { id: "item_1" } }),
+      ),
     )
+    fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+    expect(screen.getByRole("list", { name: "Credentials" })).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Router admin" })).not.toBeInTheDocument()
   })
 
   it("disables move-to-root for credentials already at the vault root and remove-tags when untagged", async () => {
@@ -190,7 +194,10 @@ describe("credential row context menu", () => {
         newName: "Router primary",
       }),
     )
-    // Details-pane button path opens the same single dialog.
+    // Details-pane button path opens the same single dialog. In the narrow
+    // layout the explicit Open operation, not menu selection, navigates there.
+    fireEvent.contextMenu(rowOf("Router admin"))
+    await user.click(await screen.findByRole("menuitem", { name: "Open" }))
     await waitFor(() => expect(screen.getByRole("heading", { name: "Router admin" })).toBeInTheDocument())
     await user.click(screen.getByRole("button", { name: "Rename" }))
     expect(await screen.findByText("Rename credential")).toBeInTheDocument()

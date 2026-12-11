@@ -7,7 +7,6 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { useContainerMinWidth } from "@/hooks/use-media-query"
 import { ArrowLeft } from "lucide-react"
-import { cn } from "cn"
 import type {
   CredentialDetails,
   CredentialListPage,
@@ -310,9 +309,9 @@ export function CredentialsScreen({
     onSelectedSummaryChange?.(null)
   }, [onSelectedSummaryChange, page, selected])
 
-  function select(item: CredentialSummary) {
+  function select(item: CredentialSummary, openDetail = true) {
     setSelected(item)
-    setMobileDetailOpen(true)
+    if (openDetail) setMobileDetailOpen(true)
     onSelectionChange?.(item.id)
     onSelectedSummaryChange?.(item)
     void loadDetails(item)
@@ -400,9 +399,12 @@ export function CredentialsScreen({
   // Standard context-menu selection behavior: opening the menu selects the
   // row, and an existing multi-selection is preserved exactly when the row
   // participates in it; otherwise the selection collapses to just the row.
+  // Selection must not navigate in the narrow layout: unmounting the list while
+  // its row-owned menu is open would destroy the menu anchor and make the
+  // operation unreachable.
   function handleRowMenuOpen(item: CredentialSummary) {
     if (selected?.id !== item.id) {
-      select(item)
+      select(item, false)
     }
     setCheckedIds((current) => (current.has(item.id) ? current : new Set([item.id])))
   }
@@ -420,6 +422,7 @@ export function CredentialsScreen({
     targetsFor: menuTargetsFor,
     onOpen: (item) => {
       if (selected?.id !== item.id) select(item)
+      else setMobileDetailOpen(true)
     },
     onEdit: (item) => void openEditorForSummary(item),
     onAction: openCredentialAction,
@@ -564,13 +567,15 @@ export function CredentialsScreen({
     </div>
   )
 
-  const detailPanel = (
+  const detailPanel = (showBackButton: boolean) => (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center border-b px-3 py-1.5 lg:hidden">
-        <Button type="button" variant="ghost" size="sm" onClick={() => setMobileDetailOpen(false)}>
-          <ArrowLeft className="size-4" aria-hidden="true" /> Back to list
-        </Button>
-      </div>
+      {showBackButton ? (
+        <div className="flex items-center border-b px-3 py-1.5">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setMobileDetailOpen(false)}>
+            <ArrowLeft className="size-4" aria-hidden="true" /> Back to list
+          </Button>
+        </div>
+      ) : null}
       <ScrollArea className="min-h-0 flex-1">
         <CredentialDetailsPane
           credential={details}
@@ -695,27 +700,20 @@ export function CredentialsScreen({
             </ResizablePanel>
             <ResizableHandle />
             <ResizablePanel id={DETAIL_PANEL_ID}>
-              <div className="flex h-full min-h-0 flex-col">{detailPanel}</div>
+              <div className="flex h-full min-h-0 flex-col">{detailPanel(false)}</div>
             </ResizablePanel>
           </ResizablePanelGroup>
         </div>
       ) : (
-        <div
-          className={cn(
-            "flex min-h-0 flex-1 flex-col",
-            mobileDetailOpen ? "[&>*:first-child]:flex [&>*:last-child]:hidden" : "",
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* Below the split width exactly one pane exists in the document at
+              a time. CSS-only hiding would still expose the inactive pane to
+              keyboard focus, accessibility trees, and stale imperative refs. */}
+          {mobileDetailOpen ? (
+            <div className="flex min-h-0 flex-1 flex-col">{detailPanel(true)}</div>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col border-b">{listPanel}</div>
           )}
-        >
-          {/* Below the split width exactly one pane is visible at a time.
-              Rendering both panes here mirrors the split branch's structure
-              without mounting two detail views: visibility is toggled by
-              the wrapper. */}
-          <div className={cn(mobileDetailOpen ? "hidden min-h-0 flex-1" : "flex min-h-0 flex-1 flex-col border-b")}>
-            {listPanel}
-          </div>
-          <div className={cn(mobileDetailOpen ? "flex min-h-0 flex-1 flex-col" : "hidden min-h-0 flex-1")}>
-            {detailPanel}
-          </div>
         </div>
       )}
       <CredentialEditor

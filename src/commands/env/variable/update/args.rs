@@ -15,11 +15,21 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         templates: &[crate::commands::support::OptionTemplate::StructuredDatabase],
         options: &[
             crate::commands::support::value("rename", "rename", "name", "New variable name."),
-            crate::commands::support::value("value", "value", "value", "Replacement direct value."),
+            crate::commands::support::value(
+                "value",
+                "value",
+                "value",
+                "Replacement direct non-secret value (requires --non-sensitive; use --value-stdin for sensitive values).",
+            ),
             crate::commands::support::flag(
                 "value-stdin",
                 "value-stdin",
                 "Read replacement direct value as a protected stdin frame.",
+            ),
+            crate::commands::support::flag(
+                "value-stdin-base64",
+                "value-stdin-base64",
+                "Read the base64-encoded direct value as one protected stdin frame.",
             ),
             crate::commands::support::value(
                 "credential-id",

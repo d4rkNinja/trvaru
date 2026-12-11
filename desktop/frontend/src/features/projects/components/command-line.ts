@@ -32,10 +32,11 @@ export function buildCommand(input: {
   dryRun?: boolean
 }): string {
   const parts = ["kavrix", "run", "--project", quoteArgument(input.project)]
-  for (const environment of input.environments) {
-    parts.push("--environment", quoteArgument(environment))
-  }
-  if (input.runConfigurationId) {
+  if (!input.runConfigurationId) {
+    for (const environment of input.environments) {
+      parts.push("--environment", quoteArgument(environment))
+    }
+  } else {
     parts.push("--run-config", quoteArgument(input.runConfigurationId))
   }
   if (input.workingDirectory) {
@@ -44,7 +45,10 @@ export function buildCommand(input: {
   if (input.conflictStrategy) {
     parts.push("--on-conflict", input.conflictStrategy)
   }
-  parts.push(input.dryRun ? "--dry-run" : "--confirm", "--", quoteArgument(input.executable), ...input.arguments.map(quoteArgument))
+  parts.push(input.dryRun ? "--dry-run" : "--confirm")
+  if (!input.runConfigurationId) {
+    parts.push("--", quoteArgument(input.executable), ...input.arguments.map(quoteArgument))
+  }
   return parts.join(" ")
 }
 

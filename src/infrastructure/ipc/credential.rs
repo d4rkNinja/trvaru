@@ -60,6 +60,10 @@ pub(crate) fn credential_error(error: CredentialError) -> IpcError {
             "credential access is locked; unlock the vault first",
         ),
         CredentialError::NotFound => ipc_error_named("not-found", "credential object not found"),
+        CredentialError::ExecutableNotFound => ipc_error_named(
+            "validation",
+            "the managed executable was not found or could not be started",
+        ),
         CredentialError::AuthorizationDenied => {
             ipc_error_named("authorization-denied", "credential authorization denied")
         }

@@ -22,7 +22,8 @@ use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};
 use crate::core::errors::AppError;
 use crate::modules::credential::domain::{
-    CredentialSort, MaskedUpdate, SortDirection, TagMatch, ValidationConstraints,
+    CredentialSort, FieldValueState, MAX_CREDENTIAL_FIELDS, MaskedUpdate, SortDirection, TagMatch,
+    ValidationConstraints,
 };
 use crate::modules::credential::history::{
     HistoryListRequest, HistoryRestoreRequest, HistoryVersionMetadata, HistoryVersionRequest,
@@ -44,6 +45,32 @@ const KNOWN_DEFINITION_KEYS: &[&str] = &[
 
 fn usage(message: impl Into<String>) -> AppError {
     AppError::usage(message)
+}
+
+fn flat_route(invocation: &CommandInvocation, name: &str) -> bool {
+    invocation.path().segments() == [name]
+}
+
+fn non_tty_stdout() -> bool {
+    !std::io::stdout().is_terminal()
+}
+
+fn usize_limit(
+    matches: &ArgMatches,
+    id: &str,
+    default: usize,
+    maximum: usize,
+) -> Result<usize, AppError> {
+    let value = match explicit(matches, id) {
+        Some(raw) => raw
+            .parse::<usize>()
+            .map_err(|_| usage(format!("--{id} expects a whole number")))?,
+        None => default,
+    };
+    if value == 0 || value > maximum {
+        return Err(usage(format!("--{id} must be 1-{maximum}")));
+    }
+    Ok(value)
 }
 
 fn positional<'a>(matches: &'a ArgMatches, ids: &[&str]) -> Option<&'a str> {
@@ -68,10 +95,7 @@ pub(crate) fn run_list(
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
     let service = unlocked_service(matches, context)?;
-    let limit = explicit(matches, "limit")
-        .and_then(|raw| raw.parse::<usize>().ok())
-        .unwrap_or(50)
-        .clamp(1, 100);
+    let limit = usize_limit(matches, "limit", 50, 100)?;
     let query = positional(matches, &["pattern", "query"]).map(str::to_owned);
     let page = service
         .list_credentials(&ListCredentialsRequest {
@@ -113,13 +137,27 @@ pub(crate) fn run_list(
         .map_err(credential_error)?;
     // Case-insensitive matching is the default, so --ignore-case needs no
     // extra handling; --case-sensitive is carried into the list request.
-    if json_requested(matches, invocation.json_requested()) {
-        json_outcome(&json!({
-            "items": page.items.iter().map(summary_json).collect::<Vec<_>>(),
-            "total": page.total,
-            "offset": page.offset,
-            "limit": page.limit,
-        }))
+    let machine_output = json_requested(matches, invocation.json_requested())
+        || ((flat_route(invocation, "ls") || flat_route(invocation, "list")) && non_tty_stdout());
+    if machine_output {
+        if flat_route(invocation, "ls") {
+            json_outcome(&json!({
+                "revision": page.vault_revision,
+                "names": page
+                    .items
+                    .iter()
+                    .map(|item| crate::presentation::terminal::sanitize_control_text(&item.name))
+                    .collect::<Vec<_>>(),
+            }))
+        } else {
+            json_outcome(&json!({
+                "items": page.items.iter().map(summary_json).collect::<Vec<_>>(),
+                "total": page.total,
+                "offset": page.offset,
+                "limit": page.limit,
+                "vaultRevision": page.vault_revision,
+            }))
+        }
     } else {
         Ok(text_outcome(summary_text(&page.items)))
     }
@@ -147,7 +185,28 @@ pub(crate) fn run_show(
             flag(matches, "reveal-base64"),
         );
     }
-    if json_requested(matches, invocation.json_requested()) {
+    let machine_output = json_requested(matches, invocation.json_requested())
+        || (flat_route(invocation, "get") && non_tty_stdout());
+    if machine_output {
+        if flat_route(invocation, "get")
+            && let Ok(primary_key) = primary_secret_key(&details)
+        {
+            let primary = details
+                .fields
+                .iter()
+                .find(|field| field.key.as_str() == primary_key);
+            let masked = primary.is_some_and(|field| {
+                matches!(
+                    field.value_state,
+                    FieldValueState::Present { .. } | FieldValueState::Empty
+                )
+            });
+            return json_outcome(&json!({
+                "name": crate::presentation::terminal::sanitize_control_text(&details.name),
+                "value": masked.then_some("[REDACTED]"),
+                "revision": details.revision,
+            }));
+        }
         json_outcome(&details_json(&details))
     } else {
         Ok(text_outcome(details_text(&details)))
@@ -193,9 +252,10 @@ pub(crate) fn run_rename(
             new_name: new_name.to_owned(),
         })
         .map_err(credential_error)?;
-    if json_requested(matches, invocation.json_requested()) {
+    if json_requested(matches, invocation.json_requested()) || flat_route(invocation, "mv") {
         json_outcome(&json!({
             "id": receipt.credential_id,
+            "name": new_name,
             "revision": receipt.credential_revision,
             "vaultRevision": receipt.vault_revision,
         }))
@@ -239,10 +299,12 @@ pub(crate) fn run_remove(
             confirmation_name: details.name.clone(),
         })
         .map_err(credential_error)?;
-    if json_requested(matches, invocation.json_requested()) {
+    if json_requested(matches, invocation.json_requested()) || flat_route(invocation, "rm") {
         json_outcome(&json!({
             "id": receipt.credential_id,
+            "name": details.name,
             "removed": true,
+            "revision": receipt.credential_revision,
             "vaultRevision": receipt.vault_revision,
         }))
     } else {
@@ -610,6 +672,19 @@ pub(crate) fn run_field_update(
     mutation_outcome(matches, invocation, &receipt)
 }
 
+fn legacy_add_mutation_outcome(
+    name: &str,
+    receipt: &crate::modules::credential::service::CredentialMutationReceipt,
+) -> Result<CommandOutcome, AppError> {
+    json_outcome(&json!({
+        "saved": true,
+        "name": name,
+        "id": receipt.credential_id,
+        "revision": receipt.credential_revision,
+        "vaultRevision": receipt.vault_revision,
+    }))
+}
+
 fn mutation_outcome(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -749,7 +824,11 @@ pub(crate) fn run_edit(
             .unwrap_or_default()
     };
     let rotation = explicit(matches, "rotate-days")
-        .and_then(|raw| raw.parse::<u32>().ok())
+        .map(|raw| {
+            raw.parse::<u32>()
+                .map_err(|_| usage("--rotate-days expects a whole number"))
+        })
+        .transpose()?
         .map(MaskedUpdate::Replace)
         .unwrap_or_default();
     let field_updates = if flag(matches, "values-stdin") {
@@ -891,14 +970,7 @@ pub(crate) fn run_create(
             .pop_front()
             .ok_or_else(|| usage("missing value frame"))?;
         let text = if flag(matches, "value-stdin-base64") {
-            base64::Engine::decode(
-                &base64::engine::general_purpose::STANDARD,
-                frame.expose_secret().trim(),
-            )
-            .map_err(|_| usage("the base64 value frame is invalid"))
-            .and_then(|bytes| {
-                String::from_utf8(bytes).map_err(|_| usage("the base64 value frame is not UTF-8"))
-            })?
+            credential::decode_base64_frame(&frame)?
         } else {
             frame.expose_secret().to_owned()
         };
@@ -947,9 +1019,14 @@ pub(crate) fn run_create(
                 ),
             })
             .map_err(credential_error)?;
-        return mutation_outcome(matches, invocation, &receipt);
+        return if flat_route(invocation, "add") {
+            legacy_add_mutation_outcome(&name, &receipt)
+        } else {
+            mutation_outcome(matches, invocation, &receipt)
+        };
     }
 
+    let legacy_add_name = flat_route(invocation, "add").then(|| name.clone());
     let receipt = service
         .create_credential(CreateCredentialRequest {
             vault_id: vault_opt(matches),
@@ -962,7 +1039,11 @@ pub(crate) fn run_create(
             custom_fields,
         })
         .map_err(credential_error)?;
-    mutation_outcome(matches, invocation, &receipt)
+    if let Some(name) = legacy_add_name {
+        legacy_add_mutation_outcome(&name, &receipt)
+    } else {
+        mutation_outcome(matches, invocation, &receipt)
+    }
 }
 
 struct DefinitionFrame {
@@ -971,6 +1052,107 @@ struct DefinitionFrame {
     expires_at: Option<String>,
     values: Option<Vec<CustomFieldInput>>,
     custom_fields: Vec<CustomFieldInput>,
+}
+
+fn definition_optional_string(
+    map: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Result<Option<String>, AppError> {
+    match map.get(key) {
+        None => Ok(None),
+        Some(value) => Ok(Some(
+            value
+                .as_str()
+                .ok_or_else(|| usage(format!("'{key}' must be a string")))?
+                .to_owned(),
+        )),
+    }
+}
+
+fn parse_definition_custom_field(entry: &serde_json::Value) -> Result<CustomFieldInput, AppError> {
+    let serde_json::Value::Object(entry) = entry else {
+        return Err(usage("custom field entries must be objects"));
+    };
+    let get = |key: &str| entry.get(key).and_then(serde_json::Value::as_str);
+    let field_type =
+        parse_field_type(get("type").ok_or_else(|| usage("custom field 'type' is required"))?)?;
+    let sensitive = match entry.get("sensitive") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_bool()
+                .ok_or_else(|| usage("custom field 'sensitive' must be a boolean"))?,
+        ),
+    };
+    let required = match entry.get("required") {
+        None => false,
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| usage("custom field 'required' must be a boolean"))?,
+    };
+    let value = entry
+        .get("value")
+        .map(|raw| {
+            field_value_from_json(
+                field_type,
+                sensitive.unwrap_or_else(|| field_type.inherently_sensitive()),
+                raw,
+            )
+        })
+        .transpose()?;
+    Ok(CustomFieldInput {
+        key: get("key")
+            .ok_or_else(|| usage("custom field 'key' is required"))?
+            .to_owned(),
+        label: get("label")
+            .ok_or_else(|| usage("custom field 'label' is required"))?
+            .to_owned(),
+        description: get("description").map(str::to_owned),
+        field_type,
+        required,
+        repeatable: false,
+        sensitive,
+        validation: ValidationConstraints::default(),
+        value,
+    })
+}
+
+fn parse_definition_custom_fields(
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Vec<CustomFieldInput>, AppError> {
+    let mut custom_fields = Vec::new();
+    let Some(entries) = map.get("customFields") else {
+        return Ok(custom_fields);
+    };
+    let serde_json::Value::Array(entries) = entries else {
+        return Err(usage("'customFields' must be an array"));
+    };
+    if entries.len() > MAX_CREDENTIAL_FIELDS {
+        return Err(usage(format!(
+            "'customFields' must contain at most {MAX_CREDENTIAL_FIELDS} entries"
+        )));
+    }
+    for entry in entries {
+        custom_fields.push(parse_definition_custom_field(entry)?);
+    }
+    Ok(custom_fields)
+}
+
+fn parse_definition_tags(
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Vec<String>, AppError> {
+    match map.get("tags") {
+        None => Ok(Vec::new()),
+        Some(serde_json::Value::Array(values)) => values
+            .iter()
+            .map(|tag| {
+                tag.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| usage("'tags' entries must be strings"))
+            })
+            .collect(),
+        Some(_) => Err(usage("'tags' must be an array of strings")),
+    }
 }
 
 /// Parses a bounded `--definition-stdin` JSON document. The `values` object
@@ -995,72 +1177,12 @@ fn parse_definition_frame(raw: &str) -> Result<DefinitionFrame, AppError> {
         Some(values_value) => Some(fields_from_json(&values_value.to_string())?),
         None => None,
     };
-    let mut custom_fields = Vec::new();
-    if let Some(entries) = map.get("customFields") {
-        let serde_json::Value::Array(entries) = entries else {
-            return Err(usage("'customFields' must be an array"));
-        };
-        for entry in entries.iter().take(100) {
-            let serde_json::Value::Object(entry) = entry else {
-                return Err(usage("custom field entries must be objects"));
-            };
-            let get = |key: &str| entry.get(key).and_then(serde_json::Value::as_str);
-            let field_type = parse_field_type(
-                get("type").ok_or_else(|| usage("custom field 'type' is required"))?,
-            )?;
-            let value = entry
-                .get("value")
-                .map(|raw| {
-                    field_value_from_json(
-                        field_type,
-                        entry
-                            .get("sensitive")
-                            .and_then(serde_json::Value::as_bool)
-                            .unwrap_or_else(|| field_type.inherently_sensitive()),
-                        raw,
-                    )
-                })
-                .transpose()?;
-            custom_fields.push(CustomFieldInput {
-                key: get("key")
-                    .ok_or_else(|| usage("custom field 'key' is required"))?
-                    .to_owned(),
-                label: get("label")
-                    .ok_or_else(|| usage("custom field 'label' is required"))?
-                    .to_owned(),
-                description: get("description").map(str::to_owned),
-                field_type,
-                required: entry
-                    .get("required")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false),
-                repeatable: false,
-                sensitive: entry.get("sensitive").and_then(serde_json::Value::as_bool),
-                validation: ValidationConstraints::default(),
-                value,
-            });
-        }
-    }
     Ok(DefinitionFrame {
-        description: map
-            .get("description")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned),
-        tags: map
-            .get("tags")
-            .and_then(serde_json::Value::as_array)
-            .map(|tags| {
-                tags.iter()
-                    .filter_map(|tag| tag.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default(),
-        expires_at: map
-            .get("expiresAt")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned),
+        description: definition_optional_string(&map, "description")?,
+        tags: parse_definition_tags(&map)?,
+        expires_at: definition_optional_string(&map, "expiresAt")?,
         values,
-        custom_fields,
+        custom_fields: parse_definition_custom_fields(&map)?,
     })
 }
 /// `kavrix item history list`.

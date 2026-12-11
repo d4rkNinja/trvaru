@@ -629,9 +629,12 @@ export function UsageScreen({
     [credentialsDashboard],
   )
 
+  // Credential and event-type filters only exist for the events view; the
+  // executions table has no such fields, so it must not claim them.
+  const eventFiltersActive = view === "events" && Boolean(credentialFilter || eventTypeFilter)
   const explorerFiltersActive = Boolean(
-    status || search.trim() || credentialFilter || runConfigFilter || agentFilter || executableFilter || durationFilter || eventTypeFilter,
-  )
+    status || search.trim() || runConfigFilter || agentFilter || executableFilter || durationFilter,
+  ) || eventFiltersActive
   const globalFiltersActive = Boolean(projectId || environmentId)
   const anyFiltersActive = explorerFiltersActive || globalFiltersActive
 
@@ -1198,9 +1201,9 @@ export function UsageScreen({
             ) : null}
             {executableFilter ? <FilterChip label={`Executable: ${executableFilter}`} onRemove={() => setExecutableFilter("")} /> : null}
             {durationFilter ? <FilterChip label={`Duration: ${durationFilter}`} onRemove={() => setDurationFilter("")} /> : null}
-            {eventTypeFilter ? <FilterChip label={`Event: ${eventTypeFilter}`} onRemove={() => setEventTypeFilter("")} /> : null}
+            {view === "events" && eventTypeFilter ? <FilterChip label={`Event: ${eventTypeFilter}`} onRemove={() => setEventTypeFilter("")} /> : null}
             {status ? <FilterChip label={`Status: ${status}`} onRemove={() => setStatus("")} /> : null}
-            {credentialFilter ? (
+            {view === "events" && credentialFilter ? (
               <FilterChip
                 label={`Credential: ${credentialOptions.find((c) => c.value === credentialFilter)?.label ?? shortId(credentialFilter)}`}
                 onRemove={() => setCredentialFilter("")}
@@ -1210,7 +1213,9 @@ export function UsageScreen({
               <FilterChip label={`Search: “${search.trim()}”`} onRemove={() => setSearch("")} />
             ) : null}
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-              {formatCount(filteredExecutions.length)} execution{filteredExecutions.length === 1 ? "" : "s"} match
+              {view === "events"
+                ? `${formatCount(events.length)} event${events.length === 1 ? "" : "s"} loaded`
+                : `${formatCount(filteredExecutions.length)} execution${filteredExecutions.length === 1 ? "" : "s"} match`}
             </span>
             <Button type="button" variant="ghost" size="xs" onClick={clearAllFilters}>
               <X className="size-3.5" aria-hidden="true" /> Clear all

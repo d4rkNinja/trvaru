@@ -49,6 +49,33 @@ fn repeated(matches: &ArgMatches, id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn optional_u64(matches: &ArgMatches, id: &str) -> Result<Option<u64>, AppError> {
+    explicit(matches, id)
+        .map(|raw| {
+            raw.parse::<u64>()
+                .map_err(|_| usage(format!("--{id} expects a whole number")))
+        })
+        .transpose()
+}
+
+fn usize_limit(
+    matches: &ArgMatches,
+    id: &str,
+    default: usize,
+    maximum: usize,
+) -> Result<usize, AppError> {
+    let value = match explicit(matches, id) {
+        Some(raw) => raw
+            .parse::<usize>()
+            .map_err(|_| usage(format!("--{id} expects a whole number")))?,
+        None => default,
+    };
+    if value == 0 || value > maximum {
+        return Err(usage(format!("--{id} must be 1-{maximum}")));
+    }
+    Ok(value)
+}
+
 fn folder_service(context: &AppContext) -> Result<std::sync::Arc<FolderService>, AppError> {
     context.services().folder_service::<FolderService>()
 }
@@ -159,7 +186,11 @@ pub(crate) fn run_folder_create(
             icon: explicit(matches, "icon"),
             color: explicit(matches, "color"),
             sort_order: explicit(matches, "sort-order")
-                .and_then(|v| v.parse::<u32>().ok())
+                .map(|raw| {
+                    raw.parse::<u32>()
+                        .map_err(|_| usage("--sort-order expects a whole number"))
+                })
+                .transpose()?
                 .unwrap_or(0),
         })
         .map_err(credential_error)?;
@@ -403,9 +434,7 @@ pub(crate) fn run_credential_move(
         .move_credentials(MoveCredentialsRequest {
             vault_id: explicit(matches, "vault"),
             references: vec![credential_reference(matches, "credential")?],
-            expected_revisions: vec![
-                explicit(matches, "expected-revision").and_then(|v| v.parse::<u64>().ok()),
-            ],
+            expected_revisions: vec![optional_u64(matches, "expected-revision")?],
             target_folder: explicit(matches, "folder"),
         })
         .map_err(credential_error)?;
@@ -569,7 +598,7 @@ pub(crate) fn run_tag_assign(
     let credential = credential_reference(matches, "credential")?;
     let mut tags = vec![positional(matches, "tag")?];
     tags.extend(repeated(matches, "extra-tag"));
-    let expected = explicit(matches, "expected-revision").and_then(|v| v.parse::<u64>().ok());
+    let expected = optional_u64(matches, "expected-revision")?;
     let receipt = if assign {
         service.assign(
             explicit(matches, "vault").as_deref(),
@@ -777,10 +806,7 @@ pub(crate) fn run_note_list(
             pinned_only: flag(matches, "pinned"),
             query: explicit(matches, "query"),
             include_archived: flag(matches, "include-archived"),
-            limit: explicit(matches, "limit")
-                .and_then(|v| v.parse::<usize>().ok())
-                .unwrap_or(50)
-                .clamp(1, 100),
+            limit: usize_limit(matches, "limit", 50, 100)?,
         })
         .map_err(credential_error)?;
     if json_requested(matches, invocation.json_requested()) {
@@ -1056,10 +1082,7 @@ pub(crate) fn run_note_history_list(
             vault_id: explicit(matches, "vault"),
             reference: note_reference(matches)?,
             include_archived: flag(matches, "include-archived"),
-            limit: explicit(matches, "limit")
-                .and_then(|v| v.parse::<usize>().ok())
-                .unwrap_or(100)
-                .clamp(1, 500),
+            limit: usize_limit(matches, "limit", 100, 500)?,
         })
         .map_err(credential_error)?;
     if json_requested(matches, invocation.json_requested()) {

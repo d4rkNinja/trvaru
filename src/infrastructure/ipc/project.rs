@@ -1196,10 +1196,15 @@ fn execution_request(
     capture_output: bool,
 ) -> Result<ManagedRunRequest, IpcError> {
     bounded_ref(&request.project, "project")?;
-    bounded_ref(&request.executable, "executable")?;
-    if request.environments.is_empty()
-        || request.environments.len() > 8
+    let uses_run_configuration = request.run_configuration_id.is_some();
+    if uses_run_configuration {
+        bounded(&request.executable, 256, "executable")?;
+    } else {
+        bounded_ref(&request.executable, "executable")?;
+    }
+    if request.environments.len() > 8
         || request.arguments.len() > 128
+        || (!uses_run_configuration && request.environments.is_empty())
     {
         return Err(super::tauri::ipc_error_named(
             "validation",
@@ -1216,6 +1221,7 @@ fn execution_request(
         .and_then(|status| status.profile_id);
     Ok(ManagedRunRequest {
         vault_id: request.vault_id,
+        config_dir: None,
         profile_id,
         project: request.project,
         environments: request.environments,
@@ -1248,7 +1254,7 @@ pub(crate) async fn execution_run(
     tauri::async_runtime::spawn_blocking(move || {
         let _active_execution = active_execution;
         let result=service.run_managed(managed).map_err(credential_error)?;
-        Ok(json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"stdout":result.stdout.as_ref().map(|v|crate::shared::text::sanitize_control_text(&String::from_utf8_lossy(v.as_slice()))),"stderr":result.stderr.as_ref().map(|v|crate::shared::text::sanitize_control_text(&String::from_utf8_lossy(v.as_slice()))),"timedOut":result.timed_out,"outputLimit":result.output_limit,"durationMs":result.duration_ms}))
+        Ok(json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"stdout":result.stdout.as_ref().map(|v|crate::shared::text::sanitize_control_text(&String::from_utf8_lossy(v.as_slice()))),"stderr":result.stderr.as_ref().map(|v|crate::shared::text::sanitize_control_text(&String::from_utf8_lossy(v.as_slice()))),"timedOut":result.timed_out,"outputLimit":result.output_limit,"failureClassification":result.failure_classification,"terminationReason":result.termination_reason,"durationMs":result.duration_ms}))
     }).await.map_err(|_|internal("execution task failed"))?
 }
 
@@ -1608,7 +1614,7 @@ pub(crate) async fn project_root_get(
             &request.project,
         )?;
         let path = roots
-            .project_root(&profile_id, &vault_id, &project_id)
+            .project_root(None, &profile_id, &vault_id, &project_id)
             .map(|path| path.to_string_lossy().into_owned());
         Ok(json!({"projectId":project_id,"path":path}))
     })
@@ -1648,6 +1654,7 @@ pub(crate) async fn project_root_set(
         )?;
         roots
             .set_project_root(
+                None,
                 &profile_id,
                 &vault_id,
                 &project_id,
@@ -1677,7 +1684,7 @@ pub(crate) async fn project_root_clear(
             &request.project,
         )?;
         roots
-            .clear_project_root(&profile_id, &vault_id, &project_id)
+            .clear_project_root(None, &profile_id, &vault_id, &project_id)
             .map_err(roots_error)?;
         Ok(json!({"projectId":project_id,"path":null}))
     })

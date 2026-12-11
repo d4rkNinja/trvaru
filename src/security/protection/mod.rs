@@ -127,6 +127,30 @@ pub trait ProtectedFileSystemPort: Send + Sync {
     fn validate_new_file_destination(&self, path: &ProtectedPathBuf)
     -> Result<(), ProtectionError>;
 
+    /// Validates the platform shape of a protected file path without requiring
+    /// any parent directory to exist. This is a structural validation surface
+    /// for preflight and inspection; it is not proof that the destination can
+    /// be created.
+    ///
+    /// # Errors
+    /// Returns [`ProtectionError`] with kind `InvalidPath` when the final
+    /// component is absent or invalid on this platform.
+    fn validate_file_path_shape(&self, path: &ProtectedPathBuf) -> Result<(), ProtectionError>;
+
+    /// Validates a destination whose immediate parent may be absent when the
+    /// caller's creation protocol explicitly creates exactly that directory
+    /// with owner-only permissions before publication. The nearest existing
+    /// ancestor is still required to resolve to a real, non-link directory;
+    /// deeper missing chains, links, invalid components, and non-directories
+    /// fail closed.
+    ///
+    /// # Errors
+    /// Returns [`ProtectionError`] with kind `InvalidPath` or `Unsafe`.
+    fn validate_new_file_destination_with_creatable_parent(
+        &self,
+        path: &ProtectedPathBuf,
+    ) -> Result<(), ProtectionError>;
+
     /// Observes what occupies a path without following the final symlink.
     ///
     /// # Errors

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome, FeatureService};
@@ -21,7 +21,7 @@ use crate::modules::execution::process::{
     SecretEnvironment, base_environment,
 };
 use crate::modules::project::model::{MAX_TIMEOUT_MS, normalize_name};
-use crate::modules::project::{ProjectService, RunConfigurationService};
+use crate::modules::project::{ProjectService, RunConfigurationService, RunConfigurationSummary};
 use crate::security::secrets::SecretBytes;
 use crate::shared::identifiers::prefixed_uuid4_from_bytes;
 use crate::shared::time::format_canonical_timestamp;
@@ -35,14 +35,25 @@ const MAX_ARGS: usize = 128;
 /// root; the mapping itself never enters the vault. Implementations are
 /// infrastructure adapters over protected local storage.
 pub(crate) trait ProjectRootResolver: Send + Sync {
-    /// Returns the mapped root for one profile/vault/project triple, or
-    /// `None` when no mapping exists (execution then fails closed).
-    fn project_root(&self, profile_id: &str, vault_id: &str, project_id: &str) -> Option<PathBuf>;
+    /// Returns the mapped root for one profile/vault/project triple in the
+    /// active profile-config directory, or `None` when no mapping exists
+    /// (execution then fails closed).
+    fn project_root(
+        &self,
+        config_dir: Option<&str>,
+        profile_id: &str,
+        vault_id: &str,
+        project_id: &str,
+    ) -> Option<PathBuf>;
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct ManagedRunRequest {
     pub vault_id: Option<String>,
+    /// Non-secret profile-registry override used by the interface's unlock.
+    /// Machine-local project roots must resolve beside that same registry;
+    /// desktop and default-configuration callers use `None`.
+    pub config_dir: Option<String>,
     /// Unlocked profile that owns the vault session. Required to resolve
     /// stored working-directory segments against machine-local roots and
     /// recorded as execution evidence.
@@ -56,12 +67,13 @@ pub(crate) struct ManagedRunRequest {
     /// environment, then project storage".
     pub working_directory: Option<PathBuf>,
     /// Reusable run configuration to execute as saved. When present, its
-    /// executable, arguments, environments, and timeout are authoritative
-    /// and the same-named request fields must still be supplied by the
-    /// caller (they are ignored for planning).
+    /// executable, arguments, environments, conflict strategy, and timeout are
+    /// authoritative; interfaces reject conflicting invocation input instead of
+    /// silently diverging from the saved definition.
     pub run_configuration_id: Option<String>,
-    /// Per-run conflict strategy override. `None` falls back to the run
-    /// configuration's saved strategy, then to `reject`.
+    /// Conflict strategy for an ad-hoc run. It is rejected when a saved run
+    /// configuration is selected because the configuration's saved strategy is
+    /// authoritative; `None` falls back to that saved strategy, then `reject`.
     pub conflict_strategy: Option<ExecutionConflictStrategy>,
     pub confirmed: bool,
     pub timeout_ms: Option<u64>,
@@ -80,6 +92,8 @@ pub(crate) struct ManagedRunResult {
     pub stderr: Option<Zeroizing<Vec<u8>>>,
     pub timed_out: bool,
     pub output_limit: bool,
+    pub failure_classification: Option<String>,
+    pub termination_reason: Option<String>,
     pub duration_ms: u64,
 }
 
@@ -150,6 +164,7 @@ struct ExecutionPlan {
     working_directory: PathBuf,
     working_directory_source: &'static str,
     executable: String,
+    resolved_executable: Option<PathBuf>,
     arguments: Vec<String>,
     timeout_ms: Option<u64>,
     conflict_strategy: ExecutionConflictStrategy,
@@ -295,9 +310,9 @@ fn validate_invocation(
             "child arguments are outside bounds".into(),
         ));
     }
-    if timeout_ms.is_some_and(|timeout| timeout > MAX_TIMEOUT_MS) {
+    if timeout_ms.is_some_and(|timeout| timeout == 0 || timeout > MAX_TIMEOUT_MS) {
         return Err(CredentialError::Validation(
-            "timeout exceeds the 24 hour bound".into(),
+            "timeout must be between 1 millisecond and 24 hours".into(),
         ));
     }
     Ok(())
@@ -318,7 +333,7 @@ fn resolve_executable(executable: &str, path_value: Option<&str>) -> Option<Path
                 return None;
             }
         }
-        Some(path.to_path_buf())
+        std::fs::canonicalize(path).ok()
     }
     let direct = Path::new(executable);
     if direct.is_absolute() || direct.components().count() > 1 {
@@ -338,31 +353,48 @@ fn resolve_executable(executable: &str, path_value: Option<&str>) -> Option<Path
     None
 }
 
-fn redact_bytes(input: &[u8], secrets: &[Zeroizing<String>]) -> Zeroizing<Vec<u8>> {
-    let mut output = input.to_vec();
+fn redact_bytes(
+    mut input: Zeroizing<Vec<u8>>,
+    secrets: &[Zeroizing<String>],
+) -> Zeroizing<Vec<u8>> {
     for secret in secrets {
-        let needle = secret.as_bytes();
-        if needle.is_empty() {
+        if secret.is_empty() {
             continue;
         }
-        let mut next = Vec::with_capacity(output.len());
-        let mut cursor = 0usize;
-        while cursor < output.len() {
-            if output[cursor..].starts_with(needle) {
-                next.extend_from_slice(b"[REDACTED]");
-                cursor += needle.len();
-            } else {
-                next.push(output[cursor]);
-                cursor += 1;
-            }
+        // Windows text-mode children commonly translate LF to CRLF on stdout.
+        // Treat that transformed byte sequence as the same secret for
+        // redaction while retaining the exact original for binary/write-through
+        // children. This is deliberately conservative: plaintext must not leak
+        // merely because a child runtime normalized newline bytes.
+        let mut needles = vec![Zeroizing::new(secret.as_bytes().to_vec())];
+        let crlf = Zeroizing::new(secret.replace('\n', "\r\n"));
+        if crlf.as_str() != secret.as_str() {
+            needles.push(Zeroizing::new(crlf.as_bytes().to_vec()));
         }
-        output = next;
+        for needle in needles {
+            let mut next = Vec::with_capacity(input.len());
+            let mut cursor = 0usize;
+            while cursor < input.len() {
+                if input[cursor..].starts_with(&needle) {
+                    next.extend_from_slice(b"[REDACTED]");
+                    cursor += needle.len();
+                } else {
+                    next.push(input[cursor]);
+                    cursor += 1;
+                }
+            }
+            // Move the redacted allocation into its zeroizing owner before
+            // erasing the prior buffer, so plaintext capture never becomes a
+            // second unmanaged copy inside this transformation chain.
+            let mut previous = std::mem::replace(&mut input, Zeroizing::new(next));
+            previous.zeroize();
+        }
     }
-    Zeroizing::new(output)
+    input
 }
 
 struct CaptureState {
-    bytes: Vec<u8>,
+    bytes: Zeroizing<Vec<u8>>,
     limit_exceeded: bool,
 }
 
@@ -372,7 +404,7 @@ fn spawn_capture(
 ) -> std::thread::JoinHandle<CaptureState> {
     std::thread::spawn(move || {
         let mut state = CaptureState {
-            bytes: Vec::new(),
+            bytes: Zeroizing::new(Vec::new()),
             limit_exceeded: false,
         };
         let mut buffer = [0u8; 8192];
@@ -391,6 +423,7 @@ fn spawn_capture(
                 }
             }
         }
+        buffer.zeroize();
         state
     })
 }
@@ -402,6 +435,15 @@ fn update_record_status(
     mutate: impl FnMut(&mut ExecutionRecord),
 ) {
     let _ = usage.update_execution(vault_id, execution_id, mutate);
+}
+
+struct EffectiveInvocation {
+    configuration: Option<RunConfigurationSummary>,
+    executable: String,
+    arguments: Vec<String>,
+    environments: Vec<String>,
+    timeout_ms: Option<u64>,
+    conflict_strategy: ExecutionConflictStrategy,
 }
 
 impl ExecutionService {
@@ -423,15 +465,14 @@ impl ExecutionService {
         }
     }
 
-    /// Authorizes one managed invocation and returns its resolved plan. Both
-    /// real execution and secret-free preview use this single resolver path so
-    /// a dry run cannot disagree with an actual run about authorization,
-    /// duplicate effective names, or argument safety.
-    fn plan(&self, request: &ManagedRunRequest) -> Result<ExecutionPlan, CredentialError> {
-        // Effective invocation: a saved run configuration is authoritative
-        // for executable, arguments, environments, and timeout. Deliberate
-        // non-override: a caller that edits the command runs ad-hoc instead
-        // of silently diverging from the saved definition.
+    /// Resolves the effective invocation inputs. A saved run configuration is
+    /// authoritative for executable, arguments, environments, conflict
+    /// strategy, and timeout; conflicting caller input fails closed instead of
+    /// silently diverging from the saved definition.
+    fn effective_invocation(
+        &self,
+        request: &ManagedRunRequest,
+    ) -> Result<EffectiveInvocation, CredentialError> {
         let configuration = match &request.run_configuration_id {
             Some(reference) => Some(self.run_configurations.resolve_for_execution(
                 request.vault_id.as_deref(),
@@ -440,6 +481,17 @@ impl ExecutionService {
             )?),
             None => None,
         };
+        if configuration.is_some()
+            && (!request.executable.is_empty()
+                || !request.arguments.is_empty()
+                || !request.environments.is_empty()
+                || request.timeout_ms.is_some()
+                || request.conflict_strategy.is_some())
+        {
+            return Err(CredentialError::Validation(
+                "run configuration executable, arguments, environments, conflict strategy, and timeout are authoritative; remove conflicting invocation input".into(),
+            ));
+        }
         let executable = configuration
             .as_ref()
             .map_or_else(|| request.executable.clone(), |c| c.executable.clone());
@@ -452,14 +504,11 @@ impl ExecutionService {
         let timeout_ms = configuration
             .as_ref()
             .map_or(request.timeout_ms, |c| c.timeout_ms);
-        let conflict_strategy = request
-            .conflict_strategy
-            .or_else(|| {
-                configuration
-                    .as_ref()
-                    .and_then(|c| c.conflict_strategy.as_deref())
-                    .and_then(ExecutionConflictStrategy::from_wire)
-            })
+        let conflict_strategy = configuration
+            .as_ref()
+            .and_then(|c| c.conflict_strategy.as_deref())
+            .and_then(ExecutionConflictStrategy::from_wire)
+            .or(request.conflict_strategy)
             .unwrap_or_default();
         validate_invocation(
             request.agent_id.as_deref(),
@@ -468,6 +517,28 @@ impl ExecutionService {
             &arguments,
             timeout_ms,
         )?;
+        Ok(EffectiveInvocation {
+            configuration,
+            executable,
+            arguments,
+            environments,
+            timeout_ms,
+            conflict_strategy,
+        })
+    }
+
+    /// Authorizes one managed invocation and returns its resolved plan. Both
+    /// real execution and secret-free preview use this single resolver path so
+    /// a dry run cannot disagree with an actual run about authorization,
+    /// duplicate effective names, or argument safety.
+    fn plan(&self, request: &ManagedRunRequest) -> Result<ExecutionPlan, CredentialError> {
+        let effective = self.effective_invocation(request)?;
+        let configuration = effective.configuration;
+        let executable = effective.executable;
+        let arguments = effective.arguments;
+        let environments = effective.environments;
+        let timeout_ms = effective.timeout_ms;
+        let conflict_strategy = effective.conflict_strategy;
 
         let project = self
             .projects
@@ -516,6 +587,11 @@ impl ExecutionService {
                 .and_then(|c| c.working_directory.as_deref()),
             &resolved_selection.working_directory_segments,
         )?;
+        let path_value = base_environment()
+            .get("PATH")
+            .map(String::as_str)
+            .map(str::to_owned);
+        let resolved_executable = resolve_executable(&executable, path_value.as_deref());
 
         Ok(ExecutionPlan {
             vault_id: project.summary.vault_id,
@@ -529,6 +605,7 @@ impl ExecutionService {
             working_directory,
             working_directory_source: source,
             executable,
+            resolved_executable,
             arguments,
             timeout_ms,
             conflict_strategy,
@@ -575,10 +652,12 @@ impl ExecutionService {
                             .into(),
                     ));
             };
-            let Some(root) = self
-                .roots
-                .project_root(profile_id, &summary.vault_id, &summary.id)
-            else {
+            let Some(root) = self.roots.project_root(
+                request.config_dir.as_deref(),
+                profile_id,
+                &summary.vault_id,
+                &summary.id,
+            ) else {
                 return Err(CredentialError::Validation(
                         "no local project root is mapped on this machine for this project; choose the project directory once and Kavrix will remember it locally"
                             .into(),
@@ -755,11 +834,9 @@ impl ExecutionService {
                 .entry(variable.source_kind().to_owned())
                 .or_insert(0) += 1;
         }
-        let path_value = base_environment()
-            .get("PATH")
-            .map(String::as_str)
-            .map(str::to_owned);
-        let resolved_executable = resolve_executable(&plan.executable, path_value.as_deref())
+        let resolved_executable = plan
+            .resolved_executable
+            .as_ref()
             .map(|path| path.to_string_lossy().into_owned());
         Ok(ManagedRunPreview {
             vault_id: plan.vault_id,
@@ -880,11 +957,25 @@ impl ExecutionService {
                 secrets.push(Zeroizing::new(variable.value.to_string()));
             }
         }
-        let invocation = ProcessInvocation::new(&plan.executable, plan.arguments.clone())
-            .with_working_directory(Path::new(&record.working_directory).to_path_buf());
+        let attempt_started = Instant::now();
+        let Some(resolved_executable) = plan.resolved_executable.as_ref() else {
+            finalize_failure(
+                self,
+                &request,
+                &execution_id,
+                "spawn-not-found",
+                "failed",
+                attempt_started,
+            );
+            return Err(CredentialError::ExecutableNotFound);
+        };
+        let invocation = ProcessInvocation::new(
+            resolved_executable.to_string_lossy().into_owned(),
+            plan.arguments.clone(),
+        )
+        .with_working_directory(Path::new(&record.working_directory).to_path_buf());
         let spawn = ProcessSpawn::new(invocation, secret_environment, request.capture_output);
 
-        let attempt_started = Instant::now();
         let mut child = match self.process.spawn(&spawn) {
             Ok(child) => child,
             Err(ProcessSpawnFailure::NotFound) => {
@@ -896,7 +987,7 @@ impl ExecutionService {
                     "failed",
                     attempt_started,
                 );
-                return Err(CredentialError::NotFound);
+                return Err(CredentialError::ExecutableNotFound);
             }
             Err(ProcessSpawnFailure::Failed) => {
                 finalize_failure(
@@ -974,7 +1065,7 @@ impl ExecutionService {
         let signal = status.and_then(ProcessExit::signal);
         let final_status = if timed_out {
             "timed-out"
-        } else if output_limit || signal.is_some() {
+        } else if output_limit || signal.is_some() || exit_code.is_some_and(|code| code != 0) {
             "failed"
         } else if status.is_some() {
             "completed"
@@ -992,6 +1083,13 @@ impl ExecutionService {
         } else {
             None
         };
+        let termination_reason = if timed_out {
+            Some("timeout")
+        } else if output_limit {
+            Some("output-limit")
+        } else {
+            None
+        };
         let _ = self.usage.update_execution_lifecycle_with_event(
             request.vault_id.as_deref(),
             &execution_id,
@@ -1005,13 +1103,7 @@ impl ExecutionService {
                 existing.duration_ms = Some(duration_ms);
                 existing.exit_code = exit_code;
                 existing.failure_classification = failure_classification.map(str::to_owned);
-                existing.termination_reason = if timed_out {
-                    Some("timeout".to_owned())
-                } else if output_limit {
-                    Some("output-limit".to_owned())
-                } else {
-                    None
-                };
+                existing.termination_reason = termination_reason.map(str::to_owned);
                 existing.cleanup_outcome = Some(if timed_out || output_limit {
                     "direct-child-terminated".into()
                 } else {
@@ -1019,8 +1111,8 @@ impl ExecutionService {
                 });
             },
         );
-        let stdout = stdout_capture.map(|capture| redact_bytes(&capture.bytes, &secrets));
-        let stderr = stderr_capture.map(|capture| redact_bytes(&capture.bytes, &secrets));
+        let stdout = stdout_capture.map(|capture| redact_bytes(capture.bytes, &secrets));
+        let stderr = stderr_capture.map(|capture| redact_bytes(capture.bytes, &secrets));
         drop(secrets);
         Ok(ManagedRunResult {
             execution_id,
@@ -1031,6 +1123,8 @@ impl ExecutionService {
             stderr,
             timed_out,
             output_limit,
+            failure_classification: failure_classification.map(str::to_owned),
+            termination_reason: termination_reason.map(str::to_owned),
             duration_ms,
         })
     }
@@ -1084,7 +1178,7 @@ impl FeatureService for ExecutionService {
 mod tests {
     use zeroize::Zeroizing;
 
-    use super::{PlannedVariable, resolve_executable};
+    use super::{PlannedVariable, redact_bytes, resolve_executable};
 
     #[test]
     fn executable_resolution_never_spawns_and_fails_closed() {
@@ -1107,6 +1201,21 @@ mod tests {
                 Some(std::path::PathBuf::from("/bin/sh"))
             );
         }
+    }
+
+    #[test]
+    fn redaction_covers_exact_and_crlf_transformed_multiline_values() {
+        let secret = Zeroizing::new("line-one\nline-two".to_owned());
+        let exact = redact_bytes(
+            Zeroizing::new(b"prefix line-one\nline-two suffix".to_vec()),
+            std::slice::from_ref(&secret),
+        );
+        assert_eq!(exact.as_slice(), b"prefix [REDACTED] suffix");
+        let transformed = redact_bytes(
+            Zeroizing::new(b"prefix line-one\r\nline-two suffix".to_vec()),
+            std::slice::from_ref(&secret),
+        );
+        assert_eq!(transformed.as_slice(), b"prefix [REDACTED] suffix");
     }
 
     #[test]

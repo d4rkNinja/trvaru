@@ -137,7 +137,7 @@ pub(crate) fn execute(
     if json_requested(matches, invocation.json_requested()) {
         Ok(CommandOutcome::with_stdout(format!(
             "{}\n",
-            serde_json::to_string_pretty(&destroy_json(&receipt)).unwrap_or_else(|_| "{}".into())
+            serde_json::to_string(&destroy_json(&receipt)).unwrap_or_else(|_| "{}".into())
         )))
     } else {
         Ok(CommandOutcome::with_stdout(format!(

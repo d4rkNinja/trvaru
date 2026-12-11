@@ -20,6 +20,6 @@ pub mod shared;
 ///
 /// The composition root is invoked lazily: help, version, parse errors, and
 /// the non-interactive bare invocation never construct application services.
-pub fn run() -> std::process::ExitCode {
+pub fn run() -> i32 {
     cli::run_lazy(std::env::args_os(), bootstrap::bootstrap)
 }

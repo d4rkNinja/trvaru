@@ -56,7 +56,7 @@ use super::state::{
     MAX_VALUE_CHARS, Mode, MultilineAction, NoteEditor, PAGE_SIZE, PaletteState, Pane,
     PickerPurpose, RevealState, TextAction, TextDialog, TuiAction, TypePicker, View, clamp_offset,
     filter_palette, move_to_edge, next_page_offset, palette_entries, prev_page_offset,
-    push_bounded, relabel_supported,
+    push_bounded, push_bounded_str, relabel_supported,
 };
 use super::theme::Theme;
 use super::{TuiOptions, screens};
@@ -129,10 +129,21 @@ impl TerminalGuard {
     fn enter() -> std::io::Result<Self> {
         enable_raw_mode()?;
         let mut stdout = std::io::stdout();
-        execute!(stdout, EnterAlternateScreen, EnableBracketedPaste)?;
-        Ok(Self {
-            terminal: Terminal::new(CrosstermBackend::new(stdout))?,
-        })
+        // Every failure after raw mode must undo what was already applied;
+        // the guard does not exist yet, so its Drop cannot run.
+        if let Err(error) = execute!(stdout, EnterAlternateScreen, EnableBracketedPaste) {
+            let _ = disable_raw_mode();
+            return Err(error);
+        }
+        match Terminal::new(CrosstermBackend::new(stdout)) {
+            Ok(terminal) => Ok(Self { terminal }),
+            Err(error) => {
+                let mut stdout = std::io::stdout();
+                let _ = execute!(stdout, DisableBracketedPaste, LeaveAlternateScreen);
+                let _ = disable_raw_mode();
+                Err(error)
+            }
+        }
     }
 }
 
@@ -214,7 +225,10 @@ pub(crate) fn run(
         }
         match event::read().map_err(|error| AppError::unclassified(error.to_string()))? {
             Event::Key(key) => {
-                if key.kind != KeyEventKind::Press {
+                // Terminals using the kitty keyboard protocol report held-key
+                // auto-repeat as Repeat; discarding it makes backspace and
+                // arrow keys act only once while held.
+                if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
                     continue;
                 }
                 last_activity = Instant::now();
@@ -2715,15 +2729,31 @@ fn note_editor_key(
     NoteEditorAction::Continue
 }
 
-/// Inserts one bracketed-paste event into the note editor as a single undo
-/// unit. The pasted text is sanitized (control characters stripped, CRLF
-/// normalized) before it reaches the document. Paste events outside the note
-/// editor are ignored: single-line dialogs intentionally do not accept
-/// multiline paste. The pasted payload arrives as an owned `String` from
-/// crossterm; it is moved into a zeroizing wrapper immediately and the
-/// wrapper drops before this function returns.
+/// Inserts one bracketed-paste event into the active text surface.
+///
+/// Multiline surfaces (the secure-note editor and multiline dialog) receive
+/// the sanitized text as one undo unit. Single-line surfaces (text dialogs and
+/// the create form) flatten line breaks to spaces and insert grapheme-safe
+/// text within their bounds instead of silently dropping the paste. The
+/// pasted payload arrives as an owned `String` from crossterm; it is moved
+/// into a zeroizing wrapper immediately and the wrapper drops before this
+/// function returns.
 fn handle_editor_paste(state: &mut AppState, text: String) {
     let text = Zeroizing::new(text);
+    if state.dialog.is_none()
+        && let Some(CreateFlow::FillForm(form)) = state.create.as_mut()
+    {
+        let flattened = Zeroizing::new(single_line_paste(&text));
+        if flattened.is_empty() {
+            return;
+        }
+        if form.focus == super::state::CreateForm::NAME_ROW {
+            push_bounded_str(&mut form.name, &flattened, MAX_NAME_CHARS);
+        } else if let Some(entry) = form.entries.get_mut(form.focus) {
+            push_bounded_str(&mut entry.buffer, &flattened, MAX_VALUE_CHARS);
+        }
+        return;
+    }
     match state.dialog.as_mut() {
         Some(Dialog::NoteEditor(editor)) => {
             if editor.is_preview() {
@@ -2758,8 +2788,20 @@ fn handle_editor_paste(state: &mut AppState, text: String) {
                 );
             }
         }
+        Some(Dialog::Text(dialog)) => {
+            let flattened = Zeroizing::new(single_line_paste(&text));
+            if flattened.is_empty() {
+                return;
+            }
+            dialog.insert_paste(&flattened);
+        }
         _ => {}
     }
+}
+
+/// Flattens a paste into one sanitized line for single-line inputs.
+fn single_line_paste(text: &str) -> String {
+    super::note_editor::sanitize_note_paste(text).replace('\n', " ")
 }
 
 #[allow(clippy::too_many_lines)] // Flat modal router; arms delegate to one submit path each.
@@ -3963,8 +4005,9 @@ mod tests {
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     use super::super::state::{
-        AppState, Dialog, KeyFlowKind, KeyFlowStep, Mode, NoteEditor, PALETTE_ENTRIES,
-        PaletteState, RevealState, TextAction, TuiAction, TypePicker, View,
+        AppState, CreateFlow, CreateForm, Dialog, KeyFlowKind, KeyFlowStep, Mode, NoteEditor,
+        PALETTE_ENTRIES, PaletteState, RevealState, TextAction, TextDialog, TuiAction, TypePicker,
+        View,
     };
     use super::super::theme::{Theme, ThemeId};
     use super::super::usage::ExecutionRow;
@@ -5418,6 +5461,44 @@ mod tests {
         let mut state = AppState::new(None);
         super::handle_editor_paste(&mut state, "payload".to_owned());
         assert!(state.dialog.is_none());
+    }
+
+    #[test]
+    fn paste_handler_inserts_flattened_text_into_a_single_line_dialog() {
+        let mut state = AppState::new(None);
+        state.dialog = Some(Dialog::Text(TextDialog {
+            title: "Duplicate".to_owned(),
+            buffer: zeroize::Zeroizing::new("pre".to_owned()),
+            masked: false,
+            bound: 32,
+            action: TextAction::DuplicateName,
+            return_mode: Mode::Normal,
+            cursor: 3,
+        }));
+        super::handle_editor_paste(&mut state, "fix\n\u{1b}ed".to_owned());
+        let Some(Dialog::Text(dialog)) = &state.dialog else {
+            panic!("text dialog must remain open");
+        };
+        assert_eq!(dialog.buffer.as_str(), "prefix ed");
+        assert_eq!(dialog.cursor, "prefix ed".len());
+    }
+
+    #[test]
+    fn paste_handler_inserts_into_the_focused_create_form_row() {
+        let mut state = AppState::new(None);
+        state.mode = Mode::Create;
+        state.create = Some(CreateFlow::FillForm(CreateForm::new()));
+        super::handle_editor_paste(&mut state, "my credential".to_owned());
+        let Some(CreateFlow::FillForm(form)) = state.create.as_mut() else {
+            panic!("create flow must remain open");
+        };
+        assert_eq!(form.name, "my credential");
+        form.focus = 0;
+        super::handle_editor_paste(&mut state, "secret\nvalue".to_owned());
+        let Some(CreateFlow::FillForm(form)) = &state.create else {
+            panic!("create flow must remain open");
+        };
+        assert_eq!(form.entries[0].buffer.as_str(), "secret value");
     }
 
     #[test]

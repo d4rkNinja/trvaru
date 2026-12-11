@@ -45,6 +45,9 @@ pub(crate) const CUSTOM_GROUP_ID: &str = "service.template.custom.v1";
 pub(crate) const CUSTOM_TEMPLATE_ID: &str = "template.custom";
 /// Display name of the template-less group.
 const CUSTOM_GROUP_NAME: &str = "Custom credential";
+/// Bounded re-authentication attempts when a concurrent writer is observed
+/// mid-publication between the encrypted container and its revision anchor.
+const UNLOCK_SNAPSHOT_ATTEMPTS: u32 = 5;
 
 /// Builds the zero-field group every new credential belongs to.
 fn custom_group(vault_id: &str, timestamp: &str) -> LegacyGroup {
@@ -86,7 +89,8 @@ use crate::modules::database::crypto::{
 use crate::modules::database::documents::{DatabaseDocument, VaultDocument};
 use crate::modules::database::factory::{verify_and_open_vault, verify_catalog, verify_owner_slot};
 use crate::modules::database::keyfile::{
-    KEYFILE_MAX_BYTES, KeyFilePayloadKind, open_key_file_rich, serialize_local_share_key_file,
+    KEYFILE_MAX_BYTES, KeyFilePayloadKind, OpenedKeyFile, open_key_file_rich,
+    serialize_local_share_key_file,
 };
 use crate::modules::database::store::{
     DatabaseStoreFactoryPort, DatabaseStorePort, DatabaseVaultRead, StoreError,
@@ -98,7 +102,7 @@ use crate::security::crypto::{CryptoPrimitives, KEY_BYTES};
 use crate::security::protection::{
     LockGuard, LockPort, PathOccupant, ProtectedFileSystemPort, ProtectionErrorKind,
 };
-use crate::security::secrets::{SecretString, constant_time_eq};
+use crate::security::secrets::{SecretBytes, SecretString, constant_time_eq};
 use crate::shared::identifiers::prefixed_uuid4_from_bytes;
 use crate::shared::paths::ProtectedPathBuf;
 use crate::shared::serialization::canonical_json;
@@ -257,6 +261,16 @@ impl std::fmt::Debug for UnlockedState {
             .field("vault_root", &"<redacted>")
             .finish_non_exhaustive()
     }
+}
+
+/// One fully authenticated vault snapshot, including the local revision
+/// anchor that is published separately from the encrypted container.
+struct AuthenticatedSnapshot {
+    database: DatabaseDocument,
+    vault: VaultDocument,
+    database_root: Zeroizing<[u8; KEY_BYTES]>,
+    vault_root: Zeroizing<[u8; KEY_BYTES]>,
+    plaintext: SecretBytes,
 }
 
 /// Unlock request. The passphrase is operation-scoped input; it is not stored
@@ -426,6 +440,8 @@ pub(crate) struct CredentialListPage {
     pub total: usize,
     pub offset: usize,
     pub limit: usize,
+    /// Authenticated vault revision at the instant the page was read.
+    pub vault_revision: u64,
 }
 
 /// Mutation receipt with both item and vault revisions.
@@ -1055,6 +1071,77 @@ impl CredentialService {
         }
     }
 
+    /// Reads and authenticates one complete vault snapshot.
+    ///
+    /// Returns owned records so a caller can retry after a concurrent
+    /// transition without holding a borrow of the store.
+    fn read_authenticated_snapshot(
+        &self,
+        store: &mut Box<dyn DatabaseStorePort + '_>,
+        profile: &ProfileEntry,
+        opened_key: &OpenedKeyFile,
+        requested_vault_id: Option<&str>,
+        passphrase: &SecretString,
+    ) -> Result<AuthenticatedSnapshot, CredentialError> {
+        let Some((database, vaults)) = store
+            .read_database_with_vaults(&opened_key.database_id)
+            .map_err(CredentialError::from_store)?
+        else {
+            return Err(CredentialError::Authentication);
+        };
+        if database.key_slot.id != opened_key.key_slot_id {
+            return Err(CredentialError::Authentication);
+        }
+        let root = verify_owner_slot(
+            self.crypto.as_ref(),
+            &database,
+            opened_key.portable_key.expose_secret(),
+        )
+        .map_err(|_| CredentialError::Authentication)?;
+        if root.len() != KEY_BYTES {
+            return Err(CredentialError::Authentication);
+        }
+        let mut database_root = [0u8; KEY_BYTES];
+        database_root.copy_from_slice(root.expose_secret());
+        let database_root = Zeroizing::new(database_root);
+
+        let selected_vault_index = if let Some(explicit) = requested_vault_id {
+            validate_opaque_id(explicit, "vault id")?;
+            vaults.iter().position(|vault| vault.id == explicit)
+        } else if let Some(default) = &profile.default_vault_id {
+            vaults.iter().position(|vault| vault.id == *default)
+        } else if vaults.len() == 1 {
+            Some(0)
+        } else {
+            return Err(CredentialError::Ambiguous);
+        };
+        let vault = vaults
+            .get(selected_vault_index.ok_or(CredentialError::NotFound)?)
+            .cloned()
+            .ok_or(CredentialError::NotFound)?;
+        verify_catalog(self.crypto.as_ref(), &database, &vault, &database_root)
+            .map_err(|_| CredentialError::Authentication)?;
+        let (vault_root, plaintext) =
+            verify_and_open_vault(self.crypto.as_ref(), &database, &vault, &database_root)
+                .map_err(|_| CredentialError::Authentication)?;
+        self.reconcile_key_file_anchor(
+            profile,
+            store,
+            opened_key,
+            &database,
+            &vaults,
+            &database_root,
+            passphrase,
+        )?;
+        Ok(AuthenticatedSnapshot {
+            database,
+            vault,
+            database_root,
+            vault_root,
+            plaintext,
+        })
+    }
+
     /// Unlocks owner access for this invocation-scoped service instance.
     #[allow(clippy::too_many_lines)] // Sequential unlock stages keep fail-closed authentication ordering explicit.
     pub(crate) fn unlock(&self, request: &UnlockRequest) -> Result<AccessStatus, CredentialError> {
@@ -1089,7 +1176,6 @@ impl CredentialService {
         )
         .map_err(|_| CredentialError::Authentication)?;
         let key_database_id = opened_key.database_id.clone();
-        let key_slot_id = opened_key.key_slot_id.clone();
         if key_database_id
             != profile
                 .database_id
@@ -1103,55 +1189,45 @@ impl CredentialService {
             request.mongo_uri.as_ref(),
             request.allow_insecure_transport,
         )?;
-        let Some((database, vaults)) = store
-            .read_database_with_vaults(&key_database_id)
-            .map_err(CredentialError::from_store)?
-        else {
-            return Err(CredentialError::Authentication);
+        // The encrypted container and its local revision anchor are separate
+        // files published one after the other. A concurrent writer can be
+        // observed half-way through, and exact anchor verification correctly
+        // rejects that mixed snapshot. Retry a bounded number of times so a
+        // transient transition is not reported as an authentication failure;
+        // stable inconsistency (tampering) still fails closed on the last
+        // attempt.
+        let mut attempt = 0;
+        let snapshot = loop {
+            match self.read_authenticated_snapshot(
+                &mut store,
+                &profile,
+                &opened_key,
+                request.vault_id.as_deref(),
+                &request.passphrase,
+            ) {
+                Ok(snapshot) => break snapshot,
+                Err(CredentialError::Authentication)
+                    if attempt + 1 < UNLOCK_SNAPSHOT_ATTEMPTS
+                        && !matches!(
+                            opened_key.payload_kind,
+                            KeyFilePayloadKind::LocalShare { bootstrap: Some(_) }
+                        ) =>
+                {
+                    attempt += 1;
+                    // The writer holds the transition lock across container and
+                    // anchor fsync, which can take tens of milliseconds.
+                    std::thread::sleep(std::time::Duration::from_millis(u64::from(attempt) * 10));
+                }
+                Err(error) => return Err(error),
+            }
         };
-        if database.key_slot.id != key_slot_id {
-            return Err(CredentialError::Authentication);
-        }
-        let root = verify_owner_slot(
-            self.crypto.as_ref(),
-            &database,
-            opened_key.portable_key.expose_secret(),
-        )
-        .map_err(|_| CredentialError::Authentication)?;
-        if root.len() != KEY_BYTES {
-            return Err(CredentialError::Authentication);
-        }
-        let mut database_root = [0u8; KEY_BYTES];
-        database_root.copy_from_slice(root.expose_secret());
-        let database_root = Zeroizing::new(database_root);
-
-        let selected_vault_index = if let Some(explicit) = request.vault_id.as_deref() {
-            validate_opaque_id(explicit, "vault id")?;
-            vaults.iter().position(|vault| vault.id == explicit)
-        } else if let Some(default) = &profile.default_vault_id {
-            vaults.iter().position(|vault| vault.id == *default)
-        } else if vaults.len() == 1 {
-            Some(0)
-        } else {
-            return Err(CredentialError::Ambiguous);
-        };
-        let vault = vaults
-            .get(selected_vault_index.ok_or(CredentialError::NotFound)?)
-            .ok_or(CredentialError::NotFound)?;
-        verify_catalog(self.crypto.as_ref(), &database, vault, &database_root)
-            .map_err(|_| CredentialError::Authentication)?;
-        let (vault_root, plaintext) =
-            verify_and_open_vault(self.crypto.as_ref(), &database, vault, &database_root)
-                .map_err(|_| CredentialError::Authentication)?;
-        self.reconcile_key_file_anchor(
-            &profile,
-            &mut store,
-            &opened_key,
-            &database,
-            &vaults,
-            &database_root,
-            &request.passphrase,
-        )?;
+        let AuthenticatedSnapshot {
+            database,
+            vault,
+            database_root,
+            vault_root,
+            plaintext,
+        } = snapshot;
         let payload_json: Value = serde_json::from_slice(plaintext.expose_secret())
             .map_err(|_| CredentialError::Malformed)?;
         parse_structured_payload(&payload_json)?;
@@ -1675,13 +1751,24 @@ impl CredentialService {
         requested_vault: Option<&str>,
         operation: impl FnOnce(&StructuredVaultPayload) -> Result<T, CredentialError>,
     ) -> Result<T, CredentialError> {
+        self.read_payload_with_revision(requested_vault, |payload, _revision| operation(payload))
+    }
+
+    /// Reads one authenticated payload together with the committed vault
+    /// revision observed in the same decrypted envelope. List projections use
+    /// this when a compatibility output must report the exact read revision.
+    pub(crate) fn read_payload_with_revision<T>(
+        &self,
+        requested_vault: Option<&str>,
+        operation: impl FnOnce(&StructuredVaultPayload, u64) -> Result<T, CredentialError>,
+    ) -> Result<T, CredentialError> {
         let guard = self.state.lock().map_err(|_| CredentialError::Internal)?;
         let Some(state) = guard.as_ref() else {
             return Err(CredentialError::Locked);
         };
         Self::assert_vault_scope(state, requested_vault)?;
-        let (_store, _database, _vault, payload, _root) = self.authenticated_payload(state)?;
-        operation(&payload)
+        let (_store, _database, vault, payload, _root) = self.authenticated_payload(state)?;
+        operation(&payload, vault.revision)
     }
 
     /// Side-effect-free validation of a create draft composed of inline
@@ -2065,7 +2152,7 @@ impl CredentialService {
         if request.unfiled && request.folder.is_some() {
             return Err(invalid("--unfiled cannot be combined with a folder filter"));
         }
-        self.read_payload(request.vault_id.as_deref(), |payload| {
+        self.read_payload_with_revision(request.vault_id.as_deref(), |payload, vault_revision| {
             let folder_ids = if let Some(folder) = request.folder.as_deref() {
                 let index = folder_index(payload, folder)?;
                 let id = payload.folders[index].id.clone();
@@ -2178,6 +2265,7 @@ impl CredentialService {
                 total,
                 offset: request.offset,
                 limit: request.limit,
+                vault_revision,
             })
         })
     }

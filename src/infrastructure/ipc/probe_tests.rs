@@ -204,6 +204,7 @@ impl ProbeFixture {
         let roots = Arc::new(
             crate::infrastructure::project_roots::FsProjectRootResolver::new(
                 Arc::new(LocalProtectedFileSystem::new()),
+                Arc::new(crate::infrastructure::locking::LocalLocking::new()),
                 Some(dir.join("config").to_string_lossy().into_owned()),
             ),
         );
@@ -1110,8 +1111,22 @@ fn raw_ipc_project_environment_and_usage_probes() {
             "environment":"customer-demo",
             "content":"CANARY_VAR=replacement\nNEW_VAR=value\n"
         })),
-        "conflict",
+        "validation",
         "default import conflict rejection",
+    );
+    let rejected_state = expect_success(
+        &fixture,
+        "environment_get",
+        json!({"project":"ipc-project","environment":"customer-demo"}),
+        "environment state after rejected import",
+    );
+    assert_eq!(
+        rejected_state["variables"]
+            .as_array()
+            .expect("variables")
+            .len(),
+        1,
+        "reject-strategy import must be atomic and must not add NEW_VAR"
     );
     let imported = expect_success(
         &fixture,
@@ -1214,7 +1229,7 @@ fn raw_ipc_project_environment_and_usage_probes() {
             "content":"NEW_VAR=must-not-land\n",
             "selected":["NEW_VAR"]
         })),
-        "conflict",
+        "validation",
         "selected conflict respects the reject strategy",
     );
     // An empty selection is rejected before anything mutates.
@@ -1366,14 +1381,28 @@ fn raw_ipc_project_environment_and_usage_probes() {
         json!({"project":"ipc-project","workingDirectory":"config"}),
         "set portable project working-directory segment",
     );
+    expect_error(
+        &fixture,
+        "execution_preview",
+        Some(json!({
+            "project":"ipc-project",
+            "environments":["customer-demo"],
+            "executable":current_exe,
+            "arguments":["--list"],
+            "runConfigurationId":run_configuration_id,
+            "confirmed":true
+        })),
+        "validation",
+        "run configuration rejects conflicting ad-hoc input",
+    );
     let preview = expect_success(
         &fixture,
         "execution_preview",
         json!({
             "project":"ipc-project",
-            "environments":["customer-demo"],
-            "executable":current_exe,
-            "arguments":["--list"],
+            "environments":[],
+            "executable":"",
+            "arguments":[],
             "runConfigurationId":run_configuration_id,
             "confirmed":true
         }),
@@ -1395,9 +1424,9 @@ fn raw_ipc_project_environment_and_usage_probes() {
         "execution_run",
         json!({
             "project":"ipc-project",
-            "environments":["customer-demo"],
-            "executable":current_exe,
-            "arguments":["--list"],
+            "environments":[],
+            "executable":"",
+            "arguments":[],
             "runConfigurationId":run_configuration_id,
             "confirmed":true
         }),

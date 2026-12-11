@@ -222,7 +222,9 @@ impl LocalProtectedFileSystem {
         Self
     }
 
-    fn resolve_target(path: &ProtectedPathBuf) -> Result<(PathBuf, PathBuf), ProtectionError> {
+    fn target_parts(
+        path: &ProtectedPathBuf,
+    ) -> Result<(PathBuf, std::ffi::OsString, PathBuf), ProtectionError> {
         let input = path.as_path();
         let absolute = if input.is_absolute() {
             input.to_path_buf()
@@ -243,6 +245,13 @@ impl LocalProtectedFileSystem {
         let parent = absolute
             .parent()
             .ok_or_else(|| invalid_path("protected path has no parent directory"))?;
+        let name = name.to_os_string();
+        let parent = parent.to_path_buf();
+        Ok((absolute, name, parent))
+    }
+
+    fn resolve_target(path: &ProtectedPathBuf) -> Result<(PathBuf, PathBuf), ProtectionError> {
+        let (_absolute, name, parent) = Self::target_parts(path)?;
         // Resolve the parent through the platform realpath when it exists so
         // symlinked parent chains collapse to their canonical target. A
         // missing parent is an invalid destination for creation.
@@ -590,21 +599,51 @@ impl LocalProtectedFileSystem {
 }
 
 fn validate_basename(name: &str) -> Result<(), ProtectionError> {
-    if name.is_empty()
-        || name == "."
-        || name == ".."
-        || name.chars().any(|c| c.is_control() || c == '\0')
-        || name.len() > 255
-    {
+    #[cfg(windows)]
+    let component_too_long = name.encode_utf16().count() > 255;
+    #[cfg(not(windows))]
+    let component_too_long = name.len() > 255;
+    if name.is_empty() || name == "." || name == ".." {
         return Err(invalid_path(
             "protected path has an invalid final component",
         ));
     }
+    if name.chars().any(|c| c.is_control() || c == '\0') {
+        return Err(invalid_path(
+            "protected path final component must not contain control characters",
+        ));
+    }
+    if component_too_long {
+        return Err(invalid_path(
+            "protected path final component is too long (maximum 255 bytes or UTF-16 code units)",
+        ));
+    }
     #[cfg(windows)]
     {
-        if name.contains(':') || name.ends_with('.') || name.ends_with(' ') {
+        let stem = name.split_once('.').map_or(name, |(stem, _)| stem);
+        let stem_upper = stem.to_ascii_uppercase();
+        let digit_one_to_nine =
+            |suffix: &str| suffix.len() == 1 && matches!(suffix.as_bytes()[0], b'1'..=b'9');
+        let reserved = matches!(stem_upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || stem_upper
+                .strip_prefix("COM")
+                .is_some_and(digit_one_to_nine)
+            || stem_upper
+                .strip_prefix("LPT")
+                .is_some_and(digit_one_to_nine);
+        if reserved {
             return Err(invalid_path(
-                "protected path has an invalid final component",
+                "protected path final component uses a reserved Windows device name",
+            ));
+        }
+        if name.contains(':') {
+            return Err(invalid_path(
+                "protected path final component must not contain a colon",
+            ));
+        }
+        if name.ends_with('.') || name.ends_with(' ') {
+            return Err(invalid_path(
+                "protected path final component must not end with a dot or space",
             ));
         }
     }
@@ -618,6 +657,43 @@ impl ProtectedFileSystemPort for LocalProtectedFileSystem {
     ) -> Result<(), ProtectionError> {
         let (_target, directory) = Self::resolve_target(path)?;
         Self::validate_write_directory(&directory)
+    }
+
+    fn validate_file_path_shape(&self, path: &ProtectedPathBuf) -> Result<(), ProtectionError> {
+        Self::target_parts(path).map(|_| ())
+    }
+
+    fn validate_new_file_destination_with_creatable_parent(
+        &self,
+        path: &ProtectedPathBuf,
+    ) -> Result<(), ProtectionError> {
+        let (_absolute, _name, parent) = Self::target_parts(path)?;
+        match parent.canonicalize() {
+            Ok(canonical_parent) => return Self::validate_write_directory(&canonical_parent),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(io_failed("resolving parent directory", &e)),
+        }
+
+        // Initialization creates exactly one missing artifact directory before
+        // publication. Model that protocol honestly: the missing parent must
+        // itself be one valid final component below an existing real directory.
+        // A race that replaces it with a link is still rejected by
+        // `ensure_owner_only_directory` before any protected bytes are written.
+        let parent_name = parent
+            .file_name()
+            .ok_or_else(|| invalid_path("parent directory does not exist"))?;
+        validate_basename(&parent_name.to_string_lossy())?;
+        let grandparent = parent
+            .parent()
+            .ok_or_else(|| invalid_path("parent directory does not exist"))?;
+        let canonical_grandparent = match grandparent.canonicalize() {
+            Ok(resolved) => resolved,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(invalid_path("parent directory does not exist"));
+            }
+            Err(e) => return Err(io_failed("resolving parent directory", &e)),
+        };
+        Self::validate_write_directory(&canonical_grandparent)
     }
 
     fn inspect_path(&self, path: &ProtectedPathBuf) -> Result<PathOccupant, ProtectionError> {
@@ -930,6 +1006,65 @@ mod tests {
                 .permissions()
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
+        }
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn creatable_parent_validation_models_exactly_one_missing_directory() {
+        let dir = test_dir("creatable-parent");
+        let fs = LocalProtectedFileSystem::new();
+        let target = ProtectedPathBuf::new(dir.join("missing").join("kavrix.vault")).expect("path");
+        fs.validate_new_file_destination_with_creatable_parent(&target)
+            .expect("one missing artifact directory is valid for initialization");
+        assert_eq!(
+            fs.validate_new_file_destination(&target)
+                .unwrap_err()
+                .kind(),
+            ProtectionErrorKind::InvalidPath,
+            "ordinary creation validation must not silently imply directory creation"
+        );
+        let deeper = ProtectedPathBuf::new(dir.join("missing").join("deeper").join("kavrix.vault"))
+            .expect("path");
+        assert_eq!(
+            fs.validate_new_file_destination_with_creatable_parent(&deeper)
+                .unwrap_err()
+                .kind(),
+            ProtectionErrorKind::InvalidPath,
+            "deeper missing chains remain fail-closed"
+        );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn basename_shape_enforces_component_boundaries() {
+        let dir = test_dir("basename-shape");
+        let fs = LocalProtectedFileSystem::new();
+        let valid = ProtectedPathBuf::new(dir.join("a".repeat(255))).expect("path");
+        fs.validate_file_path_shape(&valid)
+            .expect("255-unit final component remains valid");
+        let invalid = ProtectedPathBuf::new(dir.join("a".repeat(256))).expect("path");
+        assert_eq!(
+            fs.validate_file_path_shape(&invalid).unwrap_err().kind(),
+            ProtectionErrorKind::InvalidPath
+        );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_reserved_and_trailing_dot_or_space_names_fail_shape_validation() {
+        let dir = test_dir("windows-basename-shape");
+        let fs = LocalProtectedFileSystem::new();
+        for name in [
+            "NUL", "nul", "CON", "PRN", "AUX", "COM1", "LPT9", "NUL.txt", "name:", "name.", "name ",
+        ] {
+            let target = ProtectedPathBuf::new(dir.join(name)).expect("path");
+            assert_eq!(
+                fs.validate_file_path_shape(&target).unwrap_err().kind(),
+                ProtectionErrorKind::InvalidPath,
+                "{name} must be invalid on Windows"
+            );
         }
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }

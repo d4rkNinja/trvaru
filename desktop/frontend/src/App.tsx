@@ -45,7 +45,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Toaster } from "@/components/ui/toast"
+import { Toaster, toast } from "@/components/ui/toast"
 import { createTauriOnboardingService } from "@/features/onboarding/service"
 import { createTauriCredentialService } from "@/features/credentials/service"
 import type { CredentialAccessStatus, VaultSummary } from "@/features/credentials/contracts"
@@ -1078,9 +1078,16 @@ function UnlockedWorkspace({
     setLocking(true)
     try {
       await credentialService.lock()
+      onLocked()
+    } catch (cause) {
+      // The engine did not confirm the lock. Keep the unlocked shell and say
+      // so: claiming "locked" here would misrepresent live key material.
+      toast.add({
+        title: "The vault could not be locked",
+        description: cause instanceof Error ? cause.message : "The engine did not confirm the lock.",
+      })
     } finally {
       setLocking(false)
-      onLocked()
     }
   }
 
@@ -1093,9 +1100,14 @@ function UnlockedWorkspace({
     setLocking(true)
     try {
       await credentialService.lock()
+      onVaultSwitch(vaultId)
+    } catch (cause) {
+      toast.add({
+        title: "The vault could not be switched",
+        description: cause instanceof Error ? cause.message : "The engine did not confirm the lock.",
+      })
     } finally {
       setLocking(false)
-      onVaultSwitch(vaultId)
     }
   }
 

@@ -97,6 +97,22 @@ describe("usage screen", () => {
     )
   })
 
+  it("does not claim event-only credential filters on the executions view", async () => {
+    const user = userEvent.setup()
+    render(<UsageScreen service={makeService()} dashboardService={makeDashboardService()} />)
+    await screen.findByText("/bin/echo")
+    await user.click(screen.getByRole("tab", { name: "All activity" }))
+    await user.click(await screen.findByLabelText("Filter events by credential"))
+    await user.click(await screen.findByRole("option", { name: "API key" }))
+    expect(await screen.findByText(/Credential: API key/)).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Executions" }))
+    expect(screen.queryByText(/Credential: API key/)).not.toBeInTheDocument()
+    // The credential filter is events-only, so no applicable filter remains
+    // and the executions view must not claim one.
+    expect(screen.queryByLabelText("Active filters")).not.toBeInTheDocument()
+    expect(screen.getByText("/bin/echo")).toBeInTheDocument()
+  })
+
   it("reports unavailable statistics instead of fabricating zero counts", async () => {
     const service = makeService({
       usageStats: vi.fn(async () => { throw new Error("stats offline") }),

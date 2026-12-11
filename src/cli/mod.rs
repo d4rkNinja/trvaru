@@ -23,10 +23,7 @@ use global_args::ProcessArgs;
 use parser::{ParsedInvocation, parse};
 
 /// Runs the centralized CLI using an already-composed application context.
-pub fn run(
-    argv: impl IntoIterator<Item = OsString>,
-    context: &AppContext,
-) -> std::process::ExitCode {
+pub fn run(argv: impl IntoIterator<Item = OsString>, context: &AppContext) -> i32 {
     run_lazy(argv, || context.clone())
 }
 
@@ -39,7 +36,7 @@ pub fn run(
 pub fn run_lazy(
     argv: impl IntoIterator<Item = OsString>,
     bootstrap: impl FnOnce() -> AppContext,
-) -> std::process::ExitCode {
+) -> i32 {
     let process_args = ProcessArgs::new(argv);
     if process_args.is_bare() {
         return bare_invocation(bootstrap);
@@ -55,7 +52,7 @@ pub fn run_lazy(
     }
 }
 
-fn bare_invocation(bootstrap: impl FnOnce() -> AppContext) -> std::process::ExitCode {
+fn bare_invocation(bootstrap: impl FnOnce() -> AppContext) -> i32 {
     if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         // Bare interactive invocations enter the interactive TUI default, the
         // same route as explicit `kavrix tui`, so no interaction logic is
@@ -79,24 +76,24 @@ fn bare_invocation(bootstrap: impl FnOnce() -> AppContext) -> std::process::Exit
 fn dispatch_with_bootstrap(
     parsed: &ParsedInvocation,
     bootstrap: impl FnOnce() -> AppContext,
-) -> std::process::ExitCode {
+) -> i32 {
     let context = bootstrap();
     let json = json_requested(parsed);
     match dispatch(parsed, &context) {
         Ok(code) => process_exit(code),
         Err(error) => {
             render_error(&error, json);
-            process_exit(error.exit_code())
+            process_exit(i32::from(error.exit_code()))
         }
     }
 }
 
-fn render_parse_error(error: &clap::Error, json_intent: bool) -> std::process::ExitCode {
+fn render_parse_error(error: &clap::Error, json_intent: bool) -> i32 {
     let text = sanitize_control_text(&error.to_string());
     if json_intent && error.use_stderr() {
         let error = AppError::usage(error.to_string());
         render_error(&error, true);
-        return process_exit(error.exit_code());
+        return process_exit(i32::from(error.exit_code()));
     }
     if error.use_stderr() {
         let mut stderr = std::io::stderr().lock();
@@ -104,7 +101,7 @@ fn render_parse_error(error: &clap::Error, json_intent: bool) -> std::process::E
         if !text.ends_with('\n') {
             let _ = writeln!(stderr);
         }
-        process_exit(EXIT_USAGE_ERROR)
+        process_exit(i32::from(EXIT_USAGE_ERROR))
     } else {
         let mut stdout = std::io::stdout().lock();
         let _ = write!(stdout, "{text}");

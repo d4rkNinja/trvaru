@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use crate::modules::activity::model::{
     ExecutionRecord, MAX_EXECUTION_RECORDS, MAX_USAGE_EVENTS, UsageEventRecord,
@@ -96,6 +98,36 @@ pub(crate) struct UsageListRequest {
     pub until: Option<String>,
     pub cursor: Option<String>,
     pub limit: usize,
+}
+
+fn valid_usage_timestamp(value: &str) -> bool {
+    crate::shared::time::is_canonical_timestamp(value)
+        && OffsetDateTime::parse(value, &Rfc3339).is_ok()
+}
+
+fn validate_list_request(request: &UsageListRequest) -> Result<(), UsageError> {
+    if request.limit == 0 || request.limit > 200 {
+        return Err(CredentialError::Validation(
+            "usage limit must be 1-200".into(),
+        ));
+    }
+    for (field, value) in [("since", &request.since), ("until", &request.until)] {
+        if let Some(value) = value
+            && !valid_usage_timestamp(value)
+        {
+            return Err(CredentialError::Validation(format!(
+                "usage {field} filter must be a canonical UTC timestamp"
+            )));
+        }
+    }
+    if let (Some(since), Some(until)) = (&request.since, &request.until)
+        && since > until
+    {
+        return Err(CredentialError::Validation(
+            "usage time range must not start after it ends".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -272,11 +304,7 @@ impl UsageService {
         &self,
         request: &UsageListRequest,
     ) -> Result<UsageListPage, UsageError> {
-        if request.limit == 0 || request.limit > 200 {
-            return Err(CredentialError::Validation(
-                "usage limit must be 1-200".into(),
-            ));
-        }
+        validate_list_request(request)?;
         self.credential
             .read_payload(request.vault_id.as_deref(), |payload| {
                 let mut rows =
@@ -346,11 +374,7 @@ impl UsageService {
         &self,
         request: &UsageListRequest,
     ) -> Result<Vec<UsageExecutionSummary>, UsageError> {
-        if request.limit == 0 || request.limit > 200 {
-            return Err(CredentialError::Validation(
-                "usage limit must be 1-200".into(),
-            ));
-        }
+        validate_list_request(request)?;
         self.credential
             .read_payload(request.vault_id.as_deref(), |payload| {
                 let mut rows = payload

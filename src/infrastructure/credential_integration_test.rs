@@ -2237,6 +2237,18 @@ mod tests {
             self.inner.validate_new_file_destination(path)
         }
 
+        fn validate_file_path_shape(&self, path: &ProtectedPathBuf) -> Result<(), ProtectionError> {
+            self.inner.validate_file_path_shape(path)
+        }
+
+        fn validate_new_file_destination_with_creatable_parent(
+            &self,
+            path: &ProtectedPathBuf,
+        ) -> Result<(), ProtectionError> {
+            self.inner
+                .validate_new_file_destination_with_creatable_parent(path)
+        }
+
         fn inspect_path(&self, path: &ProtectedPathBuf) -> Result<PathOccupant, ProtectionError> {
             self.inner.inspect_path(path)
         }

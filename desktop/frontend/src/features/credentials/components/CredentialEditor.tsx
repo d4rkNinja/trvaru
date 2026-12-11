@@ -125,6 +125,14 @@ export function CredentialEditor({
   const [error, setError] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const dirty = useRef(false)
+  /**
+   * Latest authoritative details after a partially committed edit. A retry
+   * must target these instead of the stale `existing` prop, or it would
+   * address an outdated revision and re-create fields that already exist.
+   */
+  const authoritative = useRef<CredentialDetails | null>(null)
+  /** Whether the running edit already committed at least one mutation. */
+  const committed = useRef(false)
 
   const createFolderId = (initialFolderId ?? "").trim()
 
@@ -145,6 +153,8 @@ export function CredentialEditor({
     setFields(editing ? draftsFromExisting(existing) : [seededValueField()])
     setError(null)
     dirty.current = false
+    authoritative.current = editing ? existing : null
+    committed.current = false
     // Folder context is a creation seed captured when the editor opens; it
     // is intentionally not reactive to later selection changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -162,6 +172,12 @@ export function CredentialEditor({
   }
 
   function attemptClose() {
+    // While a save is in flight the credential is being mutated step by
+    // step; discarding here would hide a sequence that keeps committing
+    // changes in the background.
+    if (busy) {
+      return
+    }
     if (dirty.current) {
       setConfirmDiscard(true)
     } else {
@@ -197,9 +213,43 @@ export function CredentialEditor({
     return null
   }
 
+  /**
+   * A partially committed edit leaves storage ahead of the draft. Re-read
+   * authoritative details so every field the engine already created is
+   * recorded in the draft with its stored identity before the error is
+   * surfaced; otherwise a retry would add the same fields again.
+   */
+  async function reconcilePartialEdit() {
+    if (!existing) {
+      return
+    }
+    try {
+      const refreshed = await service.get({
+        reference: { id: existing.id },
+        vaultId: existing.vaultId,
+      })
+      authoritative.current = refreshed
+      setName(refreshed.name)
+      setDescription(refreshed.description ?? "")
+      setTags(refreshed.tags)
+      setFolder(refreshed.folderId ?? "")
+      setExpiresAt(refreshed.expiresAt ?? "")
+      setRotationDays(
+        refreshed.rotationIntervalDays !== undefined
+          ? String(refreshed.rotationIntervalDays)
+          : "",
+      )
+      setFields(draftsFromExisting(refreshed))
+      dirty.current = false
+    } catch {
+      // Keep the original failure visible: a failed reload must not mask it.
+    }
+  }
+
   async function submit() {
     setBusy(true)
     setError(null)
+    committed.current = false
     try {
       const metadataError = metadataInputError()
       if (metadataError !== null) {
@@ -212,10 +262,14 @@ export function CredentialEditor({
         await submitCreate()
       }
       dirty.current = false
+      setConfirmDiscard(false)
       clearDraftValues()
       onSaved()
       onClose()
     } catch (cause) {
+      if (editing && committed.current) {
+        await reconcilePartialEdit()
+      }
       setError(cause instanceof Error ? cause.message : "Save failed.")
     } finally {
       setBusy(false)
@@ -268,7 +322,7 @@ export function CredentialEditor({
     if (!existing) {
       return
     }
-    const target = existing
+    const target = authoritative.current ?? existing
     let revision = target.revision
     const reference = { id: target.id }
 
@@ -347,6 +401,7 @@ export function CredentialEditor({
       fieldUpdates,
     })
     revision = receipt.credentialRevision
+    committed.current = true
 
     // Relabels (custom fields only; template labels are fixed).
     for (const field of surviving) {
@@ -365,11 +420,13 @@ export function CredentialEditor({
         newLabel: nextLabel,
       })
       revision = relabeled.credentialRevision
+      committed.current = true
     }
 
     // Additions. The service generates stable keys; re-read details after
     // each add so reorder/remove steps address real keys.
     const addedKeys: string[] = []
+    const knownKeys = new Set(target.fields.map((stored) => stored.key))
     for (const field of fields) {
       if (field.fieldId !== undefined) {
         continue
@@ -389,12 +446,28 @@ export function CredentialEditor({
           ...(field.value ? { value: field.value } : {}),
         },
       })
+      committed.current = true
       revision = added.credentialRevision
       const refreshed = await service.get({
         reference,
         vaultId: target.vaultId,
       })
       revision = refreshed.revision
+      // Record the engine-assigned identity on the draft immediately: if a
+      // later step fails, a retry must not add this field a second time.
+      const created = refreshed.fields.find((stored) => !knownKeys.has(stored.key))
+      for (const stored of refreshed.fields) {
+        knownKeys.add(stored.key)
+      }
+      if (created) {
+        setFields((previous) =>
+          previous.map((draft) =>
+            draft.draftId === field.draftId
+              ? { ...draft, fieldId: created.id, key: created.key }
+              : draft,
+          ),
+        )
+      }
       const known = new Set(refreshed.fields.map((stored) => stored.key))
       for (const key of known) {
         if (!survivingKeys.has(key) && !removedKeys.has(key) && !addedKeys.includes(key)) {
@@ -425,6 +498,7 @@ export function CredentialEditor({
         orderedKeys,
       })
       revision = reordered.credentialRevision
+      committed.current = true
     }
 
     // Removals (custom fields only; archived by the engine).
@@ -442,6 +516,7 @@ export function CredentialEditor({
         confirmed: true,
       })
       revision = removedReceipt.credentialRevision
+      committed.current = true
     }
 
     // Folder move last, via the organization operation (one atomic move).
@@ -454,13 +529,14 @@ export function CredentialEditor({
         ...(folder ? { targetFolder: folder } : {}),
         expectedRevisions: [currentNow.revision],
       })
+      committed.current = true
     }
   }
 
   return (
     <>
       <Dialog open={open} onOpenChange={(next) => !next && attemptClose()}>
-        <DialogContent size="2xl" framed>
+        <DialogContent size="2xl" framed showCloseButton={!busy}>
           <DialogHeader>
             <DialogTitle>{editing ? "Edit credential" : "New credential"}</DialogTitle>
             <DialogDescription>
@@ -594,7 +670,12 @@ export function CredentialEditor({
             </div>
           </DialogScroll>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={attemptClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={attemptClose}
+              disabled={busy}
+            >
               Cancel
             </Button>
             <Button
@@ -618,7 +699,14 @@ export function CredentialEditor({
           <AlertDialogFooter>
             <AlertDialogCancel>Keep editing</AlertDialogCancel>
             <AlertDialogAction
+              disabled={busy}
               onClick={() => {
+                // A save that already committed mutations owns the
+                // credential until it settles; discarding now would leave
+                // that sequence running against a closed editor.
+                if (busy) {
+                  return
+                }
                 setConfirmDiscard(false)
                 dirty.current = false
                 clearDraftValues()

@@ -34,6 +34,11 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "values-stdin",
                 "Read a JSON field-value object as one protected stdin frame.",
             ),
+            crate::commands::support::flag(
+                "definition-stdin",
+                "definition-stdin",
+                "Read a JSON credential definition as one protected stdin frame.",
+            ),
             crate::commands::support::value(
                 "description",
                 "description",

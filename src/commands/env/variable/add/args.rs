@@ -18,12 +18,17 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "value",
                 "value",
                 "value",
-                "Direct value (prefer stdin for secrets).",
+                "Direct non-secret value (requires --non-sensitive; use --value-stdin for sensitive values).",
             ),
             crate::commands::support::flag(
                 "value-stdin",
                 "value-stdin",
                 "Read the direct value as a protected stdin frame.",
+            ),
+            crate::commands::support::flag(
+                "value-stdin-base64",
+                "value-stdin-base64",
+                "Read the base64-encoded direct value as one protected stdin frame.",
             ),
             crate::commands::support::value(
                 "credential-id",

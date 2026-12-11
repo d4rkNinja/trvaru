@@ -96,11 +96,12 @@ pub(crate) fn read_inputs_for_service(
     let mut stdin = std::io::stdin().lock();
     let mut frames = crate::commands::init::frames::read_secret_frames(&mut stdin, count)
         .map_err(|error| usage(error.message()))?;
-    let mongo = if wants_mongo {
-        Some(frames.remove(0))
-    } else {
-        None
-    };
+    // Post-initialization operations use one frame ordering across key,
+    // security, credential, project, and storage adapters: command secret
+    // frames first (passphrases in their documented label order), then the
+    // optional MongoDB URI frame. Interactive prompts already follow that
+    // ordering; stdin must not transpose it.
+    let mongo = if wants_mongo { frames.pop() } else { None };
     Ok((frames, mongo))
 }
 
@@ -111,7 +112,7 @@ fn json_or_text(
     text: String,
 ) -> CommandOutcome {
     let output = if json_requested(matches, invocation.json_requested()) {
-        serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into())
+        serde_json::to_string(&value).unwrap_or_else(|_| "{}".into())
     } else {
         text
     };

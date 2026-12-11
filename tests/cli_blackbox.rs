@@ -1,5 +1,6 @@
 //! Black-box CLI initialization, interruption, concurrency, and plaintext-canary boundary evidence.
 
+use base64::Engine as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -1761,12 +1762,32 @@ fn run_protected(config_dir: &Path, master: &str, extra_frames: &[&str], args: &
     run_protected_with_env(config_dir, master, extra_frames, args, &[])
 }
 
+fn run_protected_no_json(
+    config_dir: &Path,
+    master: &str,
+    extra_frames: &[&str],
+    args: &[&str],
+) -> Output {
+    run_protected_output(config_dir, master, extra_frames, args, &[], false)
+}
+
 fn run_protected_with_env(
     config_dir: &Path,
     master: &str,
     extra_frames: &[&str],
     args: &[&str],
     environment: &[(&str, &str)],
+) -> Output {
+    run_protected_output(config_dir, master, extra_frames, args, environment, true)
+}
+
+fn run_protected_output(
+    config_dir: &Path,
+    master: &str,
+    extra_frames: &[&str],
+    args: &[&str],
+    environment: &[(&str, &str)],
+    json: bool,
 ) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_kavrix"));
     let separator = args
@@ -1777,8 +1798,11 @@ fn run_protected_with_env(
         .args(&args[..separator])
         .arg("--passphrase-stdin")
         .arg("--config-dir")
-        .arg(config_dir)
-        .arg("--json")
+        .arg(config_dir);
+    if json {
+        command.arg("--json");
+    }
+    command
         .args(&args[separator..])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -2159,7 +2183,7 @@ fn project_environment_lifecycle_dotenv_history_and_canaries() {
     json_success(&run_protected(
         &config_dir,
         master,
-        &[],
+        &[""],
         &[
             "env",
             "variable",
@@ -2167,14 +2191,13 @@ fn project_environment_lifecycle_dotenv_history_and_canaries() {
             "Gamma",
             "customer-demo",
             "EMPTY",
-            "--value",
-            "",
+            "--value-stdin",
         ],
     ));
     json_success(&run_protected(
         &config_dir,
         master,
-        &[],
+        &[direct_canary],
         &[
             "env",
             "variable",
@@ -2182,8 +2205,7 @@ fn project_environment_lifecycle_dotenv_history_and_canaries() {
             "Gamma",
             "customer-demo",
             "PLAIN",
-            "--value",
-            direct_canary,
+            "--value-stdin",
         ],
     ));
 
@@ -2313,6 +2335,7 @@ fn project_environment_lifecycle_dotenv_history_and_canaries() {
             "STAGING_ONLY",
             "--value",
             "staging-direct-value",
+            "--non-sensitive",
         ],
     ));
     let comparison = json_success(&run_protected(
@@ -2373,9 +2396,12 @@ fn project_environment_lifecycle_dotenv_history_and_canaries() {
         &[],
         &["env", "import", "Gamma", "customer-demo", &dotenv_text],
     ));
-    assert_eq!(
-        rejected["error"]["code"].as_str(),
-        Some("REVISION_CONFLICT")
+    assert_eq!(rejected["error"]["code"].as_str(), Some("USAGE_ERROR"));
+    assert!(
+        rejected["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("existing variable")),
+        "reject-strategy conflict must name its cause: {rejected}"
     );
     let skipped = json_success(&run_protected(
         &config_dir,
@@ -2531,7 +2557,7 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
     json_success(&run_protected(
         &config_dir,
         master,
-        &[],
+        &[direct_canary],
         &[
             "env",
             "variable",
@@ -2539,8 +2565,7 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "Demo",
             "dev",
             "DIRECT_VALUE",
-            "--value",
-            direct_canary,
+            "--value-stdin",
         ],
     ));
     json_success(&run_protected(
@@ -2573,6 +2598,7 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "DUPLICATE",
             "--value",
             "one",
+            "--non-sensitive",
         ],
     ));
     json_success(&run_protected(
@@ -2588,6 +2614,7 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "DUPLICATE",
             "--value",
             "two",
+            "--non-sensitive",
         ],
     ));
 
@@ -3049,43 +3076,63 @@ fn windows_managed_execution_injects_isolates_redacts_and_persists_usage() {
         &["add", "Windows Reference", "--value-stdin"],
     ));
     let credential_id = credential["id"].as_str().expect("credential id").to_owned();
-    for args in [
-        vec![
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[direct],
+        &[
             "env",
             "variable",
             "add",
             "Demo",
             "dev",
             "DIRECT_VALUE",
-            "--value",
-            direct,
+            "--value-stdin",
         ],
-        vec![
-            "env", "variable", "add", "Demo", "dev", "UNICODE", "--value", unicode,
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[unicode],
+        &[
+            "env",
+            "variable",
+            "add",
+            "Demo",
+            "dev",
+            "UNICODE",
+            "--value-stdin",
         ],
-        vec![
+    ));
+    let multiline_base64 = base64::engine::general_purpose::STANDARD.encode(multiline);
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[&multiline_base64],
+        &[
             "env",
             "variable",
             "add",
             "Demo",
             "dev",
             "MULTILINE",
-            "--value",
-            multiline,
+            "--value-stdin-base64",
         ],
-        vec![
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[large.as_str()],
+        &[
             "env",
             "variable",
             "add",
             "Demo",
             "dev",
             "LARGE",
-            "--value",
-            large.as_str(),
+            "--value-stdin",
         ],
-    ] {
-        json_success(&run_protected(&config_dir, master, &[], &args));
-    }
+    ));
     json_success(&run_protected(
         &config_dir,
         master,
@@ -3290,6 +3337,38 @@ fn windows_managed_execution_injects_isolates_redacts_and_persists_usage() {
     );
     assert_eq!(measured_json["stdout"].as_str(), Some(expected.as_str()));
 
+    // Windows text-mode children can transform LF to CRLF while printing an
+    // injected multiline value. Redaction must cover that transformed byte
+    // sequence as strictly as the exact in-memory value.
+    let crlf_echo_command = r#"[Console]::Out.Write(($env:MULTILINE -replace "`n", "`r`n"))"#;
+    let crlf_echo = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "--confirm",
+            "--working-directory",
+            &working,
+            "--",
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            crlf_echo_command,
+        ],
+    );
+    let crlf_echo_json = json_success(&crlf_echo);
+    assert_eq!(crlf_echo_json["stdout"].as_str(), Some("[REDACTED]"));
+    assert!(
+        !String::from_utf8_lossy(&crlf_echo.stdout).contains("line-one"),
+        "CRLF-transformed multiline secret leaked: {}",
+        String::from_utf8_lossy(&crlf_echo.stdout)
+    );
+
     let failed = run_protected(
         &config_dir,
         master,
@@ -3312,6 +3391,7 @@ fn windows_managed_execution_injects_isolates_redacts_and_persists_usage() {
     );
     assert_eq!(failed.status.code(), Some(7));
     assert_eq!(json_value(&failed)["exitCode"].as_i64(), Some(7));
+    assert_eq!(json_value(&failed)["status"].as_str(), Some("failed"));
 
     let timed = run_protected(
         &config_dir,
@@ -3339,6 +3419,69 @@ fn windows_managed_execution_injects_isolates_redacts_and_persists_usage() {
     let timed_json = json_value(&timed);
     assert_eq!(timed_json["timedOut"].as_bool(), Some(true));
     assert_eq!(timed_json["status"].as_str(), Some("timed-out"));
+
+    let exit300 = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "--confirm",
+            "--working-directory",
+            &working,
+            "--",
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "exit 300",
+        ],
+    );
+    assert_eq!(exit300.status.code(), Some(300));
+    assert_eq!(json_value(&exit300)["exitCode"].as_i64(), Some(300));
+    assert_eq!(json_value(&exit300)["status"].as_str(), Some("failed"));
+
+    let flood_command = "$bytes = [System.Text.Encoding]::ASCII.GetBytes('A' * 70000); [Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length); Start-Sleep -Seconds 5";
+    let flood = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "--confirm",
+            "--working-directory",
+            &working,
+            "--",
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            flood_command,
+        ],
+    );
+    assert_eq!(flood.status.code(), Some(143));
+    let flood_json = json_value(&flood);
+    assert_eq!(flood_json["outputLimit"].as_bool(), Some(true));
+    assert_eq!(
+        flood_json["terminationReason"].as_str(),
+        Some("output-limit")
+    );
+    assert_eq!(
+        flood_json["failureClassification"].as_str(),
+        Some("output-limit")
+    );
+    assert!(
+        flood_json["stdout"]
+            .as_str()
+            .is_some_and(|stdout| stdout.len() <= 65_536),
+        "captured stdout must remain bounded: {flood_json}"
+    );
 
     let script = json_error(&run_protected(
         &config_dir,
@@ -3406,7 +3549,7 @@ fn windows_managed_execution_injects_isolates_redacts_and_persists_usage() {
     let executions_output =
         run_protected(&config_dir, master, &[], &["usage", "list", "--executions"]);
     let executions = json_success(&executions_output);
-    assert_eq!(executions["total"].as_u64(), Some(8));
+    assert_eq!(executions["total"].as_u64(), Some(11));
     assert!(
         executions["items"]
             .as_array()
@@ -3448,8 +3591,8 @@ fn windows_managed_execution_injects_isolates_redacts_and_persists_usage() {
         &[],
         &["usage", "stats"],
     ));
-    assert_eq!(stats["totalExecutions"].as_u64(), Some(8));
-    assert_eq!(stats["totalEvents"].as_u64(), Some(22));
+    assert_eq!(stats["totalExecutions"].as_u64(), Some(11));
+    assert_eq!(stats["totalEvents"].as_u64(), Some(31));
 
     let export_path = dir.path().join("usage-export.json");
     let export_text = export_path.to_str().expect("utf8 export path").to_owned();
@@ -3480,4 +3623,1247 @@ fn windows_managed_execution_injects_isolates_redacts_and_persists_usage() {
     );
     assert!(leaks.is_empty(), "plaintext canary leaks: {leaks:?}");
     assert!(!dir.path().join(".env").exists());
+}
+
+fn assert_compact_stdout_json(output: &Output) -> serde_json::Value {
+    assert_stderr_empty(output);
+    let stdout = String::from_utf8(output.stdout.clone()).expect("stdout utf8");
+    assert_eq!(
+        stdout.lines().count(),
+        1,
+        "JSON output must be one compact line"
+    );
+    assert!(
+        !stdout.contains("{\n") && !stdout.contains("\n  \""),
+        "JSON output must be compact: {stdout}"
+    );
+    serde_json::from_str(&stdout).expect("compact stdout JSON")
+}
+
+fn assert_usage_failure(output: &Output, expected_message: &str) {
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "expected usage failure\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let envelope = assert_compact_stdout_json(output);
+    assert_eq!(envelope["error"]["code"].as_str(), Some("USAGE_ERROR"));
+    assert_eq!(envelope["error"]["exitCode"].as_u64(), Some(2));
+    assert!(
+        envelope["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains(expected_message)),
+        "usage message should contain {expected_message:?}: {envelope}"
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn legacy_nonpty_output_definition_frames_and_control_rendering_are_machine_safe() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-output-master-passphrase";
+    let recovery = "blackbox-output-recovery-passphrase";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    let auth = run_protected(&config_dir, master, &[], &["auth", "verify"]);
+    assert!(auth.status.success());
+    assert_eq!(
+        assert_compact_stdout_json(&auth)["passphraseAuthenticated"].as_bool(),
+        Some(true)
+    );
+    let secret = "output-primary-secret-canary";
+
+    let create = run_protected_no_json(
+        &config_dir,
+        master,
+        &[secret],
+        &["add", "baseline", "--value-stdin"],
+    );
+    assert!(
+        create.status.success(),
+        "add failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&create.stdout),
+        String::from_utf8_lossy(&create.stderr)
+    );
+    let create_json = assert_compact_stdout_json(&create);
+    assert_eq!(create_json["saved"].as_bool(), Some(true));
+    assert_eq!(create_json["name"].as_str(), Some("baseline"));
+    assert_eq!(create_json["revision"].as_u64(), Some(0));
+    assert_output_has_no_canaries(&create, &[secret]);
+
+    let list = run_protected_no_json(&config_dir, master, &[], &["ls"]);
+    assert!(list.status.success());
+    let list_json = assert_compact_stdout_json(&list);
+    assert!(
+        list_json["revision"].as_u64().is_some(),
+        "legacy ls must expose the authenticated vault revision: {list_json}"
+    );
+    assert_eq!(
+        list_json["names"]
+            .as_array()
+            .expect("legacy names array")
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<Vec<_>>(),
+        vec!["baseline"]
+    );
+
+    let get = run_protected_no_json(&config_dir, master, &[], &["get", "baseline"]);
+    assert!(get.status.success());
+    let get_json = assert_compact_stdout_json(&get);
+    assert_eq!(get_json["name"].as_str(), Some("baseline"));
+    assert_eq!(get_json["value"].as_str(), Some("[REDACTED]"));
+    assert_eq!(get_json["revision"].as_u64(), Some(0));
+    assert_output_has_no_canaries(&get, &[secret]);
+
+    let definition_secret = "definition-frame-secret-canary";
+    let definition = format!(
+        "{{\"description\":\"defined\",\"tags\":[\"one\"],\"values\":{{\"value\":\"{definition_secret}\"}}}}"
+    );
+    let defined = run_protected_no_json(
+        &config_dir,
+        master,
+        &[definition.as_str()],
+        &["add", "defined", "--definition-stdin"],
+    );
+    assert!(
+        defined.status.success(),
+        "definition add failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&defined.stdout),
+        String::from_utf8_lossy(&defined.stderr)
+    );
+    let defined_json = assert_compact_stdout_json(&defined);
+    assert_eq!(defined_json["saved"].as_bool(), Some(true));
+    assert_eq!(defined_json["name"].as_str(), Some("defined"));
+    assert_output_has_no_canaries(&defined, &[definition_secret]);
+
+    let control_description =
+        "first-line\nFORGED-LINE\u{1b}]8;;https://evil.example\u{7}link\u{1b}]8;;\u{7}-end";
+    let controlled = run_protected(
+        &config_dir,
+        master,
+        &["control-secret"],
+        &[
+            "credential",
+            "create",
+            "--name",
+            "control-description",
+            "--description",
+            control_description,
+            "--value-stdin",
+        ],
+    );
+    assert!(
+        controlled.status.success(),
+        "control-description create failed: {}",
+        String::from_utf8_lossy(&controlled.stdout)
+    );
+    let shown = run_protected_no_json(
+        &config_dir,
+        master,
+        &[],
+        &["credential", "show", "control-description"],
+    );
+    assert!(shown.status.success());
+    let shown_text = String::from_utf8(shown.stdout.clone()).expect("human show utf8");
+    assert!(
+        !shown_text.contains('\u{1b}'),
+        "ANSI/C1 control bytes must never reach terminal output: {shown_text:?}"
+    );
+    assert!(
+        !shown_text.contains("\nFORGED-LINE"),
+        "stored description must not forge a human output line: {shown_text:?}"
+    );
+    assert!(shown_text.contains("first-line\\u000aFORGED-LINE"));
+    assert!(shown_text.contains("\\u001b]8;;"));
+
+    for args in [
+        vec!["frames", "add"],
+        vec!["frames", "env", "variable", "add"],
+    ] {
+        let frames = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+            .args(&args)
+            .output()
+            .expect("run frames catalog");
+        assert!(frames.status.success());
+        let text = String::from_utf8(frames.stdout).expect("frames utf8");
+        if args[1] == "add" {
+            assert!(text.contains("definition-json (--definition-stdin)"));
+        } else {
+            assert!(text.contains("base64-value (--value-stdin-base64)"));
+        }
+    }
+
+    let mut leaks = Vec::new();
+    scan_files(
+        dir.path(),
+        &[
+            master,
+            recovery,
+            secret,
+            definition_secret,
+            "control-secret",
+        ],
+        &mut leaks,
+    );
+    assert!(leaks.is_empty(), "plaintext canary leaks: {leaks:?}");
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn strict_cli_validation_and_dotenv_conflict_regressions_fail_closed() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-validation-master-passphrase";
+    let recovery = "blackbox-validation-recovery-passphrase";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &["validation-secret"],
+        &["add", "baseline", "--value-stdin"],
+    ));
+
+    for (args, expected) in [
+        (vec!["credential", "list", "--limit", "banana"], "--limit"),
+        (vec!["credential", "list", "--limit", "0"], "--limit"),
+        (
+            vec!["credential", "edit", "baseline", "--rotate-days", "banana"],
+            "--rotate-days",
+        ),
+        (
+            vec![
+                "credential",
+                "move",
+                "baseline",
+                "--folder",
+                "missing",
+                "--expected-revision",
+                "banana",
+            ],
+            "--expected-revision",
+        ),
+        (vec!["note", "list", "--limit", "banana"], "--limit"),
+        (vec!["note", "list", "--limit", "0"], "--limit"),
+        (
+            vec![
+                "folder",
+                "create",
+                "ValidationFolder",
+                "--sort-order",
+                "banana",
+            ],
+            "sort-order",
+        ),
+        (vec!["usage", "list", "--since", "not-a-time"], "since"),
+        (vec!["usage", "list", "--until", "not-a-time"], "until"),
+        (
+            vec![
+                "usage",
+                "list",
+                "--since",
+                "2026-01-02T00:00:00Z",
+                "--until",
+                "2026-01-01T00:00:00Z",
+            ],
+            "since",
+        ),
+    ] {
+        let output = run_protected(&config_dir, master, &[], &args);
+        assert_usage_failure(&output, expected);
+    }
+
+    let definition_101 = format!(
+        "{{\"customFields\":[{}]}}",
+        (1..=101)
+            .map(|index| format!(
+                "{{\"key\":\"f{index:03}\",\"label\":\"Field {index:03}\",\"type\":\"text\",\"value\":\"v{index:03}\"}}"
+            ))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[definition_101.as_str()],
+            &[
+                "credential",
+                "create",
+                "--name",
+                "definition-101",
+                "--definition-stdin",
+            ],
+        ),
+        "100",
+    );
+    let bad_tag_definition =
+        "{\"tags\":[\"visible-tag\",42],\"values\":{\"value\":\"tag-secret\"}}";
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[bad_tag_definition],
+            &[
+                "credential",
+                "create",
+                "--name",
+                "definition-bad-tag",
+                "--definition-stdin",
+            ],
+        ),
+        "tags",
+    );
+
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["project", "create", "Demo"],
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "create", "Demo", "dev"],
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "create", "Demo", "empty"],
+    ));
+
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[],
+            &[
+                "env",
+                "variable",
+                "add",
+                "Demo",
+                "dev",
+                "ARGV_SECRET",
+                "--value",
+                "secret-in-argv",
+            ],
+        ),
+        "--value may be used only",
+    );
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &["stdin-value"],
+            &[
+                "env",
+                "variable",
+                "add",
+                "Demo",
+                "dev",
+                "CONFLICTING",
+                "--value",
+                "plain",
+                "--value-stdin",
+                "--non-sensitive",
+            ],
+        ),
+        "mutually exclusive",
+    );
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &["stdin-value"],
+            &[
+                "env",
+                "variable",
+                "add",
+                "Demo",
+                "dev",
+                "MIXED_REFERENCE",
+                "--credential-id",
+                "baseline",
+                "--field-key",
+                "value",
+                "--value-stdin",
+            ],
+        ),
+        "mutually exclusive",
+    );
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[],
+            &[
+                "env",
+                "variable",
+                "add",
+                "Demo",
+                "dev",
+                "ORPHAN_FIELD",
+                "--field-key",
+                "value",
+                "--value",
+                "plain",
+                "--non-sensitive",
+            ],
+        ),
+        "--field-key requires --credential-id",
+    );
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "env",
+            "variable",
+            "add",
+            "Demo",
+            "dev",
+            "PLAIN",
+            "--value",
+            "plain",
+            "--non-sensitive",
+        ],
+    ));
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[],
+            &[
+                "env",
+                "variable",
+                "update",
+                "Demo",
+                "dev",
+                "PLAIN",
+                "--sensitive",
+                "--non-sensitive",
+            ],
+        ),
+        "mutually exclusive",
+    );
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[],
+            &[
+                "env",
+                "variable",
+                "update",
+                "Demo",
+                "dev",
+                "PLAIN",
+                "--required",
+                "--optional",
+            ],
+        ),
+        "mutually exclusive",
+    );
+
+    let multiline_base64 = base64::engine::general_purpose::STANDARD.encode("line-one\nline-two");
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[multiline_base64.as_str()],
+        &[
+            "env",
+            "variable",
+            "add",
+            "Demo",
+            "dev",
+            "MULTILINE",
+            "--value-stdin-base64",
+        ],
+    ));
+    let shown_output = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "show", "Demo", "dev", "--variables"],
+    );
+    let shown = json_success(&shown_output);
+    let multiline = shown["items"]
+        .as_array()
+        .expect("variable items")
+        .iter()
+        .find(|item| item["name"].as_str() == Some("MULTILINE"))
+        .expect("multiline variable");
+    assert_eq!(multiline["sensitive"].as_bool(), Some(true));
+    assert_output_has_no_canaries(&shown_output, &["line-one\nline-two"]);
+
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[],
+            &[
+                "run",
+                "-p",
+                "Demo",
+                "-e",
+                "empty",
+                "--timeout-ms",
+                "0",
+                "--",
+                "definitely-unused-child",
+            ],
+        ),
+        "timeout",
+    );
+
+    let missing = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "empty",
+            "--working-directory",
+            dir.path().to_str().expect("utf8 working directory"),
+            "--",
+            "definitely-missing-kavrix-executable",
+        ],
+    );
+    assert_eq!(missing.status.code(), Some(18));
+    let missing_json = assert_compact_stdout_json(&missing);
+    assert_eq!(
+        missing_json["error"]["code"].as_str(),
+        Some("EXECUTION_FAILED")
+    );
+    assert_eq!(missing_json["error"]["exitCode"].as_u64(), Some(18));
+
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "create", "Demo", "imported"],
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "env",
+            "variable",
+            "add",
+            "Demo",
+            "imported",
+            "FROM_FILE",
+            "--value",
+            "old",
+            "--non-sensitive",
+        ],
+    ));
+    let atomic = dir.path().join("atomic.env");
+    std::fs::write(&atomic, "ATOMIC_NEW=value\nFROM_FILE=conflicting-value\n")
+        .expect("write dotenv fixture");
+    let rejected = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "env",
+            "import",
+            "Demo",
+            "imported",
+            atomic.to_str().expect("utf8 dotenv path"),
+        ],
+    );
+    assert_usage_failure(&rejected, "conflicts with an existing variable");
+    let rejection_text = String::from_utf8_lossy(&rejected.stdout);
+    assert!(
+        !rejection_text.contains("changed concurrently"),
+        "pre-existing import conflicts must not be misreported as revision conflicts: {rejection_text}"
+    );
+    let after = json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "show", "Demo", "imported", "--variables"],
+    ));
+    let names = after["items"]
+        .as_array()
+        .expect("variable items")
+        .iter()
+        .filter_map(|item| item["name"].as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, vec!["FROM_FILE"], "reject import must be atomic");
+
+    let invalid_mode = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "env",
+            "import",
+            "Demo",
+            "imported",
+            atomic.to_str().expect("utf8 dotenv path"),
+            "--on-conflict",
+            "bogus",
+        ],
+    );
+    assert_usage_failure(&invalid_mode, "--on-conflict");
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered end-to-end save/list/preview/run/conflict evidence is clearer as one scenario.
+fn saved_run_configuration_is_executable_without_child_and_rejects_conflicting_input() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-runconfig-master-passphrase";
+    let recovery = "blackbox-runconfig-recovery-passphrase";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["project", "create", "Demo"],
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "create", "Demo", "dev"],
+    ));
+
+    #[cfg(windows)]
+    let (shell, shell_args): (&str, Vec<&str>) = (
+        "powershell",
+        vec!["-NoProfile", "-Command", "Write-Output 'SAVED-RUN-CONFIG'"],
+    );
+    #[cfg(unix)]
+    let (shell, shell_args): (&str, Vec<&str>) =
+        ("/bin/sh", vec!["-c", "printf 'SAVED-RUN-CONFIG'"]);
+
+    let mut create = vec![
+        "run-config".to_owned(),
+        "create".to_owned(),
+        "Demo".to_owned(),
+        "Saved".to_owned(),
+        "--executable".to_owned(),
+        shell.to_owned(),
+    ];
+    for argument in &shell_args {
+        create.push(format!("--arg={argument}"));
+    }
+    create.push("--environment".to_owned());
+    create.push("dev".to_owned());
+    let create_refs = create.iter().map(String::as_str).collect::<Vec<_>>();
+    json_success(&run_protected(&config_dir, master, &[], &create_refs));
+
+    let working = dir
+        .path()
+        .to_str()
+        .expect("utf8 working directory")
+        .to_owned();
+    let run = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "--run-config",
+            "Saved",
+            "--working-directory",
+            &working,
+            "--confirm",
+        ],
+    );
+    assert!(
+        run.status.success(),
+        "saved run configuration failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let run_json = assert_compact_stdout_json(&run);
+    assert_eq!(run_json["status"].as_str(), Some("completed"));
+    assert!(
+        run_json["stdout"]
+            .as_str()
+            .is_some_and(|stdout| stdout.contains("SAVED-RUN-CONFIG")),
+        "saved configuration argv did not execute: {run_json}"
+    );
+
+    let mut trailing = vec![
+        "run",
+        "-p",
+        "Demo",
+        "--run-config",
+        "Saved",
+        "--working-directory",
+        &working,
+        "--confirm",
+        "--",
+        shell,
+    ];
+    trailing.extend(shell_args.iter().copied());
+    assert_usage_failure(
+        &run_protected(&config_dir, master, &[], &trailing),
+        "authoritative",
+    );
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[],
+            &[
+                "run",
+                "-p",
+                "Demo",
+                "--run-config",
+                "Saved",
+                "--environment",
+                "dev",
+                "--working-directory",
+                &working,
+                "--confirm",
+            ],
+        ),
+        "authoritative",
+    );
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[],
+            &[
+                "run",
+                "-p",
+                "Demo",
+                "--run-config",
+                "Saved",
+                "--timeout-ms",
+                "1000",
+                "--working-directory",
+                &working,
+                "--confirm",
+            ],
+        ),
+        "authoritative",
+    );
+    assert_usage_failure(
+        &run_protected(
+            &config_dir,
+            master,
+            &[],
+            &[
+                "run",
+                "-p",
+                "Demo",
+                "--run-config",
+                "Saved",
+                "--on-conflict",
+                "lastWins",
+                "--working-directory",
+                &working,
+                "--confirm",
+            ],
+        ),
+        "authoritative",
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Boundary evidence deliberately repeats dry-run and real execution assertions.
+fn path_length_boundaries_have_consistent_dry_run_and_real_resolution() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-path-master-passphrase";
+    let recovery = "blackbox-path-recovery-passphrase";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["project", "create", "Demo"],
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "create", "Demo", "dev"],
+    ));
+
+    #[cfg(windows)]
+    let (base, executable, child_args): (String, &str, Vec<&str>) = {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        (
+            format!(r"{root}\System32\WindowsPowerShell\v1.0"),
+            "powershell",
+            vec!["-NoProfile", "-Command", "exit 0"],
+        )
+    };
+    #[cfg(unix)]
+    let (base, executable, child_args): (String, &str, Vec<&str>) =
+        ("/bin".to_owned(), "sh", vec!["-c", "exit 0"]);
+    #[cfg(windows)]
+    let separator = ';';
+    #[cfg(unix)]
+    let separator = ':';
+    let path_at = |target: usize| {
+        let filler_len = target
+            .checked_sub(base.len() + 1)
+            .expect("base executable directory fits boundary");
+        format!("{base}{separator}{}", "x".repeat(filler_len))
+    };
+    let working = dir
+        .path()
+        .to_str()
+        .expect("utf8 working directory")
+        .to_owned();
+
+    // PATH is functional, not incidental: values above the generic 4096-byte
+    // inherited-variable bound must still resolve and execute. The platform
+    // upper bound itself is unit-tested in modules::execution::process.
+    for target in [4096usize, 4097usize, 16_384usize] {
+        let path = path_at(target);
+        assert_eq!(path.len(), target);
+        let mut dry_args = vec![
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "--working-directory",
+            &working,
+            "--confirm",
+            "--dry-run",
+            "--",
+            executable,
+        ];
+        dry_args.extend(child_args.iter().copied());
+        let dry = run_protected_with_env(
+            &config_dir,
+            master,
+            &[],
+            &dry_args,
+            &[("PATH", path.as_str())],
+        );
+        assert!(dry.status.success());
+        let dry_json = assert_compact_stdout_json(&dry);
+        assert!(
+            dry_json["resolvedExecutable"].as_str().is_some(),
+            "{target}-byte PATH must remain resolvable: {dry_json}"
+        );
+
+        let mut real_args = vec![
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "--working-directory",
+            &working,
+            "--confirm",
+            "--",
+            executable,
+        ];
+        real_args.extend(child_args.iter().copied());
+        let real = run_protected_with_env(
+            &config_dir,
+            master,
+            &[],
+            &real_args,
+            &[("PATH", path.as_str())],
+        );
+        assert!(
+            real.status.success(),
+            "{target}-byte PATH real execution failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&real.stdout),
+            String::from_utf8_lossy(&real.stderr)
+        );
+    }
+}
+
+#[test]
+fn concurrent_project_root_writes_are_serialized_without_mapping_loss() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-roots-master-passphrase";
+    let recovery = "blackbox-roots-recovery-passphrase";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    let mut projects = Vec::new();
+    for index in 0..6 {
+        let name = format!("Root{index}");
+        json_success(&run_protected(
+            &config_dir,
+            master,
+            &[],
+            &["project", "create", name.as_str()],
+        ));
+        let root = dir.path().join(format!("root-{index}"));
+        std::fs::create_dir(&root).expect("create project root fixture");
+        projects.push((name, root));
+    }
+
+    let mut failures = Vec::new();
+    let config_ref = config_dir.as_path();
+    std::thread::scope(|scope| {
+        let handles = projects
+            .iter()
+            .map(|(name, root)| {
+                scope.spawn(move || {
+                    run_protected(
+                        config_ref,
+                        master,
+                        &[],
+                        &[
+                            "project",
+                            "root",
+                            "set",
+                            name.as_str(),
+                            root.to_str().expect("utf8 root"),
+                        ],
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        for (index, handle) in handles.into_iter().enumerate() {
+            let output = handle.join().expect("project-root writer thread");
+            if !output.status.success() {
+                failures.push(format!(
+                    "writer {index}: status {:?}, stdout {}, stderr {}",
+                    output.status.code(),
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+        }
+    });
+    assert!(
+        failures.is_empty(),
+        "concurrent root writes failed: {failures:?}"
+    );
+
+    for (name, root) in &projects {
+        let shown = json_success(&run_protected(
+            &config_dir,
+            master,
+            &[],
+            &["project", "root", "show", name.as_str()],
+        ));
+        let expected = std::fs::canonicalize(root)
+            .expect("canonical root")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            shown["path"].as_str(),
+            Some(expected.as_str()),
+            "mapping for {name} was lost or corrupted"
+        );
+    }
+}
+
+#[test]
+fn concurrent_readers_and_writers_never_report_authentication_failure() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-concurrent-master-passphrase";
+    let recovery = "blackbox-concurrent-recovery-passphrase";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+
+    let mut successful_writes = 0u64;
+    for round in 0..4 {
+        let outcomes = std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for index in 0..3 {
+                let config_ref = config_dir.as_path();
+                handles.push(scope.spawn(move || {
+                    let name = format!("concurrent-{round}-{index}");
+                    (
+                        "write",
+                        run_protected(
+                            config_ref,
+                            master,
+                            &["concurrent-value"],
+                            &["add", name.as_str(), "--value-stdin"],
+                        ),
+                    )
+                }));
+            }
+            for _ in 0..4 {
+                let config_ref = config_dir.as_path();
+                handles
+                    .push(scope.spawn(move || {
+                        ("read", run_protected(config_ref, master, &[], &["list"]))
+                    }));
+            }
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("concurrent CLI worker"))
+                .collect::<Vec<_>>()
+        });
+        for (kind, output) in outcomes {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                !stdout.contains("AUTHENTICATION_FAILED"),
+                "{kind} reported a spurious authentication failure: {stdout}"
+            );
+            if kind == "read" {
+                assert!(output.status.success(), "concurrent read failed: {stdout}");
+            } else if output.status.success() {
+                successful_writes += 1;
+            } else {
+                assert!(
+                    stdout.contains("REVISION_CONFLICT"),
+                    "unexpected concurrent writer failure: {stdout}"
+                );
+            }
+        }
+    }
+
+    let listed = json_success(&run_protected(&config_dir, master, &[], &["list"]));
+    assert_eq!(
+        listed["total"].as_u64(),
+        Some(successful_writes),
+        "a concurrent write was lost or duplicated"
+    );
+}
+
+fn run_init_with_paths(
+    data_file: &Path,
+    key_file: &Path,
+    recovery_file: &Path,
+    config_dir: &Path,
+    master: &str,
+    recovery: &str,
+) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+        .args([
+            "init",
+            "--json",
+            "--non-interactive",
+            "--datastore",
+            "file",
+            "--data-file",
+            data_file.to_str().expect("utf8 data path"),
+            "--key-file",
+            key_file.to_str().expect("utf8 key path"),
+            "--recovery-file",
+            recovery_file.to_str().expect("utf8 recovery path"),
+            "--config-dir",
+            config_dir.to_str().expect("utf8 config path"),
+            "--vault-name",
+            "Personal",
+            "--profile",
+            "default",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn init command");
+    child
+        .stdin
+        .as_mut()
+        .expect("init stdin")
+        .write_all(framed_input(master, recovery).as_bytes())
+        .expect("write init frames");
+    drop(child.stdin.take());
+    child.wait_with_output().expect("wait for init")
+}
+
+#[test]
+fn initialization_rejects_overlong_final_components_before_creating_artifacts() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let case = dir.path().join("overlong-case");
+    std::fs::create_dir(&case).expect("create case directory");
+    let long_name = "x".repeat(256);
+    let output = run_init_with_paths(
+        &case.join(&long_name),
+        &case.join("kavrix.key"),
+        &case.join("kavrix.recovery"),
+        &dir.path().join("config-overlong"),
+        "blackbox-overlong-master",
+        "blackbox-overlong-recovery",
+    );
+    assert_usage_failure(&output, "too long");
+    assert_eq!(
+        std::fs::read_dir(&case)
+            .expect("read case directory")
+            .count(),
+        0,
+        "invalid initialization created artifact files"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_initialization_rejects_hostile_final_components_before_creating_artifacts() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    for (index, name) in [
+        "NUL",
+        "CON",
+        "kavrix.",
+        "kavrix ",
+        "kavrix:stream",
+        "bad\u{1}name",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let case = dir.path().join(format!("invalid-{index}"));
+        std::fs::create_dir(&case).expect("create case directory");
+        let output = run_init_with_paths(
+            &case.join(name),
+            &case.join("kavrix.key"),
+            &case.join("kavrix.recovery"),
+            &dir.path().join(format!("config-{index}")),
+            "blackbox-invalid-master",
+            "blackbox-invalid-recovery",
+        );
+        assert_usage_failure(&output, "path");
+        assert_eq!(
+            std::fs::read_dir(&case)
+                .expect("read case directory")
+                .count(),
+            0,
+            "invalid initialization created artifact files for {name:?}"
+        );
+    }
+}
+
+#[test]
+fn initialization_creates_exactly_one_missing_artifact_directory_owner_only() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let parent = dir.path().join("fresh-parent");
+    std::fs::create_dir(&parent).expect("create real parent");
+    let artifact_dir = parent.join("new-artifact-directory");
+    assert!(!artifact_dir.exists());
+    let output = run_init_with_paths(
+        &artifact_dir.join("kavrix.vault"),
+        &artifact_dir.join("kavrix.key"),
+        &artifact_dir.join("kavrix.recovery"),
+        &dir.path().join("fresh-config"),
+        "blackbox-fresh-master",
+        "blackbox-fresh-recovery",
+    );
+    assert!(
+        output.status.success(),
+        "fresh-directory initialization failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_compact_stdout_json(&output);
+    for name in [
+        "kavrix.vault",
+        "kavrix.key",
+        "kavrix.recovery",
+        "kavrix.key.database-anchor",
+        "kavrix.recovery.database-anchor",
+    ] {
+        assert!(
+            artifact_dir.join(name).is_file(),
+            "missing initialized artifact {name}"
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_initialization_supports_verbatim_hardlink_validation_at_long_path_boundary() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-longpath-master";
+    let recovery = "blackbox-longpath-recovery";
+    let long_root = dir.path().join("long-root");
+    std::fs::create_dir(&long_root).expect("create long-path root");
+    // With fixed artifact names, recovery.kit.database-anchor is the longest
+    // artifact at base_len + 1 + 28. A 227-byte base therefore reproduces the
+    // exact 256-character normal-path boundary that previously made fsutil
+    // fail the 260-character verbatim validation path after mutation.
+    let base_target_len = 227usize;
+    let root_len = long_root.as_os_str().len();
+    let filler_len = base_target_len
+        .checked_sub(root_len + 1)
+        .expect("test root leaves room for long-path fixture");
+    let artifact_dir = long_root.join("x".repeat(filler_len));
+    assert_eq!(artifact_dir.as_os_str().len(), base_target_len);
+    assert_eq!(
+        artifact_dir
+            .join("recovery.kit.database-anchor")
+            .as_os_str()
+            .len(),
+        256
+    );
+
+    let config_dir = dir.path().join("longpath-config");
+    let output = run_init_with_paths(
+        &artifact_dir.join("data.kvx"),
+        &artifact_dir.join("owner.key"),
+        &artifact_dir.join("recovery.kit"),
+        &config_dir,
+        master,
+        recovery,
+    );
+    assert!(
+        output.status.success(),
+        "long-path initialization failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_compact_stdout_json(&output);
+    for name in [
+        "data.kvx",
+        "owner.key",
+        "owner.key.database-anchor",
+        "recovery.kit",
+        "recovery.kit.database-anchor",
+    ] {
+        assert!(
+            artifact_dir.join(name).is_file(),
+            "missing long-path artifact {name}"
+        );
+    }
+    let verify = run_protected(&config_dir, master, &[], &["auth", "verify"]);
+    assert!(
+        verify.status.success(),
+        "long-path verify failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&verify.stdout),
+        String::from_utf8_lossy(&verify.stderr)
+    );
+}
+
+#[test]
+fn protected_stdin_places_optional_mongodb_uri_after_the_passphrase() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-frame-order-master-passphrase";
+    let recovery = "blackbox-frame-order-recovery-passphrase";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    let verify = run_protected(
+        &config_dir,
+        master,
+        &["mongodb://127.0.0.1:27017"],
+        &["auth", "verify", "--database-url-stdin"],
+    );
+    assert!(
+        verify.status.success(),
+        "passphrase-first MongoDB frame ordering failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&verify.stdout),
+        String::from_utf8_lossy(&verify.stderr)
+    );
+    let json = assert_compact_stdout_json(&verify);
+    assert_eq!(json["passphraseAuthenticated"], true);
+    assert_eq!(json["bindingVerified"], true);
+    assert_eq!(json["databaseAccessVerified"], true);
 }

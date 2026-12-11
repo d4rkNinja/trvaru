@@ -89,8 +89,8 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
             ),
             crate::commands::support::flag("json", "json", "Emit machine-readable output."),
         ],
-        trailing: Some(crate::commands::support::TrailingSpec::required("child")),
-        usage: Some("[options] -- <executable> [args...]"),
+        trailing: Some(crate::commands::support::TrailingSpec::optional("child")),
+        usage: Some("[options] [--run-config <id-or-name> | -- <executable> [args...]]"),
     };
 
 /// Builds this command's clap shape for the centralized parser.

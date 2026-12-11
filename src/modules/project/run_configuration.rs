@@ -271,8 +271,10 @@ impl RunConfigurationService {
         validate_executable(executable)?;
         validate_arguments(arguments)?;
         validate_strategy(conflict_strategy.as_deref())?;
-        if timeout_ms.is_some_and(|timeout| timeout > MAX_TIMEOUT_MS) {
-            return Err(invalid("run configuration timeout exceeds the bound"));
+        if timeout_ms.is_some_and(|timeout| timeout == 0 || timeout > MAX_TIMEOUT_MS) {
+            return Err(invalid(
+                "run configuration timeout must be between 1 millisecond and 24 hours",
+            ));
         }
         let working_directory = normalize_segment(working_directory)?;
         let normalized = normalize_name(name);
@@ -452,8 +454,10 @@ impl RunConfigurationService {
                     changed = true;
                 }
                 if let Some(timeout_ms) = timeout_ms {
-                    if timeout_ms.is_some_and(|timeout| timeout > MAX_TIMEOUT_MS) {
-                        return Err(invalid("run configuration timeout exceeds the bound"));
+                    if timeout_ms.is_some_and(|timeout| timeout == 0 || timeout > MAX_TIMEOUT_MS) {
+                        return Err(invalid(
+                            "run configuration timeout must be between 1 millisecond and 24 hours",
+                        ));
                     }
                     record.timeout_ms = timeout_ms;
                     changed = true;

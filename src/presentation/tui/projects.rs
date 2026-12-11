@@ -1178,6 +1178,7 @@ fn execute_run(org: &OrgServices, state: &mut AppState) {
     }
     let request = ManagedRunRequest {
         vault_id: None,
+        config_dir: None,
         profile_id: org.key_context.profile_id.clone(),
         project: project.id,
         environments: run.environment_ids.iter().cloned().collect(),

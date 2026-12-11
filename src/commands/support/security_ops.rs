@@ -45,7 +45,7 @@ fn output(
     text: String,
 ) -> CommandOutcome {
     let rendered = if json_requested(matches, invocation.json_requested()) {
-        serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into())
+        serde_json::to_string(&value).unwrap_or_else(|_| "{}".into())
     } else {
         text
     };

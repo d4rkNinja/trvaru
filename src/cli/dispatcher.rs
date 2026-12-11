@@ -12,7 +12,7 @@ use crate::presentation::terminal::sanitize_control_text;
 use super::parser::ParsedInvocation;
 
 /// Dispatches one parsed invocation through the typed route registry.
-pub(crate) fn dispatch(parsed: &ParsedInvocation, context: &AppContext) -> Result<u8, AppError> {
+pub(crate) fn dispatch(parsed: &ParsedInvocation, context: &AppContext) -> Result<i32, AppError> {
     let path = CommandPath::from_segments(parsed.path().iter().cloned());
     let mut presence = ArgumentPresence::default();
     for id in parsed.matches().ids() {

@@ -20,4 +20,19 @@ describe("execution command builder", () => {
       }),
     ).toBe("kavrix run --project 'Backend API' --environment dev --environment prod --confirm -- /bin/echo 'hello world' --flag=value")
   })
+
+  it("omits authoritative configuration fields from the equivalent CLI command", () => {
+    expect(
+      buildCommand({
+        project: "Backend API",
+        environments: ["dev"],
+        executable: "stale-renderer-value",
+        arguments: ["must-not-leak"],
+        runConfigurationId: "runconfig_1",
+        workingDirectory: "/work/demo",
+        dryRun: true,
+      }),
+    ).toBe("kavrix run --project 'Backend API' --run-config runconfig_1 --working-directory /work/demo --dry-run")
+  })
+
 })

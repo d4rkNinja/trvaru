@@ -213,11 +213,15 @@ export function RunEnvironmentSheet({
 
   const runInput = useCallback((): RunInput => ({
     project,
-    environments: selected,
-    executable: executable.trim(),
-    arguments: argumentsList,
+    // A saved run configuration is authoritative in the engine. The form
+    // displays its resolved definition for review, but the invocation omits
+    // those fields so a stale render or crafted IPC request cannot silently
+    // diverge from the stored configuration.
+    environments: locked ? [] : selected,
+    executable: locked ? "" : executable.trim(),
+    arguments: locked ? [] : argumentsList,
     confirmed: false,
-    ...(parsedTimeout !== undefined ? { timeoutMs: parsedTimeout * 1000 } : {}),
+    ...(!locked && parsedTimeout !== undefined ? { timeoutMs: parsedTimeout * 1000 } : {}),
     ...(trimmedWorkingDirectory ? { workingDirectory: trimmedWorkingDirectory } : {}),
     ...(locked ? { runConfigurationId: selectedConfigId } : { conflictStrategy: strategy }),
   }), [project, selected, executable, argumentsList, parsedTimeout, trimmedWorkingDirectory, locked, selectedConfigId, strategy])
@@ -291,6 +295,11 @@ export function RunEnvironmentSheet({
   function onCommandChange(value: string) {
     setCommandText(value)
     if (!value.trim()) {
+      // An empty command has no executable. Keeping the previous parse would
+      // leave the preflight and Run control armed for a command the operator
+      // visibly cleared.
+      setExecutable("")
+      setArgumentText("")
       setCommandError(null)
       return
     }

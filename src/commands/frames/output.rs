@@ -8,15 +8,15 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ("auth status", "(none; reads no secrets)"),
     (
         "auth verify",
-        "[mongodb-url with --database-url-stdin,] passphrase",
+        "passphrase, [mongodb-url with --database-url-stdin]",
     ),
     (
         "auth change-passphrase",
-        "[mongodb-url with --database-url-stdin,] current-passphrase, new-passphrase, new-passphrase-confirm",
+        "current-passphrase, new-passphrase, new-passphrase-confirm, [mongodb-url with --database-url-stdin]",
     ),
     (
         "auth recover",
-        "[mongodb-url with --database-url-stdin,] recovery-passphrase, new-owner-passphrase, new-owner-passphrase-confirm",
+        "recovery-passphrase, new-owner-passphrase, new-owner-passphrase-confirm, [mongodb-url with --database-url-stdin]",
     ),
     (
         "destroy",
@@ -46,7 +46,7 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ),
     (
         "stats",
-        "[mongodb-url with --database-url-stdin,] passphrase",
+        "passphrase, [mongodb-url with --database-url-stdin]",
     ),
     ("has", "passphrase, [mongodb-url with --database-url-stdin]"),
     ("rm", "passphrase, [mongodb-url with --database-url-stdin]"),
@@ -81,7 +81,7 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ),
     (
         "credential field add",
-        "passphrase, [mongodb-url with --database-url-stdin,] value (only with --value-stdin)",
+        "passphrase, [mongodb-url with --database-url-stdin,] then at most one direct-value frame: value (--value-stdin) or base64-value (--value-stdin-base64)",
     ),
     (
         "credential field list",
@@ -147,11 +147,11 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ),
     (
         "doctor",
-        "[mongodb-url with --database-url-stdin,] passphrase",
+        "passphrase, [mongodb-url with --database-url-stdin]",
     ),
     (
         "doctor health",
-        "[mongodb-url with --database-url-stdin,] passphrase",
+        "passphrase, [mongodb-url with --database-url-stdin]",
     ),
     ("recovery create", "key-passphrase, recovery-passphrase"),
     ("recovery verify", "recovery-passphrase"),
@@ -163,31 +163,28 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ("recovery status", "(none; reads no secrets)"),
     (
         "key copy",
-        "[mongodb-url with --database-url-stdin,] source-passphrase, new-passphrase, new-passphrase-confirm",
+        "source-passphrase, new-passphrase, new-passphrase-confirm, [mongodb-url with --database-url-stdin]",
     ),
     (
         "key rewrap",
-        "[mongodb-url with --database-url-stdin,] old-passphrase, new-passphrase, new-passphrase-confirm",
+        "old-passphrase, new-passphrase, new-passphrase-confirm, [mongodb-url with --database-url-stdin]",
     ),
     (
         "db init",
         "[mongodb-url,] label, passphrase, passphrase-confirm",
     ),
-    ("db status", "[mongodb-url,] passphrase"),
-    ("db key status", "[mongodb-url,] passphrase"),
-    ("db doctor health", "[mongodb-url,] passphrase"),
-    ("db vault create", "[mongodb-url,] passphrase, label"),
-    ("db vault list", "[mongodb-url,] passphrase"),
-    ("db vault status", "[mongodb-url,] passphrase"),
-    ("db vault rename", "[mongodb-url,] passphrase, label"),
-    (
-        "db vault remove",
-        "[mongodb-url,] passphrase, \"REMOVE <vaultId>\"",
-    ),
-    ("db vault use", "[mongodb-url,] passphrase"),
+    ("db status", "passphrase, [mongodb-url]"),
+    ("db key status", "passphrase, [mongodb-url]"),
+    ("db doctor health", "passphrase, [mongodb-url]"),
+    ("db vault create", "passphrase, [mongodb-url]"),
+    ("db vault list", "passphrase, [mongodb-url]"),
+    ("db vault status", "passphrase, [mongodb-url]"),
+    ("db vault rename", "passphrase, [mongodb-url]"),
+    ("db vault remove", "passphrase, [mongodb-url]"),
+    ("db vault use", "passphrase, [mongodb-url]"),
     (
         "db key create",
-        "[mongodb-url,] passphrase, share-passphrase, share-passphrase-confirm",
+        "passphrase, share-passphrase, share-passphrase-confirm, [mongodb-url]",
     ),
     (
         "db recovery create",
@@ -207,11 +204,19 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
         "field set",
         "passphrase, [mongodb-url with --database-url-stdin,] value (--value-stdin or --value-stdin-base64)",
     ),
-    ("note add", "[mongodb-url,] passphrase, note-content"),
+    ("note add", "passphrase, note-content, [mongodb-url]"),
     ("policy mode", "[mongodb-url,] passphrase"),
     ("grant create", "[mongodb-url,] passphrase"),
     ("audit", "[mongodb-url,] passphrase"),
-    ("run", "[mongodb-url,] passphrase"),
+    ("run", "passphrase, [mongodb-url]"),
+    (
+        "env variable add",
+        "passphrase, [mongodb-url with --database-url-stdin,] then at most one direct-value frame: value (--value-stdin) or base64-value (--value-stdin-base64)",
+    ),
+    (
+        "env variable update",
+        "passphrase, [mongodb-url with --database-url-stdin,] then at most one direct-value frame: value (--value-stdin) or base64-value (--value-stdin-base64)",
+    ),
     (
         "backup create",
         "backup-passphrase, backup-passphrase-confirm",
@@ -224,7 +229,7 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ),
     (
         "import env",
-        "[mongodb-url with --database-url-stdin,] passphrase",
+        "passphrase, [mongodb-url with --database-url-stdin]",
     ),
     (
         "import archive",
@@ -282,5 +287,22 @@ mod tests {
         let rendered = render_all();
         assert!(rendered.contains("  kavrix init\n"));
         assert!(rendered.contains("recovery frames are mandatory"));
+    }
+
+    #[test]
+    fn post_init_unlock_frames_place_mongo_after_command_secrets() {
+        for command in ["auth verify", "run", "env variable add"] {
+            let rendered = render_one(command).expect("frame contract");
+            let passphrase = rendered
+                .find("passphrase")
+                .expect("passphrase frame documented");
+            let mongo = rendered
+                .find("mongodb-url")
+                .expect("MongoDB frame documented");
+            assert!(
+                passphrase < mongo,
+                "{command} must document passphrase before the optional MongoDB frame: {rendered}"
+            );
+        }
     }
 }

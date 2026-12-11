@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::commands::support::credential::{
-    credential_error, explicit, flag, json_outcome, json_requested, text_outcome, unlock,
+    credential_error, decode_base64_frame, explicit, flag, json_outcome, json_requested,
+    text_outcome, unlock,
 };
 use crate::core::context::AppContext;
 use crate::core::contracts::{
@@ -37,6 +38,9 @@ fn positional<'a>(matches: &'a ArgMatches, id: &str) -> Result<&'a str, AppError
 fn vault(matches: &ArgMatches) -> Option<String> {
     explicit(matches, "vault")
 }
+fn profile_config_dir(matches: &ArgMatches) -> Option<String> {
+    explicit(matches, "config-dir").or_else(|| explicit(matches, "profile-config-dir"))
+}
 fn project_service(context: &AppContext) -> Result<std::sync::Arc<ProjectService>, AppError> {
     context.services().project_service::<ProjectService>()
 }
@@ -66,6 +70,10 @@ fn project_roots(context: &AppContext) -> Result<std::sync::Arc<dyn ProjectRootS
 fn roots_error(error: ProjectRootStoreError) -> AppError {
     match error.category() {
         "validation" => AppError::usage(error.to_string()),
+        "conflict" => AppError::new(
+            crate::core::errors::ErrorCode::RevisionConflict,
+            error.to_string(),
+        ),
         _ => AppError::internal(error.to_string()),
     }
 }
@@ -598,9 +606,14 @@ pub(crate) fn run_env_import(
         );
     }
     let strategy = match explicit(matches, "on-conflict").as_deref() {
+        None | Some("reject") => DotenvConflictStrategy::Reject,
         Some("skip") => DotenvConflictStrategy::Skip,
         Some("replace") => DotenvConflictStrategy::Replace,
-        _ => DotenvConflictStrategy::Reject,
+        Some(_) => {
+            return Err(AppError::usage(
+                "--on-conflict expects reject, skip, or replace",
+            ));
+        }
     };
     let receipt = if let Some(only) = explicit(matches, "only") {
         let selected: Vec<String> = only
@@ -649,22 +662,57 @@ fn variable_input(
     frames: &mut std::collections::VecDeque<crate::security::secrets::SecretString>,
 ) -> Result<EnvironmentVariableInput, AppError> {
     let name = positional(matches, "variable")?.to_owned();
-    let source = if let Some(credential) = explicit(matches, "credential-id") {
+    let credential_id = explicit(matches, "credential-id");
+    let field_key = explicit(matches, "field-key");
+    let direct_argv = explicit(matches, "value");
+    let direct_stdin = flag(matches, "value-stdin");
+    let direct_stdin_base64 = flag(matches, "value-stdin-base64");
+    if credential_id.is_some() && (direct_argv.is_some() || direct_stdin || direct_stdin_base64) {
+        return Err(AppError::usage(
+            "--credential-id is mutually exclusive with --value, --value-stdin, and --value-stdin-base64",
+        ));
+    }
+    if credential_id.is_none() && field_key.is_some() {
+        return Err(AppError::usage("--field-key requires --credential-id"));
+    }
+    if [direct_argv.is_some(), direct_stdin, direct_stdin_base64]
+        .into_iter()
+        .filter(|selected| *selected)
+        .count()
+        > 1
+    {
+        return Err(AppError::usage(
+            "--value, --value-stdin, and --value-stdin-base64 are mutually exclusive",
+        ));
+    }
+    if direct_argv.is_some() && !flag(matches, "non-sensitive") {
+        return Err(AppError::usage(
+            "--value may be used only for variables explicitly marked --non-sensitive; use --value-stdin or --value-stdin-base64 for sensitive values",
+        ));
+    }
+    let source = if let Some(credential) = credential_id {
         EnvironmentVariableSourceInput::CredentialReference {
             credential_id: credential,
-            field_key: explicit(matches, "field-key")
+            field_key: field_key
                 .ok_or_else(|| AppError::usage("--field-key is required with --credential-id"))?,
         }
     } else {
-        let value = if flag(matches, "value-stdin") {
+        let value = if direct_stdin {
             frames
                 .pop_front()
                 .ok_or_else(|| AppError::usage("missing protected variable value frame"))?
                 .expose_secret()
                 .to_owned()
+        } else if direct_stdin_base64 {
+            let frame = frames
+                .pop_front()
+                .ok_or_else(|| AppError::usage("missing protected variable value frame"))?;
+            decode_base64_frame(&frame)?
         } else {
-            explicit(matches, "value").ok_or_else(|| {
-                AppError::usage("a direct value requires --value or --value-stdin")
+            direct_argv.ok_or_else(|| {
+                AppError::usage(
+                    "a direct value requires --value, --value-stdin, or --value-stdin-base64",
+                )
             })?
         };
         EnvironmentVariableSourceInput::Direct {
@@ -684,7 +732,8 @@ pub(crate) fn run_env_variable_add(
     invocation: &CommandInvocation,
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
-    let frame_count = usize::from(flag(matches, "value-stdin"));
+    let frame_count =
+        usize::from(flag(matches, "value-stdin") || flag(matches, "value-stdin-base64"));
     let (_credential, mut frames) = unlock(matches, context, frame_count)?;
     let input = variable_input(matches, &mut frames)?;
     let receipt = environment_service(context)?
@@ -706,9 +755,21 @@ pub(crate) fn run_env_variable_update(
     invocation: &CommandInvocation,
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
-    let frame_count = usize::from(flag(matches, "value-stdin"));
+    if flag(matches, "sensitive") && flag(matches, "non-sensitive") {
+        return Err(AppError::usage(
+            "--sensitive and --non-sensitive are mutually exclusive",
+        ));
+    }
+    if flag(matches, "required") && flag(matches, "optional") {
+        return Err(AppError::usage(
+            "--required and --optional are mutually exclusive",
+        ));
+    }
+    let frame_count =
+        usize::from(flag(matches, "value-stdin") || flag(matches, "value-stdin-base64"));
     let (_credential, mut frames) = unlock(matches, context, frame_count)?;
     let source = if flag(matches, "value-stdin")
+        || flag(matches, "value-stdin-base64")
         || explicit(matches, "value").is_some()
         || explicit(matches, "credential-id").is_some()
     {
@@ -947,11 +1008,7 @@ pub(crate) fn run_usage_show(
     )
 }
 
-fn managed_run_request(
-    matches: &ArgMatches,
-    invocation: &CommandInvocation,
-    context: &AppContext,
-) -> Result<ManagedRunRequest, AppError> {
+fn reject_unsupported_run_flags(matches: &ArgMatches) -> Result<(), AppError> {
     if matches
         .get_many::<String>("secret")
         .is_some_and(|mut v| v.next().is_some())
@@ -976,13 +1033,60 @@ fn managed_run_request(
             "authenticated agent execution is not implemented; --agent fails closed and no child process is started",
         ));
     }
-    let timeout_ms =
-        match explicit(matches, "timeout-ms") {
-            Some(raw) => Some(raw.parse::<u64>().map_err(|_| {
-                AppError::usage("--timeout-ms expects a whole number of milliseconds")
-            })?),
-            None => None,
-        };
+    Ok(())
+}
+
+fn run_timeout_ms(matches: &ArgMatches) -> Result<Option<u64>, AppError> {
+    explicit(matches, "timeout-ms")
+        .map(|raw| {
+            raw.parse::<u64>()
+                .map_err(|_| AppError::usage("--timeout-ms expects a whole number of milliseconds"))
+        })
+        .transpose()
+}
+
+fn configured_run_environments(
+    explicit_environments: Vec<String>,
+    run_configuration_selected: bool,
+    config: Option<&(
+        std::path::PathBuf,
+        crate::core::project_config::ProjectFileConfig,
+    )>,
+) -> Vec<String> {
+    let mut environments = explicit_environments;
+    if run_configuration_selected || !environments.is_empty() {
+        return environments;
+    }
+    if let Some((_, config)) = config {
+        if let Some(default) = &config.default_environment {
+            environments.push(default.clone());
+        } else if config.environments.len() == 1 {
+            environments.push(config.environments[0].clone());
+        }
+    }
+    environments
+}
+
+fn run_child_invocation(
+    child: &[String],
+    run_configuration_selected: bool,
+) -> Result<(String, Vec<String>), AppError> {
+    match child.split_first() {
+        Some((executable, arguments)) => Ok((executable.clone(), arguments.to_vec())),
+        None if run_configuration_selected => Ok((String::new(), Vec::new())),
+        None => Err(AppError::usage(
+            "a child executable is required unless --run-config selects a saved run configuration",
+        )),
+    }
+}
+
+fn managed_run_request(
+    matches: &ArgMatches,
+    invocation: &CommandInvocation,
+    context: &AppContext,
+) -> Result<ManagedRunRequest, AppError> {
+    reject_unsupported_run_flags(matches)?;
+    let timeout_ms = run_timeout_ms(matches)?;
     let (credential, _frames) = unlock(matches, context, 0)?;
     let profile_id = credential
         .status()
@@ -1005,33 +1109,29 @@ fn managed_run_request(
         .ok_or_else(|| {
             AppError::usage("--project or exactly one non-secret project configuration is required")
         })?;
-    let mut environments = matches
+    let explicit_environments = matches
         .get_many::<String>("environment")
         .map(|values| values.cloned().collect::<Vec<_>>())
         .unwrap_or_default();
-    if environments.is_empty()
-        && let Some((_, config)) = &config
-    {
-        if let Some(default) = &config.default_environment {
-            environments.push(default.clone());
-        } else if config.environments.len() == 1 {
-            environments.push(config.environments[0].clone());
-        }
-    }
     let child = matches
         .get_many::<String>("child")
         .map(|values| values.cloned().collect::<Vec<_>>())
         .unwrap_or_default();
-    let Some((executable, arguments)) = child.split_first() else {
-        return Err(AppError::usage("a child executable is required"));
-    };
+    let run_configuration_id = explicit(matches, "run-config");
+    let environments = configured_run_environments(
+        explicit_environments,
+        run_configuration_id.is_some(),
+        config.as_ref(),
+    );
+    let (executable, arguments) = run_child_invocation(&child, run_configuration_id.is_some())?;
     Ok(ManagedRunRequest {
         vault_id: vault(matches),
+        config_dir: profile_config_dir(matches),
         profile_id,
         project,
         environments,
-        executable: executable.clone(),
-        arguments: arguments.to_vec(),
+        executable,
+        arguments,
         working_directory: explicit(matches, "working-directory").map(std::path::PathBuf::from),
         run_configuration_id: explicit(matches, "run-config"),
         conflict_strategy: explicit(matches, "on-conflict")
@@ -1112,15 +1212,15 @@ fn managed_run_outcome(
     } else if result.output_limit {
         143
     } else if let Some(code) = result.exit_code {
-        u8::try_from(code).unwrap_or(1)
+        code
     } else if let Some(signal) = result.signal {
-        u8::try_from(128 + signal).unwrap_or(1)
+        128 + signal
     } else {
         1
     };
     if json_requested(matches, invocation.json_requested()) {
         let outcome = json_outcome(
-            &json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"signal":result.signal,"stdout":result.stdout.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"stderr":result.stderr.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"timedOut":result.timed_out,"outputLimit":result.output_limit,"durationMs":result.duration_ms}),
+            &json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"signal":result.signal,"stdout":result.stdout.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"stderr":result.stderr.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"timedOut":result.timed_out,"outputLimit":result.output_limit,"failureClassification":result.failure_classification,"terminationReason":result.termination_reason,"durationMs":result.duration_ms}),
         )?;
         Ok(CommandOutcome::with_exit_code(
             exit_code,
@@ -1369,7 +1469,12 @@ pub(crate) fn run_project_root_show(
     let project_reference = positional(matches, "project")?;
     let (profile_id, vault_id, project_id) =
         resolve_root_ids_cli(matches, context, project_reference)?;
-    let path = project_roots(context)?.project_root(&profile_id, &vault_id, &project_id);
+    let path = project_roots(context)?.project_root(
+        profile_config_dir(matches).as_deref(),
+        &profile_id,
+        &vault_id,
+        &project_id,
+    );
     if json_requested(matches, invocation.json_requested()) {
         json_outcome(&json!({
             "projectId": project_id,
@@ -1399,7 +1504,13 @@ pub(crate) fn run_project_root_set(
     let (profile_id, vault_id, project_id) =
         resolve_root_ids_cli(matches, context, project_reference)?;
     project_roots(context)?
-        .set_project_root(&profile_id, &vault_id, &project_id, path)
+        .set_project_root(
+            profile_config_dir(matches).as_deref(),
+            &profile_id,
+            &vault_id,
+            &project_id,
+            path,
+        )
         .map_err(roots_error)?;
     if json_requested(matches, invocation.json_requested()) {
         json_outcome(&json!({"projectId":project_id,"path":raw_path}))
@@ -1417,7 +1528,12 @@ pub(crate) fn run_project_root_clear(
     let (profile_id, vault_id, project_id) =
         resolve_root_ids_cli(matches, context, project_reference)?;
     project_roots(context)?
-        .clear_project_root(&profile_id, &vault_id, &project_id)
+        .clear_project_root(
+            profile_config_dir(matches).as_deref(),
+            &profile_id,
+            &vault_id,
+            &project_id,
+        )
         .map_err(roots_error)?;
     if json_requested(matches, invocation.json_requested()) {
         json_outcome(&json!({"projectId":project_id,"path":null}))

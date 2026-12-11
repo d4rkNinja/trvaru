@@ -233,6 +233,21 @@ impl TextDialog {
         self.cursor += character.len_utf8();
     }
 
+    /// Inserts pasted text at the cursor, one grapheme at a time, within the
+    /// dialog bound. Control content is dropped rather than pasted.
+    pub(crate) fn insert_paste(&mut self, text: &str) {
+        self.clamp_cursor();
+        for grapheme in text.graphemes(true) {
+            if grapheme.chars().any(char::is_control)
+                || self.buffer.len() + grapheme.len() > self.bound
+            {
+                continue;
+            }
+            self.buffer.insert_str(self.cursor, grapheme);
+            self.cursor += grapheme.len();
+        }
+    }
+
     /// Removes the grapheme before the cursor.
     pub(crate) fn backspace(&mut self) {
         self.clamp_cursor();
@@ -2055,9 +2070,19 @@ pub(crate) fn display_buffer(buffer: &str, masked: bool) -> String {
     }
 }
 
+/// Appends pasted text to one bounded buffer without splitting a grapheme.
+pub(crate) fn push_bounded_str(buffer: &mut String, text: &str, bound: usize) {
+    for grapheme in text.graphemes(true) {
+        if grapheme.chars().any(char::is_control) || buffer.len() + grapheme.len() > bound {
+            break;
+        }
+        buffer.push_str(grapheme);
+    }
+}
+
 /// Appends a character to a bounded input buffer.
 pub(crate) fn push_bounded(buffer: &mut String, ch: char, bound: usize) {
-    if ch.is_control() || buffer.len() >= bound {
+    if ch.is_control() || buffer.len() + ch.len_utf8() > bound {
         return;
     }
     buffer.push(ch);
@@ -2164,6 +2189,11 @@ mod tests {
             push_bounded(&mut buffer, 'x', 4);
         }
         assert_eq!(buffer, "axxx");
+        // A multi-byte character may not overshoot the byte bound.
+        push_bounded(&mut buffer, '✓', 5);
+        assert_eq!(buffer, "axxx");
+        push_bounded(&mut buffer, '✓', 7);
+        assert_eq!(buffer, "axxx✓");
     }
 
     #[test]

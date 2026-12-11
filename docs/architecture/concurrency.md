@@ -19,3 +19,5 @@ A broker is a separate operating-system process launched through the same `kavri
 ## Interface coordination
 
 CLI/TUI/desktop can display stale data briefly, but mutation/security decisions must re-read authoritative state. Conflict errors are typed and surfaced with safe remediation. Closing interfaces does not unlock/lock shared vault state implicitly.
+
+The encrypted container and its local revision anchor are separate files, so a reader can observe one from each revision during a writer's publication window. Unlock re-reads and re-authenticates a bounded number of times before reporting an authentication failure; a stable mismatch (tampering, wrong key, rollback) still fails closed. Readers do not hold the writer transition lock.

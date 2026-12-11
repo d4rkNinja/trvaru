@@ -103,14 +103,19 @@ impl VaultAad {
             vault_id: object.get("vaultId")?.as_str()?.to_string(),
             entity_type: object.get("entityType")?.as_str()?.to_string(),
             entity_id: object.get("entityId")?.as_str()?.to_string(),
-            group_id: object
-                .get("groupId")
-                .and_then(|v| v.as_str())
-                .map(str::to_string),
-            parent_id: object
-                .get("parentId")
-                .and_then(|v| v.as_str())
-                .map(str::to_string),
+            // Presence with the wrong type is malformed, not absent: the
+            // binary AAD encodes absence and an empty optional identically,
+            // so silently coercing would authenticate a tampered document.
+            group_id: match object.get("groupId") {
+                None => None,
+                Some(Value::String(group)) => Some(group.clone()),
+                Some(_) => return None,
+            },
+            parent_id: match object.get("parentId") {
+                None => None,
+                Some(Value::String(parent)) => Some(parent.clone()),
+                Some(_) => return None,
+            },
             purpose: object.get("purpose")?.as_str()?.to_string(),
             schema_version: u32::try_from(object.get("schemaVersion")?.as_u64()?).ok()?,
             key_version: u32::try_from(object.get("keyVersion")?.as_u64()?).ok()?,
@@ -298,4 +303,65 @@ pub fn empty_vault_payload(vault_id: &str, timestamp: &str) -> Value {
         "attachments": [],
         "history": [],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::VaultAad;
+    use crate::shared::serialization::encode_base64url;
+
+    fn valid_aad() -> VaultAad {
+        VaultAad {
+            version: 1,
+            vault_id: "vault_00000000-0000-4000-8000-000000000001".into(),
+            entity_type: "vault-payload".into(),
+            entity_id: "vault_00000000-0000-4000-8000-000000000001".into(),
+            group_id: Some("service.default".into()),
+            parent_id: None,
+            purpose: "vault-payload".into(),
+            schema_version: 1,
+            key_version: 1,
+        }
+    }
+
+    fn valid_json() -> Value {
+        valid_aad().to_json(1, &encode_base64url(&[7u8; 32]))
+    }
+
+    #[test]
+    fn optional_ids_round_trip() {
+        let parsed = VaultAad::from_json(&valid_json()).expect("valid AAD");
+        assert_eq!(parsed.0, valid_aad());
+        assert_eq!(parsed.1, 1);
+    }
+
+    #[test]
+    fn wrong_typed_optional_ids_are_rejected_instead_of_coerced_to_absent() {
+        for key in ["groupId", "parentId"] {
+            let mut value = valid_json();
+            value[key] = json!(17);
+            assert!(
+                VaultAad::from_json(&value).is_none(),
+                "{key} with a non-string type must be rejected"
+            );
+            let mut null_value = valid_json();
+            null_value[key] = Value::Null;
+            assert!(
+                VaultAad::from_json(&null_value).is_none(),
+                "{key}: null is not absence"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_or_malformed_members_are_rejected() {
+        let mut extra = valid_json();
+        extra["extra"] = json!(true);
+        assert!(VaultAad::from_json(&extra).is_none());
+        let mut bad_digest = valid_json();
+        bad_digest["metadataDigest"] = json!("not-a-digest");
+        assert!(VaultAad::from_json(&bad_digest).is_none());
+    }
 }

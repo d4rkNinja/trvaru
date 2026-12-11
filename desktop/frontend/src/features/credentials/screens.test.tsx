@@ -32,6 +32,17 @@ import {
   type CredentialFieldDraft,
 } from "./components/CredentialFieldRepeater"
 
+// Most workspace interaction tests exercise the desktop split layout. The
+// narrow single-column contract has a dedicated test file with this hook
+// controlled to false; container width is presentation-only test input.
+vi.mock("@/hooks/use-media-query", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-media-query")>()
+  return {
+    ...actual,
+    useContainerMinWidth: () => true,
+  }
+})
+
 beforeAll(() => {
   if (!("getAnimations" in Element.prototype)) {
     Object.defineProperty(Element.prototype, "getAnimations", {

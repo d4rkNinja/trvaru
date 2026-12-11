@@ -95,6 +95,9 @@ type PendingTransition =
   | { kind: "select"; note: NoteMetadata }
   | { kind: "create"; folderId?: string }
   | { kind: "close" }
+  | { kind: "archive-toggle" }
+  | { kind: "edit"; note: NoteMetadata }
+  | { kind: "duplicate"; note: NoteMetadata }
   | null
 
 type SortKey = "updated" | "title" | "created"
@@ -288,6 +291,19 @@ export function SecureNotesScreen({
       if (revealed?.noteId !== transition.note.id) setRevealed(null)
     } else if (transition.kind === "create") {
       setEditSession({ kind: "create", folderId: transition.folderId })
+    } else if (transition.kind === "archive-toggle") {
+      setEditSession(null)
+      setArchivedOnly((value) => !value)
+      setSelected(null)
+      setRevealed(null)
+    } else if (transition.kind === "edit") {
+      setEditSession(null)
+      setPaneDirty(false)
+      edit(transition.note)
+    } else if (transition.kind === "duplicate") {
+      setEditSession(null)
+      setPaneDirty(false)
+      void duplicateNote(transition.note)
     } else {
       setEditSession(null)
     }
@@ -323,6 +339,24 @@ export function SecureNotesScreen({
     if (selected?.id === note.id) return
     setSelected(note)
     if (revealed?.noteId !== note.id) setRevealed(null)
+  }
+
+  /** Duplicates only after any dirty editor draft is resolved. */
+  function requestDuplicate(note: NoteMetadata) {
+    if (editSession && paneDirty) {
+      setPendingTransition({ kind: "duplicate", note })
+      return
+    }
+    void duplicateNote(note)
+  }
+
+  /** Opens the editor only after any dirty editor draft is resolved. */
+  function requestEdit(note: NoteMetadata) {
+    if (editSession && paneDirty) {
+      setPendingTransition({ kind: "edit", note })
+      return
+    }
+    edit(note)
   }
 
   async function duplicateNote(note: NoteMetadata) {
@@ -389,7 +423,7 @@ export function SecureNotesScreen({
       } else if (action.kind === "copy") {
         await service.copy({ reference: action.note.id, confirmed: true, autoClearSeconds: 45 })
       } else if (action.kind === "duplicate") {
-        await duplicateNote(action.note)
+        requestDuplicate(action.note)
       } else if (action.kind === "history-reveal") {
         const content = await service.historyReveal({
           reference: action.note.id,
@@ -480,7 +514,7 @@ export function SecureNotesScreen({
             </>
           ) : (
             <>
-              <ContextMenuItem onClick={() => edit(note)}>Edit…</ContextMenuItem>
+              <ContextMenuItem onClick={() => requestEdit(note)}>Edit…</ContextMenuItem>
               <ContextMenuItem onClick={() => setRenaming(note)}>Rename…</ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem disabled={revealed?.noteId === note.id} onClick={() => setConfirmAction({ kind: "reveal", note })}>
@@ -496,7 +530,7 @@ export function SecureNotesScreen({
                 onClick={() =>
                   note.sensitivity === "sensitive"
                     ? setConfirmAction({ kind: "duplicate", note })
-                    : void duplicateNote(note)
+                    : requestDuplicate(note)
                 }
               >
                 Duplicate…
@@ -623,7 +657,7 @@ export function SecureNotesScreen({
       const target = notes?.find((note) => note.id === editSession.note.id) ?? editSession.note
       return (
         <NoteEditorPane
-          key={`edit-${target.id}-${target.revision}`}
+          key={`edit-${editSession.note.id}`}
           ref={paneRef}
           service={service}
           existing={target}
@@ -707,7 +741,7 @@ export function SecureNotesScreen({
                         onClick={() =>
                           selected.sensitivity === "sensitive"
                             ? setConfirmAction({ kind: "duplicate", note: selected })
-                            : void duplicateNote(selected)
+                            : requestDuplicate(selected)
                         }
                       >
                         Duplicate…
@@ -820,12 +854,7 @@ export function SecureNotesScreen({
           variant={archivedOnly ? "secondary" : "outline"}
           size="sm"
           aria-pressed={archivedOnly}
-          onClick={() => {
-            setArchivedOnly((value) => !value)
-            setSelected(null)
-            setRevealed(null)
-            setEditSession(null)
-          }}
+          onClick={() => guardedTransition({ kind: "archive-toggle" })}
         >
           Archived
         </Button>

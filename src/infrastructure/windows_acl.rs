@@ -23,12 +23,35 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
 
+/// Resolves an OS helper binary without consulting the mutable process
+/// search path. On Windows, `CreateProcess` searches the current directory
+/// and `PATH` before some system locations, so a planted `icacls.exe` in a
+/// user-controlled project directory could otherwise run with Kavrix's
+/// authority. Helpers are OS components and always live in
+/// `%SystemRoot%\System32`.
+fn helper_program(program: &str) -> std::ffi::OsString {
+    #[cfg(windows)]
+    {
+        let system_root = std::env::var_os("SystemRoot")
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| std::ffi::OsString::from(r"C:\Windows"));
+        let mut path = std::path::PathBuf::from(system_root);
+        path.push("System32");
+        path.push(format!("{program}.exe"));
+        path.into_os_string()
+    }
+    #[cfg(not(windows))]
+    {
+        std::ffi::OsString::from(program)
+    }
+}
+
 /// Builds a helper-process command that never flashes a console window.
 /// The desktop app is a GUI-subsystem binary with no console of its own, so
 /// every console-subsystem helper spawn would otherwise surface a visible
 /// terminal window that opens and closes per ACL operation.
 fn helper_command(program: &str) -> Command {
-    let mut command = Command::new(program);
+    let mut command = Command::new(helper_program(program));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
@@ -320,25 +343,19 @@ pub(crate) fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
     metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
-/// Best-effort hard-link count through `fsutil hardlink list`. The count is
-/// a TOCTOU observation, not a stable identity: callers must treat it as a
-/// hardening signal alongside the DACL check, never as a same-object proof.
-/// Returns `None` when the count cannot be determined; callers fail closed.
+/// Hard-link count from `GetFileInformationByHandle` through the safe
+/// `winapi-util` wrapper. The count is a TOCTOU observation, not a stable
+/// identity: callers must treat it as a hardening signal alongside the DACL
+/// check, never as a same-object proof. Returns `None` when the count cannot
+/// be determined; callers fail closed.
 pub(crate) fn hard_link_count(path: &Path) -> Option<usize> {
-    // `fs::Metadata::number_of_links` is still unstable on Windows
-    // (`windows_by_handle`, rust#63010), so the count comes from `fsutil`
-    // through the hidden helper so no console window flashes.
-    let path_str = path.to_str()?;
-    let output = helper_command("fsutil")
-        .args(["hardlink", "list", path_str])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let count = text.lines().filter(|line| !line.trim().is_empty()).count();
-    if count == 0 { None } else { Some(count) }
+    // Stable `std` does not expose `Metadata::number_of_links` on Windows
+    // (`windows_by_handle`, rust#63010). Opening the object directly also
+    // avoids `fsutil`'s legacy 260-character command-line path boundary, so
+    // verbatim long paths are validated by the same rule as ordinary paths.
+    let file = std::fs::File::open(path).ok()?;
+    let information = winapi_util::file::information(&file).ok()?;
+    usize::try_from(information.number_of_links()).ok()
 }
 
 /// Whether the current process is still alive, by process id. Used for
@@ -384,6 +401,17 @@ pub(crate) fn harden_test_dir_for_windows(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::{is_owner_only_dacl, residual_sids};
+
+    #[cfg(windows)]
+    #[test]
+    fn helper_programs_resolve_to_existing_system_binaries() {
+        for program in ["whoami", "icacls", "tasklist"] {
+            let resolved = super::helper_program(program);
+            let path = std::path::Path::new(&resolved);
+            assert!(path.is_absolute(), "{program} must resolve absolutely");
+            assert!(path.is_file(), "{program} must exist at {}", path.display());
+        }
+    }
 
     #[test]
     fn canonical_owner_only_dacl_is_accepted() {

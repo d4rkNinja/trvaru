@@ -1490,7 +1490,9 @@ impl EnvironmentService {
                         .position(|variable| variable.name.eq_ignore_ascii_case(name));
                     match (existing, strategy) {
                         (Some(_), DotenvConflictStrategy::Reject) => {
-                            return Err(CredentialError::Conflict);
+                            return Err(invalid(
+                                "dotenv import conflicts with an existing variable under the reject strategy",
+                            ));
                         }
                         (Some(_position), DotenvConflictStrategy::Skip) => {
                             skipped += 1;

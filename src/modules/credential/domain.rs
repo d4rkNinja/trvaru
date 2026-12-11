@@ -618,6 +618,11 @@ pub(crate) enum CredentialError {
     /// The requested object is absent.
     #[error("credential object not found")]
     NotFound,
+    /// The supervised executable is absent or cannot be started. This is
+    /// deliberately distinct from a missing credential object because the
+    /// stable CLI taxonomy uses the supervised-execution failure class.
+    #[error("managed executable was not found")]
+    ExecutableNotFound,
     /// The requested non-id reference is ambiguous.
     #[error("credential reference is ambiguous")]
     Ambiguous,

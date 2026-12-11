@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
 
-fn main() -> std::process::ExitCode {
-    kavrix::run()
+fn main() {
+    std::process::exit(kavrix::run())
 }

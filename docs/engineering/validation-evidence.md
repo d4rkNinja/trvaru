@@ -1,6 +1,36 @@
 # Validation evidence
 
 This register records current evidence and its limits. It must not be read as a release approval. Evidence is host- and scope-bound; unlisted platforms, deployment shapes, and interface behaviors are unverified.
+## Cross-cutting real-world stress sweep on Windows (2026-12-12)
+
+Scope: native Windows x86_64 source-tree stress testing of the CLI/engine, raw Tauri IPC probes, the Rust TUI state layer, and the React desktop frontend. Synthetic vaults and passphrases only; every artifact stayed under `target/kavrix-test-tmp/` and was cleaned up by its test. This is not release-artifact, live-MongoDB, interactive-PTY, packaged-desktop-webview, or cross-platform evidence.
+
+### Defects found and fixed
+
+- **Concurrent read/write unlock failures.** A reader could observe the encrypted container and its separately published revision anchor from different revisions and report `AUTHENTICATION_FAILED`; even a read-only `list` failed during concurrent writes. Unlock now re-reads and re-authenticates a bounded number of times (never repeating bootstrap/anchor side effects), and stable mismatch still fails closed. Reproduced deterministically by pairing an old anchor with a new container (and the reverse); regression test `concurrent_readers_and_writers_never_report_authentication_failure`.
+- **Long `PATH` silently dropped.** Any inherited value over 4096 bytes was discarded, so a developer-machine `PATH` (13,942 bytes on this host) became empty and broke executable resolution and managed runs. `PATH` now uses the platform capacity (32,767 bytes on Windows, 120 KiB on Unix below `MAX_ARG_STRLEN`) while other inherited variables keep the generic bound. Unit tests in `modules::execution::process`; CLI coverage in the managed-execution and path-boundary tests.
+- **Dotenv reject-strategy classification.** The IPC probe and CLI blackbox disagreed on whether a reject-strategy collision is `validation` or `conflict`. The interface-equivalence test now matches the deliberate validation contract (exit 2, message names the existing-variable cause) already asserted at the IPC boundary.
+- **Project-root lock contention under load.** The bounded cross-process wait was too short for a loaded machine; it is now ten seconds while remaining fail-closed on a persistently held or malformed lock.
+- **Vault AAD coercion.** Optional `groupId`/`parentId` members with a non-string type were silently treated as absent; they are now rejected.
+- **Windows ACL helper resolution.** `whoami`, `icacls`, and `tasklist` are resolved from `%SystemRoot%\System32` instead of the mutable process search path.
+- **Transactional vault creation identity.** The file store now rejects a container whose database identity differs from the caller's, and rejects a vault bound to another database.
+- **Terminal and TUI hardening.** Bidi format controls are escaped in terminal text; `--reveal` output is sanitized when stdout is a terminal; bracketed paste now reaches single-line dialogs and the create form; key auto-repeat is honored; terminal state is restored when TUI startup fails after raw mode; bounded input appends no longer overshoot their byte bound.
+- **Desktop UI.** Clearing the run Command field now disarms Run; secure-note drafts survive metadata refreshes and archive/edit/duplicate transitions are guarded; a failed vault lock or switch no longer claims a locked vault; events-only filters are no longer claimed on the executions view; the credential editor refuses to discard an in-flight multi-step save and reconciles partially committed edits before retry.
+
+### Gates on the final tree
+
+- `cargo fmt --all -- --check`: pass.
+- `cargo check --locked --all-targets`: pass.
+- `cargo clippy --locked --all-targets -- -D warnings`: pass.
+- `cargo test --locked`: pass. 465 library tests passed (1 ignored: live MongoDB), 29 CLI black-box tests, 2 organization-parity tests, 0 doc-tests.
+- `cargo audit --file Cargo.lock` and `cargo deny --locked check all`: exit 0 with the previously documented non-failing unmaintained/unsound and default-feature warnings.
+- `scripts/check-module-boundaries.py`, `scripts/check-docs.py`, `scripts/check-ui-anti-slop.py`: pass.
+- Desktop frontend: `tsc -b` pass; 66 files / 569 tests pass; `vite build` pass; `oxlint` exits 0 with the pre-existing 581 design-system warnings and no errors.
+
+### Sweep limits
+
+No interactive TUI PTY session, packaged desktop UI Automation run, live MongoDB, signed update, or Unix/macOS execution was performed in this sweep. Findings in Unix-only code paths (for example the lock-adoption window) were reviewed but not executed on this Windows host. `cargo audit` reports pre-existing unmaintained/unsound dependency warnings that are allowed by policy, not new findings.
+
 
 ## KAV-ONB-001/KAV-UI-003 final unsigned Windows dual-entry-point snapshot (2026-12-11)
 
