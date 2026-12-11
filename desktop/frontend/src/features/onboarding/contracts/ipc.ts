@@ -322,6 +322,7 @@ export type OnboardingFailureCategory =
   | "incomplete"
   | "ambiguous"
   | "storage"
+  | "not-found"
   | "internal"
 
 export type OnboardingClientErrorCategory =

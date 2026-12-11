@@ -161,6 +161,7 @@ type UpdatesContextValue = {
   restart: () => Promise<void>
   openUpdateDialog: () => void
   updatePreferences: (patch: Partial<UpdatePreferences>) => void
+  preferencesError: string | null
 }
 
 const UpdatesContext = createContext<UpdatesContextValue | null>(null)
@@ -174,18 +175,33 @@ export function useUpdates(): UpdatesContextValue {
 export function UpdatesProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<UpdaterStatus | null>(null)
   const [preferences, setPreferences] = useState<UpdatePreferences>(() => loadUpdatePreferences())
+  const [preferencesError, setPreferencesError] = useState<string | null>(null)
+  const preferencesRef = useRef(preferences)
   const [progress, setProgress] = useState<ProgressEvent | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [whatsNewOpen, setWhatsNewOpen] = useState(false)
   const checking = useRef(false)
 
+  useEffect(() => {
+    preferencesRef.current = preferences
+  }, [preferences])
+
   const updatePreferences = useCallback((patch: Partial<UpdatePreferences>) => {
-    setPreferences((current) => {
-      const next = { ...current, ...patch }
+    const next = { ...preferencesRef.current, ...patch }
+    preferencesRef.current = next
+    setPreferences(next)
+    try {
       saveUpdatePreferences(next)
-      return next
-    })
+      setPreferencesError(null)
+    } catch {
+      // Storage can be unavailable (private mode, quota, disabled cookies).
+      // The in-memory preference still applies for this session, but it must
+      // not be reported as saved.
+      setPreferencesError(
+        "This update preference applies for this session, but it could not be saved on this device.",
+      )
+    }
   }, [])
 
   const check = useCallback(async (manual = false) => {
@@ -307,7 +323,8 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
     restart,
     openUpdateDialog: () => setUpdateOpen(true),
     updatePreferences,
-  }), [status, preferences, progress, error, check, download, install, restart, updatePreferences])
+    preferencesError,
+  }), [status, preferences, progress, error, check, download, install, restart, updatePreferences, preferencesError])
 
   const update = status?.update ?? null
   const totalBytes = progress?.totalBytes ?? status?.totalBytes ?? update?.downloadSize ?? null
@@ -402,7 +419,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
 }
 
 export function UpdatesSettingsSection() {
-  const { status, preferences, error, check, openUpdateDialog, updatePreferences } = useUpdates()
+  const { status, preferences, error, check, openUpdateDialog, updatePreferences, preferencesError } = useUpdates()
   const busy = status?.phase === "checking"
   return (
     <div className="space-y-5">
@@ -418,6 +435,11 @@ export function UpdatesSettingsSection() {
             <Switch checked={preferences[key as keyof UpdatePreferences] === true} onCheckedChange={(checked) => updatePreferences({ [key]: checked })} aria-label={label} />
           </label>
         ))}
+        {preferencesError ? (
+          <div role="status" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+            {preferencesError}
+          </div>
+        ) : null}
       </section>
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">

@@ -5,6 +5,7 @@
 //! vaults. They verify real command routing, serde transport enforcement, and
 //! shared-service authorization/validation. They are not live-webview evidence.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,20 +22,25 @@ use crate::modules::credential::domain::{CredentialFieldType, ValidationConstrai
 use crate::modules::credential::service::{
     CreateCredentialRequest, CredentialService, CustomFieldInput, UnlockRequest,
 };
+use crate::modules::database::DatabaseService;
 use crate::modules::environment::EnvironmentService;
 use crate::modules::execution::ExecutionService;
 use crate::modules::key::KeyService;
+use crate::modules::onboarding::application::OnboardingService;
 use crate::modules::onboarding::service::{
     InitializationRequest, NeverCancelled, OnboardingEngine, StorageSelection,
 };
+use crate::modules::profile::ProfileService;
 use crate::modules::project::ProjectService;
 use crate::modules::security::SecurityService;
+use crate::modules::vault::VaultService;
 use crate::security::secrets::SecretString;
 
 use super::credential::DesktopCredentialState;
 use super::organization::DesktopOrganizationState;
 use super::project::DesktopProjectState;
 use super::security::DesktopKeySecurityState;
+use super::storage::DesktopStorageState;
 use super::tauri::credential_organization_invoke_handler;
 
 const MASTER: &str = "ipc-probe-master-passphrase-canary-001";
@@ -133,6 +139,32 @@ fn initialized_service(dir: &Path) -> Arc<CredentialService> {
     ));
     unlock_service(&service, dir);
     service
+}
+
+fn storage_state(credential: &Arc<CredentialService>) -> DesktopStorageState {
+    let crypto = Arc::new(RustCryptoPrimitives::new());
+    let fs = Arc::new(LocalProtectedFileSystem::new());
+    let stores = Arc::new(LocalDatabaseStoreFactory::new());
+    let clock = Arc::new(crate::core::types::time::SystemClock);
+    let locking = Arc::new(crate::infrastructure::locking::LocalLocking::new());
+    let onboarding = Arc::new(OnboardingService::new(
+        crypto.clone(),
+        fs.clone(),
+        locking.clone(),
+        stores.clone(),
+        clock.clone(),
+    ));
+    let profile = Arc::new(ProfileService::new(
+        crypto,
+        fs.clone(),
+        locking,
+        stores.clone(),
+        onboarding,
+        clock,
+    ));
+    let database = Arc::new(DatabaseService::new(fs, stores));
+    let vault = Arc::new(VaultService::new(credential.clone()));
+    DesktopStorageState::new(profile, database, vault, credential.clone())
 }
 
 struct ProbeFixture {
@@ -234,6 +266,7 @@ impl ProbeFixture {
                 execution,
                 super::updater::DesktopExecutionActivity::default(),
             ))
+            .manage(storage_state(&service))
             .invoke_handler(credential_organization_invoke_handler())
             .build(tauri::generate_context!(
                 "desktop/tauri.conf.json",
@@ -1571,4 +1604,145 @@ fn raw_ipc_project_environment_and_usage_probes() {
     }));
     let stats = expect_success(&fixture, "usage_stats", json!({}), "usage statistics");
     assert_eq!(stats["totalExecutions"].as_u64(), Some(1));
+}
+
+fn file_snapshot(root: &Path) -> BTreeSet<PathBuf> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeSet<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else if let Ok(relative) = path.strip_prefix(root) {
+                out.insert(relative.to_path_buf());
+            }
+        }
+    }
+    let mut out = BTreeSet::new();
+    walk(root, root, &mut out);
+    out
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // One ordered registration sequence keeps the registry artifact evidence observable.
+fn raw_ipc_existing_vault_registration_probes() {
+    let fixture = ProbeFixture::fresh("profile-register");
+    let config_dir = fixture.dir.join("registration-config");
+    let config_dir_text = config_dir.to_string_lossy().into_owned();
+    let data_file = fixture
+        .dir
+        .join("kavrix.vault")
+        .to_string_lossy()
+        .into_owned();
+    let key_file = fixture
+        .dir
+        .join("kavrix.key")
+        .to_string_lossy()
+        .into_owned();
+    let profile_id = "ipc-probe-registered-profile";
+    let registration = |passphrase: &str, data_file: &str| {
+        json!({
+            "profileId": profile_id,
+            "kind": "file",
+            "dataFile": data_file,
+            "keyFile": key_file.clone(),
+            "passphrase": passphrase,
+            "configDir": config_dir_text.clone()
+        })
+    };
+    let before = file_snapshot(&fixture.dir);
+
+    // Register the fixture's real container and owner key into an isolated registry.
+    let registered = expect_success(
+        &fixture,
+        "profile_register",
+        registration(MASTER, &data_file),
+        "register existing vault",
+    );
+    assert_eq!(registered["id"], profile_id);
+    assert_eq!(registered["current"], true);
+    assert_eq!(registered["keyFile"].as_str(), Some(key_file.as_str()));
+    assert_eq!(registered["storage"]["kind"], "file");
+    assert_eq!(
+        registered["storage"]["dataFile"].as_str(),
+        Some(data_file.as_str())
+    );
+    assert_eq!(registered["keyFilePresent"], true);
+    assert_eq!(registered["storagePresent"], true);
+
+    expect_error(
+        &fixture,
+        "profile_register",
+        Some(registration(MASTER, &data_file)),
+        "conflict",
+        "duplicate profile registration",
+    );
+
+    let wrong_passphrase = "ipc-probe-wrong-registration-passphrase-002";
+    let rejected = expect_error(
+        &fixture,
+        "profile_register",
+        Some(registration(wrong_passphrase, &data_file)),
+        "authentication",
+        "wrong registration passphrase",
+    );
+    assert!(!rejected.to_string().contains(wrong_passphrase));
+
+    let absent_container = fixture
+        .dir
+        .join("absent.vault")
+        .to_string_lossy()
+        .into_owned();
+    expect_error(
+        &fixture,
+        "profile_register",
+        Some(registration(MASTER, &absent_container)),
+        "not-found",
+        "unregistered container",
+    );
+
+    // Failed attempts must leave exactly the one successful registration.
+    let listed = expect_success(
+        &fixture,
+        "profile_list",
+        json!({"configDir": config_dir_text.clone()}),
+        "list registered profiles",
+    );
+    let profiles = listed.as_array().expect("profile list array");
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0]["id"], profile_id);
+    assert_eq!(profiles[0]["current"], true);
+
+    let mut artifacts = std::fs::read_dir(&config_dir)
+        .expect("read isolated registration config directory")
+        .map(|entry| {
+            entry
+                .expect("registration config entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect::<Vec<_>>();
+    artifacts.sort();
+    assert_eq!(artifacts, vec!["profiles.json".to_owned()]);
+
+    // Nothing outside the isolated registry directory was created or removed.
+    let after = file_snapshot(&fixture.dir);
+    let created = after.difference(&before).cloned().collect::<Vec<_>>();
+    let removed = before.difference(&after).cloned().collect::<Vec<_>>();
+    let expected_artifact = config_dir
+        .strip_prefix(&fixture.dir)
+        .expect("registration config directory is inside the fixture")
+        .join("profiles.json");
+    assert_eq!(
+        created,
+        vec![expected_artifact],
+        "registration must create exactly the registry artifact"
+    );
+    assert!(
+        removed.is_empty(),
+        "registration must not remove files: {removed:?}"
+    );
 }

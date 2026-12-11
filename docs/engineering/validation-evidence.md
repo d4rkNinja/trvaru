@@ -22,11 +22,11 @@ Scope: native Windows x86_64 source-tree stress testing of the CLI/engine, raw T
 - `cargo fmt --all -- --check`: pass.
 - `cargo check --locked --all-targets`: pass.
 - `cargo clippy --locked --all-targets -- -D warnings`: pass.
-- `cargo test --locked`: pass. 467 library tests passed (1 ignored by default: live MongoDB), 29 CLI black-box tests, 2 organization-parity tests, 0 doc-tests.
+- `cargo test --locked`: pass. 471 library tests passed (1 ignored by default: live MongoDB), 30 CLI black-box tests, 2 organization-parity tests, 0 doc-tests.
 - Live MongoDB: the ignored `mongodb_initialization_end_to_end_against_replica_set` test passed against a repository-local replica set started from the installed MongoDB 8.3 `mongod` (`KAVRIX_MONGOD`).
 - `cargo audit --file Cargo.lock` and `cargo deny --locked check all`: exit 0 with the previously documented non-failing unmaintained/unsound and default-feature warnings.
 - `scripts/check-module-boundaries.py`, `scripts/check-docs.py`, `scripts/check-ui-anti-slop.py`: pass.
-- Desktop frontend: `tsc -b` pass; 73 files / 589 tests pass; `vite build` pass; `oxlint` exits 0 with the pre-existing 581 design-system warnings and no errors.
+- Desktop frontend: `tsc -b` pass; 74 files / 602 tests pass; `vite build` pass; `oxlint` exits 0 with the pre-existing 581 design-system warnings and no errors.
 
 ### TUI hardening in this sweep
 
@@ -36,7 +36,7 @@ Scope: native Windows x86_64 source-tree stress testing of the CLI/engine, raw T
 ### Packaged desktop webview evidence
 
 - The desktop artifact must be built with `--features custom-protocol` to embed `desktop/frontend/dist`; a plain `--release` build loads the configured dev URL instead and is not desktop evidence. This sweep initially executed such an artifact, saw a foreign dev-server UI, and rejected the result rather than counting it.
-- `target/release/kavrix-desktop.exe` (34,974,720 bytes, SHA-256 `51CA157624DC11E042A528D5BA974DDCB9176D56D1C15100205FDF99AB8E7024`) was launched with isolated XDG config, HOME, and WebView2 data directories and driven through Windows UI Automation (`UIAutomationClient`/`UIAutomationTypes` from PowerShell, no extra tooling).
+- `target/release/kavrix-desktop.exe` (34,974,208 bytes, SHA-256 `07DD4B283B8A3A3F499EF81248DB27276AE07E10D869BEBE122CFF0719033A42`) was launched with isolated XDG config, HOME, and WebView2 data directories and driven through Windows UI Automation (`UIAutomationClient`/`UIAutomationTypes` from PowerShell, no extra tooling).
 - The real window titled `Kavrix` rendered the embedded onboarding interface: the seven-step progress list, Welcome-step copy, setup-type choices, and storage options. Invoking `Begin setup` advanced the interface to `Step 2 of 7: Storage` with the storage-type controls, proving webview-to-IPC navigation in the packaged artifact.
 - Limit: a complete vault initialization was not driven through UIA; engine initialization is covered by the CLI and integration evidence above.
 

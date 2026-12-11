@@ -20,6 +20,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { EncryptedMatrixField } from "@/components/matrix/encrypted-matrix-field"
 import { LockMatrix, type LockMatrixState } from "@/components/matrix/matrix"
 import { APP_VERSION_LABEL } from "@/lib/app-version"
+import { useClearOnWindowChange } from "@/hooks/use-clear-on-window-change"
 import { shortId } from "@/features/dashboard/shared/format"
 import type { CredentialAccessStatus } from "../contracts"
 import { CredentialServiceError, type CredentialService } from "../service"
@@ -89,6 +90,14 @@ export function UnlockScreen({
   const [error, setError] = useState<string | null>(null)
   const [authFailures, setAuthFailures] = useState(0)
   const successTimer = useRef<number | null>(null)
+
+  // Losing focus or hiding the window re-masks the secrets, matching every
+  // other secret surface. Non-secret fields keep their values.
+  useClearOnWindowChange(() => {
+    setPassphrase("")
+    setMongoUri("")
+    setShowPassphrase(false)
+  })
 
   useEffect(
     () => () => {

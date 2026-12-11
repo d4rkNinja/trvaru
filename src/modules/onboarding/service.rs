@@ -24,6 +24,7 @@ use crate::modules::database::keyfile::{
 use crate::modules::database::store::{
     DatabaseStoreFactoryPort, DatabaseStorePort, StoreError, StoreInspection,
 };
+use crate::modules::profile::access::default_config_dir;
 use crate::modules::profile::registry::{
     ProfileEntry, ProfileRegistry, ProfileStorage, registry_from_bytes, registry_to_bytes,
 };
@@ -2742,20 +2743,6 @@ fn default_data_dir() -> PathBuf {
         }
     }
     PathBuf::from(".kavrix-data")
-}
-
-fn default_config_dir() -> PathBuf {
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
-        && !xdg.is_empty()
-    {
-        return PathBuf::from(xdg).join("kavrix");
-    }
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        return PathBuf::from(home).join(".config").join("kavrix");
-    }
-    PathBuf::from(".kavrix-config")
 }
 
 #[cfg(test)]

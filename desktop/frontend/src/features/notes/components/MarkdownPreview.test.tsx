@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { MarkdownPreview } from "./MarkdownPreview"
 
@@ -79,5 +79,48 @@ describe("MarkdownPreview safety", () => {
     expect(text).not.toContain("\u001b")
     expect(text).toContain("before")
     expect(text).toContain("after")
+  })
+})
+
+describe("MarkdownPreview copy action", () => {
+  const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+
+  afterEach(() => {
+    if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard)
+    else Reflect.deleteProperty(navigator, "clipboard")
+  })
+
+  it("reports a rejected clipboard write without an unhandled rejection or fake success", async () => {
+    const writeText = vi.fn(() => Promise.reject(new Error("clipboard denied")))
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    })
+    const unhandled = vi.fn()
+    window.addEventListener("unhandledrejection", unhandled)
+    try {
+      render(<MarkdownPreview content={"[docs](https://example.com/guide)"} />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Copy link https://example.com/guide" }),
+      )
+      expect(await screen.findByText("Copy failed")).toBeInTheDocument()
+      expect(screen.queryByText("Copied")).not.toBeInTheDocument()
+      expect(writeText).toHaveBeenCalledWith("https://example.com/guide")
+      // Let the rejected promise settle before checking it was handled.
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener("unhandledrejection", unhandled)
+    }
+  })
+
+  it("fails gracefully when the clipboard API is unavailable", () => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true })
+    render(<MarkdownPreview content={"[docs](https://example.com/guide)"} />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy link https://example.com/guide" }),
+    )
+    expect(screen.getByText("Copy failed")).toBeInTheDocument()
+    expect(screen.queryByText("Copied")).not.toBeInTheDocument()
   })
 })

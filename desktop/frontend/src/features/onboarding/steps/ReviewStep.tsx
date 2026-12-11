@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { IncompleteInspectionAction } from "../components/IncompleteInspectionAction"
 import {
   ONBOARDING_STEPS,
+  type DetectedVaultPaths,
   type OnboardingBackendProbeState,
   type OnboardingClientErrorCategory,
   type OnboardingDraft,
@@ -57,6 +58,18 @@ function initializationFailureTitle(
   if (category === "incomplete" || category === "ambiguous") {
     return "Initialization incomplete or uncertain"
   }
+  if (category === "authentication") {
+    return "Owner key could not be opened"
+  }
+  if (category === "conflict") {
+    return "Profile id already registered"
+  }
+  if (category === "not-found") {
+    return "Owner key is not bound to this container"
+  }
+  if (category === "unsafe-destination" || category === "storage") {
+    return "The engine refused these paths"
+  }
   return "Initialization failed safely"
 }
 
@@ -68,6 +81,18 @@ function initializationFailureGuidance(
   }
   if (category === "cancelled") {
     return "Cancellation does not mean setup completed. For safety, your passphrases and MongoDB URI were cleared. Enter them again before retrying."
+  }
+  if (category === "authentication") {
+    return "The master passphrase did not open this owner key file. Check the passphrase, and confirm the key file belongs to this container. Passphrases were cleared from the form; enter them again before retrying."
+  }
+  if (category === "conflict") {
+    return "This profile id is already registered. Choose another profile id on the Vault step. Passphrases were cleared from the form; enter them again before retrying."
+  }
+  if (category === "not-found") {
+    return "The owner key is not bound to a database in this container. Verify that both the container path and the owner key file path are correct. Passphrases were cleared from the form; enter them again before retrying."
+  }
+  if (category === "unsafe-destination" || category === "storage") {
+    return "The engine refused the paths or could not read them safely. Inspect the permissions and ownership of the container, owner key, and recovery files, and confirm they exist and are readable by you only. Passphrases were cleared from the form; enter them again before retrying."
   }
   return "Your non-secret entries were kept, but passphrases and the MongoDB URI were cleared immediately. Enter them again before retrying. Partially created files are never silently deleted."
 }
@@ -147,6 +172,8 @@ export function ReviewStep({
   service,
   onValidatePreview,
   onNavigateToStep,
+  onUseDetectedVault,
+  onStartFresh,
 }: {
   draft: OnboardingDraft
   preview: OnboardingPreviewState
@@ -160,6 +187,8 @@ export function ReviewStep({
   service: OnboardingService
   onValidatePreview: () => Promise<boolean>
   onNavigateToStep: (step: OnboardingStepId) => boolean | void
+  onUseDetectedVault: (selection: DetectedVaultPaths) => void
+  onStartFresh: () => void
 }) {
   const existingMode = draft.mode === "existing"
   const plan = preview.result?.plan ?? null
@@ -350,7 +379,12 @@ export function ReviewStep({
       {initialization.phase === "failed" &&
       (initialization.errorCategory === "incomplete" ||
         initialization.errorCategory === "ambiguous") ? (
-        <IncompleteInspectionAction draft={draft} service={service} />
+        <IncompleteInspectionAction
+          draft={draft}
+          service={service}
+          onUseDetected={onUseDetectedVault}
+          onStartFresh={onStartFresh}
+        />
       ) : null}
 
       <p className="flex items-start gap-2 border-t pt-4 text-xs leading-5 text-muted-foreground">

@@ -4636,6 +4636,82 @@ fn concurrent_readers_and_writers_never_report_authentication_failure() {
     );
 }
 
+#[test]
+fn windows_configuration_falls_back_to_appdata_when_home_is_absent() {
+    #[cfg(not(windows))]
+    {
+        // Environment-variable fallback is Windows-specific.
+    }
+    #[cfg(windows)]
+    {
+        let _serial = blackbox_serial();
+        let dir = TestDir::new();
+        let artifact_dir = dir.path().join("artifacts");
+        let appdata = dir.path().join("appdata");
+        std::fs::create_dir_all(&artifact_dir).expect("create artifact directory");
+        // %APPDATA% always exists on Windows; the Kavrix subdirectory does not.
+        std::fs::create_dir_all(&appdata).expect("create appdata directory");
+        let data_file = artifact_dir.join("kavrix.vault");
+        let key_file = artifact_dir.join("kavrix.key");
+        let recovery_file = artifact_dir.join("kavrix.recovery");
+        let master = "blackbox-appdata-master-passphrase";
+        let recovery = "blackbox-appdata-recovery-passphrase";
+
+        let mut child = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+            .args([
+                "init",
+                "--json",
+                "--non-interactive",
+                "--datastore",
+                "file",
+                "--data-file",
+                data_file.to_str().expect("utf8 data path"),
+                "--key-file",
+                key_file.to_str().expect("utf8 key path"),
+                "--recovery-file",
+                recovery_file.to_str().expect("utf8 recovery path"),
+                "--vault-name",
+                "Personal",
+                "--profile",
+                "default",
+            ])
+            // No explicit --config-dir: the production default must not be a
+            // path relative to the process working directory.
+            .env_remove("HOME")
+            .env_remove("XDG_CONFIG_HOME")
+            .env("APPDATA", &appdata)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn kavrix");
+        child
+            .stdin
+            .as_mut()
+            .expect("piped stdin")
+            .write_all(framed_input(master, recovery).as_bytes())
+            .expect("write frames");
+        drop(child.stdin.take());
+        let output = child.wait_with_output().expect("wait for kavrix");
+        assert!(
+            output.status.success(),
+            "stdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let registry = appdata.join("Kavrix").join("profiles.json");
+        assert!(
+            registry.is_file(),
+            "profile registry must live beside the default artifacts, not in a cwd-relative directory: {}",
+            registry.display()
+        );
+        let registry_json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&registry).expect("read registry"))
+                .expect("registry JSON");
+        assert_eq!(registry_json["current"].as_str(), Some("default"));
+    }
+}
+
 fn run_init_with_paths(
     data_file: &Path,
     key_file: &Path,

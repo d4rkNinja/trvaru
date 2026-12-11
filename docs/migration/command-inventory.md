@@ -204,7 +204,7 @@ passphrases, never deletes data files. Stdin frames: `[mongodb-url,] passphrase`
 Show CLI version, selected profile, routing mode. No key/db options beyond
 `--profile`, `--config-dir`, `--profile-config-dir`; `--json`. Missing
 registry reports `unconfigured`. Always prints the resolved profile-config
-directory (default `$XDG_CONFIG_HOME/kavrix` or `~/.config/kavrix`).
+directory (default `$XDG_CONFIG_HOME/kavrix`, `~/.config/kavrix`, or on Windows `%APPDATA%\Kavrix` when `HOME` is unset).
 
 ### `kavrix session`
 Group: OS keychain-gated unlock sessions.

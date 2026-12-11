@@ -12,6 +12,45 @@ use crate::modules::profile::registry::{
 use crate::security::protection::{ProtectedFileSystemPort, ProtectionErrorKind};
 use crate::shared::paths::ProtectedPathBuf;
 
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::resolve_config_dir;
+
+    #[test]
+    fn explicit_overrides_win_in_order() {
+        assert_eq!(
+            resolve_config_dir(Some("/xdg"), Some("/home"), Some("/appdata")),
+            PathBuf::from("/xdg").join("kavrix")
+        );
+        assert_eq!(
+            resolve_config_dir(None, Some("/home"), Some("/appdata")),
+            PathBuf::from("/home").join(".config").join("kavrix")
+        );
+    }
+
+    #[test]
+    fn empty_values_are_ignored() {
+        assert_eq!(
+            resolve_config_dir(Some(""), Some("/home"), None),
+            PathBuf::from("/home").join(".config").join("kavrix")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_without_home_uses_appdata_instead_of_a_relative_path() {
+        assert_eq!(
+            resolve_config_dir(None, None, Some(r"C:\Users\example\AppData\Roaming")),
+            PathBuf::from(r"C:\Users\example\AppData\Roaming").join("Kavrix")
+        );
+        // Only when no real per-user location exists does the relative
+        // fallback remain, and it is explicitly relative.
+        assert!(resolve_config_dir(None, None, None).is_relative());
+    }
+}
+
 /// Profile access failure classification. Details are deliberately static and
 /// never include file contents or secret material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -26,20 +65,35 @@ pub(crate) enum ProfileAccessError {
     InvalidRouting,
 }
 
+/// Chooses the configuration directory from candidate environment values.
+///
+/// Explicit overrides win. Windows normally has no `HOME`, and falling back to
+/// a relative path would make profile routing depend on the process working
+/// directory (often a read-only install directory), so per-user application
+/// data is the last real location there.
+fn resolve_config_dir(xdg: Option<&str>, home: Option<&str>, appdata: Option<&str>) -> PathBuf {
+    if let Some(xdg) = xdg.filter(|value| !value.is_empty()) {
+        return PathBuf::from(xdg).join("kavrix");
+    }
+    if let Some(home) = home.filter(|value| !value.is_empty()) {
+        return PathBuf::from(home).join(".config").join("kavrix");
+    }
+    if cfg!(windows)
+        && let Some(appdata) = appdata.filter(|value| !value.is_empty())
+    {
+        return PathBuf::from(appdata).join("Kavrix");
+    }
+    PathBuf::from(".kavrix-config")
+}
+
 /// Platform default configuration directory used for `profiles.json`.
 #[must_use]
 pub(crate) fn default_config_dir() -> PathBuf {
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
-        && !xdg.is_empty()
-    {
-        return PathBuf::from(xdg).join("kavrix");
-    }
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        return PathBuf::from(home).join(".config").join("kavrix");
-    }
-    PathBuf::from(".kavrix-config")
+    resolve_config_dir(
+        std::env::var("XDG_CONFIG_HOME").ok().as_deref(),
+        std::env::var("HOME").ok().as_deref(),
+        std::env::var("APPDATA").ok().as_deref(),
+    )
 }
 
 /// Resolves the protected registry path. `config_dir` is an explicit test or

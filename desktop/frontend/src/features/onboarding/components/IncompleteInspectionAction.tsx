@@ -3,7 +3,7 @@ import { LoaderCircle, SearchCheck, TriangleAlert } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import type { OnboardingDraft } from "../contracts/form"
+import type { DetectedVaultPaths, OnboardingDraft } from "../contracts/form"
 import type { OnboardingIncompleteInspectionResult } from "../contracts"
 import { sanitizeDisplayText } from "../contracts/validation"
 import { normalizeOnboardingError, type OnboardingService } from "../service"
@@ -18,18 +18,79 @@ const INSPECTION_STATE_LABELS: Record<
   ambiguous: "inspection result is uncertain",
 }
 
+const DATA_FILE_ARTIFACT = "data-file"
+const OWNER_KEY_ARTIFACT = "owner-key-file"
+const RECOVERY_KIT_ARTIFACT = "recovery-kit"
+const MONGODB_DATABASE_ARTIFACT = "mongodb-database"
+
+function artifactPaths(
+  artifacts: OnboardingIncompleteInspectionResult["artifacts"],
+  artifactKind: string,
+): string[] {
+  return artifacts
+    .filter((artifact) => artifact.artifactKind === artifactKind)
+    .map((artifact) => artifact.path)
+}
+
+function uniquePath(paths: string[]): string | null {
+  return paths.length === 1 ? paths[0] : null
+}
+
+/**
+ * Only a single container file plus a single owner key file identify one
+ * vault. Several candidates are ambiguous and must be chosen by the operator
+ * instead of guessing.
+ */
+function detectedVaultPaths(
+  artifacts: OnboardingIncompleteInspectionResult["artifacts"],
+): DetectedVaultPaths | null {
+  const dataFile = uniquePath(artifactPaths(artifacts, DATA_FILE_ARTIFACT))
+  const keyFile = uniquePath(artifactPaths(artifacts, OWNER_KEY_ARTIFACT))
+  if (dataFile === null || keyFile === null) {
+    return null
+  }
+  const recoveryFile = uniquePath(
+    artifactPaths(artifacts, RECOVERY_KIT_ARTIFACT),
+  )
+  return {
+    dataFile,
+    keyFile,
+    ...(recoveryFile === null ? {} : { recoveryFile }),
+  }
+}
+
 export function IncompleteInspectionAction({
   draft,
   service,
+  onUseDetected,
+  onStartFresh,
 }: {
   draft: OnboardingDraft
   service: OnboardingService
+  /**
+   * Omitted where navigation is no longer possible (for example the completion
+   * screen); the detected paths are then informational only and no action is
+   * offered.
+   */
+  onUseDetected?: (selection: DetectedVaultPaths) => void
+  onStartFresh?: () => void
 }) {
   const [pending, setPending] = useState(false)
   const [inspection, setInspection] =
     useState<OnboardingIncompleteInspectionResult | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [mongoInspectionUri, setMongoInspectionUri] = useState("")
+  const detectedVault = inspection
+    ? detectedVaultPaths(inspection.artifacts)
+    : null
+  const mongoDatabaseDetected =
+    inspection !== null &&
+    artifactPaths(inspection.artifacts, MONGODB_DATABASE_ARTIFACT).length > 0
+  const ambiguousLocalArtifacts =
+    inspection !== null &&
+    detectedVault === null &&
+    (artifactPaths(inspection.artifacts, DATA_FILE_ARTIFACT).length > 1 ||
+      artifactPaths(inspection.artifacts, OWNER_KEY_ARTIFACT).length > 1)
 
   async function inspect(): Promise<void> {
     setPending(true)
@@ -141,6 +202,77 @@ export function IncompleteInspectionAction({
             </ul>
           ) : null}
         </div>
+      ) : null}
+
+      {detectedVault && onUseDetected && onStartFresh ? (
+        <div className="mt-3 rounded-lg border bg-background p-3">
+          <p className="text-sm font-medium">Detected vault artifacts</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            These paths were found on disk. Using them only fills the form: the
+            engine still proves the master passphrase, the owner-key binding,
+            and the container database when you register.
+          </p>
+          <dl className="mt-2 space-y-1 text-xs">
+            <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+              <dt className="shrink-0 font-medium">Encrypted container</dt>
+              <dd className="min-w-0 font-mono break-all text-muted-foreground">
+                {sanitizeDisplayText(detectedVault.dataFile, 320)}
+              </dd>
+            </div>
+            <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+              <dt className="shrink-0 font-medium">Owner key file</dt>
+              <dd className="min-w-0 font-mono break-all text-muted-foreground">
+                {sanitizeDisplayText(detectedVault.keyFile, 320)}
+              </dd>
+            </div>
+            {detectedVault.recoveryFile ? (
+              <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+                <dt className="shrink-0 font-medium">Recovery kit</dt>
+                <dd className="min-w-0 font-mono break-all text-muted-foreground">
+                  {sanitizeDisplayText(detectedVault.recoveryFile, 320)}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={pending}
+              onClick={() => onUseDetected(detectedVault)}
+            >
+              Use detected vault
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={onStartFresh}
+            >
+              Start fresh with new locations
+            </Button>
+          </div>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            Starting fresh only changes what this form will create. It does not
+            delete, move, or overwrite the retained files; remove them yourself
+            only after you no longer need them.
+          </p>
+        </div>
+      ) : null}
+
+      {inspection !== null && detectedVault === null && mongoDatabaseDetected ? (
+        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+          A MongoDB database was detected. Registering it needs a connection
+          URI, so no local path prefill is offered; enter the database details
+          and URI on the storage step.
+        </p>
+      ) : null}
+
+      {ambiguousLocalArtifacts ? (
+        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+          More than one container file or owner key file was detected, so no
+          single vault can be chosen automatically. Pick the correct paths
+          yourself.
+        </p>
       ) : null}
     </div>
   )

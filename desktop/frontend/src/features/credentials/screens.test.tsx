@@ -1077,6 +1077,37 @@ describe("credentials screens", () => {
     expect(screen.queryByText(/argon|aes|xchacha|chacha/i)).not.toBeInTheDocument()
   })
 
+  it("UnlockScreen re-masks the passphrase and connection URI when the window loses focus or is hidden", async () => {
+    const user = userEvent.setup()
+    render(
+      <AppearanceProvider>
+        <UnlockScreen service={makeService({})} onUnlocked={() => {}} />
+      </AppearanceProvider>,
+    )
+    const passphrase = screen.getByLabelText("Master passphrase")
+    await user.type(passphrase, "correct horse")
+    await user.click(
+      screen.getByRole("button", { name: /Advanced: remote database connection/i }),
+    )
+    const mongoUri = screen.getByLabelText(/Connection URI/)
+    await user.type(mongoUri, "mongodb://user:secret@db.internal:27017")
+    await user.click(screen.getByRole("button", { name: "Show passphrase" }))
+    expect(passphrase).toHaveAttribute("type", "text")
+
+    fireEvent.blur(window)
+
+    expect(passphrase).toHaveValue("")
+    expect(mongoUri).toHaveValue("")
+    expect(passphrase).toHaveAttribute("type", "password")
+
+    await user.type(passphrase, "another horse")
+    await user.type(mongoUri, "mongodb://again")
+    fireEvent(document, new Event("visibilitychange"))
+
+    expect(passphrase).toHaveValue("")
+    expect(mongoUri).toHaveValue("")
+  })
+
   it("LockMatrix reflects each lifecycle state without color-only meaning", () => {
     const { container, rerender } = render(<LockMatrix state="idle" />)
     expect(container.querySelector('[data-state="idle"]')).not.toBeNull()

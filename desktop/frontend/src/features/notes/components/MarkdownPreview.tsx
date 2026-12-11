@@ -68,21 +68,30 @@ function HighlightedCode({ code, language }: { code: string; language: string })
 }
 
 function CopyLinkButton({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false)
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle")
+  const copy = () => {
+    const clipboard = navigator.clipboard
+    if (!clipboard) {
+      setState("failed")
+      return
+    }
+    void clipboard.writeText(url).then(
+      () => {
+        setState("copied")
+        window.setTimeout(() => setState("idle"), 1_500)
+      },
+      () => setState("failed"),
+    )
+  }
   return (
     <button
       type="button"
       className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:text-foreground"
       aria-label={`Copy link ${url}`}
-      onClick={() => {
-        void navigator.clipboard?.writeText(url).then(() => {
-          setCopied(true)
-          window.setTimeout(() => setCopied(false), 1_500)
-        })
-      }}
+      onClick={copy}
     >
       <Copy className="size-3" aria-hidden="true" />
-      {copied ? "Copied" : "Copy"}
+      {state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy"}
     </button>
   )
 }

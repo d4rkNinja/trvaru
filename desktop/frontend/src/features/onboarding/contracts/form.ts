@@ -112,6 +112,17 @@ export interface OnboardingDraft {
 }
 
 /**
+ * Paths an incomplete-setup inspection found on disk. They only prefill the
+ * form: the engine still proves the passphrase, the owner-key binding, and
+ * the container database when the vault is registered.
+ */
+export interface DetectedVaultPaths {
+  dataFile: string
+  keyFile: string
+  recoveryFile?: string
+}
+
+/**
  * Secrets are isolated so initialization completion/failure can clear them in
  * one explicit action. JavaScript string erasure is best-effort only; they are
  * never written to browser storage by this feature.

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { invoke } from "@tauri-apps/api/core"
 
-import { AboutKavrixScreen, UpdatesProvider, loadUpdatePreferences, useUpdates, type UpdateMetadata, type UpdaterStatus } from "./updates"
+import { AboutKavrixScreen, UpdatesProvider, UpdatesSettingsSection, loadUpdatePreferences, useUpdates, type UpdateMetadata, type UpdaterStatus } from "./updates"
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -221,6 +221,31 @@ describe("UpdatesProvider update presentation", () => {
       acknowledgedWhatsNewVersion: null,
       pendingWhatsNew: null,
     })
+  })
+
+  it("keeps a preference toggle usable and reports a storage failure instead of claiming it was saved", async () => {
+    window.localStorage.setItem("kavrix.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    mockUpdaterIpc(updaterStatus())
+    const user = userEvent.setup()
+    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
+
+    const toggle = screen.getByRole("switch", { name: "Automatically download updates" })
+    expect(toggle).not.toBeChecked()
+
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError")
+    })
+    try {
+      await user.click(toggle)
+      await waitFor(() => expect(toggle).toBeChecked())
+      expect(
+        await screen.findByText(/could not be saved on this device/i),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/preference (was|has been) saved/i)).not.toBeInTheDocument()
+    } finally {
+      setItem.mockRestore()
+    }
   })
 
   it("checks automatically after startup without blocking initial rendering", async () => {

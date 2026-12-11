@@ -1030,4 +1030,121 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
       /KAV-ONB|KAV-CRED|ADR 0006|ADR 0007|Tauri|React\b|webview|\bIPC\b/,
     )
   })
+
+  async function reachExistingReview(
+    user: ReturnType<typeof userEvent.setup>,
+  ): Promise<void> {
+    await user.click(screen.getByLabelText("Use an existing vault"))
+    await user.click(
+      screen.getByRole("button", { name: "Continue with existing vault" }),
+    )
+    const container = await pathInput(user, "Existing encrypted container file")
+    await user.clear(container)
+    await user.type(container, "/tmp/existing/container.kvx")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    const keyFile = await pathInput(user, "Existing owner key file")
+    await user.clear(keyFile)
+    await user.type(keyFile, "/tmp/existing/owner.key")
+    await user.type(
+      screen.getByLabelText("Existing master passphrase"),
+      MASTER_SECRET,
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByLabelText("New profile id")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByText("Review your configuration")
+  }
+
+  async function failRegistrationAndInspect(
+    user: ReturnType<typeof userEvent.setup>,
+    service: MockOnboardingService,
+  ): Promise<void> {
+    await user.click(screen.getByRole("button", { name: "Validate setup plan" }))
+    await screen.findByText("Setup entries are complete")
+    await user.click(
+      screen.getByRole("button", { name: "Register existing vault" }),
+    )
+    await screen.findByText("Initialization incomplete or uncertain")
+    service.inspectIncomplete = vi.fn(async () => ({
+      state: "incomplete" as const,
+      retrySafe: true,
+      artifacts: [
+        {
+          path: "/tmp/retained/container.kvx",
+          artifactKind: "data-file",
+          kind: "file",
+          consistency: "consistent" as const,
+        },
+        {
+          path: "/tmp/retained/owner.key",
+          artifactKind: "owner-key-file",
+          kind: "file",
+          consistency: "consistent" as const,
+        },
+      ],
+      guidance: ["Retained setup artifacts were found."],
+    }))
+    await user.click(
+      screen.getByRole("button", { name: "Inspect incomplete setup" }),
+    )
+    await screen.findByRole("button", { name: "Use detected vault" })
+  }
+
+  it("reuses detected vault paths and lands on the security step in existing mode", async () => {
+    const service = createMockOnboardingService({
+      registerExistingImplementation: async () => {
+        throw {
+          category: "incomplete",
+          message: "registration left retained artifacts",
+        }
+      },
+    })
+    const { user } = renderOnboarding(service)
+
+    await reachExistingReview(user)
+    await failRegistrationAndInspect(user, service)
+    await user.click(screen.getByRole("button", { name: "Use detected vault" }))
+
+    expect(await screen.findByText("Prove owner-key access")).toBeInTheDocument()
+    // Existing-vault mode has no recovery step, so the header counts six.
+    expect(screen.getByText("Step 3 of 6")).toBeInTheDocument()
+    expect(await pathInput(user, "Existing owner key file")).toHaveValue(
+      "/tmp/retained/owner.key",
+    )
+    expect(screen.getByLabelText("Existing master passphrase")).toHaveValue("")
+
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(
+      await pathInput(user, "Existing encrypted container file"),
+    ).toHaveValue("/tmp/retained/container.kvx")
+    expect(service.registerExisting).toHaveBeenCalledTimes(1)
+  })
+
+  it("starts fresh from detected artifacts without deleting retained files", async () => {
+    const service = createMockOnboardingService({
+      registerExistingImplementation: async () => {
+        throw {
+          category: "incomplete",
+          message: "registration left retained artifacts",
+        }
+      },
+    })
+    const { user } = renderOnboarding(service)
+
+    await reachExistingReview(user)
+    await failRegistrationAndInspect(user, service)
+    await user.click(
+      screen.getByRole("button", { name: "Start fresh with new locations" }),
+    )
+
+    expect(await screen.findByText("Choose storage")).toBeInTheDocument()
+    // Switching to a fresh setup only changes the intent; the paths already in
+    // the form are kept and no retained file is removed.
+    expect(await pathInput(user, "Encrypted container file")).toHaveValue(
+      "/tmp/existing/container.kvx",
+    )
+    expect(service.pickFile).not.toHaveBeenCalled()
+    expect(service.initialize).not.toHaveBeenCalled()
+    expect(service.registerExisting).toHaveBeenCalledTimes(1)
+  })
 })

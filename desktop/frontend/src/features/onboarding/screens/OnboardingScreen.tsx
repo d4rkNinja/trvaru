@@ -2,7 +2,7 @@ import { useMemo, type FormEvent } from "react"
 import { ShieldCheck, TriangleAlert } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { ONBOARDING_STEPS } from "../contracts"
+import { ONBOARDING_STEPS, type DetectedVaultPaths } from "../contracts"
 import { OnboardingFooter } from "../components/OnboardingFooter"
 import { OnboardingHeader } from "../components/OnboardingHeader"
 import { OnboardingStepHeader } from "../components/OnboardingStepHeader"
@@ -41,19 +41,41 @@ export function OnboardingScreen({
   const currentStepIndex = ONBOARDING_STEPS.findIndex(
     (step) => step.id === state.currentStep,
   )
-  const activeStepCount =
-    state.draft.mode === "existing"
-      ? ONBOARDING_STEPS.length - 1
-      : ONBOARDING_STEPS.length
-  const activeStepNumber = flow.stepperSteps.findIndex(
-    (step) => step.id === state.currentStep,
-  )
+  // The stepper already lists only the steps that exist in the active mode
+  // (existing-vault registration has no recovery step), so it is the single
+  // source of truth for position and total instead of a second count.
+  const activeStepCount = flow.stepperSteps.length
+  const activeStepNumber =
+    flow.stepperSteps.find((step) => step.id === state.currentStep)?.number ??
+    currentStepIndex + 1
   const copy =
     state.draft.mode === "existing"
       ? ONBOARDING_EXISTING_STEP_COPY[state.currentStep]
       : ONBOARDING_STEP_COPY[state.currentStep]
   const initializing = state.initialization.phase === "submitting"
   const completed = state.initialization.phase === "completed"
+
+  function useDetectedVault(selection: DetectedVaultPaths): void {
+    // Routing stays in the reducer: switch the draft to existing-vault
+    // registration, then land on the step where only the master passphrase is
+    // still missing (the owner key file remains editable there).
+    flow.updateDraft("welcome", {
+      mode: "existing",
+      storageType: "local",
+      localDataFile: selection.dataFile,
+      keyFile: selection.keyFile,
+      ...(selection.recoveryFile === undefined
+        ? {}
+        : { recoveryFile: selection.recoveryFile }),
+    })
+    flow.goToStep("security")
+  }
+
+  function startFresh(): void {
+    // Only the form's intent changes. Retained files stay untouched on disk.
+    flow.updateDraft("welcome", { mode: "create" })
+    flow.goToStep("storage")
+  }
 
   function renderStep() {
     switch (state.currentStep) {
@@ -131,6 +153,8 @@ export function OnboardingScreen({
             service={service}
             onValidatePreview={flow.validatePreview}
             onNavigateToStep={flow.goToStep}
+            onUseDetectedVault={useDetectedVault}
+            onStartFresh={startFresh}
           />
         )
       case "completion":
@@ -266,7 +290,7 @@ export function OnboardingScreen({
             aria-label={`${ONBOARDING_STEPS[currentStepIndex].title} step`}
           >
             <OnboardingStepHeader
-              step={(activeStepNumber >= 0 ? activeStepNumber : currentStepIndex) + 1}
+              step={activeStepNumber}
               total={activeStepCount}
               heading={copy.heading}
               summary={copy.summary}

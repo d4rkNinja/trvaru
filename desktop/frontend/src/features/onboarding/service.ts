@@ -60,6 +60,7 @@ const FAILURE_CATEGORIES = new Set<OnboardingClientErrorCategory>([
   "incomplete",
   "ambiguous",
   "storage",
+  "not-found",
   "internal",
   "backend-unavailable",
 ])
