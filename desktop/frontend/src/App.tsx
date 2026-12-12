@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+﻿import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { CSSProperties } from "react"
 import {
   Activity,
@@ -285,7 +285,7 @@ function AppContent({
   const [workspaceLanding, setWorkspaceLanding] = useState<VaultMode>("credentials")
   const [checkNonce, setCheckNonce] = useState(0)
   // Bumped after a successful recovery reset so the unlock form remounts with
-  // cleared secret state — the old passphrase no longer unlocks the vault.
+  // cleared secret state â€” the old passphrase no longer unlocks the vault.
   const [unlockNonce, setUnlockNonce] = useState(0)
 
   const lockTimer = useRef<number | null>(null)
@@ -307,7 +307,7 @@ function AppContent({
   function transitionToLockedWithBeat(extra?: { vaultId?: string }) {
     // The engine lock is synchronous; the beat exists only so the exit
     // reads as a deliberate reverse of unlock. Content is gone the moment
-    // this runs — the unlocked shell never renders during it.
+    // this runs â€” the unlocked shell never renders during it.
     setPhase({ kind: "locked", vaultId: extra?.vaultId, locking: true })
     lockTimer.current = window.setTimeout(() => {
       void transitionToLockedNow(extra)
@@ -756,7 +756,7 @@ function UnlockedWorkspace({
 
   /**
    * Cross-mode deep-link from a project variable reference. Mirrors the
-   * usage → project path: with unsaved editor state the switch is deferred
+   * usage â†’ project path: with unsaved editor state the switch is deferred
    * behind the same confirmation, and the pending selection is applied
    * only when the operator confirms switching.
    */
@@ -1205,7 +1205,7 @@ function UnlockedWorkspace({
   return (
     <>
       <Sidebar collapsible="icon" variant="flush">
-        <SidebarHeader className="gap-2 p-2 pb-0">
+        <SidebarHeader className="gap-1 p-2 pb-0">
           {/* Product identity: the one brand row. The collapse control lives
               here so it never moves between layouts; in the icon rail the
               wordmark yields and the control centers. */}
@@ -1215,11 +1215,11 @@ function UnlockedWorkspace({
                 <KavrixMark className="size-4 shrink-0 text-foreground" />
                 <span className="font-display text-sm font-medium tracking-widest">Kavrix</span>
               </div>
-              <SidebarTrigger className="size-(--shell-nav-icon-size) shrink-0 group-data-[collapsible=icon]:size-(--shell-nav-icon-size)" />
+              <SidebarTrigger className="shrink-0 group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:shrink-0 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:rounded-control group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:text-sidebar-foreground group-data-[collapsible=icon]:ring-sidebar-ring group-data-[collapsible=icon]:outline-hidden group-data-[collapsible=icon]:transition-colors group-data-[collapsible=icon]:duration-(--motion-instant) group-data-[collapsible=icon]:ease-(--ease-enter) group-data-[collapsible=icon]:motion-reduce:transition-none group-data-[collapsible=icon]:hover:bg-hover group-data-[collapsible=icon]:hover:text-selected-foreground group-data-[collapsible=icon]:focus-visible:ring-2 group-data-[collapsible=icon]:focus-visible:ring-offset-0 group-data-[collapsible=icon]:focus-visible:ring-inset group-data-[collapsible=icon]:active:bg-pressed group-data-[collapsible=icon]:active:text-selected-foreground group-data-[collapsible=icon]:disabled:pointer-events-none group-data-[collapsible=icon]:disabled:opacity-50 group-data-[collapsible=icon]:aria-disabled:pointer-events-none group-data-[collapsible=icon]:aria-disabled:opacity-50 group-data-[collapsible=icon]:data-active:bg-selected group-data-[collapsible=icon]:data-active:text-selected-foreground group-data-[collapsible=icon]:[&_svg]:size-[18px] group-data-[collapsible=icon]:[&_svg]:shrink-0 group-data-[collapsible=icon]:[&_svg]:pointer-events-none" />
             </div>
           </div>
           {/* Workspace controls: vault identity, then the mode tabs. Both are
-              flat rows on the integrated sidebar field — no bordered boxes;
+              flat rows on the integrated sidebar field â€” no bordered boxes;
               the active mode segment carries the only fill. */}
           <div className="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center">
             <VaultSelector
@@ -1287,7 +1287,7 @@ function UnlockedWorkspace({
             />
           )}
         </SidebarContent>
-        <SidebarFooter className="gap-1 p-2 pt-2 group-data-[collapsible=icon]:items-center">
+        <SidebarFooter className="gap-1 p-2 group-data-[collapsible=icon]:items-center">
           <ManagementNavigation active={management} onSelect={selectManagement} inline />
           <SidebarMenu className="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-center">
             <SidebarMenuItem>
@@ -1299,7 +1299,7 @@ function UnlockedWorkspace({
                 >
                   <Lock aria-hidden="true" />
                   <span className="group-data-[collapsible=icon]:sr-only">
-                    {locking ? "Locking…" : "Lock vault"}
+                    {locking ? "Lockingâ€¦" : "Lock vault"}
                   </span>
                 </SidebarMenuButton>
             </SidebarMenuItem>

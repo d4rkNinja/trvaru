@@ -45,13 +45,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   SidebarGroupLabel,
+  SidebarRailButton,
   SidebarTreeCount,
   SidebarTreeDisclosure,
   SidebarTreeRow,
   useSidebarCollapsed,
 } from "@/components/ui/sidebar"
 import { IconColorPicker, EntityIcon, safeCssColor } from "@/components/pickers"
-import { cn } from "@/lib/utils"
 import type { CredentialSummary } from "@/features/credentials/contracts"
 import { FolderMoveDialog } from "./FolderMoveDialog"
 import { FOLDER_ROOT_VALUE } from "./FolderPicker"
@@ -518,15 +518,6 @@ export function OrganizationSidebar({
     />
   )
 
-  // Rail icon-button recipe shared by the workspace destinations and the
-  // Folders/Tags flyout triggers: one centered 36px button per row, active
-  // fill only, label carried by `title` + tooltip (300ms delay).
-  const railButtonClass = (active: boolean) =>
-    cn(
-      "flex size-(--shell-nav-icon-size) items-center justify-center rounded-control outline-hidden transition-colors hover:bg-hover hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-      active ? "bg-selected text-selected-foreground" : "text-sidebar-foreground",
-    )
-
   if (collapsed) {
     const destinations = [
       {
@@ -570,28 +561,20 @@ export function OrganizationSidebar({
     return (
       <>
       <div className="flex h-full min-h-0 flex-col items-center">
-        <div className="flex flex-col items-center gap-1 p-2" role="group" aria-label="Workspace">
+        <div className="flex flex-col items-center gap-1 px-2 py-1" role="group" aria-label="Workspace">
           {destinations.map((destination) => {
             const Icon = destination.icon
             return (
-              <Tooltip key={destination.id}>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      className={railButtonClass(destination.active)}
-                      aria-current={destination.active ? "page" : undefined}
-                      aria-label={destination.label}
-                      onClick={destination.onSelect}
-                    />
-                  }
-                >
-                  <Icon className="size-4" aria-hidden="true" />
-                </TooltipTrigger>
-                <TooltipContent side="right" align="center">
-                  {destination.label}
-                </TooltipContent>
-              </Tooltip>
+              <SidebarRailButton
+                key={destination.id}
+                isActive={destination.active}
+                tooltip={destination.label}
+                aria-current={destination.active ? "page" : undefined}
+                aria-label={destination.label}
+                onClick={destination.onSelect}
+              >
+                <Icon aria-hidden="true" />
+              </SidebarRailButton>
             )
           })}
           <Popover
@@ -600,9 +583,8 @@ export function OrganizationSidebar({
           >
             <PopoverTrigger
               render={
-                <button
-                  type="button"
-                  className={railButtonClass(folderActive || railFlyout === "folders")}
+                <SidebarRailButton
+                  isActive={folderActive || railFlyout === "folders"}
                   aria-current={folderActive ? "page" : undefined}
                   aria-haspopup="menu"
                   aria-expanded={railFlyout === "folders"}
@@ -610,7 +592,7 @@ export function OrganizationSidebar({
                 />
               }
             >
-              <Folder className="size-4" aria-hidden="true" />
+              <Folder aria-hidden="true" />
             </PopoverTrigger>
             <PopoverContent side="right" align="start" sideOffset={8} className="w-72 p-1">
               <div className="flex items-center justify-between px-2 py-1">
@@ -630,7 +612,7 @@ export function OrganizationSidebar({
                       />
                     }
                   >
-                    <FolderPlus className="size-4" aria-hidden="true" />
+                    <FolderPlus className="size-[18px] shrink-0" aria-hidden="true" />
                   </TooltipTrigger>
                   <TooltipContent side="top">Create a folder. Folders are optional organization, not separate encryption boundaries.</TooltipContent>
                 </Tooltip>
@@ -657,9 +639,8 @@ export function OrganizationSidebar({
           >
             <PopoverTrigger
               render={
-                <button
-                  type="button"
-                  className={railButtonClass(tagActive || railFlyout === "tags")}
+                <SidebarRailButton
+                  isActive={tagActive || railFlyout === "tags"}
                   aria-current={tagActive ? "page" : undefined}
                   aria-haspopup="menu"
                   aria-expanded={railFlyout === "tags"}
@@ -667,7 +648,7 @@ export function OrganizationSidebar({
                 />
               }
             >
-              <TagIcon className="size-4" aria-hidden="true" />
+              <TagIcon aria-hidden="true" />
             </PopoverTrigger>
             <PopoverContent side="right" align="start" sideOffset={8} className="w-64 p-1">
               <div className="flex items-center justify-between px-2 py-1">
@@ -688,7 +669,7 @@ export function OrganizationSidebar({
                         />
                       }
                     >
-                      <TagIcon className="size-4" aria-hidden="true" />
+                      <TagIcon className="size-[18px] shrink-0" aria-hidden="true" />
                     </TooltipTrigger>
                     <TooltipContent side="top">Create a reusable tag for flexible categorization across folders.</TooltipContent>
                   </Tooltip>
@@ -707,7 +688,7 @@ export function OrganizationSidebar({
                         />
                       }
                     >
-                      <Settings2 className="size-4" aria-hidden="true" />
+                      <Settings2 className="size-[18px] shrink-0" aria-hidden="true" />
                     </TooltipTrigger>
                     <TooltipContent side="top">Rename, merge, color, or remove tags. Merging retags every credential transactionally.</TooltipContent>
                   </Tooltip>
@@ -815,16 +796,16 @@ export function OrganizationSidebar({
         <SidebarGroupLabel className="mb-1 px-2 py-0">Workspace</SidebarGroupLabel>
         <div className="grid gap-0.5">
           <Button type="button" variant={!routeSuppressed && section === "dashboard" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2" aria-current={!routeSuppressed && section === "dashboard" ? "page" : undefined} title="Dashboard" onClick={() => onSectionChange("dashboard")}>
-            <LayoutDashboard className="size-4" aria-hidden="true" /> <span className="truncate">Dashboard</span>
+            <LayoutDashboard className="size-[18px] shrink-0" aria-hidden="true" /> <span className="truncate">Dashboard</span>
           </Button>
           <Button type="button" variant={!routeSuppressed && selection.kind === "all" && section === "credentials" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2" aria-current={!routeSuppressed && selection.kind === "all" && section === "credentials" ? "page" : undefined} title="All Credentials" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "all" }) }}>
-            <KeyRound className="size-4" aria-hidden="true" /> <span className="truncate">All Credentials</span>
+            <KeyRound className="size-[18px] shrink-0" aria-hidden="true" /> <span className="truncate">All Credentials</span>
           </Button>
           <Button type="button" variant={!routeSuppressed && selection.kind === "unfiled" && section === "credentials" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2" aria-current={!routeSuppressed && selection.kind === "unfiled" && section === "credentials" ? "page" : undefined} title="Unfiled" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "unfiled" }) }}>
-            <Inbox className="size-4" aria-hidden="true" /> <span className="truncate">Unfiled</span>
+            <Inbox className="size-[18px] shrink-0" aria-hidden="true" /> <span className="truncate">Unfiled</span>
           </Button>
           <Button type="button" variant={!routeSuppressed && section === "notes" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2" aria-current={!routeSuppressed && section === "notes" ? "page" : undefined} title="Secure Notes" onClick={() => onSectionChange("notes")}>
-            <NotebookText className="size-4" aria-hidden="true" /> <span className="truncate">Secure Notes</span>
+            <NotebookText className="size-[18px] shrink-0" aria-hidden="true" /> <span className="truncate">Secure Notes</span>
           </Button>
         </div>
       </div>

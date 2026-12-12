@@ -2,6 +2,37 @@
 
 Audit date: 2026-12-05. Scope: `desktop/frontend/src` and `src/presentation/tui`.
 
+Update 2026-12-12 (collapsed-rail navigation):
+
+- One rail button recipe (`SidebarRailButton`, `SIDEBAR_RAIL_BUTTON` in
+  `components/ui/sidebar.tsx`): fixed 36px square, `rounded-control`,
+  18px glyph centered by flex, borderless rest, `bg-hover`/`bg-pressed`
+  hover-press steps, `bg-selected` active fill, inset focus ring, and no
+  size change on any state (no layout shift). Both mode rails, the
+  footer Lock row (via `SidebarMenuButton` collapse), Management rows,
+  and Projects' expanded-only buttons now share it; Credential mode's
+  raw-button rail recipe and Projects' 32px "New project" button are
+  gone.
+- `SidebarMenuButton` in the rail is the same 36px centered square
+  (`mx-auto`, label hidden, `size-[18px]` glyphs) instead of a
+  left-aligned forced-size box, and its `!` size overrides are removed
+  (the menu centers items instead). `SidebarMenu` is `gap-1` with
+  `items-center` in the rail. Expanded nav glyphs also standardized to
+  18px (`[&_svg]:size-[18px]`) so rail/expanded share one visual weight
+  at the default 2px stroke.
+- Removed the overlapping corner shield badge on the collapsed vault
+  button (vault identity stays in the trigger's `aria-label`/`title`);
+  ModeSwitcher rail track corrected 40px → 36px so it fits inside the
+  38px header box; sidebar header/footer gaps unified to `gap-1`.
+- Rail tooltips use one shared `sideOffset=12` in both sidebar tooltip
+  paths (`SidebarMenuButton`, `SidebarRailButton`) so labels clear the
+  rail edge instead of covering the hovered button.
+- Evidence: `tsc -b` clean, oxlint 0 errors, vitest 77 files / 611 tests
+  passed, design + anti-slop + docs gates ok. Browser-preview
+  screenshots (light/dark, expanded + collapsed, both modes) inspected;
+  native launch smoke-checked. Native-pixel capture remains blocked by
+  the known surface conflict (INT-010 probe still owed).
+
 Update 2026-12-12 (spacing/alignment audit):
 
 - Credential list rows: the icon aligns with the title line (20px box),

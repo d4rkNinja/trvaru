@@ -92,6 +92,31 @@ and a `has-focus-visible:` ring while inner ghost buttons suppress their
 own fill (`hover:bg-transparent focus-visible:ring-0`) — exactly one
 element paints each state, so hover never washes out the selected fill.
 
+### Collapsed rail (one button, one geometry)
+
+The collapsed icon rail is a dedicated icon layout, never the expanded
+tree with labels hidden. Every icon-only control in the rail — workspace
+destinations, mode segments, vault identity, collapse trigger, footer
+actions — renders through `SidebarRailButton`
+(`components/ui/sidebar.tsx`, recipe `SIDEBAR_RAIL_BUTTON`): a fixed 36px
+square (`--shell-nav-icon-size`, equal to the expanded row height) with
+`rounded-control`, an 18px Lucide glyph centered by flex in both axes
+(9px breathing room per side), borderless resting state, `bg-hover`
+hover, `bg-pressed` active/press, `bg-selected` active fill, and an
+inset keyboard focus ring. No state resizes or shifts the button.
+`SidebarMenuButton` collapses to the same square (`size-(--shell-nav-icon-size)`,
+`mx-auto`, label hidden, 18px glyphs), and `SidebarMenu` switches to
+`gap-1` with centered items in the rail, so Projects, Management, and
+footer rows land on the same centered column as the Credential rail.
+Rail tooltips render at `sideOffset=12` (one shared offset in the two
+sidebar tooltip paths) so they clear the rail edge and never cover the
+button. Controls that exist in both layouts (vault button, mode tabs,
+collapse trigger) inline the same literal rail classes behind
+`group-data-[collapsible=icon]:` — the design lint requires static,
+checkable class strings. The 54px rail track (`--shell-sidebar-width-icon`
+3.375rem) holds the 36px buttons with 9px per side; the header content
+stack stays inside it (ModeSwitcher rail track is 36px, not 40).
+
 ### Sidebar sections and tree rows (one recipe, both modes)
 
 Credential Mode and Project Mode are one application: the Folders section

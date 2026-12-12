@@ -1,4 +1,4 @@
-import { type KeyboardEvent } from "react"
+﻿import { type KeyboardEvent } from "react"
 import { FolderGit2, KeyRound } from "lucide-react"
 
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -64,7 +64,7 @@ export function ModeSwitcher({
       <TabsList
         aria-label="Vault workspace mode"
         variant="line"
-        className="grid h-auto w-full grid-cols-2 grid-rows-[calc(var(--density-control)-0.5rem)] items-stretch gap-1 px-1 pb-1 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:w-10 group-data-[collapsible=icon]:grid-cols-1 group-data-[collapsible=icon]:grid-rows-[repeat(2,calc(var(--density-control)-0.5rem))]"
+        className="grid h-auto w-full grid-cols-2 grid-rows-[calc(var(--density-control)-0.5rem)] items-stretch gap-1 px-1 pb-1 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:w-9 group-data-[collapsible=icon]:grid-cols-1 group-data-[collapsible=icon]:grid-rows-[repeat(2,var(--shell-nav-icon-size))] group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:pb-0"
       >
         {SEGMENTS.map((segment, index) => {
           const Icon = segment.icon
@@ -76,9 +76,9 @@ export function ModeSwitcher({
               aria-controls="vault-workspace-panel"
               title={segment.label}
               onKeyDown={(event) => onKeyDown(event, index)}
-              className="h-full w-full min-w-0 flex-none items-center justify-center gap-1.5 rounded-control px-2 py-0 text-control group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:justify-self-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:after:hidden data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground dark:data-active:bg-sidebar-accent"
+              className="h-full w-full min-w-0 flex-none items-center justify-center gap-1.5 rounded-control px-2 py-0 text-control group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:shrink-0 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:rounded-control group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:text-sidebar-foreground group-data-[collapsible=icon]:ring-sidebar-ring group-data-[collapsible=icon]:outline-hidden group-data-[collapsible=icon]:transition-colors group-data-[collapsible=icon]:duration-(--motion-instant) group-data-[collapsible=icon]:ease-(--ease-enter) group-data-[collapsible=icon]:motion-reduce:transition-none group-data-[collapsible=icon]:hover:bg-hover group-data-[collapsible=icon]:hover:text-selected-foreground group-data-[collapsible=icon]:focus-visible:ring-2 group-data-[collapsible=icon]:focus-visible:ring-offset-0 group-data-[collapsible=icon]:focus-visible:ring-inset group-data-[collapsible=icon]:active:bg-pressed group-data-[collapsible=icon]:active:text-selected-foreground group-data-[collapsible=icon]:disabled:pointer-events-none group-data-[collapsible=icon]:disabled:opacity-50 group-data-[collapsible=icon]:aria-disabled:pointer-events-none group-data-[collapsible=icon]:aria-disabled:opacity-50 group-data-[collapsible=icon]:data-active:bg-selected group-data-[collapsible=icon]:data-active:text-selected-foreground group-data-[collapsible=icon]:[&_svg]:size-[18px] group-data-[collapsible=icon]:[&_svg]:shrink-0 group-data-[collapsible=icon]:[&_svg]:pointer-events-none data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground dark:data-active:bg-sidebar-accent"
             >
-              <Icon aria-hidden="true" className="size-4 shrink-0" />
+              <Icon aria-hidden="true" className="size-[18px] shrink-0" />
               <span className="leading-none whitespace-nowrap group-data-[collapsible=icon]:sr-only">{segment.label}</span>
             </TabsTrigger>
           )

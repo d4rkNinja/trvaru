@@ -1,4 +1,4 @@
-import * as React from "react"
+﻿import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 import { cva, type VariantProps } from "class-variance-authority"
@@ -27,6 +27,28 @@ const SIDEBAR_STORAGE_KEY = "kavrix.sidebar.v1"
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3.375rem"
+
+/**
+ * Collapsed-rail button recipe â€” one geometry for every icon-only control
+ * in the rail (destinations, mode segments, vault identity, footer):
+ * a 36px square (`--shell-nav-icon-size`, the same 36 the expanded rows
+ * use), `rounded-control`, icon optically centered â€” the 18px glyph sits
+ * in a 36px box with 9px breathing room on every side, and flex centering
+ * keeps it dead-center in both axes. Resting state is borderless and
+ * shadowless; hover is the flat `bg-hover` step, pressed `bg-pressed`,
+ * active the shared `bg-selected` fill. Nothing here resizes on state:
+ * hover/selected/focus never shift layout, and the only chrome is the
+ * keyboard-visible inset ring. Rail glyphs render at `size-[18px]` so
+ * rail and expanded icons share one visual weight.
+ *
+ * Consumed via the `group-data-[collapsible=icon]:` prefix so expanded
+ * controls keep their own recipes. Callers needing the rail geometry on
+ * a control that also has an expanded form (vault button, mode tabs,
+ * collapse trigger) inline the same literal classes with that prefix â€”
+ * the design lint requires static class strings it can check.
+ */
+const SIDEBAR_RAIL_BUTTON =
+  "flex size-(--shell-nav-icon-size) shrink-0 items-center justify-center gap-0 rounded-control p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-colors duration-(--motion-instant) ease-(--ease-enter) motion-reduce:transition-none hover:bg-hover hover:text-selected-foreground focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:ring-inset active:bg-pressed active:text-selected-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-active:bg-selected data-active:text-selected-foreground [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:pointer-events-none"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
 /**
@@ -246,7 +268,9 @@ function Sidebar({
       {/* This is what handles the sidebar gap on desktop. In the inset
           variant the reserved track is the panel width plus the shell's
           outer and inner gutters, so expanding or collapsing animates one
-          track width and the workspace follows without a jump. */}
+          track width and the workspace follows without a jump. The
+          expanded label is hidden in the rail so expanded rows and rail
+          buttons share one centered icon position. */}
       <div
         data-slot="sidebar-gap"
         className={cn(
@@ -315,7 +339,7 @@ function SidebarTrigger({
       }}
       {...props}
     >
-      <PanelLeftIcon />
+      <PanelLeftIcon className="size-[18px]" />
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   )
@@ -444,7 +468,7 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
  * The one sidebar section-header recipe, shared by every mode: sentence-case
  * 12px medium label at the muted level, with the trailing action cluster the
  * caller renders as children (create/more buttons at `icon-sm`). There is no
- * separate action component — the header row owns the geometry so the label
+ * separate action component â€” the header row owns the geometry so the label
  * and its actions can never drift apart. Folders set the reference: muted
  * sentence case, never the oversized uppercase treatment.
  */
@@ -523,7 +547,7 @@ function SidebarTreeRow({
  * Disclosure button for a tree row: fixed `size-5` hit area, `size-3` chevron
  * swapped (not rotated) between expanded/collapsed, and a same-size
  * placeholder for leaf rows so labels align across depths. The row owns the
- * hover/focus fills — this button never paints its own.
+ * hover/focus fills â€” this button never paints its own.
  */
 function SidebarTreeDisclosure({
   expanded,
@@ -558,7 +582,7 @@ function SidebarTreeDisclosure({
 
 /**
  * Count shown at a tree row's trailing edge. Always right-aligned on the
- * shared inset (`ml-auto pr-1`), muted tabular numerals — never directly
+ * shared inset (`ml-auto pr-1`), muted tabular numerals â€” never directly
  * after the name. Renders empty when there is nothing to count so the
  * trailing edge stays put.
  */
@@ -604,7 +628,7 @@ function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
     <ul
       data-slot="sidebar-menu"
       data-sidebar="menu"
-      className={cn("flex w-full min-w-0 flex-col gap-0.5", className)}
+      className={cn("flex w-full min-w-0 flex-col gap-1 group-data-[collapsible=icon]:items-center", className)}
       {...props}
     />
   )
@@ -622,7 +646,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button relative flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-control px-3 py-0 text-left text-control ring-sidebar-ring outline-hidden transition-[background-color,color] duration-(--motion-instant) motion-reduce:transition-none group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-(--shell-nav-icon-size)! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! hover:bg-hover hover:text-selected-foreground focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:ring-sidebar-ring active:bg-pressed active:text-selected-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-hover data-open:hover:text-selected-foreground data-active:bg-selected data-active:text-selected-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate [&>span:last-child]:flex-1 [&>span:last-child]:text-left",
+  "peer/menu-button group/menu-button relative flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-control px-3 py-0 text-left text-control ring-sidebar-ring outline-hidden transition-[background-color,color] duration-(--motion-instant) motion-reduce:transition-none group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:[&>span:last-child]:hidden hover:bg-hover hover:text-selected-foreground focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:ring-inset active:bg-pressed active:text-selected-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-hover data-open:hover:text-selected-foreground data-active:bg-selected data-active:text-selected-foreground [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:pointer-events-none [&>span:last-child]:min-w-0 [&>span:last-child]:truncate [&>span:last-child]:flex-1 [&>span:last-child]:text-left",
   {
     variants: {
       variant: {
@@ -632,8 +656,8 @@ const sidebarMenuButtonVariants = cva(
       },
       size: {
         default: "h-(--shell-nav-height) text-control",
-        sm: "h-7 text-xs group-data-[collapsible=icon]:size-(--shell-nav-icon-size)!",
-        lg: "h-9 text-control group-data-[collapsible=icon]:p-0!",
+        sm: "h-7 text-xs group-data-[collapsible=icon]:size-(--shell-nav-icon-size)",
+        lg: "h-9 text-control group-data-[collapsible=icon]:p-0",
       },
     },
     defaultVariants: {
@@ -726,6 +750,68 @@ function SidebarMenuButton({
       <TooltipContent
         side="right"
         align="center"
+        sideOffset={12}
+        hidden={state !== "collapsed" || isMobile}
+        {...tooltip}
+      />
+    </Tooltip>
+  )
+}
+
+/**
+ * Collapsed-rail icon button: the fixed 36px square used by every rail
+ * destination in both modes (see `SIDEBAR_RAIL_BUTTON`). Callers pass
+ * `isActive` for the shared selected fill and `tooltip` for the
+ * right-side label that appears only in the rail; in the expanded
+ * sidebar this renders nothing new â€” it is a rail-only control, so
+ * callers branch on `useSidebarCollapsed()` and render expanded rows
+ * with `SidebarMenuButton` instead.
+ */
+function SidebarRailButton({
+  isActive = false,
+  tooltip,
+  className,
+  children,
+  ...props
+}: useRender.ComponentProps<"button"> &
+  React.ComponentProps<"button"> & {
+    isActive?: boolean
+    tooltip?: string | React.ComponentProps<typeof TooltipContent>
+  }) {
+  const { isMobile, state } = useSidebar()
+  const comp = useRender({
+    defaultTagName: "button",
+    props: mergeProps<"button">(
+      {
+        className: cn(SIDEBAR_RAIL_BUTTON, className),
+        children,
+      },
+      props,
+      { children }
+    ),
+    render: !tooltip ? undefined : <TooltipTrigger />,
+    state: {
+      slot: "sidebar-rail-button",
+      sidebar: "rail-button",
+      active: isActive,
+    },
+  })
+
+  if (!tooltip) {
+    return comp
+  }
+
+  if (typeof tooltip === "string") {
+    tooltip = { children: tooltip }
+  }
+
+  return (
+    <Tooltip>
+      {comp}
+      <TooltipContent
+        side="right"
+        align="center"
+        sideOffset={12}
         hidden={state !== "collapsed" || isMobile}
         {...tooltip}
       />
@@ -895,6 +981,7 @@ export {
   SidebarMenuAction,
   SidebarMenuBadge,
   SidebarMenuButton,
+  SidebarRailButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
   SidebarMenuSub,
@@ -912,6 +999,7 @@ export {
  * and rail-only branches key off this single predicate instead of retyping
  * `group-data-[collapsible=icon]` selectors at every call site.
  */
+export { SIDEBAR_RAIL_BUTTON }
 export function useSidebarCollapsed() {
   const { state, isMobile } = useSidebar()
   return state === "collapsed" && !isMobile

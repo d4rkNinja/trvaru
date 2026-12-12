@@ -44,6 +44,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarRailButton,
   SidebarTreeCount,
   SidebarTreeDisclosure,
   SidebarTreeRow,
@@ -320,33 +321,35 @@ export function ProjectNavigation({
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton
+                <SidebarRailButton
                   isActive={destination === "dashboard" && !routeSuppressed}
                   aria-current={destination === "dashboard" && !routeSuppressed ? "page" : undefined}
+                  aria-label="Projects dashboard"
                   tooltip="Projects dashboard"
                   onClick={onOpenDashboard}
                 >
                   <LayoutDashboard aria-hidden="true" />
-                </SidebarMenuButton>
+                </SidebarRailButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton
+                <SidebarRailButton
                   isActive={destination === "inventory" && !routeSuppressed}
                   aria-current={destination === "inventory" && !routeSuppressed ? "page" : undefined}
+                  aria-label="All projects"
                   tooltip="All projects"
                   onClick={onOpenAllProjects}
                 >
                   <FolderGit2 aria-hidden="true" />
-                </SidebarMenuButton>
+                </SidebarRailButton>
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
         <SidebarGroup className="min-h-0 flex-1 pt-1">
           <div className="flex justify-center pb-1">
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="New project" onClick={onCreate}>
-              <Plus className="size-4" aria-hidden="true" />
-            </Button>
+            <SidebarRailButton aria-label="New project" tooltip="New project" onClick={onCreate}>
+              <Plus aria-hidden="true" />
+            </SidebarRailButton>
           </div>
           <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
             <div className="no-scrollbar min-h-0 flex-1 overflow-x-clip overflow-y-auto">
@@ -359,13 +362,13 @@ export function ProjectNavigation({
                   </SidebarMenuItem>
                 ) : error && projects.length === 0 ? null : projects.length === 0 ? (
                   <SidebarMenuItem>
-                    <SidebarMenuButton
+                    <SidebarRailButton
                       tooltip="No projects yet — create a project"
                       aria-label="No projects yet. Create a project"
                       onClick={onCreate}
                     >
                       <Plus aria-hidden="true" />
-                    </SidebarMenuButton>
+                    </SidebarRailButton>
                   </SidebarMenuItem>
                 ) : (
                   projects.map((project) => {
@@ -383,7 +386,7 @@ export function ProjectNavigation({
                         >
                           <PopoverTrigger
                             render={
-                              <SidebarMenuButton
+                              <SidebarRailButton
                                 isActive={projectActive || flyoutOpen}
                                 aria-current={projectActive ? "page" : undefined}
                                 aria-haspopup="menu"
@@ -399,8 +402,8 @@ export function ProjectNavigation({
                                   onSelectProject(project.name)
                                 }}
                               >
-                                <EntityIcon icon={project.icon} color={project.color?.trim()} className="size-4" />
-                              </SidebarMenuButton>
+                                <EntityIcon icon={project.icon} color={project.color?.trim()} />
+                              </SidebarRailButton>
                             }
                           />
                           <PopoverContent side="right" align="start" sideOffset={8} className="w-64 p-1">
