@@ -142,9 +142,12 @@ jobs:
           cli_archive="$(find dist-artifacts -name 'trvaru-*-cli.tar.gz' -print -quit)"
           test -n "$cli_archive"
           cli_dir="$(dirname "$cli_archive")"
-          mkdir -p "$RUNNER_TEMP/trvaru-cli"
-          tar -xzf "$cli_dir"/trvaru-*-cli.tar.gz -C "$RUNNER_TEMP/trvaru-cli"
-          cli_bin="$(find "$RUNNER_TEMP/trvaru-cli" -maxdepth 1 \( -name 'trvaru' -o -name 'trvaru.exe' \) -print -quit)"
+          # Workspace-relative extraction dir: $RUNNER_TEMP is a Windows-style
+          # path (D:\a\_temp) on Windows runners and Git Bash tar mangles it.
+          smoke_dir=".cli-smoke"
+          mkdir -p "$smoke_dir"
+          tar -xzf "$cli_dir"/trvaru-*-cli.tar.gz -C "$smoke_dir"
+          cli_bin="$(find "$smoke_dir" -maxdepth 1 \( -name 'trvaru' -o -name 'trvaru.exe' \) -print -quit)"
           test -n "$cli_bin"
           python -B scripts/smoke-cli.py \
             --binary "$cli_bin" \

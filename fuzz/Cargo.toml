@@ -9,6 +9,10 @@ publish = false
 # project mandates exactly one Cargo package, so it must not be added as a
 # workspace member. cargo-fuzz drives it from this manifest.
 
+# Required marker: cargo-fuzz refuses to run against a manifest without it.
+[package.metadata]
+cargo-fuzz = true
+
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 trvaru = { path = "..", features = ["fuzzing"] }

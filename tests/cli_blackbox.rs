@@ -2737,7 +2737,13 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
     assert_eq!(dry["sourceKinds"]["direct"].as_u64(), Some(2));
     assert_eq!(dry["sourceKinds"]["credentialReference"].as_u64(), Some(1));
     assert_eq!(dry["credentialReferenceCount"].as_u64(), Some(1));
-    assert_eq!(dry["resolvedExecutable"].as_str(), Some("/bin/sh"));
+    // The resolver canonicalizes (symlink resolution is part of the contract),
+    // so compare against the canonical /bin/sh (a symlink to dash on Ubuntu).
+    let canonical_sh = std::fs::canonicalize("/bin/sh")
+        .expect("canonical /bin/sh")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(dry["resolvedExecutable"].as_str(), Some(canonical_sh.as_str()));
     assert_output_has_no_canaries(&dry_output, &[direct_canary, reference_canary]);
 
     // The human dry-run projection covers the `-v`, `--env` alias, and text path.
@@ -3013,7 +3019,10 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
         &[],
         &["usage", "list", "--executions", "--status", "completed"],
     ));
-    assert_eq!(completed["total"].as_u64(), Some(2));
+    // Only the injected run exited 0: status "completed" means exit 0 by
+    // product definition (exit 7 -> "failed", timeout -> "timed-out",
+    // signal -> "failed", unconfirmed -> "denied").
+    assert_eq!(completed["total"].as_u64(), Some(1));
     let invalid_status = json_error(&run_protected(
         &config_dir,
         master,
