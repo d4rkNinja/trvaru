@@ -55,7 +55,11 @@ for dir in "${BUNDLE_DIRS[@]}"; do
   while IFS= read -r -d '' file; do
     cp -v "$file" "$OUT/"
     found=$((found + 1))
-  done < <(find "$dir" -type f \( \
+  # Exclude */tools/*: Tauri downloads builder tools (linuxdeploy AppImages,
+  # NSIS helpers) into bundle/<kind>/tools/; they are not release artifacts
+  # and sharing bundle extensions (.AppImage/.exe) makes them collide with
+  # the real standardized names in the rename step below.
+  done < <(find "$dir" -type f -not -path '*/tools/*' \( \
     -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.app.tar.gz' -o \
     -name '*.AppImage' -o -name '*.AppImage.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o \
     -name '*.nsis.zip' -o -name '*.msi.zip' -o -name '*.sig' \) -print0)

@@ -1,4 +1,4 @@
-//! Reviewed-cryptography adapter implementing [`security::crypto`].
+//! Reviewed-cryptography adapter implementing the security crypto contracts.
 //!
 //! This adapter is the single implementation of the primitive inventory:
 //! XChaCha20-Poly1305-IETF detached AEAD, Argon2id passphrase derivation,

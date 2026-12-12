@@ -1950,6 +1950,15 @@ fn project_environment_execution_and_usage_round_trip_redacts_and_persists() {
     let init_output = init.wait_with_output();
     assert!(init_output.status.success());
 
+    // Confirmed executions require an explicit working directory: Trvaru
+    // never substitutes its own process directory.
+    let work_dir = dir.path().join("work");
+    std::fs::create_dir_all(&work_dir).expect("create child working directory");
+    let working = work_dir
+        .to_str()
+        .expect("utf8 working directory")
+        .to_owned();
+
     let secret = "project-reference-secret-canary";
     let credential = run_protected(
         &config_dir,
@@ -2046,6 +2055,8 @@ fn project_environment_execution_and_usage_round_trip_redacts_and_persists() {
             "--environment",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",
@@ -2573,6 +2584,15 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
     let master = "blackbox-run-master-passphrase";
     let recovery = "blackbox-run-recovery-passphrase";
     let config_dir = init_blackbox_vault(&dir, master, recovery);
+    // Confirmed executions require an explicit working directory: Trvaru
+    // never substitutes its own process directory (see the Windows sibling
+    // test, which follows the same pattern).
+    let work_dir = dir.path().join("work");
+    std::fs::create_dir_all(&work_dir).expect("create child working directory");
+    let working = work_dir
+        .to_str()
+        .expect("utf8 working directory")
+        .to_owned();
 
     let direct_canary = "execution-direct-value-canary";
     let reference_canary = "execution-reference-value-canary";
@@ -2702,6 +2722,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "dev",
             "--dry-run",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",
@@ -2715,7 +2737,16 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
     assert_eq!(dry["sourceKinds"]["direct"].as_u64(), Some(2));
     assert_eq!(dry["sourceKinds"]["credentialReference"].as_u64(), Some(1));
     assert_eq!(dry["credentialReferenceCount"].as_u64(), Some(1));
-    assert_eq!(dry["resolvedExecutable"].as_str(), Some("/bin/sh"));
+    // The resolver canonicalizes (symlink resolution is part of the contract),
+    // so compare against the canonical /bin/sh (a symlink to dash on Ubuntu).
+    let canonical_sh = std::fs::canonicalize("/bin/sh")
+        .expect("canonical /bin/sh")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(
+        dry["resolvedExecutable"].as_str(),
+        Some(canonical_sh.as_str())
+    );
     assert_output_has_no_canaries(&dry_output, &[direct_canary, reference_canary]);
 
     // The human dry-run projection covers the `-v`, `--env` alias, and text path.
@@ -2735,6 +2766,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "dev",
             "--dry-run",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",
@@ -2871,6 +2904,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "-e",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",
@@ -2903,6 +2938,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "-e",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",
@@ -2925,6 +2962,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "-e",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--timeout-ms",
             "100",
             "--",
@@ -2950,6 +2989,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "-e",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",
@@ -2981,7 +3022,10 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
         &[],
         &["usage", "list", "--executions", "--status", "completed"],
     ));
-    assert_eq!(completed["total"].as_u64(), Some(2));
+    // Only the injected run exited 0: status "completed" means exit 0 by
+    // product definition (exit 7 -> "failed", timeout -> "timed-out",
+    // signal -> "failed", unconfirmed -> "denied").
+    assert_eq!(completed["total"].as_u64(), Some(1));
     let invalid_status = json_error(&run_protected(
         &config_dir,
         master,

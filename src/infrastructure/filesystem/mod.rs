@@ -1,4 +1,4 @@
-//! Protected filesystem adapter implementing [`security::protection`].
+//! Protected filesystem adapter implementing the security protection contracts.
 //!
 //! POSIX platforms enforce owner-only modes (0600 files, 0700 created
 //! directories, no group/other write on write-directories), symlink rejection,
@@ -1097,8 +1097,8 @@ mod tests {
         std::fs::write(&target, b"x").expect("write");
         #[cfg(unix)]
         {
-            let fs = LocalProtectedFileSystem::new();
             use std::os::unix::fs::PermissionsExt as _;
+            let fs = LocalProtectedFileSystem::new();
             std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644))
                 .expect("chmod");
             let protected = ProtectedPathBuf::new(&target).expect("path");
@@ -1331,10 +1331,14 @@ mod tests {
             let identity = ObjectIdentity::capture(&metadata);
             // Swap the validated object for a different owner-only inode at
             // the same path. The replacement must detect the identity change
-            // instead of renaming over the foreign object blind.
+            // instead of renaming over the foreign object blind. The foreign
+            // object is created while the original still exists so its inode
+            // provably differs (delete-then-recreate may reuse the inode on
+            // Linux filesystems, which would make the swap undetectable by
+            // construction rather than by production logic).
+            let foreign = create_protected(&dir, "anchor-foreign", b"foreign-object");
             std::fs::remove_file(&target).expect("remove original");
-            let replacement = create_protected(&dir, "anchor", b"foreign-object");
-            assert_eq!(replacement, target);
+            std::fs::rename(&foreign, &target).expect("swap foreign object into place");
             let swapped = std::fs::symlink_metadata(&target).expect("swapped metadata");
             assert!(owner_only_regular_file(&swapped));
             assert!(!identity.matches(&swapped));

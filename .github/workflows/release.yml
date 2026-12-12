@@ -106,6 +106,10 @@ jobs:
   security-gates:
     name: Release security gates
     needs: validate
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
     uses: ./.github/workflows/security.yml
 
   build-signed:
@@ -175,7 +179,7 @@ jobs:
 
       - name: Create desktop Cargo bridge
         run: |
-          node -e 'const fs=require("fs");fs.mkdirSync("target",{recursive:true});fs.copyFileSync("Cargo.toml","desktop/Cargo.toml");fs.rmSync("desktop/target",{recursive:true,force:true});try{fs.symlinkSync(fs.resolve("target"),"desktop/target","junction")}catch(e){if(e.code!=="EPERM")throw e}'
+          node -e 'const fs=require("fs");const path=require("path");fs.mkdirSync("target",{recursive:true});fs.copyFileSync("Cargo.toml","desktop/Cargo.toml");fs.rmSync("desktop/target",{recursive:true,force:true});try{fs.symlinkSync(path.resolve("target"),"desktop/target","junction")}catch(e){if(e.code!=="EPERM")throw e}'
 
       - name: Install frontend dependencies
         run: npm --prefix desktop/frontend ci
@@ -332,11 +336,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Carry release history forward from the most recent published
+          # release's downloads.json (never the current tag: at this point
+          # the draft for this version does not exist yet). Fall back to
+          # the website snapshot committed on main.
           previous=""
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/${{ github.ref_name }}" --jq .tag_name >/dev/null 2>&1; then
+          latest_tag=""
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name >latest-tag.txt 2>/dev/null; then
+            latest_tag="$(tr -d '[:space:]' <latest-tag.txt)"
+          fi
+          if [ -n "$latest_tag" ] && [ "$latest_tag" != "${{ github.ref_name }}" ]; then
+            if gh release download "$latest_tag" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir . 2>/dev/null; then
+              mv downloads.json previous-downloads.json
+              previous="previous-downloads.json"
+            fi
+          fi
+          if [ -z "$previous" ] && [ -f website/downloads.json ]; then
+            cp website/downloads.json previous-downloads.json
             previous="previous-downloads.json"
-            gh release download "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir . || true
-            test -f downloads.json && mv downloads.json "$previous" || previous=""
           fi
           python -B scripts/ci/build-downloads-manifest.py \
             --artifacts-dir artifacts \

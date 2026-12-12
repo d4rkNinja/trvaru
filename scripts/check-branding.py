@@ -61,8 +61,13 @@ def allowed_remainder(line: str) -> str:
 def scan_branding(files: list[Path]) -> None:
     for path in files:
         relative = path.relative_to(ROOT).as_posix()
-        # This checker intentionally names the legacy identifier it searches for.
-        if relative == "scripts/check-branding.py":
+        # Detector scripts intentionally name the legacy identifier they
+        # search for; they are tools, not product surfaces.
+        if relative in {
+            "scripts/check-branding.py",
+            "scripts/check-versions.py",
+            "scripts/ci/verify-artifacts.py",
+        }:
             continue
         # Dated handoff records describing the pre-rename build directory.
         if relative.startswith(".factory/handoffs/kav-onb-001-"):

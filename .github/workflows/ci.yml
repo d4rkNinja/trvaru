@@ -20,13 +20,22 @@ jobs:
     name: Test gate
     uses: ./.github/workflows/test.yml
 
+  # Permissions for reusable workflows are granted by the caller, never
+  # declared on inner jobs. security.yml needs pull-requests: read
+  # (dependency review) and security-events: write (CodeQL upload).
   security:
     name: Security gate
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
     uses: ./.github/workflows/security.yml
 
+  # Fuzz runs in parallel with the test gate: it exercises independent
+  # parsers and does not depend on test results. (It was previously
+  # serialized behind `test`, adding its full duration to the critical path.)
   fuzz:
     name: Fuzz (short)
-    needs: test
     uses: ./.github/workflows/fuzz.yml
     with:
       mode: short

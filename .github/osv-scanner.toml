@@ -1,0 +1,41 @@
+# OSV-Scanner ignore list for Trvaru.
+#
+# Every entry here is a published advisory against a *transitive* dependency
+# pinned by an upstream major version we cannot yet move past. Each entry
+# names the advisory, the affected package in Cargo.lock, and why it is
+# tolerated. Anything not listed here fails the security gate.
+#
+# Review this file whenever dependencies are upgraded; remove entries as
+# soon as the fixed versions land.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "chrono 0.4.45 (transitive via ratatui/date handling): no fixed version published yet; advisory is informational at this time. Re-check on every dependency update."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0002"
+reason = "lru 0.12.5 via ratatui 0.29: fix requires lru 0.16.3+ (major). Tracked with the ratatui 0.30 upgrade; do not bump lru alone (ratatui pins the 0.12 API)."
+
+[[IgnoredVulns]]
+id = "GHSA-rhfx-m35p-ff5j"
+reason = "Alias of the lru advisory above (same underlying issue). Covered by the ratatui 0.30 / lru upgrade tracking item."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0253"
+reason = "lru 0.12.5 via ratatui 0.29: fix requires lru 0.18.2+ (major). Tracked with the ratatui 0.30 upgrade; same constraint as RUSTSEC-2026-0002."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+reason = "paste 1.0.15 (transitive macro crate): no fixed version published; crate is unmaintained upstream. Exposure is limited to compile-time macro expansion in already-reviewed dependencies. Re-check on dependency updates."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names 4.3.5 via zbus (desktop notifications/keychain on Linux): no fixed version published yet. Re-check on every dependency update."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant 5.15.1 via zbus: no fixed version published yet. Re-check on every dependency update."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive 5.15.1 via zbus: no fixed version published yet. Re-check on every dependency update."

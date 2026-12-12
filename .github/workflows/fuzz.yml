@@ -18,6 +18,11 @@ on:
         type: string
         default: "300"
         required: false
+      ref:
+        description: "Git ref to check out (empty = caller ref). Development debugging only; release callers must leave empty."
+        type: string
+        default: ""
+        required: false
 
 permissions:
   contents: read
@@ -33,54 +38,80 @@ jobs:
   fuzz:
     name: Fuzz (${{ inputs.mode }})
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.mode == 'long' && 60 || 30 }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: cache
         with:
           workspaces: fuzz
           prefix-key: fuzz
-          save-if: ${{ github.ref_name == 'main' }}
+          cache-on-failure: true
 
+      # cargo-fuzz/libFuzzer builds with -Zsanitizer=address, which requires
+      # nightly Rust. The repo pins stable 1.100.0 via rust-toolchain.toml,
+      # so the fuzz steps select nightly explicitly via RUSTUP_TOOLCHAIN
+      # (a toolchain-file override would otherwise shadow `rustup default`).
       - name: Install Rust toolchain
         run: |
           rustup toolchain install --profile minimal --no-self-update
+          rustup toolchain install nightly --profile minimal --no-self-update
           rustc --version --verbose
+          rustc +nightly --version --verbose
+
+      # The fuzz crate path-depends on trvaru, whose Tauri stack needs the
+      # same Linux system libraries as the test/build jobs (glib-sys etc.).
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Install cargo-fuzz
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         with:
           tool: cargo-fuzz
 
+      # cargo-fuzz expects to run from the workspace root and locates
+      # fuzz/Cargo.toml itself; running inside fuzz/ makes it look for
+      # fuzz/fuzz/Cargo.toml and fail.
       - name: Build fuzz targets
-        working-directory: fuzz
-        run: cargo fuzz build
+        env:
+          RUSTUP_TOOLCHAIN: nightly
+        # --target pins the gnu triple: the cargo-binstall-delivered
+        # cargo-fuzz is a musl binary and defaults to a musl build target,
+        # which ASAN cannot link against statically.
+        run: cargo fuzz build --target x86_64-unknown-linux-gnu
 
       - name: Replay committed corpus
-        working-directory: fuzz
+        env:
+          RUSTUP_TOOLCHAIN: nightly
         run: |
           for target in canonical_json base64url_decode redaction project_config; do
             echo "Replaying corpus for $target"
-            if [[ -d "corpus/$target" ]]; then
-              cargo fuzz run "$target" "corpus/$target"
+            if [[ -d "fuzz/corpus/$target" ]]; then
+              cargo fuzz run "$target" --target x86_64-unknown-linux-gnu "fuzz/corpus/$target"
             else
               echo "No committed corpus for $target; generating a fresh seed corpus"
-              cargo fuzz run "$target" -- -runs=1
+              cargo fuzz run "$target" --target x86_64-unknown-linux-gnu -- -runs=1
             fi
           done
 
       - name: Run timed fuzzing session
         if: inputs.mode == 'long'
-        working-directory: fuzz
         env:
+          RUSTUP_TOOLCHAIN: nightly
           FUZZ_DURATION: ${{ inputs.duration-seconds }}
         run: |
           for target in canonical_json base64url_decode redaction project_config; do
             echo "Fuzzing $target for ${FUZZ_DURATION}s"
-            cargo fuzz run "$target" -- -max_total_time="$FUZZ_DURATION"
+            cargo fuzz run "$target" --target x86_64-unknown-linux-gnu -- -max_total_time="$FUZZ_DURATION"
           done
 
       - name: Upload fuzz crash artifacts
@@ -105,4 +136,6 @@ jobs:
             echo "| Build fuzz targets | ${{ job.status }} |"
             echo "| Corpus replay (canonical_json, base64url_decode, redaction, project_config) | ${{ job.status }} |"
             echo "| Timed run (${{ inputs.duration-seconds }}s/target, long mode only) | ${{ inputs.mode == 'long' && job.status || 'skipped (short mode)' }} |"
+            echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
+            echo "| Rust cache hit | ${{ steps.cache.outputs.cache-hit }} |"
           } >> "$GITHUB_STEP_SUMMARY"

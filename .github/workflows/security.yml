@@ -6,6 +6,17 @@ name: Security
 
 on:
   workflow_call:
+    inputs:
+      stages:
+        description: "Selective execution (development debugging only; production callers must use all): all, or a comma list of audit,deny,osv,gitleaks,dep-review,codeql,policy."
+        type: string
+        default: "all"
+        required: false
+      ref:
+        description: "Git ref to check out (empty = caller ref). Development debugging only; release callers must leave empty."
+        type: string
+        default: ""
+        required: false
 
 permissions:
   contents: read
@@ -20,16 +31,22 @@ defaults:
 jobs:
   cargo-audit:
     name: Cargo audit
+    if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',audit,') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: cache
         with:
-          save-if: ${{ github.ref_name == 'main' }}
+          cache-on-failure: true
+
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Install Rust toolchain
         run: |
@@ -53,20 +70,28 @@ jobs:
             echo "| Gate | Result |"
             echo "| --- | --- |"
             echo "| \`cargo audit --file Cargo.lock\` | ${{ job.status }} |"
+            echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
+            echo "| Rust cache hit | ${{ steps.cache.outputs.cache-hit }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   cargo-deny:
     name: Cargo deny
+    if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',deny,') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: cache
         with:
-          save-if: ${{ github.ref_name == 'main' }}
+          cache-on-failure: true
+
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Install Rust toolchain
         run: |
@@ -90,26 +115,40 @@ jobs:
             echo "| Gate | Result |"
             echo "| --- | --- |"
             echo "| \`cargo deny --locked check all\` (deny.toml) | ${{ job.status }} |"
+            echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
+            echo "| Rust cache hit | ${{ steps.cache.outputs.cache-hit }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   osv-scanner:
     name: OSV scanner
+    if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',osv,') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
-      - name: Scan lockfiles with OSV-Scanner
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
-        with:
-          scan-args: >-
-            --no-call-analysis=cargo
-            --skip-dir=target
-            --skip-dir=node_modules
-            Cargo.lock
-            desktop/frontend/package-lock.json
+      # Run the pinned OSV-Scanner image directly: the action wrapper passes
+      # scan-args as a single quoted argument, which osv-scanner rejects.
+      # Separate docker invocations per lockfile keep arguments unambiguous.
+      # Known advisories without fixes in the pinned majors are ignored via
+      # .github/osv-scanner.toml (each with a recorded justification); any
+      # NEW advisory still fails the gate.
+      - name: Scan Cargo.lock with OSV-Scanner
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
+            ghcr.io/google/osv-scanner-action:v2.7.1 \
+            scan --config .github/osv-scanner.toml \
+                 --no-call-analysis=cargo --lockfile Cargo.lock
+
+      - name: Scan frontend lockfile with OSV-Scanner
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
+            ghcr.io/google/osv-scanner-action:v2.7.1 \
+            scan --config .github/osv-scanner.toml \
+                 --lockfile desktop/frontend/package-lock.json
 
       - name: Write job summary
         if: always()
@@ -124,12 +163,14 @@ jobs:
 
   gitleaks:
     name: Gitleaks
+    if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',gitleaks,') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
 
       - name: Scan for leaked secrets
@@ -148,18 +189,21 @@ jobs:
             echo "| Full-history secret scan | ${{ job.status }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # NOTE: job-level `permissions:` is deliberately absent in this reusable
+  # workflow. GitHub inherits permissions from the caller and rejects inner
+  # jobs that declare more than the caller granted (startup_failure). Callers
+  # that need dependency-review / CodeQL scopes grant them on the calling job:
+  # pull-requests: read and security-events: write.
   dependency-review:
     name: Dependency review
-    if: github.event_name == 'pull_request'
+    if: ${{ (inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',dep-review,')) && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
       - name: Review dependency changes
         uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
@@ -179,29 +223,23 @@ jobs:
 
   codeql:
     name: CodeQL
+    if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',codeql,') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    permissions:
-      contents: read
-      security-events: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
+      # Rust extractor supports only build-mode: none (verified against the
+      # runner: manual mode is a fatal error). The tracing extractor still
+      # produces a real Rust scan without a manual build.
       - name: Initialize CodeQL for Rust
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: rust
-          build-mode: manual
-
-      - name: Install Rust toolchain
-        run: |
-          rustup toolchain install --profile minimal --no-self-update
-          rustc --version --verbose
-
-      - name: Build for CodeQL (Rust)
-        run: cargo build --locked --all-targets
+          build-mode: none
 
       - name: Analyze Rust
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
@@ -233,12 +271,14 @@ jobs:
 
   actionlint:
     name: Actionlint and workflow policy
+    if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',policy,') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -247,10 +287,17 @@ jobs:
       - name: Install PyYAML
         run: python -m pip install --disable-pip-version-check "pyyaml==6.0.2"
 
-      - name: Install actionlint
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
-        with:
-          tool: actionlint
+      # Pinned release binary with checksum verification (taiki-e binstall
+      # failed fatally for actionlint on the runner; this path is exact).
+      - name: Install pinned actionlint
+        run: |
+          mkdir -p "$RUNNER_TEMP/actionlint-bin"
+          cd "$RUNNER_TEMP/actionlint-bin"
+          curl -fsSL -o actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz"
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  actionlint.tar.gz" | sha256sum --check --strict -
+          tar -xzf actionlint.tar.gz actionlint
+          echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
 
       - name: Run actionlint
         run: actionlint -verbose .github/workflows/*.yml
