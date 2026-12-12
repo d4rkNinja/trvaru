@@ -58,8 +58,12 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      # NOTE: `inputs` defaults apply only to workflow_call/dispatch. On
+      # push/pull_request triggers the input is empty, so fall back to the
+      # full production matrix literal (single source: keep in sync with
+      # the workflow_call input default above).
       matrix:
-        include: ${{ fromJSON(inputs.build-matrix-json) }}
+        include: ${{ fromJSON(inputs.build-matrix-json || '[{"label":"windows-x86_64","os":"windows-2025","platform":"windows-x86_64","target":"","bundles":"nsis","artifact-name":"trvaru-windows-x86_64"},{"label":"macos-aarch64","os":"macos-15","platform":"macos-aarch64","target":"aarch64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-aarch64"},{"label":"macos-x86_64","os":"macos-15","platform":"macos-x86_64","target":"x86_64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-x86_64"},{"label":"linux-x86_64","os":"ubuntu-24.04","platform":"linux-x86_64","target":"","bundles":"appimage,deb","artifact-name":"trvaru-linux-x86_64"}]') }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
