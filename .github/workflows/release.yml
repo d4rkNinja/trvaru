@@ -175,7 +175,7 @@ jobs:
 
       - name: Create desktop Cargo bridge
         run: |
-          node -e 'const fs=require("fs");fs.mkdirSync("target",{recursive:true});fs.copyFileSync("Cargo.toml","desktop/Cargo.toml");fs.rmSync("desktop/target",{recursive:true,force:true});try{fs.symlinkSync(fs.resolve("target"),"desktop/target","junction")}catch(e){if(e.code!=="EPERM")throw e}'
+          node -e 'const fs=require("fs");const path=require("path");fs.mkdirSync("target",{recursive:true});fs.copyFileSync("Cargo.toml","desktop/Cargo.toml");fs.rmSync("desktop/target",{recursive:true,force:true});try{fs.symlinkSync(path.resolve("target"),"desktop/target","junction")}catch(e){if(e.code!=="EPERM")throw e}'
 
       - name: Install frontend dependencies
         run: npm --prefix desktop/frontend ci
