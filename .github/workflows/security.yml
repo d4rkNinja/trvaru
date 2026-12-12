@@ -101,15 +101,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Scan lockfiles with OSV-Scanner
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
-        with:
-          scan-args: >-
-            --no-call-analysis=cargo
-            --skip-dir=target
-            --skip-dir=node_modules
-            Cargo.lock
-            desktop/frontend/package-lock.json
+      # Run the pinned OSV-Scanner image directly: the action wrapper passes
+      # scan-args as a single quoted argument, which osv-scanner rejects.
+      # Separate docker invocations per lockfile keep arguments unambiguous
+      # and fail closed on findings.
+      - name: Scan Cargo.lock with OSV-Scanner
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
+            ghcr.io/google/osv-scanner-action:v2.7.1 \
+            scan --no-call-analysis=cargo --lockfile Cargo.lock
+
+      - name: Scan frontend lockfile with OSV-Scanner
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
+            ghcr.io/google/osv-scanner-action:v2.7.1 \
+            scan --lockfile desktop/frontend/package-lock.json
 
       - name: Write job summary
         if: always()
@@ -188,19 +194,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # Rust extractor supports only build-mode: none (verified against the
+      # runner: manual mode is a fatal error). The tracing extractor still
+      # produces a real Rust scan without a manual build.
       - name: Initialize CodeQL for Rust
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: rust
-          build-mode: manual
-
-      - name: Install Rust toolchain
-        run: |
-          rustup toolchain install --profile minimal --no-self-update
-          rustc --version --verbose
-
-      - name: Build for CodeQL (Rust)
-        run: cargo build --locked --all-targets
+          build-mode: none
 
       - name: Analyze Rust
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
@@ -246,10 +247,17 @@ jobs:
       - name: Install PyYAML
         run: python -m pip install --disable-pip-version-check "pyyaml==6.0.2"
 
-      - name: Install actionlint
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
-        with:
-          tool: actionlint
+      # Pinned release binary with checksum verification (taiki-e binstall
+      # failed fatally for actionlint on the runner; this path is exact).
+      - name: Install pinned actionlint
+        run: |
+          mkdir -p "$RUNNER_TEMP/actionlint-bin"
+          cd "$RUNNER_TEMP/actionlint-bin"
+          curl -fsSL -o actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz"
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  actionlint.tar.gz" | sha256sum --check --strict -
+          tar -xzf actionlint.tar.gz actionlint
+          echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
 
       - name: Run actionlint
         run: actionlint -verbose .github/workflows/*.yml
