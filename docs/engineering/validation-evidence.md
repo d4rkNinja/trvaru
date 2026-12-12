@@ -794,7 +794,7 @@ Host: Windows 10.0.26300 development machine. Branch `main-rust`, uncommitted
 worktree. Synthetic data only.
 
 Change: user-reported onboarding blocker `write directory is not owner-only
-protected` for `D:/kavrix/test.vault`. The destination directory itself is no
+protected` for `D:/trvaru/test.vault`. The destination directory itself is no
 longer required to be owner-only. `validate_write_directory` now requires only
 a real, non-link directory; `ensure_owner_only_directory` accepts a pre-existing
 directory as-is and still creates new directories owner-only. The secrecy

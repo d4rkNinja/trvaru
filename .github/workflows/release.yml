@@ -1,11 +1,18 @@
 name: Production release
 
+# Strictly ordered signed release pipeline for version tags (v*.*.*):
+#   validate -> gates (test + security reusable workflows) -> signed builds
+#   -> verify -> SBOM/checksum/attestation -> draft release -> publish.
+# Nothing is published before verify and the SBOM jobs succeed; the needs
+# chain enforces that ordering. Secrets are only ever passed into the signed
+# build step environment, never echoed.
+
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*.*.*"]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -19,33 +26,124 @@ defaults:
     shell: bash
 
 jobs:
-  desktop-release:
-    name: Signed desktop release (${{ matrix.label }})
+  validate:
+    name: Validate release tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate tag against platform inputs and main history
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - "$TAG" <<'PY'
+          import json, re, subprocess, sys
+          from pathlib import Path
+
+          tag = sys.argv[1]
+          if not tag.startswith("v"):
+              sys.exit(f"error: release tag must start with 'v': {tag}")
+          version = tag[1:]
+          if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version):
+              sys.exit(f"error: release tag is not a v*.*.* version: {tag}")
+
+          cargo = Path("Cargo.toml").read_text(encoding="utf-8")
+          match = re.search(r'^version\s*=\s*"([^"]+)"', cargo, re.MULTILINE)
+          cargo_version = match.group(1) if match else None
+          if version != cargo_version:
+              sys.exit(f"error: tag version {version} != Cargo.toml version {cargo_version}")
+
+          tauri = json.loads(Path("desktop/tauri.conf.json").read_text(encoding="utf-8"))
+          if tauri.get("productName") != "Trvaru":
+              sys.exit(f"error: Tauri productName is {tauri.get('productName')!r}, expected 'Trvaru'")
+          if tauri.get("identifier") != "app.trvaru.desktop":
+              sys.exit(f"error: Tauri identifier is {tauri.get('identifier')!r}, expected 'app.trvaru.desktop'")
+          endpoints = tauri.get("plugins", {}).get("updater", {}).get("endpoints", [])
+          expected = "https://github.com/d4rkNinja/trvaru/releases/latest/download/latest.json"
+          if expected not in endpoints:
+              sys.exit(f"error: updater endpoints {endpoints!r} do not include {expected}")
+
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          if not any(line.startswith(f"## [{version}]") for line in changelog):
+              sys.exit(f"error: CHANGELOG.md has no section for {version}")
+
+          subprocess.run(["git", "fetch", "origin", "main", "--quiet"], check=True)
+          result = subprocess.run(
+              ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"], check=False
+          )
+          if result.returncode != 0:
+              sys.exit("error: tag commit is not on the origin/main history")
+          print(f"release tag {tag} validated")
+          PY
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Release validation"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Tag version == Cargo.toml version | ${{ job.status }} |"
+            echo "| productName / identifier / updater endpoint | ${{ job.status }} |"
+            echo "| CHANGELOG section exists | ${{ job.status }} |"
+            echo "| Tag commit is on origin/main history | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  gates:
+    name: Release gates (test + security)
+    needs: validate
+    uses: ./.github/workflows/test.yml
+
+  security-gates:
+    name: Release security gates
+    needs: validate
+    uses: ./.github/workflows/security.yml
+
+  build-signed:
+    name: Signed build (${{ matrix.label }})
+    needs: [gates, security-gates]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
+      # latest.json is assembled once downstream from every platform, so the
+      # platform builds can run in parallel; the verify job re-checks all
+      # signatures before anything is published.
       fail-fast: false
-      # latest.json is merged into one release manifest by tauri-action. Serialize
-      # platform jobs so concurrent release/asset writes cannot lose a platform.
-      max-parallel: 1
       matrix:
         include:
-          - label: linux-x86_64
-            os: ubuntu-24.04
-            target: ""
-            args: "--features custom-protocol --bundles appimage -- --manifest-path ../Cargo.toml"
-          - label: darwin-aarch64
-            os: macos-15
-            target: aarch64-apple-darwin
-            args: "--target aarch64-apple-darwin --features custom-protocol --bundles app,dmg -- --manifest-path ../Cargo.toml"
-          - label: darwin-x86_64
-            os: macos-15
-            target: x86_64-apple-darwin
-            args: "--target x86_64-apple-darwin --features custom-protocol --bundles app,dmg -- --manifest-path ../Cargo.toml"
           - label: windows-x86_64
             os: windows-2025
+            platform: windows-x86_64
             target: ""
-            args: "--features custom-protocol --bundles nsis -- --manifest-path ../Cargo.toml"
+            bundles: "nsis"
+            artifact-name: trvaru-windows-x86_64
+          - label: macos-aarch64
+            os: macos-15
+            platform: macos-aarch64
+            target: aarch64-apple-darwin
+            bundles: "app,dmg"
+            artifact-name: trvaru-macos-aarch64
+          - label: macos-x86_64
+            os: macos-15
+            platform: macos-x86_64
+            target: x86_64-apple-darwin
+            bundles: "app,dmg"
+            artifact-name: trvaru-macos-x86_64
+          - label: linux-x86_64
+            os: ubuntu-24.04
+            platform: linux-x86_64
+            target: ""
+            bundles: "appimage,deb"
+            artifact-name: trvaru-linux-x86_64
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -57,10 +155,15 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/frontend/package-lock.json
 
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
       - name: Install Rust toolchain
         run: |
           rustup toolchain install --profile minimal --no-self-update
-          rustup component add rustfmt clippy
           if [[ -n "${{ matrix.target }}" ]]; then rustup target add "${{ matrix.target }}"; fi
           rustc --version --verbose
 
@@ -68,70 +171,459 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-
-      - name: Validate updater signing configuration
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
-        run: |
-          test -n "$TAURI_SIGNING_PRIVATE_KEY"
-          test -n "$TAURI_UPDATER_PUBKEY"
-
-      - name: Validate release version consistency
-        run: |
-          node -e 'const fs=require("fs");const tag=process.env.GITHUB_REF_NAME.replace(/^v/,"");const cargo=fs.readFileSync("Cargo.toml","utf8").match(/^version\s*=\s*"([^"]+)"/m)?.[1];const app=JSON.parse(fs.readFileSync("desktop/tauri.conf.json","utf8")).version;const frontend=JSON.parse(fs.readFileSync("desktop/frontend/package.json","utf8")).version;if(!cargo||!app||!frontend||tag!==cargo||tag!==app||tag!==frontend){throw new Error(`Tag ${tag}, Cargo ${cargo}, Tauri ${app}, and frontend ${frontend} versions must match`)}'
-
-      - name: Configure release updater public key
-        env:
-          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
-        run: |
-          node -e 'const fs=require("fs");const p="desktop/tauri.conf.json";const j=JSON.parse(fs.readFileSync(p,"utf8"));j.plugins.updater.pubkey=process.env.TAURI_UPDATER_PUBKEY;fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")'
-
-      - name: Extract release notes
-        id: release-notes
-        run: |
-          mkdir -p target
-          node <<'NODE'
-          const fs = require('fs')
-          const version = process.env.GITHUB_REF_NAME.replace(/^v/, '')
-          const lines = fs.readFileSync('CHANGELOG.md', 'utf8').split(/\r?\n/)
-          const header = `## [${version}]`
-          const start = lines.findIndex((line) => line.startsWith(header))
-          if (start === -1) throw new Error(`CHANGELOG.md has no release section for ${version}`)
-          let end = lines.findIndex((line, index) => index > start && line.startsWith('## ['))
-          if (end === -1) end = lines.length
-          const notes = lines.slice(start + 1, end).join('\n').trim()
-          if (!notes) throw new Error(`CHANGELOG.md release section for ${version} is empty`)
-          fs.writeFileSync('target/release-notes.md', `${notes}\n`)
-          NODE
-          echo "body<<TRVARU_RELEASE_NOTES" >> "$GITHUB_OUTPUT"
-          cat target/release-notes.md >> "$GITHUB_OUTPUT"
-          echo "TRVARU_RELEASE_NOTES" >> "$GITHUB_OUTPUT"
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Create desktop Cargo bridge
         run: |
-          node -e 'const fs=require("fs");fs.mkdirSync("target",{recursive:true});fs.copyFileSync("Cargo.toml","desktop/Cargo.toml");fs.rmSync("desktop/target",{recursive:true,force:true});fs.symlinkSync(fs.resolve("target"),"desktop/target","junction")'
+          node -e 'const fs=require("fs");fs.mkdirSync("target",{recursive:true});fs.copyFileSync("Cargo.toml","desktop/Cargo.toml");fs.rmSync("desktop/target",{recursive:true,force:true});try{fs.symlinkSync(fs.resolve("target"),"desktop/target","junction")}catch(e){if(e.code!=="EPERM")throw e}'
 
       - name: Install frontend dependencies
         run: npm --prefix desktop/frontend ci
 
-      - name: Build and publish signed desktop artifacts
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+      # The committed updater pubkey is empty; inject the secret pubkey only
+      # in that case. The secret is read from the environment and written to
+      # the working-tree config; it is never printed.
+      - name: Inject updater public key when unset
         env:
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+        run: |
+          python -B - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          path = Path("desktop/tauri.conf.json")
+          config = json.loads(path.read_text(encoding="utf-8"))
+          updater = config.setdefault("plugins", {}).setdefault("updater", {})
+          if not updater.get("pubkey"):
+              pubkey = os.environ.get("TAURI_UPDATER_PUBKEY", "")
+              if not pubkey:
+                  raise SystemExit("error: TAURI_UPDATER_PUBKEY secret is required when the committed pubkey is empty")
+              updater["pubkey"] = pubkey
+              path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+              print("injected updater pubkey from secret")
+          else:
+              print("committed updater pubkey present; leaving config unchanged")
+          PY
+
+      # Signing secrets are visible only to this build step.
+      - name: Build signed bundles and updater artifacts
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          SIGNED: "true"
+          OUT: dist-artifacts
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          bash scripts/ci/build-tauri.sh
+
+      - name: Read package version
+        id: version
+        run: |
+          version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed artifacts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ matrix.artifact-name }}
+          path: dist-artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Signed build (${{ matrix.label }})"
+            echo ""
+            echo "| Stage | Result |"
+            echo "| --- | --- |"
+            echo "| Signed Tauri bundles + signatures + CLI archive | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: Verify release artifacts
+    needs: build-signed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Download all signed artifacts
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          path: artifacts
+
+      - name: Read package version and channel
+        id: meta
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then
+            echo "channel=beta" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "channel=stable" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract release notes
+        run: |
+          python -B scripts/ci/extract-release-notes.py \
+            --version "${{ steps.meta.outputs.version }}" \
+            --output release-notes.md
+
+      - name: Generate updater manifest (latest.json)
+        run: |
+          python -B scripts/ci/generate-updater-manifest.py \
+            --directory artifacts \
+            --version "${{ steps.meta.outputs.version }}" \
+            --tag "${{ github.ref_name }}" \
+            --channel "${{ steps.meta.outputs.channel }}" \
+            --notes-file release-notes.md \
+            --output latest.json
+
+      # Per-platform dirs carry their own platform.json; verify each with
+      # --updater. The --latest-json check additionally requires every
+      # platform's updater file in ONE directory, so stage a flat merged
+      # set (excluding the per-platform platform.json files, which would
+      # collide) and verify it against latest.json.
+      - name: Verify each platform artifact set
+        run: |
+          for platform in windows-x86_64 macos-aarch64 macos-x86_64 linux-x86_64; do
+            python -B scripts/ci/verify-artifacts.py \
+              --directory "artifacts/$platform" \
+              --platform "$platform" \
+              --version "${{ steps.meta.outputs.version }}" \
+              --updater
+          done
+          mkdir -p merged-artifacts
+          find artifacts -type f ! -name platform.json -exec cp {} merged-artifacts/ \;
+          python -B scripts/ci/verify-artifacts.py \
+            --directory merged-artifacts \
+            --platform windows-x86_64 \
+            --version "${{ steps.meta.outputs.version }}" \
+            --updater \
+            --latest-json latest.json
+
+      - name: Smoke-test Linux CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/trvaru-cli"
+          tar -xzf artifacts/linux-x86_64/trvaru-*-cli.tar.gz -C "$RUNNER_TEMP/trvaru-cli"
+          python -B scripts/smoke-cli.py \
+            --binary "$RUNNER_TEMP/trvaru-cli/trvaru" \
+            --version "${{ steps.meta.outputs.version }}"
+
+      # downloads.json is the machine-readable distribution manifest the
+      # website consumes: standardized permanent URLs, sizes, SHA-256
+      # checksums, kinds, and channel assignment for every asset.
+      - name: Build downloads manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          previous=""
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/${{ github.ref_name }}" --jq .tag_name >/dev/null 2>&1; then
+            previous="previous-downloads.json"
+            gh release download "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir . || true
+            test -f downloads.json && mv downloads.json "$previous" || previous=""
+          fi
+          python -B scripts/ci/build-downloads-manifest.py \
+            --artifacts-dir artifacts \
+            --version "${{ steps.meta.outputs.version }}" \
+            --tag "${{ github.ref_name }}" \
+            --channel "${{ steps.meta.outputs.channel }}" \
+            --output downloads.json \
+            ${previous:+--previous "$previous"}
+
+      - name: Stage verified release files
+        run: |
+          mkdir -p release-assets
+          find artifacts -type f -exec cp -v {} release-assets/ \;
+          cp -v latest.json release-assets/
+          cp -v downloads.json release-assets/
+          cp -v release-notes.md release-assets/
+
+      - name: Upload verified release files
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-assets
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Release artifact verification"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Per-platform artifact + signature verification | ${{ job.status }} |"
+            echo "| latest.json manifest and URLs | ${{ job.status }} |"
+            echo "| CLI smoke test | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sbom-checksums-attest:
+    name: SBOM, checksums, and attestation
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Download verified release files
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: release-assets
+          path: release-assets
+
+      - name: Generate repository SBOM (SPDX)
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          format: spdx-json
+          output-file: sbom/trvaru.spdx.json
+
+      - name: Generate per-directory SBOMs
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: release-assets
+          format: spdx-json
+          output-file: sbom/artifacts.spdx.json
+
+      - name: Merge checksums
+        run: |
+          mkdir -p release-assets
+          cat release-assets/SHA256SUMS-*.txt > release-assets/SHA256SUMS 2>/dev/null || true
+          find release-assets -type f ! -name 'SHA256SUMS' -print0 \
+            | sort -z \
+            | xargs -0 sha256sum > release-assets/SHA256SUMS.tmp
+          mv release-assets/SHA256SUMS.tmp release-assets/SHA256SUMS
+          cp -v sbom/trvaru.spdx.json sbom/artifacts.spdx.json release-assets/
+          ls -lh release-assets
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: release-assets/*
+
+      - name: Upload checksummed release files
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-assets-final
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### SBOM, checksums, attestation"
+            echo ""
+            echo "| Output | Result |"
+            echo "| --- | --- |"
+            echo "| SPDX SBOMs (repository + artifacts) | ${{ job.status }} |"
+            echo "| Merged SHA256SUMS | ${{ job.status }} |"
+            echo "| Build provenance attestation | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  draft-release:
+    name: Create draft release
+    needs: sbom-checksums-attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Download final release files
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: release-assets-final
+          path: release-assets
+
+      - name: Read package version and prerelease flag
+        id: meta
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Extract release notes
+        run: |
+          python -B scripts/ci/extract-release-notes.py \
+            --version "${{ steps.meta.outputs.version }}" \
+            --output release-notes.md
+
+      - name: Create draft GitHub release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          projectPath: .
-          tauriScript: npx --yes @tauri-apps/cli@2.13.0
-          args: ${{ matrix.args }}
-          tagName: ${{ github.ref_name }}
-          releaseName: Trvaru ${{ github.ref_name }}
-          releaseBody: ${{ steps.release-notes.outputs.body }}
-          releaseDraft: true
-          prerelease: false
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
-          generateReleaseNotes: true
-          retryAttempts: 3
+          tag_name: ${{ github.ref_name }}
+          name: Trvaru ${{ github.ref_name }}
+          body_path: release-notes.md
+          draft: true
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          fail_on_no_files: true
+          files: |
+            release-assets/*
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Draft release"
+            echo ""
+            echo "| Stage | Result |"
+            echo "| --- | --- |"
+            echo "| Draft release with verified artifacts, latest.json, SHA256SUMS, SBOMs | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish release
+    needs: draft-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Publish draft release (idempotent)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          state="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft' 2>/dev/null || echo missing)"
+          if [[ "$state" == "missing" ]]; then
+            echo "error: draft release for $TAG not found" >&2
+            exit 1
+          fi
+          if [[ "$state" == "true" ]]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+            echo "published release $TAG"
+          else
+            echo "release $TAG is already published; nothing to do"
+          fi
+
+      # Refresh the bundled website snapshot so the downloads page has a
+      # current fallback without any manual redeploy. The live site reads
+      # the GitHub Releases API directly, so this is a fallback, not the
+      # primary path. [skip ci] prevents a release-loop back into CI.
+      - name: Refresh bundled website downloads snapshot
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! -f website/downloads.json ]]; then
+            echo "website/downloads.json not present; skipping snapshot refresh"
+            exit 0
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir website
+          if git diff --quiet -- website/downloads.json; then
+            echo "website snapshot already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add website/downloads.json
+          git commit -m "chore(website): refresh downloads manifest for $TAG [skip ci]"
+          # persist-credentials stays false (repository policy): push with an
+          # explicit token header instead of a stored credential.
+          auth_header="Authorization: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          if ! git -c "http.https://github.com/.extraheader=$auth_header" push origin HEAD:main; then
+            git fetch origin main
+            git rebase origin/main
+            git -c "http.https://github.com/.extraheader=$auth_header" push origin HEAD:main
+          fi
+          echo "website snapshot refreshed for $TAG"
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Publish release"
+            echo ""
+            echo "| Stage | Result |"
+            echo "| --- | --- |"
+            echo "| Publish draft (idempotent) | ${{ job.status }} |"
+            echo "| Refresh bundled website snapshot | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify-published:
+    name: Verify published downloads
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Download published downloads manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir published
+
+      # HEAD-checks every permanent download URL in downloads.json against
+      # GitHub Releases. Fails closed: a missing or wrong-size asset fails
+      # the release run even though the release itself is already public,
+      # so the failure is visible instead of silently shipping bad links.
+      - name: Verify every published download URL
+        run: |
+          python -B scripts/ci/build-downloads-manifest.py \
+            --verify published/downloads.json | tee published-verification.txt
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Published download verification"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Every downloads.json URL resolves with the recorded size | ${{ job.status }} |"
+            echo ""
+            echo '```'
+            cat published-verification.txt 2>/dev/null || echo "verification produced no output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

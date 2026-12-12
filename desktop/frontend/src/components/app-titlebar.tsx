@@ -109,9 +109,9 @@ function WindowCaptionButton({
  * browser; nothing here invents an in-app page. */
 const EXTERNAL_LINKS = {
   gettingStarted: "https://trvaru.infynon.com/",
-  documentation: "https://github.com/d4rkNinja/kavrix/tree/main-rust/docs",
-  cliReference: "https://github.com/d4rkNinja/kavrix/tree/main-rust/docs",
-  reportIssue: "https://github.com/d4rkNinja/kavrix/issues",
+  documentation: "https://github.com/d4rkNinja/trvaru/tree/main-rust/docs",
+  cliReference: "https://github.com/d4rkNinja/trvaru/tree/main-rust/docs",
+  reportIssue: "https://github.com/d4rkNinja/trvaru/issues",
   repository: "https://github.com/d4rkNinja/trvaru",
 } as const
 

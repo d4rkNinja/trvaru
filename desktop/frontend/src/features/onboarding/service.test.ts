@@ -9,9 +9,9 @@ import { completedInitializationResult } from "@/test/mock-onboarding-service"
 
 const request: OnboardingInitializationRequest = {
   profileId: "default",
-  storage: { type: "local", dataFile: "/tmp/kavrix/container.kvx" },
-  keyFile: "/tmp/kavrix/owner.key",
-  recoveryFile: "/tmp/kavrix/recovery.kvx",
+  storage: { type: "local", dataFile: "/tmp/trvaru/container.kvx" },
+  keyFile: "/tmp/trvaru/owner.key",
+  recoveryFile: "/tmp/trvaru/recovery.kvx",
   vault: { name: "Personal" },
   masterPassphrase: "master-secret-sentinel",
   masterPassphraseConfirmation: "master-secret-sentinel",
@@ -188,9 +188,9 @@ const validConfiguredStatus = {
 }
 const validDefaults = {
   profileId: "default",
-  storage: { type: "local", dataFile: "/tmp/kavrix/container.kvx" },
-  keyFile: "/tmp/kavrix/owner.key",
-  recoveryFile: "/tmp/kavrix/recovery.kvx",
+  storage: { type: "local", dataFile: "/tmp/trvaru/container.kvx" },
+  keyFile: "/tmp/trvaru/owner.key",
+  recoveryFile: "/tmp/trvaru/recovery.kvx",
   vault: { name: "Personal" },
 }
 const validPreview = {
@@ -199,9 +199,9 @@ const validPreview = {
   plan: {
     profileId: "default",
     storageType: "local",
-    storageLocation: "/tmp/kavrix/container.kvx",
-    keyFile: "/tmp/kavrix/owner.key",
-    recoveryFile: "/tmp/kavrix/recovery.kvx",
+    storageLocation: "/tmp/trvaru/container.kvx",
+    keyFile: "/tmp/trvaru/owner.key",
+    recoveryFile: "/tmp/trvaru/recovery.kvx",
     vaultName: "Personal",
   },
 }
@@ -210,7 +210,7 @@ const validIncomplete = {
   retrySafe: false,
   artifacts: [
     {
-      path: "/tmp/kavrix/owner.key",
+      path: "/tmp/trvaru/owner.key",
       artifactKind: "owner-key-file",
       kind: "protected-file",
       consistency: "consistent",
@@ -227,10 +227,10 @@ const validIncomplete = {
     consistency: "consistent",
   },
 }
-const validPick = { path: "/tmp/kavrix/owner.key" }
+const validPick = { path: "/tmp/trvaru/owner.key" }
 
 const localStorageRequest = {
-  storage: { type: "local" as const, dataFile: "/tmp/kavrix/container.kvx" },
+  storage: { type: "local" as const, dataFile: "/tmp/trvaru/container.kvx" },
 }
 const mongoStorage = {
   type: "mongodb" as const,
@@ -320,7 +320,7 @@ const parserCases: Array<{
     name: "validateRecovery",
     call: (service) =>
       service.validateRecovery({
-        recoveryFile: "/tmp/kavrix/recovery.kvx",
+        recoveryFile: "/tmp/trvaru/recovery.kvx",
         masterPassphrase: "master-secret-sentinel",
         recoveryPassphrase: "recovery-secret-sentinel",
         recoveryPassphraseConfirmation: "recovery-secret-sentinel",

@@ -100,7 +100,7 @@ public help surface.
 `--profile-config-dir <path>`, `--passphrase-stdin`, `--session`.
 
 **`addKeyOptions`**: `--key-file <path>` (default `./trvaru.key`; init without
-`--data-file`/`--key-file` uses `~/.kavrix/`), `--vault <id>` (default
+`--data-file`/`--key-file` uses `~/.trvaru/`; legacy builds used the previous product name for this directory), `--vault <id>` (default
 `default`).
 
 **`addExecutionRoutingOptions`** (run/policy/grant/audit/agent): `--profile`,

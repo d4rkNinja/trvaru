@@ -1,0 +1,42 @@
+[package]
+name = "trvaru-fuzz"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# libFuzzer-based targets for Trvaru's public parsing/encoding seams only.
+# This is a standalone crate, deliberately outside the root package: the
+# project mandates exactly one Cargo package, so it must not be added as a
+# workspace member. cargo-fuzz drives it from this manifest.
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+trvaru = { path = "..", features = ["fuzzing"] }
+serde_json = "=1.0.157"
+
+[[bin]]
+name = "canonical_json"
+path = "fuzz_targets/canonical_json.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "base64url_decode"
+path = "fuzz_targets/base64url_decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "redaction"
+path = "fuzz_targets/redaction.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "project_config"
+path = "fuzz_targets/project_config.rs"
+test = false
+doc = false
+
+[profile.release]
+overflow-checks = true

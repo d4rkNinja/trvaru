@@ -1,0 +1,301 @@
+name: Test
+
+# Reusable quality gate: Rust checks, cross-platform tests, frontend checks,
+# repository policy scripts, and the coverage gate. Called by ci.yml,
+# release.yml (before any signed build), and scheduled-audit.yml.
+
+on:
+  workflow_call:
+    inputs:
+      coverage-overall:
+        description: Minimum overall line coverage percent for the coverage gate. Measured baseline 2026-12-12: 61.04%; floor is 60%.
+        type: string
+        default: "60"
+        required: false
+      coverage-critical:
+        description: Default minimum for critical groups (security/database/IPC) unless overridden per group.
+        type: string
+        default: "80"
+        required: false
+      coverage-ipc:
+        description: >-
+          Minimum desktop IPC line coverage. Measured baseline 2026-12-12: 44.88%
+          (Tauri command handlers need a live runtime). Ratchet upward as IPC
+          probe tests land; do not lower without recorded justification.
+        type: string
+        default: "40"
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rust-quality:
+    name: Rust quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          rustup component add rustfmt clippy rust-docs
+          rustc --version --verbose
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check all targets
+        run: cargo check --locked --all-targets
+
+      - name: Run Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build documentation
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --locked --no-deps --all-features
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Rust quality"
+            echo ""
+            echo "| Gate | Command | Result |"
+            echo "| --- | --- | --- |"
+            echo "| Format | \`cargo fmt --all -- --check\` | ${{ job.status }} |"
+            echo "| Check | \`cargo check --locked --all-targets\` | ${{ job.status }} |"
+            echo "| Clippy | \`cargo clippy --locked --all-targets -- -D warnings\` | ${{ job.status }} |"
+            echo "| Docs | \`cargo doc --locked --no-deps --all-features\` (RUSTDOCFLAGS -D warnings) | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  rust-tests:
+    name: Rust tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          rustup component add rustfmt clippy
+          rustc --version --verbose
+
+      - name: Install nextest
+        continue-on-error: true
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        with:
+          tool: nextest
+
+      - name: Run tests
+        run: |
+          if command -v cargo-nextest >/dev/null 2>&1; then
+            echo "Running tests with cargo nextest"
+            cargo nextest run --locked --all-targets
+          else
+            echo "nextest unavailable; falling back to cargo test"
+            cargo test --locked
+          fi
+
+      - name: Run documentation tests
+        run: cargo test --locked --doc
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Rust tests (${{ matrix.os }})"
+            echo ""
+            echo "| Gate | Result |"
+            echo "| --- | --- |"
+            echo "| Unit/integration tests (nextest when available, else cargo test) | ${{ job.status }} |"
+            echo "| Documentation tests (\`cargo test --doc\`) | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop/frontend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Frontend (Node 22)"
+            echo ""
+            echo "| Gate | Result |"
+            echo "| --- | --- |"
+            echo "| \`npm ci\` + typecheck + lint + test + build | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  repo-checks:
+    name: Repository policy checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python -m pip install --disable-pip-version-check "pyyaml==6.0.2"
+
+      - name: Check module boundaries
+        run: python -B scripts/check-module-boundaries.py
+
+      - name: Check documentation consistency
+        run: python -B scripts/check-docs.py
+
+      - name: Check UI anti-slop rules
+        run: python -B scripts/check-ui-anti-slop.py
+
+      - name: Check versions
+        run: python -B scripts/check-versions.py
+
+      - name: Check branding
+        run: python -B scripts/check-branding.py
+
+      - name: Check workflow policy
+        run: python -B scripts/check-workflows.py
+
+      - name: Check desktop IPC parity
+        run: python -B scripts/check-desktop-ipc-parity.py
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Repository policy checks"
+            echo ""
+            echo "| Script | Result |"
+            echo "| --- | --- |"
+            echo "| check-module-boundaries.py | ${{ job.status }} |"
+            echo "| check-docs.py | ${{ job.status }} |"
+            echo "| check-ui-anti-slop.py | ${{ job.status }} |"
+            echo "| check-versions.py | ${{ job.status }} |"
+            echo "| check-branding.py | ${{ job.status }} |"
+            echo "| check-workflows.py | ${{ job.status }} |"
+            echo "| check-desktop-ipc-parity.py | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  coverage:
+    name: Coverage gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COVERAGE_OVERALL: ${{ inputs.coverage-overall }}
+      COVERAGE_CRITICAL: ${{ inputs.coverage-critical }}
+      COVERAGE_IPC: ${{ inputs.coverage-ipc }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          rustup component add llvm-tools-preview
+          rustc --version --verbose
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Generate LCOV coverage
+        run: cargo llvm-cov --locked --all-targets --lcov --output-path lcov.info
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: coverage-lcov
+          path: lcov.info
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Enforce coverage thresholds
+        id: coverage-gate
+        run: |
+          python -B scripts/check-coverage.py \
+            --lcov lcov.info \
+            --overall "$COVERAGE_OVERALL" \
+            --critical "$COVERAGE_CRITICAL" \
+            --critical-ipc "$COVERAGE_IPC" | tee coverage-summary.txt
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Coverage gate"
+            echo ""
+            echo "| Threshold | Minimum | Result |"
+            echo "| --- | --- | --- |"
+            echo "| Overall line coverage | ${COVERAGE_OVERALL}% | ${{ job.status }} |"
+            echo "| Security primitives + database/crypto | ${COVERAGE_CRITICAL}% | ${{ job.status }} |"
+            echo "| Desktop IPC (ratcheting; see workflow inputs) | ${COVERAGE_IPC}% | ${{ job.status }} |"
+            echo ""
+            echo '```'
+            cat coverage-summary.txt 2>/dev/null || echo "coverage gate did not produce output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

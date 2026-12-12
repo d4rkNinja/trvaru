@@ -23,7 +23,7 @@ function updateMetadata(overrides: Partial<UpdateMetadata> = {}): UpdateMetadata
     date: "2026-12-11T00:00:00Z",
     notes: "Security and reliability improvements.",
     target: "windows-x86_64",
-    downloadUrl: "https://github.com/d4rkNinja/kavrix/releases/download/v0.2.0/Trvaru_0.2.0_x64-setup.exe",
+    downloadUrl: "https://github.com/d4rkNinja/trvaru/releases/download/v0.2.0/Trvaru_0.2.0_x64-setup.exe",
     downloadSize: 10_000_000,
     ...overrides,
   }
@@ -104,7 +104,7 @@ describe("UpdatesProvider installer restart behavior", () => {
 
     expect(await screen.findByText(/close when installation starts and reopen automatically/i)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /install update/i })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /restart kavrix/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /restart trvaru/i })).not.toBeInTheDocument()
   })
 
   it("keeps an explicit restart action on platforms whose install operation returns", async () => {
@@ -116,7 +116,7 @@ describe("UpdatesProvider installer restart behavior", () => {
       update: updateMetadata({ target: "linux-x86_64" }),
     }))
 
-    const restart = await screen.findByRole("button", { name: /restart kavrix/i })
+    const restart = await screen.findByRole("button", { name: /restart trvaru/i })
     await user.click(restart)
     expect(invokeMock).toHaveBeenCalledWith("updater_restart")
   })
@@ -144,7 +144,7 @@ describe("UpdatesProvider update presentation", () => {
     expect(screen.getByText("0.2.0")).toBeInTheDocument()
     expect(screen.getByText(/9\.5 MB/)).toBeInTheDocument()
     expect(screen.getByText(/Security and reliability improvements/)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: /full changelog/i })).toHaveAttribute("href", "https://github.com/d4rkNinja/kavrix/releases")
+    expect(screen.getByRole("link", { name: /full changelog/i })).toHaveAttribute("href", "https://github.com/d4rkNinja/trvaru/releases")
   })
 
   it("disables installation while desktop-managed executions are active", async () => {

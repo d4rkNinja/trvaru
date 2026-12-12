@@ -2123,7 +2123,7 @@ mod tests {
             inspected
                 .data_file_path
                 .as_deref()
-                .is_some_and(|location| location.starts_with("mongodb:kavrix/databases/"))
+                .is_some_and(|location| location.starts_with("mongodb:trvaru/databases/"))
         );
         let inspection_debug = format!("{inspected:?}");
         assert!(!inspection_debug.contains("mongodb://127.0.0.1"));

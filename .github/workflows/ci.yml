@@ -1,0 +1,32 @@
+name: CI
+
+# Thin entry point for pushes to main/main-rust and pull requests. All real
+# work lives in the reusable test, security, and fuzz workflows.
+
+on:
+  push:
+    branches: [main, main-rust]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test gate
+    uses: ./.github/workflows/test.yml
+
+  security:
+    name: Security gate
+    uses: ./.github/workflows/security.yml
+
+  fuzz:
+    name: Fuzz (short)
+    needs: test
+    uses: ./.github/workflows/fuzz.yml
+    with:
+      mode: short

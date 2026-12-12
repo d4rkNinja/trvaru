@@ -1,0 +1,4 @@
+# cargo-fuzz corpus, crash artifacts, and checkouts must never be committed.
+corpus/
+artifacts/
+target/

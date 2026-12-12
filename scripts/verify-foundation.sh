@@ -26,6 +26,10 @@ run() {
 run cargo fmt --all -- --check
 run python3 -B scripts/check-module-boundaries.py
 run python3 -B scripts/check-docs.py
+run python3 -B scripts/check-versions.py
+run python3 -B scripts/check-branding.py
+run python3 -B scripts/check-workflows.py
+run python3 -B scripts/check-desktop-ipc-parity.py
 run npm --prefix desktop/frontend ci
 run npm --prefix desktop/frontend run typecheck
 run npm --prefix desktop/frontend run lint

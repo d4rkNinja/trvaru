@@ -6,3 +6,6 @@ pub mod identity;
 pub mod protection;
 pub mod redaction;
 pub mod secrets;
+
+#[cfg(test)]
+mod property_tests;

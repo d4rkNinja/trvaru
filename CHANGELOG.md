@@ -2,6 +2,25 @@
 
 All notable Trvaru release changes are documented here. Versions use semantic versioning and entries are written for users, not as internal commit summaries.
 
+## [0.1.0-beta.1] - 2026-12-12
+
+### Added
+
+- Full product rename from the legacy working name to Trvaru across the crate, CLI and desktop binaries, bundle identifier (`app.trvaru.desktop`), environment variables, config paths, and user-facing surfaces. Persisted vault formats and cryptographic domain strings intentionally keep their legacy spellings so existing encrypted vaults remain readable.
+- Automated CI/CD pipeline on GitHub Actions with reusable quality, test, security, fuzz, build, and release workflows: pinned actions, least-privilege permissions, cross-platform test matrix, coverage gate with critical-module thresholds, CodeQL, OSV, Gitleaks, dependency review, SBOM generation, checksums, build attestations, and signed Tauri updater artifacts with a draft-then-publish release flow.
+- Beta and stable update channels: prerelease tags publish to the beta channel as GitHub prereleases; stable tags publish to the stable channel. The updater refuses unsigned or downgraded installs.
+
+### Changed
+
+- Updater endpoint now resolves releases from `d4rkNinja/trvaru`.
+- Frontend package scope renamed to `@trvaru/desktop-frontend`.
+
+### Known limitations
+
+- This is a beta. Signed update verification requires release signing secrets configured by the maintainer; unsigned CI artifacts are for validation only and must not be distributed as updates.
+- Stored execution policies, grants, brokered agent sessions, backup workflows, and full audit-service surfaces remain incomplete and fail closed where exposed.
+- Trvaru managed execution is controlled credential delivery, not a sandbox.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

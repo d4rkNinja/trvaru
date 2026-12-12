@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download Trvaru</title>
+<meta name="description" content="Download Trvaru, the local-first secrets runtime for developers, applications, and AI agents.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0e1116;
+    --surface: #161b22;
+    --border: #2a313c;
+    --text: #e6edf3;
+    --muted: #9aa7b4;
+    --accent: #4f8ff7;
+    --accent-text: #ffffff;
+    --warn-bg: #2b2113;
+    --warn-text: #e8c07d;
+    --err-bg: #2b1717;
+    --err-text: #f2a49b;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #0969da;
+      --warn-bg: #fff8c5;
+      --warn-text: #633c01;
+      --err-bg: #ffebe9;
+      --err-text: #82071e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1 { font-size: 2rem; margin: 0 0 0.25rem; }
+  h2 { font-size: 1.25rem; margin: 2.25rem 0 0.75rem; }
+  .tagline { color: var(--muted); margin: 0 0 1.5rem; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+    margin-bottom: 1rem;
+  }
+  .primary-download { text-align: center; padding: 1.75rem 1.25rem; }
+  .primary-download .version { color: var(--muted); font-size: 0.9rem; margin-bottom: 0.75rem; }
+  .btn {
+    display: inline-block;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+    font-size: 1.05rem;
+    padding: 0.8rem 1.6rem;
+    border-radius: 8px;
+    text-decoration: none;
+  }
+  .btn:hover { opacity: 0.92; }
+  .btn:focus-visible, a:focus-visible, select:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .small { font-size: 0.85rem; color: var(--muted); }
+  .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+  .field { display: flex; flex-direction: column; gap: 0.3rem; }
+  .field label { font-size: 0.85rem; font-weight: 600; }
+  select {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.5rem 0.6rem;
+    font-size: 0.95rem;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+  th, td { text-align: left; padding: 0.55rem 0.5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; word-break: break-all; }
+  .badge {
+    display: inline-block; font-size: 0.72rem; font-weight: 700;
+    padding: 0.12rem 0.5rem; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.05em; margin-left: 0.5rem;
+  }
+  .notice { border-radius: 10px; padding: 0.9rem 1.1rem; margin-bottom: 1rem; font-size: 0.95rem; }
+  .notice.warn { background: var(--warn-bg); color: var(--warn-text); }
+  .notice.err { background: var(--err-bg); color: var(--err-text); }
+  details { margin-top: 0.5rem; }
+  summary { cursor: pointer; font-weight: 600; }
+  .notes { white-space: pre-wrap; font-size: 0.9rem; margin-top: 0.6rem; }
+  .hidden { display: none; }
+  footer { color: var(--muted); font-size: 0.85rem; margin-top: 3rem; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Download Trvaru</h1>
+  <p class="tagline">Local-first secrets runtime for developers, applications, and AI agents. Binaries are published on GitHub Releases and verified with SHA-256 checksums before they are listed here.</p>
+
+  <div id="status-area" role="status" aria-live="polite"></div>
+
+  <section class="card primary-download" id="primary-card">
+    <div class="version" id="primary-version">Loading releases…</div>
+    <a class="btn hidden" id="primary-button" href="#" rel="noopener">Download for your system</a>
+    <p class="small" id="primary-meta"></p>
+  </section>
+
+  <section class="card">
+    <div class="controls">
+      <div class="field">
+        <label for="channel-select">Channel</label>
+        <select id="channel-select">
+          <option value="stable" selected>Stable</option>
+          <option value="beta">Beta (prerelease)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="os-select">Operating system</label>
+        <select id="os-select">
+          <option value="auto" selected>Automatic</option>
+          <option value="windows">Windows</option>
+          <option value="macos">macOS</option>
+          <option value="linux">Linux</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="arch-select">Architecture</label>
+        <select id="arch-select">
+          <option value="auto" selected>Automatic</option>
+          <option value="x86_64">x86_64 / Intel / AMD64</option>
+          <option value="aarch64">ARM64 / Apple Silicon</option>
+          <option value="universal">Universal (macOS)</option>
+        </select>
+      </div>
+    </div>
+    <p class="small">Automatic detection uses your browser's platform hints. If detection looks wrong, choose your system manually above; the download table updates instantly.</p>
+  </section>
+
+  <h2>Installers for this release</h2>
+  <div id="installers-area"><p class="small">Loading…</p></div>
+
+  <h2>All downloads &amp; checksums</h2>
+  <div id="all-area"><p class="small">Loading…</p></div>
+
+  <h2>Previous versions</h2>
+  <div id="history-area"><p class="small">Loading…</p></div>
+
+  <h2>Installation</h2>
+  <div class="card">
+    <p><strong>Windows:</strong> run the <code>-setup.exe</code> installer. It installs Trvaru Desktop and the <code>trvaru</code> CLI side by side. Close running Trvaru processes before updating.</p>
+    <p><strong>macOS:</strong> open the <code>.dmg</code>, then drag Trvaru to Applications. Builds are not notarized yet; if Gatekeeper blocks the first launch, use "Open Anyway" from System Settings → Privacy &amp; Security.</p>
+    <p><strong>Linux:</strong> make the AppImage executable (<code>chmod +x trvaru-*.AppImage</code>) and run it, or install the <code>.deb</code> package with your package manager.</p>
+    <p><strong>CLI / TUI only:</strong> download the <code>-cli</code> archive for your platform, extract it, and put the <code>trvaru</code> binary on your PATH.</p>
+    <p class="small">Verify any download against the SHA-256 column above before use: <code>sha256sum &lt;file&gt;</code> (Linux/macOS) or <code>Get-FileHash &lt;file&gt;</code> (Windows PowerShell).</p>
+  </div>
+
+  <footer>
+    <p>Releases are hosted on <a href="https://github.com/d4rkNinja/trvaru/releases">GitHub Releases</a>, which is the single source of truth for Trvaru binaries.
+    Signed desktop builds verify updates automatically. Total downloads across all releases: <span id="total-downloads">…</span></p>
+  </footer>
+</main>
+<script src="downloads.js"></script>
+</body>
+</html>

@@ -1,6 +1,19 @@
+# Trvaru code ownership. Security-sensitive paths require maintainer review.
+
 * @d4rkNinja
 
+/.github/workflows/ @d4rkNinja
+/.github/dependabot.yml @d4rkNinja
+/Cargo.toml @d4rkNinja
+/Cargo.lock @d4rkNinja
+/deny.toml @d4rkNinja
+/desktop/tauri.conf.json @d4rkNinja
+/desktop/capabilities/ @d4rkNinja
+/packaging/ @d4rkNinja
+/scripts/ci/ @d4rkNinja
 /src/infrastructure/crypto/ @d4rkNinja
+/src/infrastructure/ipc/ @d4rkNinja
 /src/security/ @d4rkNinja
+/src/config/ @d4rkNinja
 /docs/security/ @d4rkNinja
 /SECURITY.md @d4rkNinja

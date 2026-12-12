@@ -5,6 +5,9 @@
 //! the composition root. Future loaders must validate permissions through the
 //! filesystem infrastructure port before trusting file contents.
 
+#[cfg(feature = "fuzzing")]
+pub mod project;
+#[cfg(not(feature = "fuzzing"))]
 pub(crate) mod project;
 
 use std::path::PathBuf;

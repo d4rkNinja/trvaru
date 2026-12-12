@@ -1,0 +1,108 @@
+name: Fuzz
+
+# Reusable libFuzzer workflow over the standalone fuzz/ crate. Short mode
+# (CI and PRs) only builds the targets and replays any committed corpus;
+# long mode (scheduled weekly audit) additionally runs each target for the
+# requested duration. Crashes upload as artifacts so they can be minimized.
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "short = build + corpus replay only; long = also run a timed fuzz session per target"
+        type: string
+        default: short
+        required: false
+      duration-seconds:
+        description: Per-target fuzz duration in seconds used when mode is long.
+        type: string
+        default: "300"
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ inputs.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.mode == 'long' && 60 || 30 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: fuzz
+          prefix-key: fuzz
+          save-if: ${{ github.ref_name == 'main' }}
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          rustc --version --verbose
+
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        with:
+          tool: cargo-fuzz
+
+      - name: Build fuzz targets
+        working-directory: fuzz
+        run: cargo fuzz build
+
+      - name: Replay committed corpus
+        working-directory: fuzz
+        run: |
+          for target in canonical_json base64url_decode redaction project_config; do
+            echo "Replaying corpus for $target"
+            if [[ -d "corpus/$target" ]]; then
+              cargo fuzz run "$target" "corpus/$target"
+            else
+              echo "No committed corpus for $target; generating a fresh seed corpus"
+              cargo fuzz run "$target" -- -runs=1
+            fi
+          done
+
+      - name: Run timed fuzzing session
+        if: inputs.mode == 'long'
+        working-directory: fuzz
+        env:
+          FUZZ_DURATION: ${{ inputs.duration-seconds }}
+        run: |
+          for target in canonical_json base64url_decode redaction project_config; do
+            echo "Fuzzing $target for ${FUZZ_DURATION}s"
+            cargo fuzz run "$target" -- -max_total_time="$FUZZ_DURATION"
+          done
+
+      - name: Upload fuzz crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: fuzz-crashes-${{ github.run_id }}
+          path: |
+            fuzz/artifacts/
+            fuzz/corpus/**/crash-*
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Fuzz (${{ inputs.mode }})"
+            echo ""
+            echo "| Gate | Result |"
+            echo "| --- | --- |"
+            echo "| Build fuzz targets | ${{ job.status }} |"
+            echo "| Corpus replay (canonical_json, base64url_decode, redaction, project_config) | ${{ job.status }} |"
+            echo "| Timed run (${{ inputs.duration-seconds }}s/target, long mode only) | ${{ inputs.mode == 'long' && job.status || 'skipped (short mode)' }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -9,6 +9,16 @@ conversations.
 This repository is the Rust single-package implementation with a Tauri/React
 desktop frontend (`desktop/frontend/`) over the same engine.
 
+![CI](https://github.com/d4rkNinja/trvaru/actions/workflows/ci.yml/badge.svg)
+![Security](https://github.com/d4rkNinja/trvaru/actions/workflows/security.yml/badge.svg)
+![Latest release](https://img.shields.io/github/v/release/d4rkNinja/trvaru?include_prereleases&label=latest%20release)
+
+CI runs formatting, Clippy, the full Rust and frontend test suites, security
+scanners (Cargo Audit/Deny, OSV, Gitleaks, CodeQL), a coverage gate, and short
+fuzz runs on every pull request. Releases are built only from gated,
+// signed artifacts; see `docs/engineering/release-process.md` for the pipeline
+contract, channels, and required repository settings.
+
 ## Brand identity
 
 The Trvaru mark is a pixel-based "T" that dissolves into pixels at its stem

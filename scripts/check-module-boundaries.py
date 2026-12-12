@@ -116,8 +116,11 @@ def validate_manifest(errors: list[str]) -> None:
     if (ROOT / "crates").exists():
         errors.append("crates/ must not exist in the single-package modular monolith")
 
+    # fuzz/ is an isolated cargo-fuzz harness crate (not part of the product
+    # package graph); it is the single approved nested manifest.
+    approved_nested = {ROOT / "fuzz" / "Cargo.toml"}
     for manifest in sorted(ROOT.rglob("Cargo.toml")):
-        if manifest != ROOT / "Cargo.toml" and ".cargo" not in manifest.parts:
+        if manifest != ROOT / "Cargo.toml" and manifest not in approved_nested and ".cargo" not in manifest.parts:
             errors.append(f"nested internal Cargo manifest is prohibited: {manifest.relative_to(ROOT)}")
     if (ROOT / "src/bin").exists():
         errors.append("src/bin/ is prohibited because it can create additional executables")

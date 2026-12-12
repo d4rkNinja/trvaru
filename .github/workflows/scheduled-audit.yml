@@ -1,0 +1,124 @@
+name: Scheduled audit
+
+# Daily vulnerability scan (full-history secret scan + lockfile audits) and a
+# weekly full run: cross-platform tests, security scanners, and long fuzzing.
+# Note: scheduled runs do not run on forks, and same-repository results only
+# appear on the upstream repository.
+
+on:
+  schedule:
+    # Daily vulnerability scan: 03:17 UTC.
+    - cron: "17 3 * * *"
+    # Weekly full audit: Mondays 04:17 UTC.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "daily = vulnerability scan only; weekly = full test/security/fuzz run"
+        type: choice
+        options: [daily, weekly]
+        default: weekly
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Daily (or manual daily): vulnerability scanners over the full history.
+  daily-vulnerability-scan:
+    name: Daily vulnerability scan
+    if: >-
+      github.event.schedule == '17 3 * * *' ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'daily')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          rustc --version --verbose
+
+      - name: Install cargo-audit and cargo-deny
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        with:
+          tool: cargo-audit,cargo-deny
+
+      - name: Audit locked dependencies
+        run: cargo audit --file Cargo.lock
+
+      - name: Check dependency policies
+        run: cargo deny --locked check all
+
+      - name: Scan lockfiles with OSV-Scanner
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: >-
+            --no-call-analysis=cargo
+            --skip-dir=target
+            --skip-dir=node_modules
+            Cargo.lock
+            desktop/frontend/package-lock.json
+
+      - name: Scan full history for leaked secrets
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Daily vulnerability scan"
+            echo ""
+            echo "| Scanner | Result |"
+            echo "| --- | --- |"
+            echo "| cargo audit | ${{ job.status }} |"
+            echo "| cargo deny | ${{ job.status }} |"
+            echo "| OSV-Scanner | ${{ job.status }} |"
+            echo "| Gitleaks (full history) | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Weekly (or manual weekly): the full gates. These call out to the reusable
+  # workflows so scheduled evidence matches PR/release evidence exactly.
+  weekly-test:
+    name: Weekly test gate
+    if: >-
+      github.event.schedule == '17 4 * * 1' ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'weekly')
+    uses: ./.github/workflows/test.yml
+
+  weekly-security:
+    name: Weekly security gate
+    if: >-
+      github.event.schedule == '17 4 * * 1' ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'weekly')
+    uses: ./.github/workflows/security.yml
+
+  weekly-fuzz:
+    name: Weekly fuzz (long)
+    if: >-
+      github.event.schedule == '17 4 * * 1' ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'weekly')
+    needs: [weekly-test, weekly-security]
+    uses: ./.github/workflows/fuzz.yml
+    with:
+      mode: long
+      duration-seconds: "300"

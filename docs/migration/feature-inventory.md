@@ -221,7 +221,7 @@
   arrow navigation; mouse support (SGR + X10 protocols) with
   `--no-mouse`/`TRVARU_TUI_MOUSE=0` opt-outs.
 - Themes: `gold` (default), `ocean`, `magma`, `forest`, `violet`; selection
-  precedence `--theme` flag > `TRVARU_TUI_THEME` > `~/.kavrix/tui-theme.json`
+  precedence `--theme` flag > `TRVARU_TUI_THEME` > `~/.trvaru/tui-theme.json`
   > default; unknown ids fail closed. ASCII fallback mode (`--ascii`,
   auto-detected for limited terminals). `NO_COLOR` honored.
 - Splash screen (skippable with `--no-splash`/`TRVARU_TUI_NO_SPLASH=1`);

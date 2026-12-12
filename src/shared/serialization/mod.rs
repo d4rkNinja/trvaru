@@ -175,3 +175,6 @@ mod tests {
         assert!(decode_base64url_bounded("QUJD", 3).is_ok());
     }
 }
+
+#[cfg(test)]
+mod property_tests;

@@ -28,6 +28,10 @@ name = "trvaru-desktop"
 path = "src/desktop-main.rs"
 
 [features]
+# Exposes exactly one pure parser for the isolated fuzz/ crate
+# (config::project::parse_project_config_bytes). Off by default; this is a
+# fuzz-harness feature, not a product surface.
+fuzzing = []
 custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
@@ -76,6 +80,7 @@ default-features = false
 tauri-plugin-updater = "=2.14.1"
 
 [dev-dependencies]
+proptest = "1.12.0"
 tauri = { version = "=2.13.0", features = ["test"] }
 
 [build-dependencies]

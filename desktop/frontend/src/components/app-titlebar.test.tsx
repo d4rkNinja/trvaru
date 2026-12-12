@@ -237,9 +237,9 @@ describe("AppTitleBar", () => {
     relaunchButton.focus()
     await user.keyboard("{Enter}")
     await waitFor(() =>
-      expect(screen.getByRole("menuitem", { name: /relaunch kavrix/i })).toBeInTheDocument(),
+      expect(screen.getByRole("menuitem", { name: /relaunch trvaru/i })).toBeInTheDocument(),
     )
-    await user.click(screen.getByRole("menuitem", { name: /relaunch kavrix/i }))
+    await user.click(screen.getByRole("menuitem", { name: /relaunch trvaru/i }))
 
     expect(await screen.findByText("Relaunch Trvaru?")).toBeInTheDocument()
     expect(screen.getByText(/discards the draft/i)).toBeInTheDocument()

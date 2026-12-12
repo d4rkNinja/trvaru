@@ -3,7 +3,7 @@
 The approved target repository organization is documentation/rules/Factory agent operations plus one root Rust package. The current implementation uses `src/` at the repository root, not a nested `src-tauri` package.
 
 ```text
-kavrix/
+trvaru/
 ├── AGENTS.md
 ├── README.md
 ├── SECURITY.md

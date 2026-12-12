@@ -243,18 +243,37 @@ pub(crate) fn parse_project_config(
     path: &Path,
     bytes: &[u8],
 ) -> Result<ProjectFileConfig, ProjectConfigError> {
+    parse_project_config_bytes(
+        path.extension()
+            .is_some_and(|extension| extension == "json"),
+        bytes,
+    )
+}
+
+fn parse_project_config_bytes(
+    is_json: bool,
+    bytes: &[u8],
+) -> Result<ProjectFileConfig, ProjectConfigError> {
     if bytes.len() > 64 * 1024 {
         return Err(ProjectConfigError::Malformed);
     }
     let text = std::str::from_utf8(bytes).map_err(|_| ProjectConfigError::Malformed)?;
-    if path
-        .extension()
-        .is_some_and(|extension| extension == "json")
-    {
+    if is_json {
         parse_json(text)
     } else {
         parse_yaml_subset(text)
     }
+}
+
+/// Pure byte-level parser entry point for the isolated `fuzz/` crate only.
+/// Gated behind the `fuzzing` feature so the production API surface is
+/// unchanged; production callers keep using `parse_project_config`.
+#[cfg(feature = "fuzzing")]
+pub fn parse_project_config_bytes_for_fuzz(
+    is_json: bool,
+    bytes: &[u8],
+) -> Result<ProjectFileConfig, ProjectConfigError> {
+    parse_project_config_bytes(is_json, bytes)
 }
 
 pub(crate) fn discover_project_config(
