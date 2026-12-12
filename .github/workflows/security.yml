@@ -45,3 +45,50 @@ jobs:
         run: cargo audit --file Cargo.lock
 
       - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Cargo audit"
+            echo ""
+            echo "| Gate | Result |"
+            echo "| --- | --- |"
+            echo "| \`cargo audit --file Cargo.lock\` | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  cargo-deny:
+    name: Cargo deny
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref_name == 'main' }}
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          rustc --version --verbose
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        with:
+          tool: cargo-deny
+
+      - name: Check dependency policies
+        run: cargo deny --locked check all
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Cargo deny"
+            echo ""
+            echo "| Gate | Result |"
+            echo "| --- | --- |"
+            echo "| \`cargo deny --locked check all\` (deny.toml) | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
