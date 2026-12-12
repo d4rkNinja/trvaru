@@ -18,6 +18,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { EncryptedMatrixField } from "@/components/matrix/encrypted-matrix-field"
+import { ProtectedSurface } from "@/components/matrix/protected-surface"
 import { LockMatrix, type LockMatrixState } from "@/components/matrix/matrix"
 import { APP_VERSION_LABEL } from "@/lib/app-version"
 import { useClearOnWindowChange } from "@/hooks/use-clear-on-window-change"
@@ -166,10 +167,11 @@ export function UnlockScreen({
   }
 
   return (
-    <div className="relative h-full overflow-x-clip overflow-y-auto">
-      <EncryptedMatrixField />
-      <div className="relative flex min-h-full flex-col px-6 py-10">
-        <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
+    <div className="relative h-full overflow-hidden">
+      <EncryptedMatrixField className="z-0" />
+      <div className="relative z-10 h-full overflow-x-clip overflow-y-auto">
+        <div className="flex min-h-full flex-col px-6 py-10">
+          <ProtectedSurface className="mx-auto my-auto w-full max-w-md">
           <header className="mb-8 space-y-3">
             <div className="flex items-center gap-4" aria-hidden="true">
               <LockMatrix state={lockState} />
@@ -382,8 +384,8 @@ export function UnlockScreen({
               </div>
             </div>
           ) : null}
-        </div>
-        <footer className="mx-auto mt-10 flex w-full max-w-md flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          </ProtectedSurface>
+          <footer className="mx-auto mt-10 flex w-full max-w-md flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span>Locked</span>
           <span aria-hidden="true">·</span>
           <span>{storageKind === "mongodb" ? "Remote database" : "On this device"}</span>
@@ -391,7 +393,8 @@ export function UnlockScreen({
           <span className="font-technical">{APP_VERSION_LABEL}</span>
           <span aria-hidden="true">·</span>
           <span>Encrypted locally</span>
-        </footer>
+          </footer>
+        </div>
       </div>
     </div>
   )

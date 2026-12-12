@@ -1,6 +1,8 @@
 import { useMemo, type FormEvent } from "react"
 import { ShieldCheck, TriangleAlert } from "lucide-react"
 
+import { EncryptedMatrixField } from "@/components/matrix/encrypted-matrix-field"
+import { ProtectedSurface } from "@/components/matrix/protected-surface"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { ONBOARDING_STEPS, type DetectedVaultPaths } from "../contracts"
 import { OnboardingFooter } from "../components/OnboardingFooter"
@@ -212,13 +214,16 @@ export function OnboardingScreen({
   }
 
   return (
-    <main className="h-full overflow-x-clip overflow-y-auto bg-background text-foreground">
-      {/* One centered element: the whole setup block (header, alerts,
-          stepper, step form) is a single column centered in the window on
-          both axes. It grows beyond the viewport on short windows and
-          scrolls; it never hugs the top edge or stretches. */}
-      <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col justify-center px-(--spacing-page-x) py-6 lg:px-(--spacing-page-x-lg)">
-        <OnboardingHeader backendPhase={state.backend.phase} />
+    <main className="relative h-full overflow-hidden bg-background text-foreground">
+      <EncryptedMatrixField className="z-0" />
+      <div className="relative z-10 h-full overflow-x-clip overflow-y-auto">
+        {/* One centered element: the whole setup block (header, alerts,
+            stepper, step form) is a single column centered in the window on
+            both axes. It grows beyond the viewport on short windows and
+            scrolls; it never hugs the top edge or stretches. */}
+        <div className="flex min-h-full flex-col px-(--spacing-page-x) py-6 lg:px-(--spacing-page-x-lg)">
+          <ProtectedSurface className="mx-auto my-auto w-full max-w-5xl">
+            <OnboardingHeader backendPhase={state.backend.phase} />
 
         {state.backend.phase !== "available" ? (
           <Alert className="mb-6" data-testid="backend-foundation-warning">
@@ -314,6 +319,8 @@ export function OnboardingScreen({
               />
             ) : null}
           </form>
+          </div>
+          </ProtectedSurface>
         </div>
       </div>
 

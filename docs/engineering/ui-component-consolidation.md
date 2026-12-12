@@ -28,6 +28,17 @@ Update 2026-12-07 (Dot Matrix appearance system):
   independent security-status tokens (`--status-*`); accent changes never
   recolor security statuses.
 
+Update 2026-12-12 (protected authentication surface):
+
+- New `src/components/matrix/protected-surface.tsx` (+ CSS module):
+  the shared feathered reading surface for authentication content over the
+  animated dot field. It owns one near-opaque `--card`-based backdrop with a
+  gradient-mask feather, 28px internal padding, and no border, shadow, or
+  rounding. `UnlockScreen` and `OnboardingScreen` (all setup, recovery, and
+  vault steps) consume it; screens keep their own scroll container and place
+  the surface above the `z-0` matrix canvas on `z-10` content. Do not
+  re-create the fill/feather per screen or turn it into a bordered card.
+
 ## Desktop inventory
 
 - One library: shadcn/ui (base-nova) in `src/components/ui/`, 63 generated

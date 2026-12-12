@@ -1,0 +1,30 @@
+
+/*
+ * Feathered protected reading surface for authentication content over the
+ * animated dot field. The backdrop owns the near-opaque fill and the edge
+ * mask; content stays crisp above it so text never fades with the feather.
+ */
+.surface {
+  position: relative;
+  z-index: 1;
+}
+
+.backdrop {
+  position: absolute;
+  inset: -2rem;
+  pointer-events: none;
+  background: color-mix(in oklab, var(--card) 97%, transparent);
+  -webkit-mask-image:
+    linear-gradient(to right, transparent, black 2rem, black calc(100% - 2rem), transparent),
+    linear-gradient(to bottom, transparent, black 2rem, black calc(100% - 2rem), transparent);
+  mask-image:
+    linear-gradient(to right, transparent, black 2rem, black calc(100% - 2rem), transparent),
+    linear-gradient(to bottom, transparent, black 2rem, black calc(100% - 2rem), transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+.content {
+  position: relative;
+  padding: 1.75rem;
+}
