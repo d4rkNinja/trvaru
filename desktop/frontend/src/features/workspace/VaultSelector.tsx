@@ -46,7 +46,7 @@ export function VaultSelector({
             variant="ghost"
             aria-label={`${labelFor(activeVaultId ?? "")}, unlocked. Open vault switcher.`}
             title={activeVaultId ? `Vault ${activeVaultId} — unlocked. Switch vault` : "Switch vault"}
-            className="relative h-auto w-full justify-between gap-2 rounded-control px-2 py-1.5 group-data-[collapsible=icon]:size-9 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0"
+            className="relative h-auto w-full justify-between gap-2 rounded-control px-2 py-1.5 group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0"
           />
         }
       >

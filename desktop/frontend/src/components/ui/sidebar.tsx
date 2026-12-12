@@ -26,7 +26,7 @@ import { PanelLeftIcon } from "lucide-react"
 const SIDEBAR_STORAGE_KEY = "kavrix.sidebar.v1"
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
-const SIDEBAR_WIDTH_ICON = "4rem"
+const SIDEBAR_WIDTH_ICON = "3.375rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
 /**
@@ -525,7 +525,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button relative flex w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-control px-3 py-0 text-left text-control ring-sidebar-ring outline-hidden transition-[background-color,color] duration-(--motion-instant) motion-reduce:transition-none group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-(--shell-nav-height)! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:ring-sidebar-ring active:bg-hover active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-hover data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-active:font-medium [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate [&>span:last-child]:flex-1 [&>span:last-child]:text-left",
+  "peer/menu-button group/menu-button relative flex w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-control px-3 py-0 text-left text-control ring-sidebar-ring outline-hidden transition-[background-color,color] duration-(--motion-instant) motion-reduce:transition-none group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-(--shell-nav-icon-size)! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:ring-sidebar-ring active:bg-hover active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-hover data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate [&>span:last-child]:flex-1 [&>span:last-child]:text-left",
   {
     variants: {
       variant: {
@@ -535,7 +535,7 @@ const sidebarMenuButtonVariants = cva(
       },
       size: {
         default: "h-(--shell-nav-height) text-control",
-        sm: "h-7 text-xs",
+        sm: "h-7 text-xs group-data-[collapsible=icon]:size-(--shell-nav-icon-size)!",
         lg: "h-9 text-control group-data-[collapsible=icon]:p-0!",
       },
     },
@@ -624,7 +624,9 @@ function SidebarMenuButton({
   }
 
   return (
-    <Tooltip>
+    // A short hover delay keeps the rail calm while scanning icons; the
+    // provider default (150ms) is too eager for a dense icon column.
+    <Tooltip delay={300}>
       {comp}
       <TooltipContent
         side="right"
@@ -727,7 +729,7 @@ function SidebarMenuSub({ className, ...props }: React.ComponentProps<"ul">) {
       data-slot="sidebar-menu-sub"
       data-sidebar="menu-sub"
       className={cn(
-        "mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5 group-data-[collapsible=icon]:hidden",
+        "ml-4 flex min-w-0 flex-col gap-0.5 border-l border-sidebar-border py-0.5 pl-2.5 group-data-[collapsible=icon]:hidden",
         className
       )}
       {...props}
@@ -765,7 +767,7 @@ function SidebarMenuSubButton({
     props: mergeProps<"a">(
       {
         className: cn(
-          "flex h-8 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-control px-3 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-colors motion-reduce:transition-none group-data-[collapsible=icon]:hidden hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-hover active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-control data-[size=sm]:text-xs data-active:bg-hover data-active:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
+          "flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-control px-2 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-colors motion-reduce:transition-none group-data-[collapsible=icon]:hidden hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-hover active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-control data-[size=sm]:text-xs data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
           className
         ),
       },
@@ -806,4 +808,14 @@ export {
   SidebarSeparator,
   SidebarTrigger,
   useSidebar,
+}
+
+/**
+ * Collapsed-rail hook: true only on the desktop icon rail. Flyout triggers
+ * and rail-only branches key off this single predicate instead of retyping
+ * `group-data-[collapsible=icon]` selectors at every call site.
+ */
+export function useSidebarCollapsed() {
+  const { state, isMobile } = useSidebar()
+  return state === "collapsed" && !isMobile
 }

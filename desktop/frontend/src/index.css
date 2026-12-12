@@ -43,7 +43,11 @@
     --shell-nav-height: 2.25rem;
     --shell-titlebar-height: 2.25rem;
     --shell-sidebar-width: 16rem;
-    --shell-sidebar-width-icon: 4rem;
+    /* Collapsed rail: 54px. One 36px icon button centered per row, so the
+       rail is a dedicated icon layout (flyouts + tooltips), never the
+       expanded tree with labels hidden. */
+    --shell-sidebar-width-icon: 3.375rem;
+    --shell-nav-icon-size: 2.25rem;
     /* Typography roles (sizes/leading only; families stay with
        font-display/font-sans/font-mono so presets keep working). */
     --text-page-title: 1.5rem;
@@ -136,7 +140,7 @@
     --motion-fast: 150ms;
     --motion-exit: 140ms;
     --motion-normal: 200ms;
-    --motion-layout: 240ms;
+    --motion-layout: 200ms;
     /* One elevation scale: overlays get the token shadow + hairline ring;
        surfaces get borders only. Components never retype shadow sizes. */
     --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08);

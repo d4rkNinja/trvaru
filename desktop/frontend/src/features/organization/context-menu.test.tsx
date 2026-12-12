@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 
+import { SidebarProvider } from "@/components/ui/sidebar"
+
 import { OrganizationSidebar, type OrganizationSelection } from "./components/OrganizationSidebar"
 import type { FolderDetails, FolderTreeNode, OrganizationService, TagDetails } from "./contracts"
 
@@ -74,15 +76,17 @@ async function renderSidebar(service = makeService(), selection: OrganizationSel
   const onChanged = vi.fn()
   const onCreateCredential = vi.fn()
   render(
-    <OrganizationSidebar
-      service={service}
-      selection={selection}
-      section="credentials"
-      onSectionChange={() => {}}
-      onSelect={onSelect}
-      onCreateCredential={onCreateCredential}
-      onChanged={onChanged}
-    />,
+    <SidebarProvider>
+      <OrganizationSidebar
+        service={service}
+        selection={selection}
+        section="credentials"
+        onSectionChange={() => {}}
+        onSelect={onSelect}
+        onCreateCredential={onCreateCredential}
+        onChanged={onChanged}
+      />
+    </SidebarProvider>,
   )
   await waitFor(() => expect(screen.getByText("Infrastructure")).toBeInTheDocument())
   await waitFor(() => expect(screen.getByText("prod")).toBeInTheDocument())

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import type { CSSProperties } from "react"
-import { Check, ChevronDown, ChevronRight, FolderInput, FolderPlus, GitMerge, Inbox, KeyRound, LayoutDashboard, NotebookText, Settings2, Tag as TagIcon, Trash2 } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, Folder, FolderInput, FolderPlus, GitMerge, Inbox, KeyRound, LayoutDashboard, NotebookText, Settings2, Tag as TagIcon, Trash2 } from "lucide-react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
@@ -41,7 +41,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useSidebarCollapsed } from "@/components/ui/sidebar"
 import { IconColorPicker, EntityIcon, safeCssColor } from "@/components/pickers"
 import { cn } from "@/lib/utils"
 import type { CredentialSummary } from "@/features/credentials/contracts"
@@ -147,6 +149,10 @@ export function OrganizationSidebar({
   const [tagManagerFocus, setTagManagerFocus] = useState<TagManagerFocusAction>(null)
   const [strategy, setStrategy] = useState<FolderRemoveStrategy>("move-contents-to-parent")
   const [busy, setBusy] = useState(false)
+  const collapsed = useSidebarCollapsed()
+  // Rail flyouts mirror the expanded Folders/Tags regions; only one opens
+  // at a time, and selecting a destination closes it.
+  const [railFlyout, setRailFlyout] = useState<"folders" | "tags" | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -400,11 +406,15 @@ export function OrganizationSidebar({
           aria-current={selected ? true : undefined}
           aria-label={associated ? `${folder.name} (folder of the selected credential)` : undefined}
           title={associated ? `${folder.name} — folder of the selected credential` : undefined}
-          onClick={() => onSelect({ kind: "folder", folder })}
+          onClick={() => {
+            // Expanded tree: plain filter. Rail flyout: also close it.
+            if (collapsed) setRailFlyout(null)
+            onSelect({ kind: "folder", folder })
+          }}
         >
-          <EntityIcon icon={folder.icon} color={folder.color} className="size-3.5" />
+          <EntityIcon icon={folder.icon} color={folder.color} className="size-4" />
           <span className="truncate" title={folder.name}>{folder.name}</span>
-          <span className="ml-auto text-xs text-muted-foreground">{folder.credentialCount}</span>
+          <span className="ml-auto shrink-0 pr-1 text-xs text-muted-foreground tabular-nums">{folder.credentialCount}</span>
         </Button>
         <div className="flex items-center">
           {selectedCredential ? (
@@ -467,6 +477,313 @@ export function OrganizationSidebar({
     )
   }
 
+  // Both sidebar branches render the same editor dialogs: flyout actions
+  // (create folder/tag, rename, color, merge, remove) open them while the
+  // rail is collapsed, exactly as the expanded tree does.
+  const dialogs = (
+    <OrganizationDialogs
+      sidebar={{
+        tagEditor,
+        setTagEditor,
+        editor,
+        setEditor,
+        name,
+        setName,
+        parent,
+        setParent,
+        error,
+        busy,
+        folderIcon,
+        folderColor,
+        setFolderIcon,
+        setFolderColor,
+        folders,
+        submitEditor,
+        removeFolder,
+        setRemoveFolder,
+        strategy,
+        setStrategy,
+        confirmRemoveFolder,
+        moveFolderState,
+        setMoveFolderState,
+        tagManagerOpen,
+        setTagManagerOpen,
+        tagManagerFocus,
+        setTagManagerFocus,
+        tags,
+        service,
+        refresh,
+        onChanged,
+      }}
+    />
+  )
+
+  // Rail icon-button recipe shared by the workspace destinations and the
+  // Folders/Tags flyout triggers: one centered 36px button per row, active
+  // fill only, label carried by `title` + tooltip (300ms delay).
+  const railButtonClass = (active: boolean) =>
+    cn(
+      "flex size-(--shell-nav-icon-size) items-center justify-center rounded-control outline-hidden transition-colors hover:bg-hover hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+      active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground",
+    )
+
+  if (collapsed) {
+    const destinations = [
+      {
+        id: "dashboard" as const,
+        label: "Dashboard",
+        icon: LayoutDashboard,
+        active: !routeSuppressed && section === "dashboard",
+        onSelect: () => onSectionChange("dashboard"),
+      },
+      {
+        id: "credentials-all" as const,
+        label: "All Credentials",
+        icon: KeyRound,
+        active: !routeSuppressed && selection.kind === "all" && section === "credentials",
+        onSelect: () => {
+          onSectionChange("credentials")
+          onSelect({ kind: "all" })
+        },
+      },
+      {
+        id: "credentials-unfiled" as const,
+        label: "Unfiled",
+        icon: Inbox,
+        active: !routeSuppressed && selection.kind === "unfiled" && section === "credentials",
+        onSelect: () => {
+          onSectionChange("credentials")
+          onSelect({ kind: "unfiled" })
+        },
+      },
+      {
+        id: "notes" as const,
+        label: "Secure Notes",
+        icon: NotebookText,
+        active: !routeSuppressed && section === "notes",
+        onSelect: () => onSectionChange("notes"),
+      },
+    ]
+    const folderActive = !routeSuppressed && selection.kind === "folder" && section === "credentials"
+    const tagActive = !routeSuppressed && selection.kind === "tag" && section === "credentials"
+
+    return (
+      <>
+      <div className="flex h-full min-h-0 flex-col items-center">
+        <div className="flex flex-col items-center gap-1 p-2" role="group" aria-label="Workspace">
+          {destinations.map((destination) => {
+            const Icon = destination.icon
+            return (
+              <Tooltip key={destination.id} delay={300}>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className={railButtonClass(destination.active)}
+                      aria-current={destination.active ? "page" : undefined}
+                      aria-label={destination.label}
+                      onClick={destination.onSelect}
+                    />
+                  }
+                >
+                  <Icon className="size-4" aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent side="right" align="center">
+                  {destination.label}
+                </TooltipContent>
+              </Tooltip>
+            )
+          })}
+          <Popover
+            open={railFlyout === "folders"}
+            onOpenChange={(next) => setRailFlyout(next ? "folders" : null)}
+          >
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  className={railButtonClass(folderActive || railFlyout === "folders")}
+                  aria-current={folderActive ? "page" : undefined}
+                  aria-haspopup="menu"
+                  aria-expanded={railFlyout === "folders"}
+                  aria-label="Folders"
+                />
+              }
+            >
+              <Folder className="size-4" aria-hidden="true" />
+            </PopoverTrigger>
+            <PopoverContent side="right" align="start" sideOffset={8} className="w-72 p-1.5">
+              <div className="flex items-center justify-between px-2 py-1.5">
+                <span className="text-control font-medium">Folders</span>
+                <Tooltip delay={300}>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Create folder"
+                        onClick={() => {
+                          setRailFlyout(null)
+                          openEditor({ mode: "create-folder" })
+                        }}
+                      />
+                    }
+                  >
+                    <FolderPlus className="size-4" aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipContent side="top">Create a folder. Folders are optional organization, not separate encryption boundaries.</TooltipContent>
+                </Tooltip>
+              </div>
+              {error ? (
+                <Alert variant="destructive" className="mx-1 mb-1">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+              {tree.length === 0 ? (
+                <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                  No folders yet. Create one only when it helps organize credentials.
+                </p>
+              ) : (
+                <div className="max-h-80 overflow-x-clip overflow-y-auto px-1 pb-1">
+                  {tree.map((node) => renderNode(node, 0))}
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
+          <Popover
+            open={railFlyout === "tags"}
+            onOpenChange={(next) => setRailFlyout(next ? "tags" : null)}
+          >
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  className={railButtonClass(tagActive || railFlyout === "tags")}
+                  aria-current={tagActive ? "page" : undefined}
+                  aria-haspopup="menu"
+                  aria-expanded={railFlyout === "tags"}
+                  aria-label="Tags"
+                />
+              }
+            >
+              <TagIcon className="size-4" aria-hidden="true" />
+            </PopoverTrigger>
+            <PopoverContent side="right" align="start" sideOffset={8} className="w-64 p-1.5">
+              <div className="flex items-center justify-between px-2 py-1.5">
+                <span className="text-control font-medium">Tags</span>
+                <span className="flex">
+                  <Tooltip delay={300}>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Create tag"
+                          onClick={() => {
+                            setRailFlyout(null)
+                            openEditor({ mode: "create-tag" })
+                          }}
+                        />
+                      }
+                    >
+                      <TagIcon className="size-4" aria-hidden="true" />
+                    </TooltipTrigger>
+                    <TooltipContent side="top">Create a reusable tag for flexible categorization across folders.</TooltipContent>
+                  </Tooltip>
+                  <Tooltip delay={300}>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Manage tags"
+                          onClick={() => {
+                            setRailFlyout(null)
+                            openTagManager()
+                          }}
+                        />
+                      }
+                    >
+                      <Settings2 className="size-4" aria-hidden="true" />
+                    </TooltipTrigger>
+                    <TooltipContent side="top">Rename, merge, color, or remove tags. Merging retags every credential transactionally.</TooltipContent>
+                  </Tooltip>
+                </span>
+              </div>
+              <div className="flex max-h-64 flex-wrap gap-1 overflow-x-clip overflow-y-auto px-2 pb-1.5">
+                {tags.map((tag) => {
+                  const tagSelected = selection.kind === "tag" && selection.tag.id === tag.id
+                  const badge = (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-auto rounded-control p-0 hover:bg-transparent"
+                      onClick={() => {
+                        setRailFlyout(null)
+                        onSelect({ kind: "tag", tag })
+                      }}
+                      onDoubleClick={() => openEditor({ mode: "rename-tag", tag })}
+                    >
+                      <TagBadge tag={tag} selected={tagSelected}>
+                        {tag.name} <span className="font-technical text-xs tabular-nums">{tag.usageCount}</span>
+                      </TagBadge>
+                    </Button>
+                  )
+                  return (
+                    <ContextMenu key={tag.id}>
+                      <ContextMenuTrigger render={badge} />
+                      <ContextMenuContent>
+                        {tagSelected ? (
+                          <ContextMenuItem onClick={() => onSelect({ kind: "all" })}>Clear filter</ContextMenuItem>
+                        ) : (
+                          <ContextMenuItem onClick={() => onSelect({ kind: "tag", tag })}>Filter by tag</ContextMenuItem>
+                        )}
+                        <ContextMenuSeparator />
+                        <ContextMenuItem onClick={() => openEditor({ mode: "rename-tag", tag })}>Rename…</ContextMenuItem>
+                        <ContextMenuSub>
+                          <ContextMenuSubTrigger>Change color</ContextMenuSubTrigger>
+                          <ContextMenuSubContent>
+                            {tagColorOptions(tag.color).map((color) => {
+                              const active = tag.color === color || (!tag.color && color === "")
+                              return (
+                                <ContextMenuItem key={color || "none"} disabled={busy} onClick={() => void changeTagColor(tag, color)}>
+                                  <span
+                                    className="size-3 rounded-full border bg-(--tag-color)"
+                                    style={{ "--tag-color": safeCssColor(color) ?? "transparent" } as CSSProperties}
+                                  />
+                                  {tagColorLabel(color || undefined)}
+                                  {active ? <Check className="ml-auto size-3.5" aria-hidden="true" /> : null}
+                                </ContextMenuItem>
+                              )
+                            })}
+                          </ContextMenuSubContent>
+                        </ContextMenuSub>
+                        <ContextMenuItem onClick={() => openTagManager({ tag, action: "merge" })}>
+                          <GitMerge /> Merge into another tag…
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem variant="destructive" onClick={() => openTagManager({ tag, action: "remove" })}>
+                          <Trash2 /> Remove tag…
+                        </ContextMenuItem>
+                      </ContextMenuContent>
+                    </ContextMenu>
+                  )
+                })}
+                {tags.length === 0 ? <p className="px-1 text-xs text-muted-foreground">No tags yet.</p> : null}
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
+      {dialogs}
+    </>
+  )
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
@@ -495,8 +812,8 @@ export function OrganizationSidebar({
           void dropCredential(event, undefined)
         }}
       >
-        <span className="mb-1 block px-2 text-xs font-medium text-muted-foreground group-data-[collapsible=icon]:hidden">Workspace</span>
-        <div className="grid gap-0.5 group-data-[collapsible=icon]:[&_button]:justify-center group-data-[collapsible=icon]:[&_span]:sr-only [&_[data-slot=button]]:h-(--shell-nav-height)">
+        <span className="mb-1 block px-2 text-xs font-medium text-muted-foreground">Workspace</span>
+        <div className="grid gap-0.5">
           <Button type="button" variant={!routeSuppressed && section === "dashboard" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2.5" aria-current={!routeSuppressed && section === "dashboard" ? "page" : undefined} title="Dashboard" onClick={() => onSectionChange("dashboard")}>
             <LayoutDashboard className="size-4" aria-hidden="true" /> <span className="truncate">Dashboard</span>
           </Button>
@@ -520,7 +837,7 @@ export function OrganizationSidebar({
       ) : null}
       {/* No nested scroller: SidebarContent owns the single vertical scroll
           for the whole sidebar; this region just flows inside it. */}
-      <div className="min-h-0 flex-1 group-data-[collapsible=icon]:hidden">
+      <div className="min-h-0 flex-1">
         <div className="p-1 pb-3">
           <div className="flex items-center justify-between px-1 py-1">
             <span className="text-xs font-medium text-muted-foreground">Folders</span>
@@ -612,6 +929,47 @@ export function OrganizationSidebar({
         </div>
       </div>
 
+      {dialogs}
+    </div>
+  )
+}
+
+function OrganizationDialogs({ sidebar }: { sidebar: SidebarDialogs }) {
+  const {
+    tagEditor,
+    setTagEditor,
+    editor,
+    setEditor,
+    name,
+    setName,
+    parent,
+    setParent,
+    error,
+    busy,
+    folderIcon,
+    folderColor,
+    setFolderIcon,
+    setFolderColor,
+    folders,
+    submitEditor,
+    removeFolder,
+    setRemoveFolder,
+    strategy,
+    setStrategy,
+    confirmRemoveFolder,
+    moveFolderState,
+    setMoveFolderState,
+    tagManagerOpen,
+    setTagManagerOpen,
+    tagManagerFocus,
+    setTagManagerFocus,
+    tags,
+    service,
+    refresh,
+    onChanged,
+  } = sidebar
+  return (
+    <>
       <TagEditorDialog
         request={tagEditor}
         existing={tags}
@@ -737,6 +1095,40 @@ export function OrganizationSidebar({
           onChanged()
         }}
       />
-    </div>
+    </>
   )
+}
+
+type SidebarDialogs = {
+  tagEditor: { mode: "create" } | { mode: "edit"; tag: TagDetails } | null
+  setTagEditor: (request: { mode: "create" } | { mode: "edit"; tag: TagDetails } | null) => void
+  editor: EditorState
+  setEditor: (request: EditorState) => void
+  name: string
+  setName: (next: string) => void
+  parent: string
+  setParent: (next: string) => void
+  error: string | null
+  busy: boolean
+  folderIcon: string
+  folderColor: string
+  setFolderIcon: (next: string) => void
+  setFolderColor: (next: string) => void
+  folders: FolderDetails[]
+  submitEditor: () => Promise<void>
+  removeFolder: FolderDetails | null
+  setRemoveFolder: (next: FolderDetails | null) => void
+  strategy: FolderRemoveStrategy
+  setStrategy: (next: FolderRemoveStrategy) => void
+  confirmRemoveFolder: () => Promise<void>
+  moveFolderState: FolderDetails | null
+  setMoveFolderState: (next: FolderDetails | null) => void
+  tagManagerOpen: boolean
+  setTagManagerOpen: (next: boolean) => void
+  tagManagerFocus: TagManagerFocusAction
+  setTagManagerFocus: (next: TagManagerFocusAction) => void
+  tags: TagDetails[]
+  service: OrganizationService
+  refresh: () => Promise<void>
+  onChanged: () => void
 }

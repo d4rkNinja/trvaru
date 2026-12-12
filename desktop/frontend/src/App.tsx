@@ -550,7 +550,7 @@ function UnlockedShell(props: UnlockedShellProps) {
     function onMove(move: PointerEvent) {
       const next = Math.min(
         SIDEBAR_WIDTH_MAX_REM,
-        Math.max(SIDEBAR_WIDTH_MIN_REM, startWidth + (move.clientX - startX) / remPx),
+        Math.max(Math.min(SIDEBAR_WIDTH_MIN_REM, startWidth), startWidth + (move.clientX - startX) / remPx),
       )
       widthRef.current = next
       setWidthRem(next)
@@ -1169,12 +1169,14 @@ function UnlockedWorkspace({
           {/* Product identity: the one brand row. The collapse control lives
               here so it never moves between layouts; in the icon rail the
               wordmark yields and the control centers. */}
-          <div className="flex items-center gap-2 px-0.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-            <div className="flex min-w-0 flex-1 items-center gap-2 group-data-[collapsible=icon]:hidden">
-              <KavrixMark className="size-4 shrink-0 text-foreground" />
-              <span className="font-display text-sm font-medium tracking-widest">Kavrix</span>
+          <div className="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center">
+            <div className="flex items-center gap-2 px-0.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2 group-data-[collapsible=icon]:hidden">
+                <KavrixMark className="size-4 shrink-0 text-foreground" />
+                <span className="font-display text-sm font-medium tracking-widest">Kavrix</span>
+              </div>
+              <SidebarTrigger className="size-(--shell-nav-icon-size) shrink-0 group-data-[collapsible=icon]:size-(--shell-nav-icon-size)" />
             </div>
-            <SidebarTrigger className="shrink-0" />
           </div>
           {/* Workspace controls: vault identity, then the mode tabs. Both are
               flat rows on the integrated sidebar field — no bordered boxes;
@@ -1245,9 +1247,9 @@ function UnlockedWorkspace({
             />
           )}
         </SidebarContent>
-        <SidebarFooter className="gap-1 p-2 pt-2">
+        <SidebarFooter className="gap-1 p-2 pt-2 group-data-[collapsible=icon]:items-center">
           <ManagementNavigation active={management} onSelect={selectManagement} inline />
-          <SidebarMenu>
+          <SidebarMenu className="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-center">
             <SidebarMenuItem>
               <SidebarMenuButton
                   tooltip="Lock vault"

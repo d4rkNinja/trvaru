@@ -76,7 +76,7 @@ export function ModeSwitcher({
               aria-controls="vault-workspace-panel"
               title={segment.label}
               onKeyDown={(event) => onKeyDown(event, index)}
-              className="h-full w-full min-w-0 flex-none items-center justify-center gap-1 rounded-control px-2 py-0 text-sm font-medium group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-self-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:after:hidden data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground dark:data-active:bg-sidebar-accent"
+              className="h-full w-full min-w-0 flex-none items-center justify-center gap-1.5 rounded-control px-2 py-0 text-control group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:justify-self-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:after:hidden data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground dark:data-active:bg-sidebar-accent"
             >
               <Icon aria-hidden="true" className="size-4 shrink-0" />
               <span className="leading-none whitespace-nowrap group-data-[collapsible=icon]:sr-only">{segment.label}</span>

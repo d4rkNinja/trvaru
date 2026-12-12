@@ -35,14 +35,19 @@ import {
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import {
   SidebarGroup,
   SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebarCollapsed,
 } from "@/components/ui/sidebar"
 import { EntityIcon } from "@/components/pickers"
 import type { EnvironmentSummary, ProjectSummary } from "@/features/projects/service"
@@ -164,6 +169,7 @@ export function ProjectNavigation({
     [vaultId],
   )
 
+  const collapsed = useSidebarCollapsed()
   const needle = query.trim().toLowerCase()
   const searching = needle.length > 0
 
@@ -304,6 +310,135 @@ export function ProjectNavigation({
 
   const showEmptyFilter = !loading && visibleProjects.length === 0 && searching
 
+  // Rail flyout open state is per-project popover state owned here so only
+  // one project flyout is open at a time and switching projects closes it.
+  const [flyoutProjectId, setFlyoutProjectId] = useState<string | null>(null)
+
+  if (collapsed) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <SidebarGroup className="shrink-0 pb-0">
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={destination === "dashboard" && !routeSuppressed}
+                  aria-current={destination === "dashboard" && !routeSuppressed ? "page" : undefined}
+                  tooltip="Projects dashboard"
+                  onClick={onOpenDashboard}
+                >
+                  <LayoutDashboard aria-hidden="true" />
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={destination === "inventory" && !routeSuppressed}
+                  aria-current={destination === "inventory" && !routeSuppressed ? "page" : undefined}
+                  tooltip="All projects"
+                  onClick={onOpenAllProjects}
+                >
+                  <FolderGit2 aria-hidden="true" />
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup className="min-h-0 flex-1 pt-1">
+          <SidebarGroupAction aria-label="New project" onClick={onCreate}>
+            <Plus />
+          </SidebarGroupAction>
+          <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
+            <div className="no-scrollbar min-h-0 flex-1 overflow-x-clip overflow-y-auto">
+              <SidebarMenu>
+                {loading ? (
+                  <SidebarMenuItem aria-busy="true">
+                    <div className="flex justify-center px-2 py-1">
+                      <Skeleton className="size-9 rounded-control" />
+                    </div>
+                  </SidebarMenuItem>
+                ) : error && projects.length === 0 ? null : projects.length === 0 ? (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      tooltip="No projects yet — create a project"
+                      aria-label="No projects yet. Create a project"
+                      onClick={onCreate}
+                    >
+                      <Plus aria-hidden="true" />
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ) : (
+                  projects.map((project) => {
+                    const flyoutOpen = flyoutProjectId === project.id
+                    const projectActive =
+                      destination === "workspace" &&
+                      project.name === selectedProject &&
+                      !routeSuppressed
+                    const associated = project.name === selectedProject && !projectActive
+                    return (
+                      <SidebarMenuItem key={project.id}>
+                        <Popover
+                          open={flyoutOpen}
+                          onOpenChange={(next) => setFlyoutProjectId(next ? project.id : null)}
+                        >
+                          <PopoverTrigger
+                            render={
+                              <SidebarMenuButton
+                                isActive={projectActive || flyoutOpen}
+                                aria-current={projectActive ? "page" : undefined}
+                                aria-haspopup="menu"
+                                aria-expanded={flyoutOpen}
+                                aria-label={
+                                  associated
+                                    ? `${project.name} (current project). Open project menu.`
+                                    : `${project.name}. Open project menu.`
+                                }
+                                tooltip={project.name}
+                                onClick={() => {
+                                  onAction({ kind: "open-project", project })
+                                  onSelectProject(project.name)
+                                }}
+                              >
+                                <EntityIcon icon={project.icon} color={project.color?.trim()} className="size-4" />
+                              </SidebarMenuButton>
+                            }
+                          />
+                          <PopoverContent side="right" align="start" sideOffset={8} className="w-64 p-1.5">
+                            <div className="flex items-center gap-2 px-2 py-1.5">
+                              <EntityIcon icon={project.icon} color={project.color?.trim()} className="size-4 shrink-0" />
+                              <span className="min-w-0 truncate text-control font-medium">{project.name}</span>
+                              {associated ? (
+                                <span className="shrink-0 text-xs text-muted-foreground">Current project</span>
+                              ) : null}
+                            </div>
+                            <RailFlyoutEnvironmentList
+                              project={project}
+                              envEntry={environmentsByProject[project.id]}
+                              selectedEnvironment={
+                                project.name === selectedProject ? (selectedEnvironment ?? null) : null
+                              }
+                              workspaceActive={destination === "workspace" && projectActive}
+                              onSelectEnvironment={(environment) => {
+                                setFlyoutProjectId(null)
+                                onAction({ kind: "open-environment", project, environment })
+                                onSelectEnvironment(project.name, environment.name)
+                              }}
+                              onAction={onAction}
+                              onClose={() => setFlyoutProjectId(null)}
+                            />
+                          </PopoverContent>
+                        </Popover>
+                      </SidebarMenuItem>
+                    )
+                  })
+                )}
+              </SidebarMenu>
+            </div>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <SidebarGroup className="shrink-0 pb-0">
@@ -317,7 +452,7 @@ export function ProjectNavigation({
                 onClick={onOpenDashboard}
               >
                 <LayoutDashboard aria-hidden="true" />
-                <span className="group-data-[collapsible=icon]:sr-only">Dashboard</span>
+                <span>Dashboard</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
@@ -328,14 +463,14 @@ export function ProjectNavigation({
                 onClick={onOpenAllProjects}
               >
                 <FolderGit2 aria-hidden="true" />
-                <span className="group-data-[collapsible=icon]:sr-only">All Projects</span>
+                <span>All Projects</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
 
-      <div className="px-3 pb-2 group-data-[collapsible=icon]:hidden">
+      <div className="px-3 pb-2">
         <div className="relative">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -380,11 +515,11 @@ export function ProjectNavigation({
                     <Skeleton className="h-8 w-full" />
                   </SidebarMenuItem>
                 ) : error && projects.length === 0 ? (
-                  <li className="px-2 py-3 text-sm text-muted-foreground group-data-[collapsible=icon]:hidden">
+                  <li className="px-2 py-3 text-sm text-muted-foreground">
                     {error}
                   </li>
                 ) : projects.length === 0 ? (
-                  <li className="mx-1 my-2 grid justify-items-start gap-2 rounded-control border border-dashed px-3 py-3 group-data-[collapsible=icon]:hidden">
+                  <li className="mx-1 my-2 grid justify-items-start gap-2 rounded-control border border-dashed px-3 py-3">
                     <FolderGit2 className="size-4 text-muted-foreground" aria-hidden="true" />
                     <div className="grid gap-0.5">
                       <p className="text-sm font-medium">No projects yet</p>
@@ -395,7 +530,7 @@ export function ProjectNavigation({
                     </Button>
                   </li>
                 ) : showEmptyFilter ? (
-                  <li className="px-2 py-3 text-sm text-muted-foreground group-data-[collapsible=icon]:hidden">
+                  <li className="px-2 py-3 text-sm text-muted-foreground">
                     No project or environment matches the search.
                     <Button
                       type="button"
@@ -515,35 +650,46 @@ function ProjectRow({
         title={associated ? `${project.name} — current project` : undefined}
         tooltip={project.name}
         className={cn(
-          "min-w-0 flex-1 pr-8 pl-7",
+          "min-w-0 flex-1 gap-1.5 pr-8 pl-8",
           associated && "ring-1 ring-primary/60 ring-inset",
         )}
         data-focused={focusId === rowId || undefined}
         onFocus={() => onFocusRow(rowId)}
         onClick={onSelectProject}
       >
-        <EntityIcon icon={project.icon} color={color} className="size-4" />
-        <span className="group-data-[collapsible=icon]:sr-only">{project.name}</span>
+        <EntityIcon icon={project.icon} color={color} className="size-4 shrink-0" />
+        <span>{project.name}</span>
+        <span
+          aria-hidden="true"
+          className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums"
+        >
+          {project.environmentCount}
+        </span>
       </SidebarMenuButton>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="absolute top-1/2 left-1 z-10 size-5 shrink-0 -translate-y-1/2"
-        aria-label={isExpanded ? `Collapse ${project.name}` : `Expand ${project.name}`}
-        aria-expanded={isExpanded}
-        disabled={project.environmentCount === 0}
-        onClick={onToggleExpand}
-      >
-        {project.environmentCount === 0 ? (
-          <span className="size-3" />
-        ) : isExpanded ? (
-          <ChevronDown className="size-3" aria-hidden="true" />
-        ) : (
-          <ChevronRight className="size-3" aria-hidden="true" />
-        )}
-      </Button>
-      <SidebarMenuBadge>{project.environmentCount}</SidebarMenuBadge>
+      {project.environmentCount === 0 ? (
+        <span
+          aria-hidden="true"
+          className="absolute top-1/2 left-2 flex size-4 -translate-y-1/2 items-center justify-center"
+        >
+          <span className="size-1 rounded-full bg-muted-foreground/50" />
+        </span>
+      ) : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="absolute top-1/2 left-1.5 z-10 size-5 shrink-0 -translate-y-1/2 text-muted-foreground"
+          aria-label={isExpanded ? `Collapse ${project.name}` : `Expand ${project.name}`}
+          aria-expanded={isExpanded}
+          onClick={onToggleExpand}
+        >
+          {isExpanded ? (
+            <ChevronDown className="size-3.5" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          )}
+        </Button>
+      )}
     </div>
   )
 
@@ -577,15 +723,15 @@ function ProjectRow({
         </ContextMenu>
       </SidebarMenuItem>
       {isExpanded ? (
-        <li>
+        <li className="ml-4 border-l border-sidebar-border pl-2.5">
           {entryLoading ? (
-            <div className="px-3 py-1.5" aria-busy="true">
+            <div className="px-2 py-1.5" aria-busy="true">
               <Skeleton className="h-6 w-full" />
             </div>
           ) : entryError ? (
-            <p className="px-3 py-1.5 text-xs text-muted-foreground">{entryError}</p>
+            <p className="px-2 py-1.5 text-xs text-muted-foreground">{entryError}</p>
           ) : project.environmentCount === 0 ? (
-            <p className="px-3 py-1.5 text-xs text-muted-foreground">No environments yet.</p>
+            <p className="px-2 py-1.5 text-xs text-muted-foreground">No environments yet.</p>
           ) : (
             <ul className="flex flex-col gap-0.5 py-0.5">
               {envs.map((environment) => (
@@ -606,6 +752,170 @@ function ProjectRow({
         </li>
       ) : null}
     </>
+  )
+}
+
+/**
+ * Environment list inside a rail project flyout. Mirrors the expanded-tree
+ * rows (default star, variable count, context menu) at flyout density;
+ * selecting an environment closes the flyout through the caller's handler.
+ */
+function RailFlyoutEnvironmentList({
+  project,
+  envEntry,
+  selectedEnvironment,
+  workspaceActive,
+  onSelectEnvironment,
+  onAction,
+  onClose,
+}: {
+  project: ProjectSummary
+  envEntry?: ProjectEnvironmentsEntry
+  selectedEnvironment: string | null
+  workspaceActive: boolean
+  onSelectEnvironment: (environment: EnvironmentSummary) => void
+  onAction: (action: ProjectSidebarAction) => void
+  onClose: () => void
+}) {
+  const entryLoading = envEntry?.status === "loading"
+  const entryError = envEntry?.status === "error" ? envEntry.message : null
+  const envs = envEntry?.status === "ready" ? envEntry.environments : []
+
+  if (entryLoading) {
+    return (
+      <div className="grid gap-1 px-1 py-1" aria-busy="true">
+        <Skeleton className="h-8 w-full" />
+        <Skeleton className="h-8 w-full" />
+      </div>
+    )
+  }
+  if (entryError) {
+    return <p className="px-2 py-1.5 text-xs text-muted-foreground">{entryError}</p>
+  }
+  if (envs.length === 0) {
+    return (
+      <div className="grid gap-1 px-2 py-1.5">
+        <p className="text-xs text-muted-foreground">No environments yet.</p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="justify-start"
+          onClick={() => {
+            onClose()
+            onAction({ kind: "create-environment", project })
+          }}
+        >
+          <Plus aria-hidden="true" /> New environment
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <ul className="flex flex-col gap-0.5 py-0.5" role="menu" aria-label={`Environments in ${project.name}`}>
+      {envs.map((environment) => {
+        const active = workspaceActive && selectedEnvironment === environment.name
+        return (
+          <li key={environment.id}>
+            <ContextMenu>
+              <ContextMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => onSelectEnvironment(environment)}
+                    className={cn(
+                      "flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-control outline-hidden hover:bg-hover hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+                      active && "bg-accent text-accent-foreground",
+                    )}
+                  >
+                    <Settings2 aria-hidden="true" className="size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{environment.name}</span>
+                    {environment.isDefault ? (
+                      <Star className="size-3 shrink-0 fill-current text-muted-foreground" aria-label="Default environment" />
+                    ) : null}
+                    {environment.variableCount > 0 ? (
+                      <span
+                        className="shrink-0 text-xs text-muted-foreground tabular-nums"
+                        title={`${environment.variableCount} variables${environment.sensitiveCount > 0 ? `, ${environment.sensitiveCount} sensitive` : ""}`}
+                      >
+                        {environment.variableCount}
+                      </span>
+                    ) : null}
+                  </button>
+                }
+              />
+              <ContextMenuContent>
+                <ContextMenuItem onClick={() => onSelectEnvironment(environment)}>
+                  <Settings2 /> Open environment
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  onClick={() => {
+                    onClose()
+                    onAction({ kind: "rename-environment", project, environment })
+                  }}
+                >
+                  <Pencil /> Rename environment…
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => {
+                    onClose()
+                    onAction({ kind: "clone-environment", project, environment })
+                  }}
+                >
+                  <Copy /> Clone environment…
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => {
+                    onClose()
+                    onAction({ kind: "manage-environment", project, environment })
+                  }}
+                >
+                  <Settings2 /> Manage variables
+                </ContextMenuItem>
+                <ContextMenuItem
+                  disabled={environment.isDefault}
+                  onClick={() => {
+                    onClose()
+                    onAction({ kind: "set-default-environment", project, environment })
+                  }}
+                >
+                  <Star /> Set as default environment
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => {
+                    onClose()
+                    onAction({ kind: "environment-usage", project, environment })
+                  }}
+                >
+                  <Play /> View execution history
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => {
+                    onClose()
+                    onAction({ kind: "agent-instructions", project, environment })
+                  }}
+                >
+                  <Bot /> Copy agent instructions
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    onClose()
+                    onAction({ kind: "remove-environment", project, environment })
+                  }}
+                >
+                  <Trash2 /> Delete environment…
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -632,28 +942,28 @@ function EnvironmentRow({
 }) {
   const rowId = ENVIRONMENT_ROW_ID(environment.id)
   const row = (
-    <div className="flex items-center gap-1 pr-1">
+    <div className="flex items-center">
       <SidebarMenuButton
         ref={(element) => registerRef(rowId, element)}
         size="sm"
         isActive={active}
         aria-current={active ? "page" : undefined}
         tooltip={`${project.name} / ${environment.name}`}
-        className="min-w-0 flex-1 pl-7"
+        className="min-w-0 flex-1 gap-1.5 px-2"
         data-focused={focusId === rowId || undefined}
         onFocus={() => onFocusRow(rowId)}
         onClick={onSelect}
       >
-        <Settings2 aria-hidden="true" className="shrink-0" />
-        <span className="group-data-[collapsible=icon]:sr-only">{environment.name}</span>
+        <Settings2 aria-hidden="true" className="size-4 shrink-0" />
+        <span>{environment.name}</span>
         {environment.isDefault ? (
           <Star
-            className="size-3 shrink-0 fill-current text-muted-foreground group-data-[collapsible=icon]:hidden"
+            className="size-3 shrink-0 fill-current text-muted-foreground"
             aria-label="Default environment"
           />
         ) : null}
         <span
-          className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums group-data-[collapsible=icon]:hidden"
+          className="ml-auto shrink-0 pr-1 text-xs text-muted-foreground tabular-nums"
           title={`${environment.variableCount} variables${environment.sensitiveCount > 0 ? `, ${environment.sensitiveCount} sensitive` : ""}`}
         >
           {environment.variableCount > 0 ? environment.variableCount : null}
