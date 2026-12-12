@@ -1950,6 +1950,15 @@ fn project_environment_execution_and_usage_round_trip_redacts_and_persists() {
     let init_output = init.wait_with_output();
     assert!(init_output.status.success());
 
+    // Confirmed executions require an explicit working directory: Trvaru
+    // never substitutes its own process directory.
+    let work_dir = dir.path().join("work");
+    std::fs::create_dir_all(&work_dir).expect("create child working directory");
+    let working = work_dir
+        .to_str()
+        .expect("utf8 working directory")
+        .to_owned();
+
     let secret = "project-reference-secret-canary";
     let credential = run_protected(
         &config_dir,
@@ -2046,6 +2055,8 @@ fn project_environment_execution_and_usage_round_trip_redacts_and_persists() {
             "--environment",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",
@@ -2573,6 +2584,15 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
     let master = "blackbox-run-master-passphrase";
     let recovery = "blackbox-run-recovery-passphrase";
     let config_dir = init_blackbox_vault(&dir, master, recovery);
+    // Confirmed executions require an explicit working directory: Trvaru
+    // never substitutes its own process directory (see the Windows sibling
+    // test, which follows the same pattern).
+    let work_dir = dir.path().join("work");
+    std::fs::create_dir_all(&work_dir).expect("create child working directory");
+    let working = work_dir
+        .to_str()
+        .expect("utf8 working directory")
+        .to_owned();
 
     let direct_canary = "execution-direct-value-canary";
     let reference_canary = "execution-reference-value-canary";
@@ -2871,6 +2891,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "-e",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",
@@ -2903,6 +2925,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "-e",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",
@@ -2925,6 +2949,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "-e",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--timeout-ms",
             "100",
             "--",
@@ -2950,6 +2976,8 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "-e",
             "dev",
             "--confirm",
+            "--working-directory",
+            &working,
             "--",
             "/bin/sh",
             "-c",

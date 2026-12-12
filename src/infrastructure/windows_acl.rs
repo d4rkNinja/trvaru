@@ -408,7 +408,15 @@ pub(crate) fn pid_is_alive(pid: u32) -> bool {
 pub(crate) fn harden_test_dir_for_windows(dir: &Path) {
     #[cfg(windows)]
     {
-        harden_owner_only(dir).expect("harden test dir");
+        if let Err(error) = harden_owner_only(dir) {
+            // Diagnostic (test-only, synthetic dirs): surface the observed
+            // DACL shape so cross-environment ACL mismatches are debuggable
+            // from CI logs. Contains only SIDs/flags of a throwaway dir.
+            eprintln!("harden failed: {error}");
+            eprintln!("current_user_sid: {:?}", current_user_sid());
+            eprintln!("observed dacl: {:?}", read_dacl_sddl(dir));
+            panic!("harden test dir: {error}");
+        }
     }
     #[cfg(not(windows))]
     {
