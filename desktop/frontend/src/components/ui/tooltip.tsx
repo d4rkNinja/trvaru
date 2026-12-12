@@ -4,7 +4,10 @@ import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { cn } from "cn"
 
 function TooltipProvider({
-  delay = 150,
+  // 300ms shell-wide: tooltips are confirmation affordances for dense icon
+  // columns, not instant labels. Per-tooltip `delay` does not exist in Base
+  // UI (it is a Provider property), so call sites must never pass one.
+  delay = 300,
   ...props
 }: TooltipPrimitive.Provider.Props) {
   return (

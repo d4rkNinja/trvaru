@@ -624,9 +624,7 @@ function SidebarMenuButton({
   }
 
   return (
-    // A short hover delay keeps the rail calm while scanning icons; the
-    // provider default (150ms) is too eager for a dense icon column.
-    <Tooltip delay={300}>
+    <Tooltip>
       {comp}
       <TooltipContent
         side="right"

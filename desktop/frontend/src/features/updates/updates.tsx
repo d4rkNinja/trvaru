@@ -10,7 +10,7 @@ import {
 } from "react"
 import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
-import { ArrowUpRight, CheckCircle2, Copy, Download, RefreshCw, RotateCw, ShieldCheck } from "lucide-react"
+import { ArrowUpRight, Copy, Download, RefreshCw, RotateCw, ShieldCheck } from "lucide-react"
 
 import { KavrixMark } from "@/components/kavrix-mark"
 import { MetadataList, MetadataRow } from "@/components/layout/metadata"

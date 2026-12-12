@@ -55,13 +55,16 @@ function currentWindowOrNull() {
   }
 }
 
-/** Reloads only the frontend webview; engine state is re-read on boot. */
+/**
+ * Reloads only the frontend document; engine state is re-read on boot.
+ *
+ * Tauri's `Window`/`Webview` APIs expose no reload method in this API
+ * version, so this uses the standard webview semantics: `location.reload()`
+ * reloads the loaded document without restarting the process. The Rust
+ * engine session is untouched (re-read on boot) and any unlocked state is
+ * re-derived from the engine, never assumed.
+ */
 export async function reloadInterface(): Promise<void> {
-  const appWindow = currentWindowOrNull()
-  if (appWindow) {
-    await appWindow.reload()
-    return
-  }
   window.location.reload()
 }
 
@@ -73,7 +76,7 @@ export async function relaunchApplication(): Promise<void> {
   }
   // Browser preview: there is no process to restart, so a full page reload
   // is the honest equivalent and never reports a fake restart.
-  window.location.reload()
+  window.location.assign(window.location.href)
 }
 
 /** Exits the desktop process through the explicit-close gate. */

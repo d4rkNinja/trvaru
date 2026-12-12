@@ -574,7 +574,7 @@ export function OrganizationSidebar({
           {destinations.map((destination) => {
             const Icon = destination.icon
             return (
-              <Tooltip key={destination.id} delay={300}>
+              <Tooltip key={destination.id}>
                 <TooltipTrigger
                   render={
                     <button
@@ -615,7 +615,7 @@ export function OrganizationSidebar({
             <PopoverContent side="right" align="start" sideOffset={8} className="w-72 p-1.5">
               <div className="flex items-center justify-between px-2 py-1.5">
                 <span className="text-control font-medium">Folders</span>
-                <Tooltip delay={300}>
+                <Tooltip>
                   <TooltipTrigger
                     render={
                       <Button
@@ -673,7 +673,7 @@ export function OrganizationSidebar({
               <div className="flex items-center justify-between px-2 py-1.5">
                 <span className="text-control font-medium">Tags</span>
                 <span className="flex">
-                  <Tooltip delay={300}>
+                  <Tooltip>
                     <TooltipTrigger
                       render={
                         <Button
@@ -692,7 +692,7 @@ export function OrganizationSidebar({
                     </TooltipTrigger>
                     <TooltipContent side="top">Create a reusable tag for flexible categorization across folders.</TooltipContent>
                   </Tooltip>
-                  <Tooltip delay={300}>
+                  <Tooltip>
                     <TooltipTrigger
                       render={
                         <Button

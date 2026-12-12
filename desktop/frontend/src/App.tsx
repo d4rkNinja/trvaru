@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Toaster, toast } from "@/components/ui/toast"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { createTauriOnboardingService } from "@/features/onboarding/service"
 import { createTauriCredentialService } from "@/features/credentials/service"
 import type { CredentialAccessStatus, VaultSummary } from "@/features/credentials/contracts"
@@ -822,18 +823,14 @@ function UnlockedWorkspace({
   // Application-bar lifecycle events: the titlebar menu asks whether the
   // workspace holds unsaved editor drafts before reload/relaunch/quit, and
   // the shell answers from the same dirty flag mode switches consult. The
-  // shortcuts dialog and palette toggle are shell-owned state.
+  // shortcuts dialog state itself lives at the App root (it must open from
+  // locked/onboarding phases too), so this effect only answers dirty.
   useEffect(() => {
     const answerDirty = (event: Event) => {
       ;(event as CustomEvent<{ dirty: boolean }>).detail.dirty = dirty
     }
-    const openShortcuts = () => setShortcutsOpen(true)
     window.addEventListener(KAVERIX_WORKSPACE_DIRTY_EVENT, answerDirty)
-    window.addEventListener(KAVERIX_OPEN_SHORTCUTS_EVENT, openShortcuts)
-    return () => {
-      window.removeEventListener(KAVERIX_WORKSPACE_DIRTY_EVENT, answerDirty)
-      window.removeEventListener(KAVERIX_OPEN_SHORTCUTS_EVENT, openShortcuts)
-    }
+    return () => window.removeEventListener(KAVERIX_WORKSPACE_DIRTY_EVENT, answerDirty)
   }, [dirty])
 
   function selectMode(next: VaultMode, initiatedByKeyboard = false) {
@@ -1595,27 +1592,31 @@ function App() {
   }, [])
 
   return (
-    <div className="flex h-svh flex-col overflow-hidden bg-background">
-      <AppTitleBar
-        commandOpen={commandOpen}
-        onOpenCommand={() => setCommandOpen(true)}
-      />
-      <div className="flex min-h-0 flex-1 flex-col">
-        <UpdatesProvider>
-          <AppContent
-            commandOpen={commandOpen}
-            onCommandOpenChange={setCommandOpen}
-            shortcutsOpen={shortcutsOpen}
-            onShortcutsOpenChange={setShortcutsOpen}
-          />
-        </UpdatesProvider>
+    // One tooltip provider for the whole shell: the 300ms delay lives in
+    // TooltipProvider's default, since Base UI has no per-tooltip delay.
+    <TooltipProvider>
+      <div className="flex h-svh flex-col overflow-hidden bg-background">
+        <AppTitleBar
+          commandOpen={commandOpen}
+          onOpenCommand={() => setCommandOpen(true)}
+        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <UpdatesProvider>
+            <AppContent
+              commandOpen={commandOpen}
+              onCommandOpenChange={setCommandOpen}
+              shortcutsOpen={shortcutsOpen}
+              onShortcutsOpenChange={setShortcutsOpen}
+            />
+          </UpdatesProvider>
+        </div>
+        <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        {/* One toast viewport for the whole application. Toasts are the only
+            success channel: screens ask through `toast(...)` after the engine
+            confirms a mutation, never before. */}
+        <Toaster />
       </div>
-      <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-      {/* One toast viewport for the whole application. Toasts are the only
-          success channel: screens ask through `toast(...)` after the engine
-          confirms a mutation, never before. */}
-      <Toaster />
-    </div>
+    </TooltipProvider>
   )
 }
 
