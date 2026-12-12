@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -66,24 +67,26 @@ export function EnvironmentTabs({
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuLabel className="truncate">{environment.name}</DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => actions.onRename(environment)}>
-            <Pencil /> Rename
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => actions.onClone(environment)}>
-            <Copy /> Clone
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={environment.isDefault}
-            onClick={() => actions.onSetDefault(environment)}
-          >
-            <Star /> {environment.isDefault ? "Default environment" : "Set as default"}
-          </DropdownMenuItem>
-          {actions.onAgentInstructions ? (
-            <DropdownMenuItem onClick={() => actions.onAgentInstructions?.(environment)}>
-              <Bot /> Copy agent instructions
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="truncate">{environment.name}</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => actions.onRename(environment)}>
+              <Pencil /> Rename
             </DropdownMenuItem>
-          ) : null}
+            <DropdownMenuItem onClick={() => actions.onClone(environment)}>
+              <Copy /> Clone
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={environment.isDefault}
+              onClick={() => actions.onSetDefault(environment)}
+            >
+              <Star /> {environment.isDefault ? "Default environment" : "Set as default"}
+            </DropdownMenuItem>
+            {actions.onAgentInstructions ? (
+              <DropdownMenuItem onClick={() => actions.onAgentInstructions?.(environment)}>
+                <Bot /> Copy agent instructions
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => actions.onRemove(environment)}>
             <Trash2 /> Remove

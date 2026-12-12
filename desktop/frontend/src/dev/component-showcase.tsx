@@ -474,13 +474,15 @@ function Showcase() {
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="outline">Open menu</Button>} />
               <DropdownMenuContent>
-                <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                <DropdownMenuItem>
-                  <KeyRoundIcon /> Rotate key
-                </DropdownMenuItem>
-                <DropdownMenuItem>
-                  <ShieldIcon /> Verify integrity
-                </DropdownMenuItem>
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                  <DropdownMenuItem>
+                    <KeyRoundIcon /> Rotate key
+                  </DropdownMenuItem>
+                  <DropdownMenuItem>
+                    <ShieldIcon /> Verify integrity
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive">
                   <Trash2Icon /> Remove
