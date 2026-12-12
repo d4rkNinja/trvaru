@@ -55,10 +55,16 @@ jobs:
           prefix-key: fuzz
           cache-on-failure: true
 
+      # cargo-fuzz/libFuzzer builds with -Zsanitizer=address, which requires
+      # nightly Rust. The repo pins stable 1.100.0 via rust-toolchain.toml,
+      # so the fuzz steps select nightly explicitly via RUSTUP_TOOLCHAIN
+      # (a toolchain-file override would otherwise shadow `rustup default`).
       - name: Install Rust toolchain
         run: |
           rustup toolchain install --profile minimal --no-self-update
+          rustup toolchain install nightly --profile minimal --no-self-update
           rustc --version --verbose
+          rustc +nightly --version --verbose
 
       - name: Install cargo-fuzz
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
@@ -69,9 +75,13 @@ jobs:
       # fuzz/Cargo.toml itself; running inside fuzz/ makes it look for
       # fuzz/fuzz/Cargo.toml and fail.
       - name: Build fuzz targets
+        env:
+          RUSTUP_TOOLCHAIN: nightly
         run: cargo fuzz build
 
       - name: Replay committed corpus
+        env:
+          RUSTUP_TOOLCHAIN: nightly
         run: |
           for target in canonical_json base64url_decode redaction project_config; do
             echo "Replaying corpus for $target"
@@ -86,6 +96,7 @@ jobs:
       - name: Run timed fuzzing session
         if: inputs.mode == 'long'
         env:
+          RUSTUP_TOOLCHAIN: nightly
           FUZZ_DURATION: ${{ inputs.duration-seconds }}
         run: |
           for target in canonical_json base64url_decode redaction project_config; do
