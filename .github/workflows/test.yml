@@ -37,11 +37,25 @@ jobs:
   rust-quality:
     name: Rust quality
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+
+      # tauri-codegen requires desktop/frontend/dist to exist at compile
+      # time (frontendDist). Build the real frontend so compilation never
+      # depends on cache luck.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+
+      - name: Build frontend (tauri-codegen precondition)
+        run: |
+          npm --prefix desktop/frontend ci
+          npm --prefix desktop/frontend run build
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
@@ -90,7 +104,7 @@ jobs:
   rust-tests:
     name: Rust tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +113,17 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+
+      - name: Build frontend (tauri-codegen precondition)
+        run: |
+          npm --prefix desktop/frontend ci
+          npm --prefix desktop/frontend run build
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
@@ -246,7 +271,7 @@ jobs:
   coverage:
     name: Coverage gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       COVERAGE_OVERALL: ${{ inputs.coverage-overall }}
       COVERAGE_CRITICAL: ${{ inputs.coverage-critical }}
@@ -255,6 +280,17 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+
+      - name: Build frontend (tauri-codegen precondition)
+        run: |
+          npm --prefix desktop/frontend ci
+          npm --prefix desktop/frontend run build
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 

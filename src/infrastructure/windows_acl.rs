@@ -203,6 +203,20 @@ fn split_aces(dacl: &str) -> Result<Vec<&str>, String> {
     Ok(aces)
 }
 
+/// Whether an ACE flags field contains only owner-inheritance propagation
+/// bits (`OI` = object inherit, `CI` = container inherit), in any order or
+/// combination, and nothing else. The inherited bit (`I`) is never allowed:
+/// it would mean the ACE came from a parent object, not an explicit grant.
+fn owners_inheritance_bits_only(flags: &str) -> bool {
+    if !flags.len().is_multiple_of(2) {
+        return false;
+    }
+    flags
+        .as_bytes()
+        .chunks(2)
+        .all(|pair| pair == b"CI" || pair == b"OI")
+}
+
 /// Whether the DACL grants full control to exactly `sid` and nobody else:
 /// `D:` with the protected flag (`P`), one ACE, allow-only (`A`), full
 /// access (`FA`), naming `sid` case-insensitively. Any deny ACE, any second
@@ -229,11 +243,15 @@ pub(crate) fn is_owner_only_dacl(dacl: &str, sid: &str) -> bool {
         return false;
     }
     // Reject inherited (ID/IH), object/callback, and audit ACEs: only an
-    // explicit, simple allow ACE with full access and no GUID scopes or
-    // inheritance flags is the owner-only shape. Empty flags and empty GUID
-    // fields are required so a crafted SDDL cannot smuggle rights.
+    // explicit, simple allow ACE with full access and no GUID scopes is the
+    // owner-only shape. Inheritance *propagation* bits (OI/CI) are accepted
+    // because elevated `icacls /grant` writes them on directories
+    // (`(A;OICI;FA;;;SID)`); they propagate the owner's own ACE to children
+    // and grant nobody else anything. The inherited bit (I) and every other
+    // flag remain rejected, and empty GUID fields are still required so a
+    // crafted SDDL cannot smuggle rights.
     fields[0] == "A"
-        && fields[1].is_empty()
+        && owners_inheritance_bits_only(fields[1])
         && fields[2].eq_ignore_ascii_case("FA")
         && fields[3].is_empty()
         && fields[4].is_empty()

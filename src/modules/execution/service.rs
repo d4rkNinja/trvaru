@@ -1192,13 +1192,17 @@ mod tests {
         );
         #[cfg(unix)]
         {
+            // resolve_executable canonicalizes (symlink resolution is part of
+            // the security contract), so expectations compare against the
+            // canonical path: /bin/sh is a symlink to dash on many distros.
+            let canonical_sh = std::fs::canonicalize("/bin/sh").ok();
             assert_eq!(
                 resolve_executable("/bin/sh", None),
-                Some(std::path::PathBuf::from("/bin/sh"))
+                canonical_sh.clone().map(|path| path)
             );
             assert_eq!(
                 resolve_executable("sh", Some("/bin:/usr/bin")),
-                Some(std::path::PathBuf::from("/bin/sh"))
+                canonical_sh
             );
         }
     }
