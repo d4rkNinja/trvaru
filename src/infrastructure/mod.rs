@@ -27,6 +27,8 @@ pub(crate) mod windows_acl;
 /// is a deliberate no-op rather than a cfg maze at every call site.
 #[cfg(not(windows))]
 pub(crate) mod windows_acl {
+    /// Test-only API (see module docs); unused in non-test builds off Windows.
+    #[allow(dead_code)]
     pub(crate) fn harden_test_dir_for_windows(_path: &std::path::Path) {}
 }
 

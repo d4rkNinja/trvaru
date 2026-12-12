@@ -1097,8 +1097,8 @@ mod tests {
         std::fs::write(&target, b"x").expect("write");
         #[cfg(unix)]
         {
-            let fs = LocalProtectedFileSystem::new();
             use std::os::unix::fs::PermissionsExt as _;
+            let fs = LocalProtectedFileSystem::new();
             std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644))
                 .expect("chmod");
             let protected = ProtectedPathBuf::new(&target).expect("path");
