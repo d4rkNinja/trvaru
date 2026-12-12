@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       coverage-overall:
-        description: Minimum overall line coverage percent for the coverage gate. Measured baseline 2026-12-12: 61.04%; floor is 60%.
+        description: "Minimum overall line coverage percent for the coverage gate. Measured baseline 2026-12-12 is 61.04%; floor is 60%."
         type: string
         default: "60"
         required: false
@@ -18,10 +18,7 @@ on:
         default: "80"
         required: false
       coverage-ipc:
-        description: >-
-          Minimum desktop IPC line coverage. Measured baseline 2026-12-12: 44.88%
-          (Tauri command handlers need a live runtime). Ratchet upward as IPC
-          probe tests land; do not lower without recorded justification.
+        description: "Minimum desktop IPC line coverage. Measured baseline 2026-12-12 is 44.88% (Tauri command handlers need a live runtime). Ratchet upward as IPC probe tests land; do not lower without recorded justification."
         type: string
         default: "40"
         required: false
