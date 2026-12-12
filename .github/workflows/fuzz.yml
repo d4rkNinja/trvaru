@@ -66,6 +66,13 @@ jobs:
           rustc --version --verbose
           rustc +nightly --version --verbose
 
+      # The fuzz crate path-depends on trvaru, whose Tauri stack needs the
+      # same Linux system libraries as the test/build jobs (glib-sys etc.).
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
       - name: Install cargo-fuzz
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         with:
