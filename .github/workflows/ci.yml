@@ -19,3 +19,7 @@ jobs:
   test:
     name: Test gate
     uses: ./.github/workflows/test.yml
+
+  security:
+    name: Security gate
+    uses: ./.github/workflows/security.yml
