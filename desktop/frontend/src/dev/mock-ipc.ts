@@ -713,8 +713,8 @@ function previewRunConfigurationFromRequest(req: Request, existing?: Request): R
 const PROFILE_SUMMARY = {
   id: PROFILE_ID,
   current: true,
-  keyFile: "/Users/preview/.kavrix/keys/owner.key",
-  storage: { kind: "local", dataFile: "/Users/preview/.kavrix/kavrix.db" },
+  keyFile: "/Users/preview/.Trvaru/keys/owner.key",
+  storage: { kind: "local", dataFile: "/Users/preview/.Trvaru/Trvaru.db" },
   databaseId: DATABASE,
   defaultVaultId: VAULT,
   keyFilePresent: true,
@@ -726,7 +726,7 @@ const DATABASE_STATUS = {
   backend: "local",
   databaseId: DATABASE,
   defaultVaultId: VAULT,
-  storageLocation: "/Users/preview/.kavrix/kavrix.db",
+  storageLocation: "/Users/preview/.Trvaru/Trvaru.db",
   storagePresent: true,
   databasePresent: true,
   databaseRevision: 12,
@@ -770,14 +770,14 @@ const CRYPTO = {
   argon2idPassesRange: { minimum: 1, maximum: 16 },
   argon2idParallelismRange: { minimum: 1, maximum: 8 },
   maximumEnvelopeCiphertextBytes: 67108864,
-  databaseEnvelopeFormat: "kavrix-envelope-v1",
+  databaseEnvelopeFormat: "Trvaru-envelope-v1",
   ownerKeyFileVersions: [1, 2],
   revisionAnchorFormatVersion: 1,
 }
 
 const KEY_STATUS = {
   profileId: PROFILE_ID,
-  keyFile: "/Users/preview/.kavrix/keys/owner.key",
+  keyFile: "/Users/preview/.Trvaru/keys/owner.key",
   fileExists: true,
   fileProtected: true,
   formatVersion: 2,
@@ -789,7 +789,7 @@ const KEY_STATUS = {
   kdfParallelism: 4,
   kdfParametersSupported: true,
   armorValid: true,
-  anchorFile: "/Users/preview/.kavrix/keys/owner.anchor",
+  anchorFile: "/Users/preview/.Trvaru/keys/owner.anchor",
   anchorExists: true,
   anchorProtected: true,
   authentication: "authenticated",
@@ -809,7 +809,7 @@ const SECURITY_STATUS = {
 
 const handlers: Record<string, Handler> = {
   updater_status: () => ({
-    currentVersion: "0.1.0", applicationName: "Kavrix", identifier: "app.kavrix.desktop",
+    currentVersion: "0.1.0-beta.1", applicationName: "Trvaru", identifier: "app.trvaru.desktop",
     releaseChannel: "development", buildProfile: "debug", targetOs: "windows", targetArch: "x86_64",
     configured: false, phase: "idle", lastCheckedAt: null, lastError: null, update: null,
     downloaded: false, downloadedBytes: 0, totalBytes: null, activeExecutions: 0,
@@ -828,9 +828,9 @@ const handlers: Record<string, Handler> = {
   onboarding_status: () => ({ state: "configured", canInitialize: false, profileId: PROFILE_ID }),
   onboarding_defaults: () => ({
     profileId: "default",
-    storage: { type: "local", dataFile: "/Users/preview/.kavrix/container.kvx" },
-    keyFile: "/Users/preview/.kavrix/owner.key",
-    recoveryFile: "/Users/preview/.kavrix/recovery.kvx",
+    storage: { type: "local", dataFile: "/Users/preview/.Trvaru/container.kvx" },
+    keyFile: "/Users/preview/.Trvaru/owner.key",
+    recoveryFile: "/Users/preview/.Trvaru/recovery.kvx",
     vault: { name: "Personal" },
   }),
   onboarding_validate_storage: () => ({ valid: true, issues: [] }),
@@ -851,9 +851,9 @@ const handlers: Record<string, Handler> = {
     plan: {
       profileId: "default",
       storageType: "local",
-      storageLocation: "/Users/preview/.kavrix/container.kvx",
-      keyFile: "/Users/preview/.kavrix/owner.key",
-      recoveryFile: "/Users/preview/.kavrix/recovery.kvx",
+      storageLocation: "/Users/preview/.Trvaru/container.kvx",
+      keyFile: "/Users/preview/.Trvaru/owner.key",
+      recoveryFile: "/Users/preview/.Trvaru/recovery.kvx",
       vaultName: "Personal",
     },
   }),
@@ -864,9 +864,9 @@ const handlers: Record<string, Handler> = {
     databaseId: DATABASE,
     vaultId: VAULT,
     storageType: "local",
-    storageLocation: "/Users/preview/.kavrix/container.kvx",
-    keyFile: "/Users/preview/.kavrix/owner.key",
-    recoveryFile: "/Users/preview/.kavrix/recovery.kvx",
+    storageLocation: "/Users/preview/.Trvaru/container.kvx",
+    keyFile: "/Users/preview/.Trvaru/owner.key",
+    recoveryFile: "/Users/preview/.Trvaru/recovery.kvx",
     recoveryReady: true,
     verification: {
       keyFileAuthenticated: true,
@@ -880,13 +880,13 @@ const handlers: Record<string, Handler> = {
     return {
       id: text(req.profileId, "default"),
       current: true,
-      keyFile: text(req.keyFile, "/Users/preview/.kavrix/owner.key"),
+      keyFile: text(req.keyFile, "/Users/preview/.Trvaru/owner.key"),
       storage: {
         kind: req.kind === "mongodb" ? "mongodb" : "local",
         location:
           req.kind === "mongodb"
-            ? text(req.database, "kavrix")
-            : text(req.dataFile, "/Users/preview/.kavrix/container.kvx"),
+            ? text(req.database, "Trvaru")
+            : text(req.dataFile, "/Users/preview/.Trvaru/container.kvx"),
       },
       databaseId: DATABASE,
       defaultVaultId: VAULT,
@@ -898,8 +898,8 @@ const handlers: Record<string, Handler> = {
 
   credential_status: () =>
     previewUnlocked
-      ? { locked: false, profileId: PROFILE_ID, databaseId: DATABASE, vaultId: VAULT, storageKind: "local", storageLocation: "/Users/preview/.kavrix/kavrix.db", storageFilePresent: true, keyFilePresent: true }
-      : { locked: true, profileId: PROFILE_ID, storageKind: "local", storageLocation: "/Users/preview/.kavrix/kavrix.db", storageFilePresent: true, keyFilePresent: true },
+      ? { locked: false, profileId: PROFILE_ID, databaseId: DATABASE, vaultId: VAULT, storageKind: "local", storageLocation: "/Users/preview/.Trvaru/Trvaru.db", storageFilePresent: true, keyFilePresent: true }
+      : { locked: true, profileId: PROFILE_ID, storageKind: "local", storageLocation: "/Users/preview/.Trvaru/Trvaru.db", storageFilePresent: true, keyFilePresent: true },
   credential_lock: () => {
     previewUnlocked = false
     return null
@@ -915,7 +915,7 @@ const handlers: Record<string, Handler> = {
       }
     }
     previewUnlocked = true
-    return { locked: false, profileId: PROFILE_ID, databaseId: DATABASE, vaultId: VAULT, storageKind: "local", storageLocation: "/Users/preview/.kavrix/kavrix.db", storageFilePresent: true, keyFilePresent: true }
+    return { locked: false, profileId: PROFILE_ID, databaseId: DATABASE, vaultId: VAULT, storageKind: "local", storageLocation: "/Users/preview/.Trvaru/Trvaru.db", storageFilePresent: true, keyFilePresent: true }
   },
   credential_vaults: () => ({ vaults: [{ id: VAULT, databaseId: DATABASE, createdAt: NOW }] }),
   credential_list: () => ({
@@ -1084,7 +1084,7 @@ const handlers: Record<string, Handler> = {
   },
   note_reveal_content: () => ({
     content:
-      "# Recovery instructions\n\n1. Keep the recovery kit in the safe.\n2. Contact the owner before rotating keys.\n\n```sh\nkavrix key recovery-reset\n```\n",
+      "# Recovery instructions\n\n1. Keep the recovery kit in the safe.\n2. Contact the owner before rotating keys.\n\n```sh\nTrvaru key recovery-reset\n```\n",
   }),
   note_copy_content: () => ({ copied: true }),
   note_pin: (args) => {

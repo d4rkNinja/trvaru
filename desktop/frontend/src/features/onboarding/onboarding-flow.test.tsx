@@ -45,11 +45,11 @@ async function begin(user: ReturnType<typeof userEvent.setup>) {
 
 async function completeStorageStep(
   user: ReturnType<typeof userEvent.setup>,
-  path = "/tmp/kavrix/container.kvx",
+  path = "/tmp/trvaru/container.kvx",
 ) {
   const input = await pathInput(user, "Encrypted container file")
-  if (path === "/tmp/kavrix/container.kvx") {
-    await waitFor(() => expect(input).toHaveValue("/tmp/kavrix/container.kvx"))
+  if (path === "/tmp/trvaru/container.kvx") {
+    await waitFor(() => expect(input).toHaveValue("/tmp/trvaru/container.kvx"))
   }
   await user.clear(input)
   await user.type(input, path)
@@ -59,7 +59,7 @@ async function completeStorageStep(
 
 async function completeSecurityStep(
   user: ReturnType<typeof userEvent.setup>,
-  keyPath = "/tmp/kavrix/owner.key",
+  keyPath = "/tmp/trvaru/owner.key",
 ) {
   const keyFile = await pathInput(user, "Owner key file")
   await user.clear(keyFile)
@@ -82,7 +82,7 @@ async function completeVaultStep(user: ReturnType<typeof userEvent.setup>) {
 
 async function completeRecoveryStep(
   user: ReturnType<typeof userEvent.setup>,
-  recoveryPath = "/tmp/kavrix/recovery.kvx",
+  recoveryPath = "/tmp/trvaru/recovery.kvx",
 ) {
   const recoveryFile = await pathInput(user, "Recovery kit file")
   await user.clear(recoveryFile)
@@ -144,13 +144,13 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     await completeSecurityStep(user)
     await user.click(screen.getByRole("button", { name: "Back" }))
     const keyFile = await pathInput(user, "Owner key file")
-    expect(keyFile).toHaveValue("/tmp/kavrix/owner.key")
+    expect(keyFile).toHaveValue("/tmp/trvaru/owner.key")
 
     await user.click(screen.getByRole("button", { name: "Back" }))
     const storageInput = await pathInput(user, "Encrypted container file")
-    expect(storageInput).toHaveValue("/tmp/kavrix/container.kvx")
+    expect(storageInput).toHaveValue("/tmp/trvaru/container.kvx")
     await user.clear(storageInput)
-    await user.type(storageInput, "/tmp/kavrix/changed-container.kvx")
+    await user.type(storageInput, "/tmp/trvaru/changed-container.kvx")
 
     expect(screen.getByRole("button", { name: /^Security/ })).toHaveAttribute("aria-disabled", "true")
     expect(screen.getByRole("button", { name: /^Vault/ })).toHaveAttribute("aria-disabled", "true")
@@ -177,7 +177,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     await completeStorageStep(user)
     const keyFile = await pathInput(user, "Owner key file")
     await user.clear(keyFile)
-    await user.type(keyFile, "/tmp/kavrix/owner.key")
+    await user.type(keyFile, "/tmp/trvaru/owner.key")
     await user.type(screen.getByLabelText("Master passphrase"), MASTER_SECRET)
     await user.type(screen.getByLabelText("Confirm master passphrase"), MASTER_SECRET)
     await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -195,7 +195,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     await completeStorageStep(user)
     const keyFile = await pathInput(user, "Owner key file")
     await user.clear(keyFile)
-    await user.type(keyFile, "/tmp/kavrix/owner.key")
+    await user.type(keyFile, "/tmp/trvaru/owner.key")
 
     await user.click(
       screen.getByRole("button", { name: /generate a strong master passphrase/i }),
@@ -412,7 +412,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
   })
 
   it("sends MongoDB URI only to typed validation and does not render or browser-persist it", async () => {
-    const mongoSecret = "mongodb+srv://secret-sentinel-7ac9@example.invalid/kavrix"
+    const mongoSecret = "mongodb+srv://secret-sentinel-7ac9@example.invalid/trvaru"
     const service = createMockOnboardingService()
     const { user } = renderOnboarding(service)
 
@@ -425,7 +425,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     await user.click(
       await screen.findByRole("radio", { name: /Zero-knowledge MongoDB/i }),
     )
-    await user.type(screen.getByLabelText("Database"), "kavrix")
+    await user.type(screen.getByLabelText("Database"), "trvaru")
     await user.type(screen.getByLabelText("Database collection"), "databases")
     await user.type(screen.getByLabelText("Vault collection"), "vaults")
     await user.type(screen.getByLabelText("MongoDB connection URI"), mongoSecret)
@@ -453,7 +453,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
     const input = (await pathInput(user, "Encrypted container file"))
     await user.clear(input)
-    await user.type(input, "/tmp/kavrix/container.kvx")
+    await user.type(input, "/tmp/trvaru/container.kvx")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await pathInput(user, "Owner key file")).toBeInTheDocument()
 
@@ -514,7 +514,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
     const keyFile = await pathInput(user, "Owner key file")
     await user.clear(keyFile)
-    await user.type(keyFile, "/tmp/kavrix/owner.key")
+    await user.type(keyFile, "/tmp/trvaru/owner.key")
     await user.type(screen.getByLabelText("Master passphrase"), MASTER_SECRET)
     await user.type(
       screen.getByLabelText("Confirm master passphrase"),
@@ -677,12 +677,12 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     await user.click(
       await screen.findByRole("radio", { name: /Zero-knowledge MongoDB/i }),
     )
-    await user.type(screen.getByLabelText("Database"), "kavrix")
+    await user.type(screen.getByLabelText("Database"), "trvaru")
     await user.type(screen.getByLabelText("Database collection"), "databases")
     await user.type(screen.getByLabelText("Vault collection"), "vaults")
     await user.type(
       screen.getByLabelText("MongoDB connection URI"),
-      "mongodb://localhost/kavrix",
+      "mongodb://localhost/trvaru",
     )
 
     const databaseInput = screen.getByLabelText("Database")
@@ -728,7 +728,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     expect(document.getElementById("recovery-kit-file-error")).toBeNull()
 
     await user.clear(recoveryFile)
-    await user.type(recoveryFile, "/tmp/kavrix/recovery.kvx")
+    await user.type(recoveryFile, "/tmp/trvaru/recovery.kvx")
     await user.type(screen.getByLabelText("Recovery passphrase"), RECOVERY_SECRET)
     await user.type(
       screen.getByLabelText("Confirm recovery passphrase"),
@@ -798,11 +798,11 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
     await begin(user)
     const container = await pathInput(user, "Encrypted container file")
-    await waitFor(() => expect(container).toHaveValue("/tmp/kavrix/container.kvx"))
+    await waitFor(() => expect(container).toHaveValue("/tmp/trvaru/container.kvx"))
     await user.clear(container)
-    // The backend defaults already chose /tmp/kavrix/owner.key for the owner
+    // The backend defaults already chose /tmp/trvaru/owner.key for the owner
     // key file; reusing it for the container must fail on this step.
-    await user.type(container, "/tmp/kavrix/owner.key")
+    await user.type(container, "/tmp/trvaru/owner.key")
     await user.click(screen.getByRole("button", { name: "Continue" }))
 
     expect(
@@ -812,15 +812,15 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     expect(screen.queryByLabelText("Vault name")).not.toBeInTheDocument()
 
     await user.clear(container)
-    await user.type(container, "/tmp/kavrix/container.kvx")
+    await user.type(container, "/tmp/trvaru/container.kvx")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     await pathInput(user, "Owner key file")
 
     // Now collide the owner key file with the default recovery kit path.
     const keyFile = await pathInput(user, "Owner key file")
-    await waitFor(() => expect(keyFile).toHaveValue("/tmp/kavrix/owner.key"))
+    await waitFor(() => expect(keyFile).toHaveValue("/tmp/trvaru/owner.key"))
     await user.clear(keyFile)
-    await user.type(keyFile, "/tmp/kavrix/recovery.kvx")
+    await user.type(keyFile, "/tmp/trvaru/recovery.kvx")
     await user.type(screen.getByLabelText("Master passphrase"), MASTER_SECRET)
     await user.type(
       screen.getByLabelText("Confirm master passphrase"),
@@ -845,16 +845,16 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
         profileId: "default",
         profiles: ["default"],
         message:
-          "Kavrix is already configured. You can add another profile without overwriting it.",
+          "Trvaru is already configured. You can add another profile without overwriting it.",
       },
       defaultsResult: {
         profileId: "default",
         storage: {
           type: "local" as const,
-          dataFile: "/tmp/kavrix/container.kvx",
+          dataFile: "/tmp/trvaru/container.kvx",
         },
-        keyFile: "/tmp/kavrix/owner.key",
-        recoveryFile: "/tmp/kavrix/recovery.kvx",
+        keyFile: "/tmp/trvaru/owner.key",
+        recoveryFile: "/tmp/trvaru/recovery.kvx",
         vault: { name: "Personal" },
       },
     })
@@ -872,8 +872,8 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     // setup; the reviewer has to choose fresh artifact destinations.
     const container = await pathInput(user, "Encrypted container file")
     expect(container).toHaveValue("")
-    await completeStorageStep(user, "/tmp/kavrix-second/container.kvx")
-    await completeSecurityStep(user, "/tmp/kavrix-second/owner.key")
+    await completeStorageStep(user, "/tmp/trvaru-second/container.kvx")
+    await completeSecurityStep(user, "/tmp/trvaru-second/owner.key")
 
     const profileInput = await screen.findByLabelText("New profile id")
     await user.type(profileInput, "default")
@@ -886,7 +886,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     await user.clear(profileInput)
     await user.type(profileInput, "second")
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await completeRecoveryStep(user, "/tmp/kavrix-second/recovery.kvx")
+    await completeRecoveryStep(user, "/tmp/trvaru-second/recovery.kvx")
 
     await user.click(screen.getByRole("button", { name: "Validate setup plan" }))
     await screen.findByText("Backend validated the setup plan")
@@ -899,10 +899,10 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
       profileId: "second",
       storage: {
         type: "local",
-        dataFile: "/tmp/kavrix-second/container.kvx",
+        dataFile: "/tmp/trvaru-second/container.kvx",
       },
-      keyFile: "/tmp/kavrix-second/owner.key",
-      recoveryFile: "/tmp/kavrix-second/recovery.kvx",
+      keyFile: "/tmp/trvaru-second/owner.key",
+      recoveryFile: "/tmp/trvaru-second/recovery.kvx",
     })
   })
 
@@ -917,7 +917,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
         storageFilePresent: false,
         keyFilePresent: true,
         message:
-          "This device has a Kavrix profile, but its vault file is not on this computer. Restore the vault and owner key files, or set up a new vault / register an existing one.",
+          "This device has a Trvaru profile, but its vault file is not on this computer. Restore the vault and owner key files, or set up a new vault / register an existing one.",
       },
     })
     renderOnboarding(service)
@@ -929,7 +929,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        /This device has a Kavrix profile, but its vault file is not on this computer/i,
+        /This device has a Trvaru profile, but its vault file is not on this computer/i,
       ),
     ).toBeInTheDocument()
     expect(

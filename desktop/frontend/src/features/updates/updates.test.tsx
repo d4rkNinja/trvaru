@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { invoke } from "@tauri-apps/api/core"
 
-import { AboutKavrixScreen, UpdatesProvider, UpdatesSettingsSection, loadUpdatePreferences, useUpdates, type UpdateMetadata, type UpdaterStatus } from "./updates"
+import { AboutTrvaruScreen, UpdatesProvider, UpdatesSettingsSection, loadUpdatePreferences, useUpdates, type UpdateMetadata, type UpdaterStatus } from "./updates"
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -19,11 +19,11 @@ const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>
 function updateMetadata(overrides: Partial<UpdateMetadata> = {}): UpdateMetadata {
   return {
     version: "0.2.0",
-    currentVersion: "0.1.0",
+    currentVersion: "0.1.0-beta.1",
     date: "2026-12-11T00:00:00Z",
     notes: "Security and reliability improvements.",
     target: "windows-x86_64",
-    downloadUrl: "https://github.com/d4rkNinja/kavrix/releases/download/v0.2.0/Kavrix_0.2.0_x64-setup.exe",
+    downloadUrl: "https://github.com/d4rkNinja/trvaru/releases/download/v0.2.0/Trvaru_0.2.0_x64-setup.exe",
     downloadSize: 10_000_000,
     ...overrides,
   }
@@ -31,9 +31,9 @@ function updateMetadata(overrides: Partial<UpdateMetadata> = {}): UpdateMetadata
 
 function updaterStatus(overrides: Partial<UpdaterStatus> = {}): UpdaterStatus {
   return {
-    currentVersion: "0.1.0",
-    applicationName: "Kavrix",
-    identifier: "app.kavrix.desktop",
+    currentVersion: "0.1.0-beta.1",
+    applicationName: "Trvaru",
+    identifier: "app.trvaru.desktop",
     releaseChannel: "stable",
     buildProfile: "release",
     targetOs: "windows",
@@ -104,7 +104,7 @@ describe("UpdatesProvider installer restart behavior", () => {
 
     expect(await screen.findByText(/close when installation starts and reopen automatically/i)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /install update/i })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /restart kavrix/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /restart trvaru/i })).not.toBeInTheDocument()
   })
 
   it("keeps an explicit restart action on platforms whose install operation returns", async () => {
@@ -116,7 +116,7 @@ describe("UpdatesProvider installer restart behavior", () => {
       update: updateMetadata({ target: "linux-x86_64" }),
     }))
 
-    const restart = await screen.findByRole("button", { name: /restart kavrix/i })
+    const restart = await screen.findByRole("button", { name: /restart trvaru/i })
     await user.click(restart)
     expect(invokeMock).toHaveBeenCalledWith("updater_restart")
   })
@@ -140,11 +140,11 @@ describe("UpdatesProvider update presentation", () => {
     await user.click(await screen.findByRole("button", { name: "Check now" }))
 
     expect(await screen.findByText("Update available")).toBeInTheDocument()
-    expect(screen.getByText("0.1.0")).toBeInTheDocument()
+    expect(screen.getByText("0.1.0-beta.1")).toBeInTheDocument()
     expect(screen.getByText("0.2.0")).toBeInTheDocument()
     expect(screen.getByText(/9\.5 MB/)).toBeInTheDocument()
     expect(screen.getByText(/Security and reliability improvements/)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: /full changelog/i })).toHaveAttribute("href", "https://github.com/d4rkNinja/kavrix/releases")
+    expect(screen.getByRole("link", { name: /full changelog/i })).toHaveAttribute("href", "https://github.com/d4rkNinja/trvaru/releases")
   })
 
   it("disables installation while desktop-managed executions are active", async () => {
@@ -173,7 +173,7 @@ describe("UpdatesProvider update presentation", () => {
     const user = userEvent.setup()
     render(<UpdatesProvider><div /></UpdatesProvider>)
 
-    expect(await screen.findByText(/What’s new in Kavrix 0\.2\.0/)).toBeInTheDocument()
+    expect(await screen.findByText(/What’s new in Trvaru 0\.2\.0/)).toBeInTheDocument()
     expect(screen.getByText(/Signed updater improvements/)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Continue" }))
 
@@ -196,8 +196,8 @@ describe("UpdatesProvider update presentation", () => {
       throw new Error(`unexpected IPC command in pending About test: ${command}`)
     })
 
-    render(<UpdatesProvider><AboutKavrixScreen /></UpdatesProvider>)
-    expect(screen.getByText("Kavrix")).toBeInTheDocument()
+    render(<UpdatesProvider><AboutTrvaruScreen /></UpdatesProvider>)
+    expect(screen.getByText("Trvaru")).toBeInTheDocument()
     expect(screen.getByText(/Cargo\.lock and desktop\/frontend\/package-lock\.json/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /check for updates/i })).toBeDisabled()
 

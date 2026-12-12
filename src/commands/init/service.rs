@@ -261,14 +261,14 @@ impl InitBackend for SharedInitBackend {
         let configured_status = || OnboardingStatus {
             state: InstallationState::Configured,
             message: format!(
-                "Kavrix is already configured{}.",
+                "Trvaru is already configured{}.",
                 current
                     .clone()
                     .map(|id| format!(" with profile '{id}'"))
                     .unwrap_or_default()
             ),
             guidance: vec![
-                "Open Kavrix or inspect the existing profile instead of initializing again."
+                "Open Trvaru or inspect the existing profile instead of initializing again."
                     .to_owned(),
             ],
             retry_safe: false,
@@ -284,7 +284,7 @@ impl InitBackend for SharedInitBackend {
             } else {
                 Ok(OnboardingStatus {
                     state: InstallationState::NotConfigured,
-                    message: "No existing Kavrix installation was detected.".to_owned(),
+                    message: "No existing Trvaru installation was detected.".to_owned(),
                     guidance: vec![],
                     retry_safe: true,
                 })
@@ -322,14 +322,14 @@ impl InitBackend for SharedInitBackend {
             "clean" if registry_installed => Ok(configured_status()),
             "clean" => Ok(OnboardingStatus {
                 state: InstallationState::NotConfigured,
-                message: "No existing Kavrix installation was detected.".to_owned(),
+                message: "No existing Trvaru installation was detected.".to_owned(),
                 guidance: vec![],
                 retry_safe: true,
             }),
             "complete-no-incomplete-evidence" => Ok(configured_status()),
             "ambiguous-mongodb-server-unverified" if !registry_installed => Ok(OnboardingStatus {
                 state: InstallationState::NotConfigured,
-                message: "No local Kavrix installation was detected; MongoDB occupancy will be checked after the connection URI is supplied.".to_owned(),
+                message: "No local Trvaru installation was detected; MongoDB occupancy will be checked after the connection URI is supplied.".to_owned(),
                 guidance: vec![],
                 retry_safe: true,
             }),

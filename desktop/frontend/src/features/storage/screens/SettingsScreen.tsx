@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select"
 import { AppearanceScreen } from "@/features/appearance/screens/AppearanceScreen"
 import type { SettingsSectionId } from "@/features/settings-navigation"
-import { AboutKavrixScreen, UpdatesSettingsSection } from "@/features/updates/updates"
+import { AboutTrvaruScreen, UpdatesSettingsSection } from "@/features/updates/updates"
 import type { ProfileSummary, StorageService, VaultMetadata } from "../contracts"
 import {
   NameVaultDialog,
@@ -297,7 +297,7 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
               description="Product information, resources, and legal notices."
             >
               <div ref={registerSection("settings-about")}>
-                <AboutKavrixScreen />
+                <AboutTrvaruScreen />
               </div>
             </Section>
           </PageBody>

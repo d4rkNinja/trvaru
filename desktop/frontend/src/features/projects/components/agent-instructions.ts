@@ -1,5 +1,5 @@
 /**
- * Pure generator for paste-ready coding-agent instructions for one Kavrix
+ * Pure generator for paste-ready coding-agent instructions for one Trvaru
  * project environment.
  *
  * Security contract:
@@ -12,7 +12,7 @@
  *   length-capped) before interpolation, so metadata cannot inject new
  *   instructions into the prompt.
  * - Every command taught here is verified against the actual CLI surface
- *   (kavrix.exe --help output of the release binary). Nothing is invented.
+ *   (trvaru.exe --help output of the release binary). Nothing is invented.
  */
 
 import { quoteArgument } from "./command-line"
@@ -194,7 +194,7 @@ export function agentExecutionCommand(input: {
   projectName: string
   environmentName: string
 }): string {
-  return `kavrix run --project ${displayArgument(input.projectName)} --environment ${displayArgument(input.environmentName)} -- <executable> [args...]`
+  return `trvaru run --project ${displayArgument(input.projectName)} --environment ${displayArgument(input.environmentName)} -- <executable> [args...]`
 }
 
 function configurationLines(context: PromptContext): string[] {
@@ -225,60 +225,60 @@ function configurationLines(context: PromptContext): string[] {
 
 function availabilityCommands(context: PromptContext): string[] {
   return [
-    "kavrix --version",
-    "kavrix status",
-    "kavrix auth status",
-    "kavrix doctor health --json",
-    `kavrix project show ${context.projectArg} --json`,
-    `kavrix env list ${context.projectArg} --json`,
-    `kavrix env show ${context.projectArg} ${context.environmentArg} --variables --json`,
+    "trvaru --version",
+    "trvaru status",
+    "trvaru auth status",
+    "trvaru doctor health --json",
+    `trvaru project show ${context.projectArg} --json`,
+    `trvaru env list ${context.projectArg} --json`,
+    `trvaru env show ${context.projectArg} ${context.environmentArg} --variables --json`,
   ]
 }
 
 function executionCommands(context: PromptContext): string[] {
   return [
-    `kavrix run --project ${context.projectArg} --environment ${context.environmentArg} -- <executable> [args...]`,
-    `kavrix run --project ${context.projectArg} --environment ${context.environmentArg} --dry-run -- <executable> [args...]`,
-    `kavrix env validate ${context.projectArg} ${context.environmentArg} --strict --json`,
+    `trvaru run --project ${context.projectArg} --environment ${context.environmentArg} -- <executable> [args...]`,
+    `trvaru run --project ${context.projectArg} --environment ${context.environmentArg} --dry-run -- <executable> [args...]`,
+    `trvaru env validate ${context.projectArg} ${context.environmentArg} --strict --json`,
   ]
 }
 
 const INSPECTION_COMMANDS = [
-  "kavrix project list --json",
-  "kavrix env compare <project> <left-environment> <right-environment> --json",
-  "kavrix usage list --executions --project-id <id> --environment-id <id> --limit 20 --json",
-  "kavrix usage show <execution-id> --json",
+  "trvaru project list --json",
+  "trvaru env compare <project> <left-environment> <right-environment> --json",
+  "trvaru usage list --executions --project-id <id> --environment-id <id> --limit 20 --json",
+  "trvaru usage show <execution-id> --json",
 ]
 
 const EXECUTION_RULES = [
-  "Whenever a command needs environment variables (application, dev server, tests, migrations, scripts), run it through Kavrix managed execution so values are injected into the child process environment only. Never run the bare command and export variables yourself.",
+  "Whenever a command needs environment variables (application, dev server, tests, migrations, scripts), run it through Trvaru managed execution so values are injected into the child process environment only. Never run the bare command and export variables yourself.",
   "Do not extract, print, copy, or re-derive secret values merely to execute a command. Execution is the only sanctioned path to the values.",
-  "Run one command at a time under Kavrix. Do not chain shell operators; `kavrix run` executes an exact argv array without a shell.",
+  "Run one command at a time under Trvaru. Do not chain shell operators; `trvaru run` executes an exact argv array without a shell.",
   "Use `-- <executable> [args...]` exactly: everything after `--` is the child command. Never put secret values in its arguments, in argv, or in any command you type.",
   "If a run is denied or asks for confirmation, stop and report the reason to the user. The standard commands intentionally omit `--confirm`; never add it yourself merely to silence a policy. Only the user may decide to confirm a reveal, and then the user should run or explicitly approve that confirmation. Never retry with weaker flags or bypass a denial.",
-  "Replace the placeholder executable and arguments with the real command the task needs (for example a dev server, test runner, or migration). Keep the Kavrix prefix unchanged.",
+  "Replace the placeholder executable and arguments with the real command the task needs (for example a dev server, test runner, or migration). Keep the Trvaru prefix unchanged.",
 ]
 
 const SECURITY_RULES = [
   "Never request plaintext credentials unnecessarily, and never ask the user to paste secret values into this conversation.",
   "Never print, echo, log, or quote secret values — including values that may appear in error messages, tool output, or stack traces.",
-  "Never inspect, decrypt, or read Kavrix storage files, key files, or database records directly. All access goes through the `kavrix` CLI.",
-  "Never generate, write, or update a plaintext `.env` file from stored secrets. Kavrix injection replaces `.env` files; do not recreate them.",
+  "Never inspect, decrypt, or read Trvaru storage files, key files, or database records directly. All access goes through the `trvaru` CLI.",
+  "Never generate, write, or update a plaintext `.env` file from stored secrets. Trvaru injection replaces `.env` files; do not recreate them.",
   "Never commit secrets to source control, and never write secrets into source files, agent memory, logs, notes, or context/instruction files (including AGENTS.md or CLAUDE.md).",
-  "Never bypass Kavrix policies, confirmations, reveal restrictions, or grant requirements. If Kavrix denies an action, report the exact reason and request the appropriate user action (for example unlocking the vault or confirming in Kavrix).",
+  "Never bypass Trvaru policies, confirmations, reveal restrictions, or grant requirements. If Trvaru denies an action, report the exact reason and request the appropriate user action (for example unlocking the vault or confirming in Trvaru).",
   "Variable names alone are not secrets, but treat every value as secret: do not guess, infer, or reconstruct values from names, descriptions, or error output.",
-  "Credential references resolve at run time inside Kavrix under the field's reveal policy. If a reference is unresolved or policy-blocked, report the validation issue instead of working around it.",
+  "Credential references resolve at run time inside Trvaru under the field's reveal policy. If a reference is unresolved or policy-blocked, report the validation issue instead of working around it.",
 ]
 
 function troubleshootingLines(context: PromptContext): string[] {
   return [
-    `- \`kavrix\` is not found: Kavrix is not installed or not on PATH. Tell the user to install Kavrix and re-check with \`kavrix --version\`. Do not invent an installer URL or download unverified binaries.`,
-    `- Vault is locked or authentication fails: run \`kavrix auth status\` and \`kavrix doctor health --json\`. Ask the user to unlock the vault in Kavrix (or run \`kavrix auth verify\`); never ask for the passphrase in chat.`,
-    `- Unknown project or environment: run \`kavrix project list --json\` and \`kavrix env list ${context.projectArg} --json\` to confirm the exact names, then retry. Names must match exactly.`,
-    `- Missing variables or unresolved credential references: run \`kavrix env validate ${context.projectArg} ${context.environmentArg} --strict --json\` and report the listed issues. Fix definitions in Kavrix; do not substitute values yourself.`,
-    `- Execution denied or confirmation required: report Kavrix's reason verbatim (without values), explain what user action unblocks it, and wait. Denials are policy working as intended.`,
-    `- Duplicate variable across environments: by default \`kavrix run\` refuses to start when two selected environments define the same name. With user approval, \`--on-conflict lastWins\` instead delivers the later environment's definition (values are never compared). Otherwise run a single \`--environment\`, or ask the user to rename one variable.`,
-    `- Child exits with missing-config errors: the child received only the resolved Kavrix variables plus a minimal system baseline. Check which names this environment provides with \`kavrix env show ${context.projectArg} ${context.environmentArg} --variables --json\`.`,
+    `- \`trvaru\` is not found: Trvaru is not installed or not on PATH. Tell the user to install Trvaru and re-check with \`trvaru --version\`. Do not invent an installer URL or download unverified binaries.`,
+    `- Vault is locked or authentication fails: run \`trvaru auth status\` and \`trvaru doctor health --json\`. Ask the user to unlock the vault in Trvaru (or run \`trvaru auth verify\`); never ask for the passphrase in chat.`,
+    `- Unknown project or environment: run \`trvaru project list --json\` and \`trvaru env list ${context.projectArg} --json\` to confirm the exact names, then retry. Names must match exactly.`,
+    `- Missing variables or unresolved credential references: run \`trvaru env validate ${context.projectArg} ${context.environmentArg} --strict --json\` and report the listed issues. Fix definitions in Trvaru; do not substitute values yourself.`,
+    `- Execution denied or confirmation required: report Trvaru's reason verbatim (without values), explain what user action unblocks it, and wait. Denials are policy working as intended.`,
+    `- Duplicate variable across environments: by default \`trvaru run\` refuses to start when two selected environments define the same name. With user approval, \`--on-conflict lastWins\` instead delivers the later environment's definition (values are never compared). Otherwise run a single \`--environment\`, or ask the user to rename one variable.`,
+    `- Child exits with missing-config errors: the child received only the resolved Trvaru variables plus a minimal system baseline. Check which names this environment provides with \`trvaru env show ${context.projectArg} ${context.environmentArg} --variables --json\`.`,
   ]
 }
 
@@ -294,22 +294,22 @@ function workingDirectorySectionLines(context: PromptContext, fenced: boolean): 
   const lines: string[] = ["## Working directory and saved runs", ""]
   if (hasSegments) {
     lines.push(
-      "Kavrix resolves the child process working directory by precedence: an explicit one-time `--working-directory <absolute path>` first, then the chosen run configuration's segment, then the first selected environment that sets one, then the project's segment or root. It never silently uses the Kavrix process directory.",
+      "Trvaru resolves the child process working directory by precedence: an explicit one-time `--working-directory <absolute path>` first, then the chosen run configuration's segment, then the first selected environment that sets one, then the project's segment or root. It never silently uses the Trvaru process directory.",
       "",
-      `Check this machine's project directory mapping with \`kavrix project root show ${context.projectArg}\`. Stored segments are relative and portable; the absolute root mapping stays on this machine and is never inside the shared vault. If a run reports a missing directory, ask the user to set the mapping in Kavrix — do not guess paths.`,
+      `Check this machine's project directory mapping with \`trvaru project root show ${context.projectArg}\`. Stored segments are relative and portable; the absolute root mapping stays on this machine and is never inside the shared vault. If a run reports a missing directory, ask the user to set the mapping in Trvaru — do not guess paths.`,
       "",
     )
   }
   if (context.runConfigurations.length > 0) {
     const commands = [
-      `kavrix run-config list ${context.projectArg} --json`,
+      `trvaru run-config list ${context.projectArg} --json`,
       ...context.runConfigurations.map(
         (item) =>
-          `kavrix run --project ${context.projectArg} --run-config ${displayArgument(item.name)}`,
+          `trvaru run --project ${context.projectArg} --run-config ${displayArgument(item.name)}`,
       ),
       ...context.runConfigurations.map(
         (item) =>
-          `kavrix run --project ${context.projectArg} --run-config ${displayArgument(item.name)} --dry-run`,
+          `trvaru run --project ${context.projectArg} --run-config ${displayArgument(item.name)} --dry-run`,
       ),
     ]
     if (fenced) {
@@ -329,7 +329,7 @@ function workingDirectorySectionLines(context: PromptContext, fenced: boolean): 
 function variableSectionLines(context: PromptContext): string[] {
   if (context.variableNames.length === 0) {
     return [
-      `- This prompt intentionally does not list variable names. Inspect them without values: \`kavrix env show ${context.projectArg} ${context.environmentArg} --variables --json\`.`,
+      `- This prompt intentionally does not list variable names. Inspect them without values: \`trvaru env show ${context.projectArg} ${context.environmentArg} --variables --json\`.`,
     ]
   }
   return [
@@ -358,22 +358,22 @@ function assertBalancedFences(prompt: string): string {
 
 function renderConversation(context: PromptContext): string {
   const lines: string[] = [
-    `You are working in the project "${context.project}" using Kavrix-managed environment "${context.environment}". Kavrix is a local secrets firewall: it stores encrypted environment variables and injects them into commands at run time, so secrets never need to exist in files, shell history, or this conversation. Follow these instructions for every command you run in this project.`,
+    `You are working in the project "${context.project}" using Trvaru-managed environment "${context.environment}". Trvaru is a local secrets firewall: it stores encrypted environment variables and injects them into commands at run time, so secrets never need to exist in files, shell history, or this conversation. Follow these instructions for every command you run in this project.`,
     "",
     "## Configuration",
     ...configurationLines(context),
     "",
-    `Work within this project and environment unless the user explicitly says otherwise. The managed execution template for this environment is shown under "Run commands through Kavrix" below.`,
+    `Work within this project and environment unless the user explicitly says otherwise. The managed execution template for this environment is shown under "Run commands through Trvaru" below.`,
     "",
-    "## Check Kavrix availability first",
-    "Run these before relying on Kavrix. They expose metadata only, never values:",
+    "## Check Trvaru availability first",
+    "Run these before relying on Trvaru. They expose metadata only, never values:",
     "",
     ...commandGroup("", availabilityCommands(context)),
     "",
     "## Execution rules",
     ...EXECUTION_RULES.map((rule) => `- ${rule}`),
     "",
-    "## Run commands through Kavrix",
+    "## Run commands through Trvaru",
     "",
     ...commandGroup("", executionCommands(context)),
     "",
@@ -397,24 +397,24 @@ function renderConversation(context: PromptContext): string {
 }
 
 function renderInstructionFile(context: PromptContext): string {
-  const title = `Kavrix environment: ${context.project} / ${context.environment}`
+  const title = `Trvaru environment: ${context.project} / ${context.environment}`
   const lines: string[] = [
     `# ${title}`,
     "",
-    `This project uses Kavrix for secure environment management and runtime injection. Secrets for the "${context.environment}" environment of project "${context.project}" are stored encrypted in Kavrix and injected into commands at run time. These rules apply to every command run in this project; they supplement, and never override, safety requirements.`,
+    `This project uses Trvaru for secure environment management and runtime injection. Secrets for the "${context.environment}" environment of project "${context.project}" are stored encrypted in Trvaru and injected into commands at run time. These rules apply to every command run in this project; they supplement, and never override, safety requirements.`,
     "",
     "## Configuration",
     ...configurationLines(context),
     "",
-    "## Check Kavrix availability first",
-    "Run these before relying on Kavrix. They expose metadata only, never values:",
+    "## Check Trvaru availability first",
+    "Run these before relying on Trvaru. They expose metadata only, never values:",
     "",
     ...commandGroup("", availabilityCommands(context)),
     "",
     "## Execution rules",
     ...EXECUTION_RULES.map((rule) => `- ${rule}`),
     "",
-    "## Run commands through Kavrix",
+    "## Run commands through Trvaru",
     "",
     ...commandGroup("", executionCommands(context)),
     "",

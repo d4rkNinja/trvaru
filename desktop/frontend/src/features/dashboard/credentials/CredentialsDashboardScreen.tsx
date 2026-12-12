@@ -605,8 +605,8 @@ export function CredentialsDashboardScreen({
             title="Rotation readiness"
             description={
               dashboard.rotation.intervalBased
-                ? "Interval-based readiness from recorded rotation dates. Kavrix does not rotate secrets automatically."
-                : "No recorded rotation dates yet, so readiness is measured from credential creation. Kavrix does not rotate secrets automatically."
+                ? "Interval-based readiness from recorded rotation dates. Trvaru does not rotate secrets automatically."
+                : "No recorded rotation dates yet, so readiness is measured from credential creation. Trvaru does not rotate secrets automatically."
             }
           >
             {rotationRows.length === 0 ? (

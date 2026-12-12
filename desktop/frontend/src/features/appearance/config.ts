@@ -1,5 +1,5 @@
 /**
- * Authoritative appearance configuration for the Kavrix desktop.
+ * Authoritative appearance configuration for the Trvaru desktop.
  *
  * One versioned shape owns every appearance preference. It is persisted to
  * `localStorage` only — never to the vault — so changing appearance never
@@ -7,7 +7,7 @@
  * values fall back to safe defaults field-by-field, never by crashing.
  */
 
-export const APPEARANCE_STORAGE_KEY = "kavrix.appearance.v1"
+export const APPEARANCE_STORAGE_KEY = "trvaru.appearance.v1"
 export const APPEARANCE_VERSION = 1
 
 export type AppearanceTheme = "light" | "dark" | "system"

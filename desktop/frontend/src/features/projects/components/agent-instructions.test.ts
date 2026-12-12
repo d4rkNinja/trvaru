@@ -27,10 +27,10 @@ describe("generateAgentInstructions", () => {
     expect(prompt).toContain("Live production environment")
     expect(prompt).toContain('Datastore profile: "Work laptop"')
     expect(prompt).toContain('Vault: "Default vault"')
-    expect(prompt).toContain("Never inspect, decrypt, or read Kavrix storage files")
+    expect(prompt).toContain("Never inspect, decrypt, or read Trvaru storage files")
     expect(prompt).toContain("Never generate, write, or update a plaintext `.env` file")
     expect(prompt).toContain("Never commit secrets to source control")
-    expect(prompt).toContain("If Kavrix denies an action, report the exact reason")
+    expect(prompt).toContain("If Trvaru denies an action, report the exact reason")
     expect(prompt).toContain("## Troubleshooting")
     expect(prompt).toContain("## Execution rules")
     expect(prompt).toContain("## Security rules")
@@ -38,23 +38,23 @@ describe("generateAgentInstructions", () => {
 
   it("teaches only verified CLI commands for this environment", () => {
     const prompt = generateAgentInstructions(BASE, "conversation")
-    expect(prompt).toContain("kavrix --version")
-    expect(prompt).toContain("kavrix status")
-    expect(prompt).toContain("kavrix auth status")
-    expect(prompt).toContain("kavrix doctor health --json")
-    expect(prompt).toContain("kavrix project show 'Karnsha API' --json")
-    expect(prompt).toContain("kavrix env list 'Karnsha API' --json")
-    expect(prompt).toContain("kavrix env show 'Karnsha API' production --variables --json")
+    expect(prompt).toContain("trvaru --version")
+    expect(prompt).toContain("trvaru auth status")
+    expect(prompt).toContain("trvaru auth status")
+    expect(prompt).toContain("trvaru doctor health --json")
+    expect(prompt).toContain("trvaru project show 'Karnsha API' --json")
+    expect(prompt).toContain("trvaru env list 'Karnsha API' --json")
+    expect(prompt).toContain("trvaru env show 'Karnsha API' production --variables --json")
     expect(prompt).toContain(
-      "kavrix run --project 'Karnsha API' --environment production -- <executable> [args...]",
+      "trvaru run --project 'Karnsha API' --environment production -- <executable> [args...]",
     )
     expect(prompt).toContain(
-      "kavrix run --project 'Karnsha API' --environment production --dry-run -- <executable> [args...]",
+      "trvaru run --project 'Karnsha API' --environment production --dry-run -- <executable> [args...]",
     )
-    expect(prompt).toContain("kavrix env validate 'Karnsha API' production --strict --json")
-    expect(prompt).toContain("kavrix project list --json")
-    expect(prompt).toContain("kavrix env compare <project> <left-environment> <right-environment> --json")
-    expect(prompt).toContain("kavrix usage list --executions")
+    expect(prompt).toContain("trvaru env validate 'Karnsha API' production --strict --json")
+    expect(prompt).toContain("trvaru project list --json")
+    expect(prompt).toContain("trvaru env compare <project> <left-environment> <right-environment> --json")
+    expect(prompt).toContain("trvaru usage list --executions")
   })
 
   it("omits the working-directory section when no segments are supplied", () => {
@@ -81,16 +81,16 @@ describe("generateAgentInstructions", () => {
     expect(prompt).toContain('Environment working directory segment: "apps/api/config"')
     expect(prompt).toContain('Saved run configurations: "Dev server" (default), "Migrations"')
     expect(prompt).toContain("## Working directory and saved runs")
-    expect(prompt).toContain("kavrix project root show 'Karnsha API'")
-    expect(prompt).toContain("kavrix run-config list 'Karnsha API' --json")
+    expect(prompt).toContain("trvaru project root show 'Karnsha API'")
+    expect(prompt).toContain("trvaru run-config list 'Karnsha API' --json")
     expect(prompt).toContain(
-      "kavrix run --project 'Karnsha API' --run-config 'Dev server'",
+      "trvaru run --project 'Karnsha API' --run-config 'Dev server'",
     )
     expect(prompt).toContain(
-      "kavrix run --project 'Karnsha API' --run-config Migrations --dry-run",
+      "trvaru run --project 'Karnsha API' --run-config Migrations --dry-run",
     )
     expect(prompt).toContain("--on-conflict lastWins")
-    expect(prompt).toContain("never silently uses the Kavrix process directory")
+    expect(prompt).toContain("never silently uses the Trvaru process directory")
   })
 
   it("neutralizes newlines and markdown structure in segments and configuration names", () => {
@@ -127,8 +127,8 @@ describe("generateAgentInstructions", () => {
     )
     const runLines = prompt.split(String.fromCharCode(10)).filter((line) => line.includes("--run-config Dev"))
     expect(runLines).toEqual([
-      "kavrix run --project 'Karnsha API' --run-config Dev",
-      "kavrix run --project 'Karnsha API' --run-config Dev --dry-run",
+      "trvaru run --project 'Karnsha API' --run-config Dev",
+      "trvaru run --project 'Karnsha API' --run-config Dev --dry-run",
     ])
     expect(prompt).not.toContain("Cfg 19")
   })
@@ -136,7 +136,7 @@ describe("generateAgentInstructions", () => {
   it("never teaches the deferred agent broker as available", () => {
     for (const format of ["conversation", "agents-md", "claude-md"] as const) {
       const prompt = generateAgentInstructions(BASE, format)
-      expect(prompt).not.toContain("kavrix agent")
+      expect(prompt).not.toContain("Trvaru agent")
     }
   })
 
@@ -167,10 +167,10 @@ describe("generateAgentInstructions", () => {
 
   it("renders instruction-file formats with a markdown title and list commands", () => {
     const agents = generateAgentInstructions(BASE, "agents-md")
-    expect(agents.startsWith("# Kavrix environment: Karnsha API / production")).toBe(true)
-    expect(agents).toContain("- `kavrix usage list --executions")
+    expect(agents.startsWith("# Trvaru environment: Karnsha API / production")).toBe(true)
+    expect(agents).toContain("- `trvaru usage list --executions")
     const claude = generateAgentInstructions(BASE, "claude-md")
-    expect(claude).toContain("# Kavrix environment: Karnsha API / production")
+    expect(claude).toContain("# Trvaru environment: Karnsha API / production")
     expect(claude).toContain("## Security rules")
   })
 
@@ -232,13 +232,13 @@ describe("sanitizePromptLabel", () => {
 describe("agentExecutionCommand", () => {
   it("quotes names with spaces for shell display", () => {
     expect(agentExecutionCommand({ projectName: "Karnsha API", environmentName: "prod eu" })).toBe(
-      "kavrix run --project 'Karnsha API' --environment 'prod eu' -- <executable> [args...]",
+      "trvaru run --project 'Karnsha API' --environment 'prod eu' -- <executable> [args...]",
     )
   })
 
   it("keeps simple names unquoted", () => {
     expect(agentExecutionCommand({ projectName: "karnsha", environmentName: "production" })).toBe(
-      "kavrix run --project karnsha --environment production -- <executable> [args...]",
+      "trvaru run --project karnsha --environment production -- <executable> [args...]",
     )
   })
 })

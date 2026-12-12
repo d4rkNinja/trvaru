@@ -187,8 +187,8 @@ function backendUnavailable(operation: string): OnboardingServiceError {
     message:
       operation === ONBOARDING_OPERATIONS.status ||
       operation === ONBOARDING_OPERATIONS.defaults
-        ? "The Kavrix backend is not connected to this window."
-        : "This setup operation is not available in this Kavrix build.",
+        ? "The Trvaru backend is not connected to this window."
+        : "This setup operation is not available in this Trvaru build.",
   })
 }
 
@@ -965,7 +965,7 @@ export function normalizeOnboardingError(error: unknown): OnboardingServiceError
     return new OnboardingServiceError({
       category: "backend-unavailable",
       code: "BACKEND_UNAVAILABLE",
-      message: "This setup operation is not available in this Kavrix build.",
+      message: "This setup operation is not available in this Trvaru build.",
     })
   }
 

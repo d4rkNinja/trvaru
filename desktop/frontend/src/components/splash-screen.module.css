@@ -6,24 +6,36 @@
   animation: splash-out var(--motion-exit, 140ms) var(--ease-exit, cubic-bezier(0.7, 0, 0.84, 0)) both;
 }
 
-.mark {
-  animation: mark-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+/* Pixels assemble into the T: each staggered by its index, snapping from
+   invisible to solid. The whole glyph lands within ~0.9s. */
+.mark [data-brand-pixel] {
+  animation: pixel-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--brand-index, 0) * 9ms);
+}
+
+.wordmark [data-brand-pixel] {
+  animation: pixel-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(420ms + var(--brand-index, 0) * 7ms);
 }
 
 .wordmark {
-  animation: rise-in 520ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
+  animation: wordmark-in 520ms cubic-bezier(0.16, 1, 0.3, 1) 380ms both;
 }
 
 .caption {
-  animation: rise-in 480ms ease-out 220ms both;
+  animation: rise-in 480ms ease-out 560ms both;
 }
 
-.track {
-  animation: track-in 300ms ease-out 260ms both;
+.field > span {
+  left: var(--splash-left, 0);
+  top: var(--splash-top, 0);
+  opacity: var(--splash-opacity, 0.06);
 }
 
-.sweep {
-  animation: sweep 1200ms cubic-bezier(0.45, 0, 0.25, 1) 260ms infinite;
+/* A handful of field specks breathe; the rest stay still. */
+.breathe {
+  animation: speck-breathe 5s ease-in-out infinite alternate;
+  animation-delay: var(--splash-delay, 0s);
 }
 
 @keyframes splash-in {
@@ -44,14 +56,23 @@
   }
 }
 
-@keyframes mark-in {
+@keyframes pixel-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.9);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wordmark-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -66,32 +87,23 @@
   }
 }
 
-@keyframes track-in {
+@keyframes speck-breathe {
   from {
-    opacity: 0;
+    opacity: 0.04;
   }
   to {
-    opacity: 1;
-  }
-}
-
-@keyframes sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(320%);
+    opacity: 0.12;
   }
 }
 
 /* AS-017: motion is feedback only. Users who ask for less motion get none. */
 @media (prefers-reduced-motion: reduce) {
   .root,
-  .mark,
+  .mark [data-brand-pixel],
   .wordmark,
+  .wordmark [data-brand-pixel],
   .caption,
-  .track,
-  .sweep,
+  .breathe,
   .exiting {
     animation: none;
   }

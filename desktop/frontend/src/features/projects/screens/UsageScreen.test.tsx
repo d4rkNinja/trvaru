@@ -388,7 +388,7 @@ describe("usage screen", () => {
       status: "failed",
     }
     const csv = buildActivityExport([hostile], "csv", { exportedAt: "2026-01-02T00:00:00.000Z" })
-    expect(csv.fileName).toBe("kavrix-runtime-activity-2026-01-02.csv")
+    expect(csv.fileName).toBe("trvaru-runtime-activity-2026-01-02.csv")
     expect(csv.contents).not.toContain("\nrm -rf")
     expect(csv.contents).toContain('"echo ""hi""rm -rf /"')
     // Coverage honesty travels with the export, not just the screen.
@@ -398,7 +398,7 @@ describe("usage screen", () => {
     const markdown = buildActivityExport([hostile], "markdown", {
       exportedAt: "2026-01-02T00:00:00.000Z",
     })
-    expect(markdown.contents.startsWith("# Kavrix Runtime Activity export")).toBe(true)
+    expect(markdown.contents.startsWith("# Trvaru Runtime Activity export")).toBe(true)
     expect(markdown.contents).toContain("Backend \\| prod")
 
     const json = buildActivityExport([], "json", { exportedAt: "2026-01-02T00:00:00.000Z" })

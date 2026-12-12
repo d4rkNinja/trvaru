@@ -26,7 +26,7 @@ export class AppErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("Kavrix render failure", error, info.componentStack)
+    console.error("Trvaru render failure", error, info.componentStack)
   }
 
   render() {
@@ -45,7 +45,7 @@ export class AppErrorBoundary extends Component<
               <span>
                 Your vault stays encrypted and locked to the engine; no data was changed by the display
                 failure. {this.props.label ? `${this.props.label} ` : ""}Try again to reload the screen.
-                If it keeps failing, lock the vault and reopen Kavrix.
+                If it keeps failing, lock the vault and reopen Trvaru.
               </span>
               <span>
                 <Button

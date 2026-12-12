@@ -42,7 +42,7 @@ export function PassphraseStrength({
         {label}
       </div>
       <p className="mt-1 text-xs leading-5 text-muted-foreground">
-        Strength is measured by the Kavrix engine when validation runs. This
+        Strength is measured by the Trvaru engine when validation runs. This
         window never computes an estimate.
       </p>
 

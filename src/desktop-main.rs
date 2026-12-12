@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-//! GUI-subsystem entry point for the Kavrix desktop app.
+//! GUI-subsystem entry point for the Trvaru desktop app.
 //!
 //! The shared `kavrix` binary routes bare invocations to the TUI and owns
 //! the CLI command tree; this target exists so the desktop GUI ships as a
@@ -13,12 +13,12 @@ fn main() -> std::process::ExitCode {
         Ok(launcher) => match launcher.launch() {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("Kavrix desktop failed to start: {error}");
+                eprintln!("Trvaru desktop failed to start: {error}");
                 std::process::ExitCode::FAILURE
             }
         },
         Err(error) => {
-            eprintln!("Kavrix desktop failed to start: {error}");
+            eprintln!("Trvaru desktop failed to start: {error}");
             std::process::ExitCode::FAILURE
         }
     }

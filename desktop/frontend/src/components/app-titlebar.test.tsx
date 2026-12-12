@@ -62,9 +62,9 @@ afterEach(() => {
 describe("AppTitleBar", () => {
   it("renders the mark-only identity and theme toggle without window controls outside Tauri", () => {
     renderTitleBar()
-    // The sidebar owns the Kavrix wordmark; the titlebar carries the mark
+    // The sidebar owns the Trvaru wordmark; the titlebar carries the mark
     // alone (duplicate-wordmark fix), decorative only.
-    expect(screen.queryByText("Kavrix")).not.toBeInTheDocument()
+    expect(screen.queryByText("Trvaru")).not.toBeInTheDocument()
     expect(document.querySelector('[data-slot="titlebar-mark"]')).not.toBeNull()
     expect(screen.getByRole("button", { name: "Show notifications" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Application menu" })).toBeInTheDocument()
@@ -196,9 +196,9 @@ describe("AppTitleBar", () => {
     }
     for (const label of [
       "Reload Interface",
-      "Relaunch Kavrix",
+      "Relaunch Trvaru",
       "Check for Updates",
-      "Quit Kavrix",
+      "Quit Trvaru",
       "Settings",
       "Appearance",
       "Keyboard Shortcuts",
@@ -207,7 +207,7 @@ describe("AppTitleBar", () => {
       "CLI Reference",
       "Report an Issue",
       "GitHub Repository",
-      "About Kavrix",
+      "About Trvaru",
     ]) {
       expect(screen.getByRole("menuitem", { name: new RegExp(label, "i") })).toBeInTheDocument()
     }
@@ -237,11 +237,11 @@ describe("AppTitleBar", () => {
     relaunchButton.focus()
     await user.keyboard("{Enter}")
     await waitFor(() =>
-      expect(screen.getByRole("menuitem", { name: /relaunch kavrix/i })).toBeInTheDocument(),
+      expect(screen.getByRole("menuitem", { name: /relaunch trvaru/i })).toBeInTheDocument(),
     )
-    await user.click(screen.getByRole("menuitem", { name: /relaunch kavrix/i }))
+    await user.click(screen.getByRole("menuitem", { name: /relaunch trvaru/i }))
 
-    expect(await screen.findByText("Relaunch Kavrix?")).toBeInTheDocument()
+    expect(await screen.findByText("Relaunch Trvaru?")).toBeInTheDocument()
     expect(screen.getByText(/discards the draft/i)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Stay here" })).toBeInTheDocument()
     window.removeEventListener(KAVERIX_WORKSPACE_DIRTY_EVENT, answerDirty)

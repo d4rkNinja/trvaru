@@ -164,7 +164,7 @@ fn welcome_step(
             "",
             &heading("STEP 1/7  WELCOME AND SECURITY", color_enabled),
             "",
-            "Kavrix encrypts vault data on this device before storing it.",
+            "Trvaru encrypts vault data on this device before storing it.",
             "The datastore never receives your passphrases, portable keys, or recovery keys.",
             "Keep the owner key and recovery kit separate; losing both can make data unrecoverable.",
             "",
@@ -468,7 +468,7 @@ fn installation_query_for_draft(
 
 fn configured_installation_error(status: &OnboardingStatus) -> BackendError {
     let mut message =
-        "Kavrix is already configured; guided onboarding cannot overwrite it.".to_owned();
+        "Trvaru is already configured; guided onboarding cannot overwrite it.".to_owned();
     if !status.message.is_empty() {
         message.push(' ');
         message.push_str(&status.message);

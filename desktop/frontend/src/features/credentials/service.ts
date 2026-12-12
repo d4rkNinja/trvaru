@@ -108,7 +108,7 @@ function backendUnavailable(): CredentialServiceError {
   return new CredentialServiceError({
     category: "backend-unavailable",
     code: "BACKEND_UNAVAILABLE",
-    message: "The Kavrix backend is not connected to this window.",
+    message: "The Trvaru backend is not connected to this window.",
   })
 }
 
@@ -827,7 +827,7 @@ export function normalizeCredentialError(error: unknown): CredentialServiceError
     return new CredentialServiceError({
       category: "backend-unavailable",
       code: "BACKEND_UNAVAILABLE",
-      message: "This credential operation is not available in this Kavrix build.",
+      message: "This credential operation is not available in this Trvaru build.",
     })
   }
   return new CredentialServiceError({

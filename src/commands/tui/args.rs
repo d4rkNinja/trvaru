@@ -5,7 +5,7 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "tui",
-        about: "Open the interactive Kavrix TUI. Secrets stay masked until explicit reveal.",
+        about: "Open the interactive Trvaru TUI. Secrets stay masked until explicit reveal.",
         hidden: false,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::TuiRouting],

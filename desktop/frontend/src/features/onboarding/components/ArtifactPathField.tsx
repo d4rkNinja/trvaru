@@ -110,7 +110,7 @@ export function ArtifactPathField({
             autoComplete="off"
           />
           <FieldDescription id={helpId} className="mt-1.5">
-            Kavrix selects a safe protected location automatically. Only change
+            Trvaru selects a safe protected location automatically. Only change
             it if you need a specific destination — conflicts and permissions
             are checked by the backend before anything is written.
           </FieldDescription>

@@ -267,8 +267,8 @@ export function normalizeKeyRecoveryResetError(
           : "BACKEND_UNAVAILABLE",
       message:
         category === "unsupported"
-          ? "Recovery reset is not supported by this Kavrix backend build."
-          : "The Kavrix backend is not connected to this window, so recovery reset cannot run.",
+          ? "Recovery reset is not supported by this Trvaru backend build."
+          : "The Trvaru backend is not connected to this window, so recovery reset cannot run.",
     })
   }
   return normalized
@@ -295,7 +295,7 @@ export function createKeyRecoveryResetClient(
           category: "backend-unavailable",
           code: "BACKEND_UNAVAILABLE",
           message:
-            "The Kavrix backend is not connected to this window, so recovery reset cannot run.",
+            "The Trvaru backend is not connected to this window, so recovery reset cannot run.",
         })
       }
       try {

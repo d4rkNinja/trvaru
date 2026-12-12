@@ -85,7 +85,7 @@ export function StorageSelector({
             </CollapsibleTrigger>
             <OnboardingTooltip
               label="About zero-knowledge MongoDB"
-              content="MongoDB stores opaque encrypted records only. It cannot decrypt vault contents, but it can withhold or delete data. Kavrix checks transport encryption and transaction support before using it."
+              content="MongoDB stores opaque encrypted records only. It cannot decrypt vault contents, but it can withhold or delete data. Trvaru checks transport encryption and transaction support before using it."
             />
           </div>
           <CollapsibleContent className="pt-3 data-open:animate-in data-open:fade-in-0 motion-reduce:animate-none">

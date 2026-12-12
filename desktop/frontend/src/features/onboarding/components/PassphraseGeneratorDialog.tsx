@@ -27,7 +27,7 @@ const REFERENCE_PATTERN = /^[A-Za-z0-9]{8}$/
 /**
  * Generates a passphrase from one memorable 8-character reference word.
  *
- * The word is only a memory aid: the Kavrix backend surrounds it with
+ * The word is only a memory aid: the Trvaru backend surrounds it with
  * cryptographically random characters, including symbols, and returns the
  * result for this transient dialog. Nothing is persisted here; the caller
  * decides whether to fill the form fields.
@@ -152,7 +152,7 @@ export function PassphraseGeneratorDialog({
                 </InputGroupAddon>
               </InputGroup>
               <p className="text-xs leading-5 text-muted-foreground">
-                Generated in the Kavrix backend from the operating system
+                Generated in the Trvaru backend from the operating system
                 random source. It is shown only in this window and is not
                 saved anywhere.
               </p>

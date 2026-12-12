@@ -1,4 +1,4 @@
-﻿import { useState } from "react"
+import { useState } from "react"
 import { Dices } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -83,7 +83,7 @@ export function SecurityStep({
               : "The owner key controls access to everything in the encrypted database. It is stored in its own protected file and encrypted with the master passphrase you choose here."
           }
           value={draft.keyFile}
-          placeholder="/path/to/kavrix/owner.key"
+          placeholder="/path/to/Trvaru/owner.key"
           disabled={disabled}
           error={keyFileIssue?.message ?? null}
           pickerMessage={pickerMessage}
@@ -126,7 +126,7 @@ export function SecurityStep({
                 placeholder="Enter a unique master passphrase"
                 disabled={disabled}
                 error={masterIssue?.message ?? null}
-                description="Use a unique passphrase. Policy and confirmation checks are verified by the Kavrix engine when you continue."
+                description="Use a unique passphrase. Policy and confirmation checks are verified by the Trvaru engine when you continue."
               />
               <SecretInput
                 id="master-passphrase-confirmation"
@@ -174,7 +174,7 @@ export function SecurityStep({
         <PassphraseGeneratorDialog
           service={service}
           title="Generate master passphrase"
-          description="Pick one 8-character word you can remember. Kavrix builds a strong passphrase around it with random letters, digits, and symbols."
+          description="Pick one 8-character word you can remember. Trvaru builds a strong passphrase around it with random letters, digits, and symbols."
           length={24}
           onClose={() => setGeneratorOpen(false)}
           onUse={(passphrase) => {

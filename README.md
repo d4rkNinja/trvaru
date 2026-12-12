@@ -1,60 +1,59 @@
-# Kavrix
+# Trvaru
 
-Kavrix is a local-first secrets firewall for developers, applications, and AI
-agents. This branch contains the Rust single-package foundation. The legacy
-Node.js/TypeScript implementation remains preserved on the legacy `main`
-branch as migration evidence.
+Trvaru (Trusted Vault Runtime) is a local-first secrets runtime for
+developers, applications, and AI agents. Encrypted vault storage sits behind
+scoped secret execution, policies, grants, and agent brokers — secrets are
+injected into child processes only, never written to files, shell history, or
+conversations.
+
+This repository is the Rust single-package implementation with a Tauri/React
+desktop frontend (`desktop/frontend/`) over the same engine.
+
+## Brand identity
+
+The Trvaru mark is a pixel-based "T" that dissolves into pixels at its stem
+foot — reconstructed as clean SVG geometry, not an embedded image:
+
+- `desktop/frontend/src/components/brand-geometry.ts` — the shared 13×11
+  pixel grid, dot field, and wordmark letterforms (single source of truth).
+- `desktop/frontend/src/components/brand.tsx` — `BrandIcon`,
+  `BrandWordmark`, and `BrandLockup`, painted with `currentColor` so the
+  identity follows the active theme foreground automatically.
+- `scripts/generate-brand-assets.mjs` — reproducible generator for the
+  favicon and platform icons (PNG/ICO/ICNS): `node scripts/generate-brand-assets.mjs`.
+- `src/presentation/tui/brand.rs` — the terminal form of the same mark for
+  the CLI/TUI.
 
 ## Implementation status
 
 This is a **Phase 1 development preview**, not a production-ready replacement.
 The centralized parser, command tree, composition root, service boundaries,
-error envelope, redaction primitives, validation helpers, and architectural
-verification gates are implemented. Vault encryption, storage adapters,
-keychains, process execution, policies, grants, backup/recovery workflows,
-agent broker operation, and the interactive TUI are **not yet migrated**.
-
-Registered but unmigrated commands fail closed with a typed `UNIMPLEMENTED`
-error and exit code 1. They never fabricate successful security operations.
-At present `kavrix frames` is the first executable introspection workflow.
+error envelope, redaction primitives, validation helpers, vault encryption,
+storage adapters, process execution, policies, grants, backup/recovery
+workflows, agent broker, and the interactive TUI are implemented behind the
+shared Rust engine; desktop runtime, packaging, and platform support remain
+evidence-bound and are recorded in the docs.
 
 ## Package architecture
 
-Kavrix is exactly one Cargo package and one executable:
+Trvaru is exactly one Cargo package and two executable targets (ADR 0010):
 
 - one root `Cargo.toml` and committed `Cargo.lock`;
-- one binary target: `kavrix` at `src/main.rs`;
-- no internal Cargo workspace or internal Kavrix crates;
+- the console CLI/TUI entry point and the windowed desktop entry point;
 - feature logic in reusable modules under `src/modules/`;
 - centralized parsing and typed dispatch under `src/cli/` and `src/commands/`;
 - explicit invocation-scoped composition in `src/bootstrap.rs`.
-
-The pinned legacy executable surface contains **106 executable leaf commands**.
-Each leaf has a dedicated nested folder matching its route, for example:
-
-```text
-src/commands/db/vault/create/{mod.rs,args.rs,command.rs}
-src/commands/item/history/list/{mod.rs,args.rs,command.rs}
-src/commands/policy/check/{mod.rs,args.rs,command.rs}
-```
-
-Non-executing help groups do not receive fake leaf implementations. Command
-handlers are thin adapters and delegate to feature services.
 
 ## Command compatibility
 
 The authoritative historical inventory is
 `docs/migration/command-inventory.md`. Important compatibility rules include:
 
-- no command aliases in the pinned 0.3.4 executable;
 - secrets are never ordinary argv or option values;
 - secret input uses masked prompts, protected key files, native keychains, or
-  exact bounded stdin frames (`kavrix frames`);
+  exact bounded stdin frames;
 - JSON errors use `{error:{code,exitCode,message}}`;
-- usage errors exit 2, while the temporary explicit unimplemented-command
-  failure exits 1;
-- hidden legacy routes remain registered for compatibility.
-
+- usage errors exit 2.
 
 ## Documentation and engineering operating system
 
@@ -73,7 +72,11 @@ Run the full local foundation gate:
 scripts/verify-foundation.sh
 ```
 
-The gate currently verifies formatting, module boundaries, compilation,
-Clippy, tests, release build, dependency advisories, and dependency policy.
-Cross-platform, MongoDB, keychain, and real workflow claims require future
-platform/integration evidence and are not implied by this foundation gate.
+The gate verifies formatting, module boundaries, compilation, Clippy, tests,
+release build, dependency advisories, and dependency policy. Cross-platform,
+MongoDB, keychain, and real workflow claims require platform/integration
+evidence and are not implied by this foundation gate.
+
+## License
+
+MIT — see `LICENSE`.

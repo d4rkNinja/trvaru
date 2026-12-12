@@ -4,14 +4,14 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Kavrix — encrypted vault setup</title>
+    <title>Trvaru — encrypted vault setup</title>
     <script>
       // Pre-paint appearance: reads the persisted config (vault-independent
       // localStorage) and sets theme attributes before first paint so there
       // is no light/dark flash. Must stay dependency-free and in sync with
       // src/features/appearance/config.ts + provider.tsx.
       try {
-        var raw = localStorage.getItem("kavrix.appearance.v1");
+        var raw = localStorage.getItem("trvaru.appearance.v1");
         var saved = raw ? JSON.parse(raw) : {};
         var theme = saved && (saved.theme === "light" || saved.theme === "dark")
           ? saved.theme

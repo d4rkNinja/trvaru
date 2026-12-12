@@ -62,7 +62,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "working-directory",
                 "working-directory",
                 "directory",
-                "One-time child working directory (never persisted, never defaults to the Kavrix process directory).",
+                "One-time child working directory (never persisted, never defaults to the Trvaru process directory).",
             ),
             crate::commands::support::value(
                 "run-config",

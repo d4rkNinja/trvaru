@@ -108,7 +108,7 @@ function databaseState(database: DatabaseStatus) {
       word: "Malformed",
       status: "error" as const,
       label: "Malformed",
-      hint: "The stored database could not be read as a valid Kavrix database.",
+      hint: "The stored database could not be read as a valid Trvaru database.",
     }
   }
   if (database.databasePresent) {

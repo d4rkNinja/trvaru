@@ -5,7 +5,7 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "desktop",
-        about: "Open the Kavrix desktop application.",
+        about: "Open the Trvaru desktop application.",
         hidden: false,
         positionals: &[],
         templates: &[],

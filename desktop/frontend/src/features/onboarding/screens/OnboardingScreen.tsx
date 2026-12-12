@@ -231,7 +231,7 @@ export function OnboardingScreen({
             <AlertTitle>Setup cannot finish without the engine</AlertTitle>
             <AlertDescription>
               {state.backend.message ??
-                "The Kavrix engine is not fully available to this window."}{" "}
+                "The Trvaru engine is not fully available to this window."}{" "}
               Validation, encryption, and initialization only happen in the
               engine — nothing entered in this window alone creates or approves
               a vault.
@@ -249,7 +249,7 @@ export function OnboardingScreen({
               <AlertTitle>Configured vault files are missing on this computer</AlertTitle>
               <AlertDescription>
                 {state.backend.status.message ??
-                  "This device has a Kavrix profile, but its vault or owner key file is not on this computer."}{" "}
+                  "This device has a Trvaru profile, but its vault or owner key file is not on this computer."}{" "}
                 Restore those files to use the existing profile, or use “Use an
                 existing vault” on the first step to register a vault whose
                 files are present. Setup never overwrites the registered
@@ -262,7 +262,7 @@ export function OnboardingScreen({
               <AlertTitle>Adding a profile beside the existing setup</AlertTitle>
               <AlertDescription>
                 {state.backend.status.message ??
-                  "Kavrix is already configured. You can add another profile without overwriting it."}{" "}
+                  "Trvaru is already configured. You can add another profile without overwriting it."}{" "}
                 Choose a new profile id and new storage, owner key, and recovery
                 files below. Occupied destinations are refused by the engine.
               </AlertDescription>

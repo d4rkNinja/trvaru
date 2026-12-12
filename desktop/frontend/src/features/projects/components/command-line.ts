@@ -31,7 +31,7 @@ export function buildCommand(input: {
   conflictStrategy?: "reject" | "lastWins"
   dryRun?: boolean
 }): string {
-  const parts = ["kavrix", "run", "--project", quoteArgument(input.project)]
+  const parts = ["trvaru", "run", "--project", quoteArgument(input.project)]
   if (!input.runConfigurationId) {
     for (const environment of input.environments) {
       parts.push("--environment", quoteArgument(environment))
@@ -57,7 +57,7 @@ export type ParsedCommand =
   | { ok: false; error: string }
 
 const OPERATOR_ERROR = (operator: string) =>
-  `Shell operator "${operator}" is not supported. Kavrix runs an executable with an exact argument vector, without a shell. Quote it if it is meant literally.`
+  `Shell operator "${operator}" is not supported. Trvaru runs an executable with an exact argument vector, without a shell. Quote it if it is meant literally.`
 
 export function parseCommandLine(input: string): ParsedCommand {
   if (/[\r\n]/.test(input)) {

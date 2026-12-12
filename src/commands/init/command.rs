@@ -144,7 +144,7 @@ fn run_interactive(
             return Err(installation_error(
                 BackendErrorCategory::ExistingInstallation,
                 &initial_status,
-                "An existing Kavrix installation was detected. Initialization was not attempted and nothing was overwritten.",
+                "An existing Trvaru installation was detected. Initialization was not attempted and nothing was overwritten.",
             ));
         }
         InstallationState::Incomplete => {
@@ -250,13 +250,13 @@ fn gate_existing_installation(
         InstallationState::Configured => Err(installation_error(
             BackendErrorCategory::ExistingInstallation,
             &status,
-            "An existing Kavrix installation was detected. Initialization was not attempted and nothing was overwritten.",
+            "An existing Trvaru installation was detected. Initialization was not attempted and nothing was overwritten.",
         )),
         InstallationState::Incomplete if status.retry_safe => Ok(Some(status)),
         InstallationState::Incomplete => Err(installation_error(
             BackendErrorCategory::Incomplete,
             &status,
-            "An incomplete Kavrix installation was detected. Initialization was not attempted because retry safety is uncertain.",
+            "An incomplete Trvaru installation was detected. Initialization was not attempted because retry safety is uncertain.",
         )),
     }
 }

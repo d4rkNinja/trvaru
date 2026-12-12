@@ -18,7 +18,7 @@ describe("execution command builder", () => {
         executable: "/bin/echo",
         arguments: ["hello world", "--flag=value"],
       }),
-    ).toBe("kavrix run --project 'Backend API' --environment dev --environment prod --confirm -- /bin/echo 'hello world' --flag=value")
+    ).toBe("trvaru run --project 'Backend API' --environment dev --environment prod --confirm -- /bin/echo 'hello world' --flag=value")
   })
 
   it("omits authoritative configuration fields from the equivalent CLI command", () => {
@@ -32,7 +32,7 @@ describe("execution command builder", () => {
         workingDirectory: "/work/demo",
         dryRun: true,
       }),
-    ).toBe("kavrix run --project 'Backend API' --run-config runconfig_1 --working-directory /work/demo --dry-run")
+    ).toBe("trvaru run --project 'Backend API' --run-config runconfig_1 --working-directory /work/demo --dry-run")
   })
 
 })

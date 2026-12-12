@@ -9,7 +9,7 @@ import type {
 } from "./contracts"
 
 function unavailable(): never {
-  throw new Error("The Kavrix backend is not connected to this window.")
+  throw new Error("The Trvaru backend is not connected to this window.")
 }
 
 async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {

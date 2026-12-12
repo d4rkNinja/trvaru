@@ -28,10 +28,10 @@ export function OnboardingHeader({
     backendPhase === "available"
       ? null
       : backendPhase === "checking"
-        ? { label: "Connecting to the Kavrix engine", tone: "muted" as const }
+        ? { label: "Connecting to the Trvaru engine", tone: "muted" as const }
         : backendPhase === "degraded"
           ? { label: "Limited engine availability", tone: "muted" as const }
-          : { label: "Kavrix engine unavailable", tone: "destructive" as const }
+          : { label: "Trvaru engine unavailable", tone: "destructive" as const }
 
   return (
     <div className="flex h-11 items-center justify-end gap-1">
@@ -75,7 +75,7 @@ export function OnboardingHeader({
           <PopoverHeader>
             <PopoverTitle>How this setup works</PopoverTitle>
             <PopoverDescription>
-              This window guides you through the steps, but the Kavrix engine
+              This window guides you through the steps, but the Trvaru engine
               performs all validation, encryption, storage, and verification.
               Nothing is created or approved by this window alone.
             </PopoverDescription>

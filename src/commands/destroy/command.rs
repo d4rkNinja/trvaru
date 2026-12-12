@@ -15,7 +15,7 @@ use crate::modules::vault::{DestroyConfirmationRequest, DestroyDatabasePlan, Vau
 use crate::presentation::terminal::sanitize_control_text;
 
 fn print_destroy_preview(plan: &DestroyDatabasePlan) {
-    eprintln!("WARNING: irreversible Kavrix database destruction");
+    eprintln!("WARNING: irreversible Trvaru database destruction");
     eprintln!("profile: {}", sanitize_control_text(&plan.profile_id));
     eprintln!("database: {}", sanitize_control_text(&plan.database_id));
     eprintln!("revision: {}", plan.database_revision);
@@ -141,7 +141,7 @@ pub(crate) fn execute(
         )))
     } else {
         Ok(CommandOutcome::with_stdout(format!(
-            "Destroyed Kavrix database {} ({} vaults). Removed the encrypted database, owner key, validated recovery/key artifacts, revision anchors, lock artifacts, and profile registration.\n",
+            "Destroyed Trvaru database {} ({} vaults). Removed the encrypted database, owner key, validated recovery/key artifacts, revision anchors, lock artifacts, and profile registration.\n",
             sanitize_control_text(&receipt.database_id),
             receipt.vault_count
         )))

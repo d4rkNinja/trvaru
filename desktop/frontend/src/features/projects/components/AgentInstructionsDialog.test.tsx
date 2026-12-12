@@ -39,7 +39,7 @@ describe("AgentInstructionsDialog", () => {
     expect(preview.textContent).toContain('"Karnsha API"')
     expect(preview.textContent).toContain('"production"')
     expect(preview.textContent).toContain("Security rules")
-    expect(preview.textContent).toContain("kavrix run --project 'Karnsha API' --environment production -- <executable> [args...]")
+    expect(preview.textContent).toContain("trvaru run --project 'Karnsha API' --environment production -- <executable> [args...]")
   })
 
   it("writes nothing to the clipboard on render, format switch, or toggle", async () => {
@@ -58,7 +58,7 @@ describe("AgentInstructionsDialog", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
     const copied = writeText.mock.calls[0][0] as string
     expect(copied).toContain("## Security rules")
-    expect(copied).toContain("kavrix env show 'Karnsha API' production --variables --json")
+    expect(copied).toContain("trvaru env show 'Karnsha API' production --variables --json")
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy()
   })
 
@@ -67,7 +67,7 @@ describe("AgentInstructionsDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy execution command" }))
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
     expect(writeText.mock.calls[0][0]).toBe(
-      "kavrix run --project 'Karnsha API' --environment production -- <executable> [args...]",
+      "trvaru run --project 'Karnsha API' --environment production -- <executable> [args...]",
     )
   })
 
@@ -102,7 +102,7 @@ describe("AgentInstructionsDialog", () => {
       renderDialog()
       fireEvent.click(screen.getByRole("button", { name: "CLAUDE.md" }))
       await waitFor(() =>
-        expect(screen.getByLabelText("Agent instructions preview").textContent).toContain("Kavrix environment:"),
+        expect(screen.getByLabelText("Agent instructions preview").textContent).toContain("Trvaru environment:"),
       )
       fireEvent.click(screen.getByRole("button", { name: "Download CLAUDE.md" }))
       expect(created).toEqual(["CLAUDE.md"])
@@ -176,6 +176,6 @@ describe("AgentInstructionsDialog", () => {
       />,
     )
     await waitFor(() => expect(preview()).toContain('"staging"'))
-    expect(preview()).not.toContain('kavrix run --project \'Karnsha API\' --environment production')
+    expect(preview()).not.toContain('trvaru run --project \'Karnsha API\' --environment production')
   })
 })

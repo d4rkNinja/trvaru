@@ -95,7 +95,7 @@ function backendUnavailable(): SecurityServiceError {
   return new SecurityServiceError({
     category: "backend-unavailable",
     code: "BACKEND_UNAVAILABLE",
-    message: "The Kavrix backend is not connected to this window.",
+    message: "The Trvaru backend is not connected to this window.",
   })
 }
 

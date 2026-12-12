@@ -305,8 +305,8 @@ export function AgentInstructionsDialog({
 
           <p className="text-xs text-muted-foreground">
             {format === "conversation"
-              ? "Paste the whole prompt into a new agent conversation. The agent runs commands through Kavrix, so values stay inside the child process only."
-              : `Save this as ${fileName} in your project root. Review it first — Kavrix never writes instruction files for you and will not overwrite an existing ${fileName}.`}
+              ? "Paste the whole prompt into a new agent conversation. The agent runs commands through Trvaru, so values stay inside the child process only."
+              : `Save this as ${fileName} in your project root. Review it first — Trvaru never writes instruction files for you and will not overwrite an existing ${fileName}.`}
           </p>
 
           {copyState.error ? (

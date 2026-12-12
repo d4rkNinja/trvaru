@@ -418,7 +418,7 @@ export function RunEnvironmentSheet({
             />
             <p id="run-command-hint" className="text-xs text-muted-foreground">
               Parsed into an executable and an exact argument vector. Pipes, redirection, command
-              substitution, and variable expansion are rejected because Kavrix never invokes a shell.
+              substitution, and variable expansion are rejected because Trvaru never invokes a shell.
             </p>
             {commandError ? (
               <p id="run-command-error" role="alert" className="text-xs text-destructive">
@@ -506,7 +506,7 @@ export function RunEnvironmentSheet({
             </div>
             <p className="text-xs text-muted-foreground">
               An absolute directory for this run only; it is never saved. Without one, the order is run
-              configuration, environment, then project directory. Kavrix never substitutes its own directory.
+              configuration, environment, then project directory. Trvaru never substitutes its own directory.
             </p>
           </div>
 

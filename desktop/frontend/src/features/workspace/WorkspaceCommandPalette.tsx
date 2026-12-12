@@ -52,7 +52,7 @@ export function WorkspaceCommandPalette({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Kavrix command palette"
+      title="Trvaru command palette"
       description="Navigate workspaces or run a shell action"
     >
       <CommandInput placeholder="Type a command or search…" aria-label="Command search" />

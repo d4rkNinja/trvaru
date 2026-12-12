@@ -83,7 +83,7 @@ pub(crate) fn completion_lines(result: &InitializationResult) -> Vec<String> {
         ),
         String::new(),
         "Keep the owner key and recovery kit in separate secure locations.".to_owned(),
-        "Kavrix cannot recover the vault if all unlock and recovery material is lost.".to_owned(),
+        "Trvaru cannot recover the vault if all unlock and recovery material is lost.".to_owned(),
     ]
 }
 

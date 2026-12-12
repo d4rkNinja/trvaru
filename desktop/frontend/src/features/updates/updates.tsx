@@ -12,7 +12,7 @@ import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { ArrowUpRight, Copy, Download, RefreshCw, RotateCw, ShieldCheck } from "lucide-react"
 
-import { KavrixMark } from "@/components/kavrix-mark"
+import { BrandIcon } from "@/components/brand"
 import { MetadataList, MetadataRow } from "@/components/layout/metadata"
 import { Button } from "@/components/ui/button"
 import {
@@ -115,7 +115,7 @@ export function saveUpdatePreferences(preferences: UpdatePreferences) {
 }
 
 async function invoke<T>(command: string): Promise<T> {
-  if (!isTauri()) throw new Error("The Kavrix backend is not connected to this window.")
+  if (!isTauri()) throw new Error("The Trvaru backend is not connected to this window.")
   return (await tauriInvoke(command)) as T
 }
 
@@ -352,9 +352,9 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
       <Dialog open={updateOpen} onOpenChange={setUpdateOpen}>
         <DialogContent size="lg" framed>
           <DialogHeader>
-            <DialogTitle>{manualRestartRequired ? "Restart Kavrix" : "Update available"}</DialogTitle>
+            <DialogTitle>{manualRestartRequired ? "Restart Trvaru" : "Update available"}</DialogTitle>
             <DialogDescription>
-              Signed updates are verified by Kavrix before installation.
+              Signed updates are verified by Trvaru before installation.
             </DialogDescription>
           </DialogHeader>
           {update ? (
@@ -367,7 +367,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
               </div>
               {automaticInstallerRestart && !status?.restartRequired ? (
                 <div className="rounded-control bg-muted p-3 text-sm">
-                  Kavrix will close when installation starts and reopen automatically when the verified installer finishes.
+                  Trvaru will close when installation starts and reopen automatically when the verified installer finishes.
                 </div>
               ) : null}
               {busy || status?.downloaded ? (
@@ -392,12 +392,12 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
               if (update) updatePreferences({ dismissedVersion: update.version })
               setUpdateOpen(false)
             }}>Remind me later</Button>
-            <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/kavrix/releases" target="_blank" rel="noreferrer" />}>
+            <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/trvaru/releases" target="_blank" rel="noreferrer" />}>
               Full changelog <ArrowUpRight aria-hidden="true" />
             </Button>
             {manualRestartRequired ? (
               <Button type="button" onClick={() => void restart()} disabled={(status?.activeExecutions ?? 0) > 0}>
-                <RotateCw aria-hidden="true" /> Restart Kavrix
+                <RotateCw aria-hidden="true" /> Restart Trvaru
               </Button>
             ) : (
               <Button type="button" onClick={() => void install()} disabled={!update || busy || (status?.activeExecutions ?? 0) > 0}>
@@ -413,12 +413,12 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
       }}>
         <DialogContent size="lg" framed>
           <DialogHeader>
-            <DialogTitle>What’s new in Kavrix {preferences.pendingWhatsNew?.version ?? status?.currentVersion}</DialogTitle>
+            <DialogTitle>What’s new in Trvaru {preferences.pendingWhatsNew?.version ?? status?.currentVersion}</DialogTitle>
             <DialogDescription>This notice is shown once for this installed version.</DialogDescription>
           </DialogHeader>
           <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-control bg-muted p-3 text-sm">{preferences.pendingWhatsNew?.notes ?? "Release notes are available in the full changelog."}</pre>
           <DialogFooter>
-            <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/kavrix/releases" target="_blank" rel="noreferrer" />}>Complete changelog <ArrowUpRight aria-hidden="true" /></Button>
+            <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/trvaru/releases" target="_blank" rel="noreferrer" />}>Complete changelog <ArrowUpRight aria-hidden="true" /></Button>
             <Button type="button" onClick={() => {
               if (preferences.pendingWhatsNew) updatePreferences({ acknowledgedWhatsNewVersion: preferences.pendingWhatsNew.version, pendingWhatsNew: null })
               setWhatsNewOpen(false)
@@ -450,7 +450,7 @@ export function UpdatesSettingsSection() {
       <section className="space-y-3">
         <h3 className="text-sm font-medium">Update preferences</h3>
         {[
-          ["automaticallyCheck", "Automatically check for updates", "Check in the background after startup and periodically while Kavrix is open."],
+          ["automaticallyCheck", "Automatically check for updates", "Check in the background after startup and periodically while Trvaru is open."],
           ["automaticallyDownload", "Automatically download updates", "Download and verify signed updates in the background; installation still requires your confirmation."],
           ["showReleaseNotes", "Show release notes after updates", "Show the one-time What’s New dialog after an update is installed."],
         ].map(([key, label, description]) => (
@@ -480,20 +480,20 @@ export function UpdatesSettingsSection() {
   )
 }
 
-export function AboutKavrixScreen() {
+export function AboutTrvaruScreen() {
   const { status, error, check, openUpdateDialog } = useUpdates()
   const [copied, setCopied] = useState(false)
   const links: Array<[string, string]> = [
-    ["Website", "https://kavrix.infynon.com/"],
-    ["GitHub", "https://github.com/d4rkNinja/kavrix"],
-    ["Documentation", "https://github.com/d4rkNinja/kavrix/tree/main-rust/docs"],
-    ["Changelog", "https://github.com/d4rkNinja/kavrix/releases"],
-    ["Report an issue", "https://github.com/d4rkNinja/kavrix/issues"],
-    ["Security disclosure", "https://github.com/d4rkNinja/kavrix/security"],
+    ["Website", "https://trvaru.com/"],
+    ["GitHub", "https://github.com/d4rkNinja/trvaru"],
+    ["Documentation", "https://trvaru.com/docs"],
+    ["Changelog", "https://github.com/d4rkNinja/trvaru/releases"],
+    ["Report an issue", "https://github.com/d4rkNinja/trvaru/issues"],
+    ["Security disclosure", "https://github.com/d4rkNinja/trvaru/security"],
   ]
   const copySystemInformation = async () => {
     const lines = [
-      `Application: Kavrix ${status?.currentVersion ?? "unknown"}`,
+      `Application: Trvaru ${status?.currentVersion ?? "unknown"}`,
       `Channel: ${status?.releaseChannel ?? "unknown"} (${status?.buildProfile ?? "unknown"})`,
       `Platform: ${status?.targetOs ?? "unknown"} ${status?.targetArch ?? "unknown"}`,
       `Updater configured: ${status?.configured ? "yes" : "no"}`,
@@ -508,9 +508,9 @@ export function AboutKavrixScreen() {
   return (
     <div className="space-y-6">
       <section className="flex items-start gap-4">
-        <div className="flex size-12 items-center justify-center rounded-overlay bg-primary text-primary-foreground"><KavrixMark className="size-6" /></div>
+        <div className="flex size-12 items-center justify-center rounded-overlay bg-primary text-primary-foreground"><BrandIcon className="size-6" /></div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-panel-title font-semibold">Kavrix</h3>
+          <h3 className="text-panel-title font-semibold">Trvaru</h3>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">A local-first secrets firewall and credential management system designed for developers, applications, and AI agents.</p>
         </div>
       </section>
@@ -541,13 +541,13 @@ export function AboutKavrixScreen() {
       <section className="space-y-2 text-sm">
         <h4 className="font-medium">Developer</h4>
         <p className="text-muted-foreground">
-          Developed and maintained by <a className="rounded-control text-foreground underline underline-offset-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50" href="https://github.com/d4rkNinja" target="_blank" rel="noreferrer">d4rkNinja</a> and the Kavrix contributors.
+          Developed and maintained by <a className="rounded-control text-foreground underline underline-offset-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50" href="https://github.com/d4rkNinja" target="_blank" rel="noreferrer">d4rkNinja</a> and the Trvaru contributors.
         </p>
         <p className="text-muted-foreground">
           Public maintainer bio: building security-first AI dev tools.
         </p>
         <h4 className="pt-2 font-medium">License and acknowledgements</h4>
-        <p className="text-muted-foreground">Kavrix is distributed under the MIT license. It is built with Rust, Tauri, React, Ratatui, Base UI, shadcn/ui, Lucide, and other open-source components. Complete dependency inventories are recorded in Cargo.lock and desktop/frontend/package-lock.json; review those lockfiles and the upstream projects for authoritative license texts.</p>
+        <p className="text-muted-foreground">Trvaru is distributed under the MIT license. It is built with Rust, Tauri, React, Ratatui, Base UI, shadcn/ui, Lucide, and other open-source components. Complete dependency inventories are recorded in Cargo.lock and desktop/frontend/package-lock.json; review those lockfiles and the upstream projects for authoritative license texts.</p>
       </section>
     </div>
   )

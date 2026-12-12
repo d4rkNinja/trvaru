@@ -5,7 +5,7 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "destroy",
-        about: "Permanently destroy one authenticated database, all vaults, and validated Kavrix artifacts.",
+        about: "Permanently destroy one authenticated database, all vaults, and validated Trvaru artifacts.",
         hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ProfileSelection],
@@ -25,7 +25,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "artifact",
                 "artifact",
                 "path",
-                "Additional Kavrix owner/share key or recovery kit bound to this database; adjacent anchors are included automatically.",
+                "Additional Trvaru owner/share key or recovery kit bound to this database; adjacent anchors are included automatically.",
             ),
         ],
         trailing: None,

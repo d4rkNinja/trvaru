@@ -71,7 +71,7 @@ const PRESET_OPTIONS: Array<{
   {
     value: "dot-matrix",
     title: "Dot Matrix",
-    hint: "Signature Kavrix segments and display type",
+    hint: "Signature Trvaru segments and display type",
     radiusClass: "rounded-surface",
     displayClass: "font-display",
   },
@@ -111,9 +111,9 @@ const INTERFACE_FONTS: Array<{ value: InterfaceFont; title: string; sample: stri
 ]
 
 const DISPLAY_FONTS: Array<{ value: DisplayFont; title: string; hint: string; sample: string }> = [
-  { value: "doto", title: "Doto", hint: "Signature dot-matrix", sample: "Kavrix 042" },
-  { value: "pixelify-sans", title: "Pixelify Sans", hint: "Pixel-inspired", sample: "Kavrix 042" },
-  { value: "standard", title: "Standard", hint: "Uses the interface font", sample: "Kavrix 042" },
+  { value: "doto", title: "Doto", hint: "Signature dot-matrix", sample: "Trvaru 042" },
+  { value: "pixelify-sans", title: "Pixelify Sans", hint: "Pixel-inspired", sample: "Trvaru 042" },
+  { value: "standard", title: "Standard", hint: "Uses the interface font", sample: "Trvaru 042" },
 ]
 
 const TECHNICAL_FONTS: Array<{ value: TechnicalFont; title: string; sample: string }> = [
@@ -236,7 +236,7 @@ function PresetMiniPreview({ value }: { value: AppearancePreset }) {
   return (
     <div className={cn("grid gap-1.5 border border-border bg-background p-2", option.radiusClass)} aria-hidden="true">
       <div className="flex items-baseline gap-2">
-        <span className={cn("text-base leading-none", option.displayClass)}>Kavrix</span>
+        <span className={cn("text-base leading-none", option.displayClass)}>Trvaru</span>
         <span className="h-1.5 w-10 rounded-xs bg-muted" />
       </div>
       <div className="flex gap-1">
@@ -355,7 +355,7 @@ function AppearancePreview() {
                 <span className="size-0.5 bg-primary" />
                 <span className="size-0.5 bg-primary" />
               </span>
-              <span className="truncate">Kavrix</span>
+              <span className="truncate">Trvaru</span>
             </span>
             {PREVIEW_NAV.map((item) => (
               <span
@@ -384,7 +384,7 @@ function AppearancePreview() {
           <div className="grid min-w-0 content-start gap-1.5 rounded-control bg-background p-2.5 ring-1 ring-border">
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
               <span className="font-display text-base leading-none font-medium">
-                Kavrix 042
+                Trvaru 042
               </span>
               <span className="min-w-0 truncate text-xs text-foreground">Credential detail</span>
             </div>

@@ -852,7 +852,7 @@ describe("credentials screens", () => {
         <UnlockScreen
           service={makeService({})}
           storageKind="local"
-          storageLocation="C:\\Users\\alex\\AppData\\Roaming\\Kavrix\\kavrix.vault"
+          storageLocation="C:\\Users\\alex\\AppData\\Roaming\\Trvaru\\Trvaru.vault"
           onUnlocked={() => {}}
         />
       </AppearanceProvider>,
@@ -874,7 +874,7 @@ describe("credentials screens", () => {
         <UnlockScreen
           service={makeService({ unlock })}
           storageKind="local"
-          storageLocation="D:\\kavrix\\dwe.vault"
+          storageLocation="D:\\Trvaru\\dwe.vault"
           storageFilePresent={false}
           onUnlocked={() => {}}
           onStartOver={() => {}}
@@ -897,7 +897,7 @@ describe("credentials screens", () => {
         <UnlockScreen
           service={makeService({})}
           storageKind="local"
-          storageLocation="C:\\Kavrix\\kavrix.vault"
+          storageLocation="C:\\Trvaru\\Trvaru.vault"
           storageFilePresent={true}
           keyFilePresent={false}
           onUnlocked={() => {}}
@@ -917,7 +917,7 @@ describe("credentials screens", () => {
         <UnlockScreen
           service={makeService({})}
           storageKind="local"
-          storageLocation="C:\\Kavrix\\kavrix.vault"
+          storageLocation="C:\\Trvaru\\Trvaru.vault"
           storageFilePresent={true}
           keyFilePresent={true}
           onUnlocked={() => {}}
@@ -1064,7 +1064,7 @@ describe("credentials screens", () => {
         <UnlockScreen
           service={makeService({})}
           storageKind="mongodb"
-          storageLocation="kavrix/vaults"
+          storageLocation="Trvaru/vaults"
           onUnlocked={() => {}}
         />
       </AppearanceProvider>,

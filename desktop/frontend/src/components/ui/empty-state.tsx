@@ -156,7 +156,7 @@ function HeightFrame({
 /**
  * A useful next step when there is nothing to show yet.
  *
- * Adapted from the uiarc EmptyState registry component to Kavrix tokens and
+ * Adapted from the uiarc EmptyState registry component to Trvaru tokens and
  * motion presets. Keep it mounted and change its props to morph between
  * states such as empty and success; outgoing copy is hidden from assistive
  * tech while it fades.

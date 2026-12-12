@@ -73,7 +73,7 @@ function ContextFields({
       </CollapsibleTrigger>
       <CollapsibleContent className="grid gap-3 pt-3">
         <p className="text-xs leading-5 text-muted-foreground">
-          Only change these if Kavrix cannot find your installation
+          Only change these if Trvaru cannot find your installation
           automatically. Leave empty to use the active profile.
         </p>
         <div className="grid gap-2">

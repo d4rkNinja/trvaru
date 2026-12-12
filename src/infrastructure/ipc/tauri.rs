@@ -231,12 +231,12 @@ fn onboarding_status_for_installed(
     // available instead of pretending the vault is stored here.
     let missing_message = if storage_file_present == Some(false) {
         Some(
-            "This device has a Kavrix profile, but its vault file is not on this computer. Restore the vault and owner key files, or set up a new vault / register an existing one."
+            "This device has a Trvaru profile, but its vault file is not on this computer. Restore the vault and owner key files, or set up a new vault / register an existing one."
                 .into(),
         )
     } else if key_file_present == Some(false) {
         Some(
-            "This device has a Kavrix profile, but its owner key file is not on this computer. Restore the owner key file, or set up a new vault / register an existing one."
+            "This device has a Trvaru profile, but its owner key file is not on this computer. Restore the owner key file, or set up a new vault / register an existing one."
                 .into(),
         )
     } else {
@@ -251,7 +251,7 @@ fn onboarding_status_for_installed(
         storage_file_present,
         key_file_present,
         message: Some(missing_message.unwrap_or_else(|| {
-            "Kavrix is already configured. You can add another profile without overwriting it."
+            "Trvaru is already configured. You can add another profile without overwriting it."
                 .into()
         })),
     }
@@ -323,7 +323,7 @@ async fn onboarding_status(
                 profiles: None,
                 storage_file_present: None,
                 key_file_present: None,
-                message: Some("No existing Kavrix installation was detected.".into()),
+                message: Some("No existing Trvaru installation was detected.".into()),
             },
             "complete-no-incomplete-evidence" => StatusResult {
                 state: "configured",
@@ -334,7 +334,7 @@ async fn onboarding_status(
                 storage_file_present: None,
                 key_file_present: None,
                 message: Some(
-                    "Kavrix appears to be configured. You can add another profile without overwriting it."
+                    "Trvaru appears to be configured. You can add another profile without overwriting it."
                         .into(),
                 ),
             },
@@ -347,7 +347,7 @@ async fn onboarding_status(
                 storage_file_present: None,
                 key_file_present: None,
                 message: Some(
-                    "Kavrix artifacts remain at the default locations, but no readable profile registry was found for them. Inspect the incomplete setup before retrying; setup will not overwrite retained artifacts."
+                    "Trvaru artifacts remain at the default locations, but no readable profile registry was found for them. Inspect the incomplete setup before retrying; setup will not overwrite retained artifacts."
                         .into(),
                 ),
             },
@@ -1356,7 +1356,7 @@ async fn onboarding_pick_file(request: PickRequest) -> Result<PickResult, IpcErr
             dialog = dialog.set_directory(path);
         }
         if purpose == "local-data-file" {
-            dialog = dialog.add_filter("Kavrix vault", &["vault"]);
+            dialog = dialog.add_filter("Trvaru vault", &["vault"]);
         }
         let picked = if open_existing {
             dialog.pick_file()

@@ -102,7 +102,7 @@ type PendingTransition =
 
 type SortKey = "updated" | "title" | "created"
 
-const PANE_STORAGE_KEY = "kavrix.notes-pane.v1"
+const PANE_STORAGE_KEY = "Trvaru.notes-pane.v1"
 const LIST_PANEL_ID = "notes-list"
 const EDITOR_PANEL_ID = "notes-editor"
 const PANE_DEFAULTS: Record<string, number> = { [LIST_PANEL_ID]: 30, [EDITOR_PANEL_ID]: 70 }
@@ -1046,7 +1046,7 @@ export function SecureNotesScreen({
                   : confirmAction?.kind === "edit"
                     ? "Plaintext will be loaded into the editor and visible on screen while you edit. Make sure your screen is private before continuing."
                     : confirmAction?.kind === "copy"
-                      ? "Plaintext will be placed on the operating-system clipboard with best-effort automatic clearing. Kavrix cannot erase clipboard history controlled by the OS or other applications."
+                      ? "Plaintext will be placed on the operating-system clipboard with best-effort automatic clearing. Trvaru cannot erase clipboard history controlled by the OS or other applications."
                       : confirmAction?.kind === "duplicate"
                         ? "A second encrypted copy of this sensitive note will be created inside the vault. Its content stays encrypted and is not shown here."
                         : "Historical plaintext will be shown in the history panel. Treat it with the same care as the live note."}

@@ -453,7 +453,7 @@ export function AttachedNotes({
                       ? "A sensitive copy will be created inside the encrypted vault with the same sensitivity."
                       : pending?.kind === "history-reveal"
                         ? "An earlier version of this note will be shown. If that version was sensitive, reveal requires confirmation just like current content."
-                        : "Plaintext will be placed on the operating-system clipboard with best-effort automatic clearing. Kavrix cannot erase clipboard history controlled by the OS or other applications."}
+                        : "Plaintext will be placed on the operating-system clipboard with best-effort automatic clearing. Trvaru cannot erase clipboard history controlled by the OS or other applications."}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

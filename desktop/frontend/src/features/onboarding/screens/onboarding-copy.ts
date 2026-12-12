@@ -12,7 +12,7 @@ export const ONBOARDING_STEP_COPY: Record<
   { heading: string; summary: string }
 > = {
   welcome: {
-    heading: "Set up Kavrix",
+    heading: "Set up Trvaru",
     summary:
       "Create the encrypted vault that stores credentials and controls how projects and agents receive them.",
   },
@@ -44,7 +44,7 @@ export const ONBOARDING_STEP_COPY: Record<
   completion: {
     heading: "Setup result",
     summary:
-      "Kavrix reports completion only after the engine verifies the owner key, encrypted database, recovery kit, and profile.",
+      "Trvaru reports completion only after the engine verifies the owner key, encrypted database, recovery kit, and profile.",
   },
 }
 
@@ -54,7 +54,7 @@ export const ONBOARDING_EXISTING_STEP_COPY: Record<
   { heading: string; summary: string }
 > = {
   welcome: {
-    heading: "Set up Kavrix",
+    heading: "Set up Trvaru",
     summary:
       "Register the encrypted vault you already initialized, so this device can open it. Nothing is created or overwritten.",
   },
@@ -82,6 +82,6 @@ export const ONBOARDING_EXISTING_STEP_COPY: Record<
   completion: {
     heading: "Setup result",
     summary:
-      "Kavrix reports completion only after the engine verifies your passphrase opens the owner key and that the key belongs to this vault.",
+      "Trvaru reports completion only after the engine verifies your passphrase opens the owner key and that the key belongs to this vault.",
   },
 }

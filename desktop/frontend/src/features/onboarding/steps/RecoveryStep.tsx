@@ -1,4 +1,4 @@
-﻿import { useState } from "react"
+import { useState } from "react"
 import { Dices, TriangleAlert } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -82,7 +82,7 @@ export function RecoveryStep({
         <AlertDescription>
           Anyone who obtains both the recovery kit and its independent
           passphrase can recover protected data. Store them separately. If both
-          recovery material and the master passphrase are lost, Kavrix cannot
+          recovery material and the master passphrase are lost, Trvaru cannot
           decrypt your data.
         </AlertDescription>
       </Alert>
@@ -100,7 +100,7 @@ export function RecoveryStep({
           label="Recovery kit file"
           tooltipContent="The recovery kit is the only independent way back into your data if the master passphrase is lost. Move it to separate secure storage after setup finishes."
           value={draft.recoveryFile}
-          placeholder="/path/to/kavrix/recovery.kvx"
+          placeholder="/path/to/Trvaru/recovery.kvx"
           disabled={disabled}
           error={recoveryFileIssue?.message ?? null}
           pickerMessage={pickerMessage}
@@ -127,7 +127,7 @@ export function RecoveryStep({
             placeholder="Enter an independent recovery passphrase"
             disabled={disabled}
             error={passphraseIssue?.message ?? null}
-            description="Kavrix verifies independence and strength during validation and initialization."
+            description="Trvaru verifies independence and strength during validation and initialization."
           />
           <SecretInput
             id="recovery-passphrase-confirmation"
@@ -206,7 +206,7 @@ export function RecoveryStep({
         <PassphraseGeneratorDialog
           service={service}
           title="Generate recovery passphrase"
-          description="Pick one 8-character word you can remember. Kavrix builds a strong independent recovery passphrase around it with random letters, digits, and symbols."
+          description="Pick one 8-character word you can remember. Trvaru builds a strong independent recovery passphrase around it with random letters, digits, and symbols."
           length={32}
           onClose={() => setGeneratorOpen(false)}
           onUse={(passphrase) => {

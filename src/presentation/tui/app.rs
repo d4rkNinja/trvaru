@@ -3997,7 +3997,7 @@ fn revealed_to_secret(value: &RevealedFieldValue) -> SecretString {
 }
 
 /// Maps a typed credential error to the stable CLI error family used by
-/// `kavrix tui` startup failures.
+/// `trvaru tui` startup failures.
 pub(crate) fn app_error(error: &CredentialError) -> AppError {
     use crate::core::errors::ErrorCode;
     let code = match error {
@@ -4316,6 +4316,10 @@ mod tests {
             );
         }
         assert!(nav.contains("Cred") && nav.contains("Proj"));
+        assert!(
+            nav.contains(super::super::brand::NAV_IDENTITY),
+            "the navigation row must lead with the product identity, got: {nav}"
+        );
     }
 
     #[test]

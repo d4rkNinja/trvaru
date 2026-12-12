@@ -13,7 +13,7 @@ import { AppTitleBar } from "@/components/app-titlebar"
 import { SplashScreen } from "@/components/splash-screen"
 import { splashDelays } from "@/components/splash-timing"
 import { ViewTransition } from "@/components/view-transition"
-import { KavrixMark } from "@/components/kavrix-mark"
+import { BrandWordmark } from "@/components/brand"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   AlertDialog,
@@ -375,7 +375,7 @@ function AppContent({
             message:
               cause instanceof Error
                 ? cause.message
-                : "The Kavrix backend did not respond.",
+                : "The Trvaru backend did not respond.",
           })
         }
       }
@@ -395,7 +395,7 @@ function AppContent({
         <div className="w-full max-w-lg space-y-4">
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
-            <AlertTitle>Kavrix could not start</AlertTitle>
+            <AlertTitle>Trvaru could not start</AlertTitle>
             <AlertDescription>{phase.message}</AlertDescription>
           </Alert>
           <div className="flex items-center gap-2">
@@ -1212,8 +1212,7 @@ function UnlockedWorkspace({
           <div className="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center">
             <div className="flex items-center gap-2 px-0.5">
               <div className="flex min-w-0 flex-1 items-center gap-2 group-data-[collapsible=icon]:hidden">
-                <KavrixMark className="size-4 shrink-0 text-foreground" />
-                <span className="font-display text-sm font-medium tracking-widest">Kavrix</span>
+                <BrandWordmark className="h-4 w-auto shrink-0 text-foreground" />
               </div>
               <SidebarTrigger className="shrink-0 group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:shrink-0 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:rounded-control group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:text-sidebar-foreground group-data-[collapsible=icon]:ring-sidebar-ring group-data-[collapsible=icon]:outline-hidden group-data-[collapsible=icon]:transition-colors group-data-[collapsible=icon]:duration-(--motion-instant) group-data-[collapsible=icon]:ease-(--ease-enter) group-data-[collapsible=icon]:motion-reduce:transition-none group-data-[collapsible=icon]:hover:bg-hover group-data-[collapsible=icon]:hover:text-selected-foreground group-data-[collapsible=icon]:focus-visible:ring-2 group-data-[collapsible=icon]:focus-visible:ring-offset-0 group-data-[collapsible=icon]:focus-visible:ring-inset group-data-[collapsible=icon]:active:bg-pressed group-data-[collapsible=icon]:active:text-selected-foreground group-data-[collapsible=icon]:disabled:pointer-events-none group-data-[collapsible=icon]:disabled:opacity-50 group-data-[collapsible=icon]:aria-disabled:pointer-events-none group-data-[collapsible=icon]:aria-disabled:opacity-50 group-data-[collapsible=icon]:data-active:bg-selected group-data-[collapsible=icon]:data-active:text-selected-foreground group-data-[collapsible=icon]:[&_svg]:size-[18px] group-data-[collapsible=icon]:[&_svg]:shrink-0 group-data-[collapsible=icon]:[&_svg]:pointer-events-none" />
             </div>

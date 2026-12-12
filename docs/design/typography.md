@@ -3,7 +3,7 @@
 ## Desktop
 
 Three independent typography layers, chosen in Settings → Appearance. Every
-face is bundled locally through Fontsource; Kavrix never fetches a font from a
+face is bundled locally through Fontsource; Trvaru never fetches a font from a
 CDN.
 
 | Layer | Default | Alternatives | Used for |

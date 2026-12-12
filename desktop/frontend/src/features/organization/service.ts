@@ -17,7 +17,7 @@ function backendUnavailable(): CredentialServiceError {
   return new CredentialServiceError({
     category: "backend-unavailable",
     code: "BACKEND_UNAVAILABLE",
-    message: "The Kavrix backend is not connected to this window.",
+    message: "The Trvaru backend is not connected to this window.",
   })
 }
 

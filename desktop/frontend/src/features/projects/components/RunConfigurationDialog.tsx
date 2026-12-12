@@ -214,7 +214,7 @@ export function RunConfigurationDialog({
               spellCheck={false}
             />
             <p className="text-xs text-muted-foreground">
-              An executable name or path. Kavrix never runs a shell, so pipes and redirects are not part of the command.
+              An executable name or path. Trvaru never runs a shell, so pipes and redirects are not part of the command.
             </p>
           </div>
           <div className="grid gap-1.5">

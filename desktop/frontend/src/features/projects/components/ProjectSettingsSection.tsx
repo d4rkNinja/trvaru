@@ -191,7 +191,7 @@ export function ProjectSettingsSection({
         <h2 className="text-sm font-medium">Working directory</h2>
         <p className="text-sm text-muted-foreground">
           A portable relative segment stored in the vault, resolved below this project&apos;s directory
-          on the current machine. Clearing it falls back to the project root itself. Kavrix never substitutes
+          on the current machine. Clearing it falls back to the project root itself. Trvaru never substitutes
           its own process directory.
         </p>
         <div className="flex flex-wrap items-end gap-2">

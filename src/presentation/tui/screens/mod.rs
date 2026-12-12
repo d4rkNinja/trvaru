@@ -36,13 +36,29 @@ const MIN_HEIGHT: u16 = 12;
 pub(crate) fn render(frame: &mut Frame, state: &AppState, theme: Theme) {
     let area = frame.area();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
-        frame.render_widget(
-            Paragraph::new(format!(
+        // The mark joins the notice only when the terminal can hold it
+        // without pushing the actionable message off-screen.
+        let show_mark = area.height >= 18;
+        let mark = if theme.ascii {
+            &super::brand::T_ROWS_ASCII
+        } else {
+            &super::brand::T_ROWS_FULL
+        };
+        let body = if show_mark {
+            format!(
+                "{}\n\n{}\nTerminal too small ({}x{}); need at least {MIN_WIDTH}x{MIN_HEIGHT}.",
+                super::brand::PRODUCT_NAME,
+                super::brand::t_block(mark),
+                area.width,
+                area.height
+            )
+        } else {
+            format!(
                 "Terminal too small ({}x{}); need at least {MIN_WIDTH}x{MIN_HEIGHT}.",
                 area.width, area.height
-            )),
-            area,
-        );
+            )
+        };
+        frame.render_widget(Paragraph::new(body), area);
         return;
     }
 
@@ -141,6 +157,8 @@ fn render_navigation(frame: &mut Frame, state: &AppState, theme: Theme, area: Re
         usize::from(width >= 110)
     };
     let mut line = NavLine::new(tier);
+    // Product identity leads the row at every tier; destinations follow.
+    line.push(Span::styled(super::brand::NAV_IDENTITY, theme.heading()));
     push_workspace_tabs(&mut line, state.workspace(), tier, theme);
     match state.workspace() {
         Workspace::Credentials => push_credentials_destinations(&mut line, state, tier, theme),
@@ -481,6 +499,26 @@ fn field_table_row(field: &CredentialField, selected: bool, theme: Theme) -> Row
 fn render_help(frame: &mut Frame, state: &AppState, theme: Theme) {
     let groups = help_groups(state);
     let mut lines: Vec<Line<'static>> = Vec::new();
+    lines.push(Line::from(Span::styled(
+        format!(
+            "{} — {}",
+            super::brand::PRODUCT_NAME,
+            super::brand::PRODUCT_TAGLINE
+        ),
+        theme.heading(),
+    )));
+    let mark_rows = if theme.ascii {
+        &super::brand::T_ROWS_ASCII
+    } else {
+        &super::brand::T_ROWS_COMPACT
+    };
+    for row in mark_rows {
+        lines.push(Line::from(Span::styled(
+            row.trim_end().to_owned(),
+            theme.title(),
+        )));
+    }
+    lines.push(Line::from(""));
     for (index, group) in groups.iter().enumerate() {
         if index > 0 {
             lines.push(Line::from(""));

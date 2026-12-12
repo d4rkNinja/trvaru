@@ -6,7 +6,7 @@ import { NOTE_OPERATIONS, type NoteHistoryEntry, type NoteMetadata, type NoteMut
 type RecordValue = Record<string, unknown>
 
 function backendUnavailable() {
-  return new CredentialServiceError({ category: "backend-unavailable", code: "BACKEND_UNAVAILABLE", message: "The Kavrix backend is not connected to this window." })
+  return new CredentialServiceError({ category: "backend-unavailable", code: "BACKEND_UNAVAILABLE", message: "The Trvaru backend is not connected to this window." })
 }
 function malformed(operation: string) {
   return new CredentialServiceError({ category: "internal", code: "MALFORMED_RESPONSE", message: `The backend returned a malformed response for ${operation}.` })

@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react"
 
-import { KavrixMark } from "@/components/kavrix-mark"
+import { BrandIcon } from "@/components/brand"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -225,8 +225,8 @@ export function AppTitleBar({
           action === "reload"
             ? "The interface could not be reloaded"
             : action === "relaunch"
-              ? "Kavrix could not be relaunched"
-              : "Kavrix could not be quit",
+              ? "Trvaru could not be relaunched"
+              : "Trvaru could not be quit",
         description: lifecycleErrorMessage(
           cause,
           "The engine reported no detail. The current session was left unchanged.",
@@ -246,13 +246,13 @@ export function AppTitleBar({
       confirm: "Discard and reload",
     },
     relaunch: {
-      title: "Relaunch Kavrix?",
+      title: "Relaunch Trvaru?",
       description:
         "The open editor has unsaved changes. Relaunching discards the draft and locks the vault; saved data is unaffected.",
       confirm: "Discard and relaunch",
     },
     quit: {
-      title: "Quit Kavrix?",
+      title: "Quit Trvaru?",
       description:
         "The open editor has unsaved changes. Quitting discards the draft; saved credentials and notes are unaffected.",
       confirm: "Discard and quit",
@@ -270,7 +270,7 @@ export function AppTitleBar({
         )}
       >
         {/* Left: brand identity and the grouped application menu. The
-            sidebar header owns the Kavrix wordmark in the unlocked
+            sidebar header owns the Trvaru wordmark in the unlocked
             workspace; the titlebar mark covers locked/onboarding states
             where no sidebar exists, so the wordmark is never duplicated. */}
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -279,7 +279,7 @@ export function AppTitleBar({
             data-slot="titlebar-mark"
             data-tauri-drag-region
           >
-            <KavrixMark className="size-4 text-foreground" />
+            <BrandIcon bare className="size-4 text-foreground" />
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -302,7 +302,7 @@ export function AppTitleBar({
                   <RefreshCw aria-hidden="true" /> Reload Interface
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => requestLifecycle("relaunch")}>
-                  <Rocket aria-hidden="true" /> Relaunch Kavrix
+                  <Rocket aria-hidden="true" /> Relaunch Trvaru
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={requestUpdatesCheck}>
                   <CornerUpLeft aria-hidden="true" /> Check for Updates
@@ -311,7 +311,7 @@ export function AppTitleBar({
                   variant="destructive"
                   onClick={() => requestLifecycle("quit")}
                 >
-                  <Power aria-hidden="true" /> Quit Kavrix
+                  <Power aria-hidden="true" /> Quit Trvaru
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
@@ -392,7 +392,7 @@ export function AppTitleBar({
                   <ExternalLink aria-hidden="true" className="ml-auto size-3.5" />
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => requestSettingsNavigation("settings-about")}>
-                  <Info aria-hidden="true" /> About Kavrix
+                  <Info aria-hidden="true" /> About Trvaru
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </DropdownMenuContent>

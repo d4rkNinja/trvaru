@@ -34,7 +34,7 @@ import {
 import { useOnboardingProgress } from "./use-onboarding-progress"
 
 const FORM_CHECK_MESSAGE =
-  "Resolve the checks below to continue. They are preliminary — the Kavrix backend performs the authoritative validation."
+  "Resolve the checks below to continue. They are preliminary — the Trvaru backend performs the authoritative validation."
 const BACKEND_VALIDATION_UNAVAILABLE_MESSAGE =
   "Validation is unavailable right now. You can keep reviewing the steps, but initialization stays disabled until validation succeeds."
 const PREVIEW_UNAVAILABLE_MESSAGE =
@@ -78,7 +78,7 @@ export function useOnboardingFlow(service: OnboardingService) {
               phase: "unavailable",
               status: null,
               message:
-                "The Kavrix backend is not connected to this window, so setup cannot initialize.",
+                "The Trvaru backend is not connected to this window, so setup cannot initialize.",
             },
           })
         }

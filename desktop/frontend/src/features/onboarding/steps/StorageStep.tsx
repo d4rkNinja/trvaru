@@ -1,4 +1,4 @@
-﻿import { useState } from "react"
+import { useState } from "react"
 import { Database, LoaderCircle, TriangleAlert } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -98,7 +98,7 @@ export function StorageStep({
               : "A single protected file that will hold the encrypted database on this device. It is created during initialization, not when you choose the path."
           }
           value={draft.localDataFile}
-          placeholder="/path/to/kavrix/container.kvx"
+          placeholder="/path/to/Trvaru/container.kvx"
           disabled={disabled}
           error={dataFileIssue?.message ?? null}
           pickerMessage={pickerMessage}
@@ -129,7 +129,7 @@ export function StorageStep({
                 onChange={(event) =>
                   onDraftChange({ mongoDatabase: event.target.value })
                 }
-                placeholder="kavrix"
+                placeholder="Trvaru"
                 disabled={disabled}
                 aria-invalid={databaseIssue ? true : undefined}
                 aria-describedby={describedBy(
@@ -214,7 +214,7 @@ export function StorageStep({
                 Allow insecure remote transport
               </Label>
               <FieldDescription id="mongo-allow-insecure-help">
-                Leave this off for normal deployments. Kavrix checks transport
+                Leave this off for normal deployments. Trvaru checks transport
                 encryption before connecting and may still reject an insecure
                 remote deployment even when this is enabled.
               </FieldDescription>

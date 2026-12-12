@@ -160,7 +160,7 @@ export function buildActivityExport(
   }))
   if (format === "json") {
     return {
-      fileName: `kavrix-runtime-activity-${date}.json`,
+      fileName: `trvaru-runtime-activity-${date}.json`,
       mimeType: "application/json;charset=utf-8",
       contents: JSON.stringify(
         { exportedAt: meta.exportedAt, vaultId: meta.vaultId ?? null, coverage: coverageNote, executions: rows },
@@ -176,7 +176,7 @@ export function buildActivityExport(
   }
   if (format === "csv") {
     const lines = [
-      `# Kavrix Runtime Activity export`,
+      `# Trvaru Runtime Activity export`,
       `# Exported: ${meta.exportedAt}`,
       `# Executions: ${rows.length}`,
       `# ${coverageNote}`,
@@ -184,13 +184,13 @@ export function buildActivityExport(
     ]
     for (const row of rows) lines.push(header.map((key) => cell(row[key as keyof typeof row])).join(","))
     return {
-      fileName: `kavrix-runtime-activity-${date}.csv`,
+      fileName: `trvaru-runtime-activity-${date}.csv`,
       mimeType: "text/csv;charset=utf-8",
       contents: `${lines.join("\n")}\n`,
     }
   }
   const lines = [
-    "# Kavrix Runtime Activity export",
+    "# Trvaru Runtime Activity export",
     "",
     `Exported: ${meta.exportedAt}`,
     `Executions: ${rows.length}`,
@@ -205,7 +205,7 @@ export function buildActivityExport(
     ),
   ]
   return {
-    fileName: `kavrix-runtime-activity-${date}.md`,
+    fileName: `trvaru-runtime-activity-${date}.md`,
     mimeType: "text/markdown;charset=utf-8",
     contents: `${lines.join("\n")}\n`,
   }
@@ -244,7 +244,7 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
  * Runtime Activity & Execution Monitor.
  *
  * Every number comes from the Rust usage/analytics services over recorded
- * managed executions and their credential references. Kavrix records those
+ * managed executions and their credential references. Trvaru records those
  * executions (with timeline events); it does not record credential reveal or
  * copy, and denials rejected before a durable execution context exists are not persisted —
  * so counts derived from records remain lower bounds, unfinished records are
@@ -750,7 +750,7 @@ export function UsageScreen({
     : undefined
   // Unfinished = engine active count in the window (dashboard), falling
   // back to non-terminal statuses among loaded rows. Never "running":
-  // Kavrix does not verify process liveness for stored records.
+  // Trvaru does not verify process liveness for stored records.
   const unfinishedCount =
     overview?.activeExecutions ??
     (execError || (execLoading && executions.length === 0)
@@ -1271,7 +1271,7 @@ export function UsageScreen({
               <EmptyMedia variant="icon"><Activity /></EmptyMedia>
               <EmptyTitle>No activity recorded yet</EmptyTitle>
               <EmptyDescription>
-                Kavrix records managed executions run from the Projects workspace: the executable,
+                Trvaru records managed executions run from the Projects workspace: the executable,
                 environments, credential references (identities only, never values), duration, and
                 outcome, plus the timeline events each run produces. Nothing has been recorded in
                 this vault yet.
@@ -1896,7 +1896,7 @@ export function UsageScreen({
                 <TabsContent value="running" className="mt-0">
                   <div className="grid gap-3">
                     <p className="max-w-prose text-xs text-muted-foreground">
-                      Records without a terminal outcome. Kavrix does not verify process liveness
+                      Records without a terminal outcome. Trvaru does not verify process liveness
                       for stored executions, so nothing here is presented as a confirmed running
                       process — records older than the engine staleness bound are marked{" "}
                       <span className="font-medium text-foreground">stale</span>. There are no stop or
@@ -2241,7 +2241,7 @@ export function UsageScreen({
                   ) : recordedAgents.length === 0 ? (
                     <EmptyAnalytics
                       title="No agent-attributed executions recorded"
-                      description="Agent-attributed execution is not recorded. Managed executions run as your local user and Kavrix does not assert an agent identity for them, so there is no per-agent activity to chart."
+                      description="Agent-attributed execution is not recorded. Managed executions run as your local user and Trvaru does not assert an agent identity for them, so there is no per-agent activity to chart."
                     />
                   ) : (
                     <div className="grid gap-3">

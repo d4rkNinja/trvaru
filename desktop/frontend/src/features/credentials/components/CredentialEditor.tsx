@@ -655,7 +655,7 @@ export function CredentialEditor({
                       <FieldDescription id="cred-rotation-days-help">
                         How often this credential should be rotated, in whole days
                         (1–36500). This records a rotation reminder/policy only —
-                        Kavrix does not rotate the secret automatically. Empty
+                        Trvaru does not rotate the secret automatically. Empty
                         means no rotation interval.
                       </FieldDescription>
                     </Field>

@@ -176,7 +176,7 @@ export function UnlockScreen({
             <div className="flex items-center gap-4" aria-hidden="true">
               <LockMatrix state={lockState} />
               <p className="font-display text-4xl leading-none font-medium tracking-wide">
-                Kavrix
+                Trvaru
               </p>
             </div>
             <h1 className="text-3xl font-semibold tracking-tight">Unlock vault</h1>

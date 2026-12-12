@@ -101,12 +101,12 @@ pub(crate) fn render(frame: &mut Frame, area: Rect, transition: &Transition, the
 
 /// Whether a workspace transition may animate in this session.
 ///
-/// `KAVRIX_REDUCED_MOTION` opts out explicitly, and a no-color session is
+/// `TRVARU_REDUCED_MOTION` opts out explicitly, and a no-color session is
 /// treated as reduced motion because the wipe relies on style contrast.
 #[must_use]
 pub(crate) fn transitions_enabled(color: bool) -> bool {
-    let requested =
-        std::env::var_os("KAVRIX_REDUCED_MOTION").map(|value| value.to_string_lossy().into_owned());
+    let requested = std::env::var_os(super::brand::REDUCED_MOTION_ENV)
+        .map(|value| value.to_string_lossy().into_owned());
     motion_enabled(color, requested.as_deref())
 }
 

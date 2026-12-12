@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
 import { CircleX, LoaderCircle, TriangleAlert } from "lucide-react"
 
-import { KavrixMark } from "@/components/kavrix-mark"
+import { BrandIcon } from "@/components/brand"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -121,11 +121,11 @@ export function InitializationOverlay({
       >
         <div className="flex items-center gap-3">
           <div className="flex size-12 shrink-0 items-center justify-center rounded-surface border bg-card">
-            <KavrixMark className="size-6" />
+            <BrandIcon className="size-6" />
           </div>
           <div className="min-w-0">
             <h2 className="text-panel-title font-semibold">
-              Kavrix
+              Trvaru
             </h2>
             <p className="text-sm text-muted-foreground">
               Setting up your encrypted vault

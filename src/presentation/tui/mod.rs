@@ -4,6 +4,7 @@
 //! all validation, authorization, and persistence rules remain in the service.
 
 pub mod app;
+pub mod brand;
 pub mod components;
 pub mod dashboard;
 pub mod keymap;
@@ -20,7 +21,7 @@ use crate::modules::credential::service::CredentialService;
 
 use theme::ThemeId;
 
-/// Presentation options resolved from the `kavrix tui` flags.
+/// Presentation options resolved from the `trvaru tui` flags.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TuiOptions {
     /// Resolved color theme.

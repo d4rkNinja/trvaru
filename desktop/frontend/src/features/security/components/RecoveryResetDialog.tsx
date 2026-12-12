@@ -67,7 +67,7 @@ function describeResetError(cause: unknown): string {
     return "Recovery reset is not available right now — the secure backend did not respond. Nothing was changed."
   }
   if (normalized.category === "unsupported") {
-    return "Recovery reset is not supported by this version of Kavrix."
+    return "Recovery reset is not supported by this version of Trvaru."
   }
   return normalized.message
 }
@@ -99,7 +99,7 @@ function ContextFields({
       </CollapsibleTrigger>
       <CollapsibleContent className="grid gap-3 pt-3">
         <p className="text-xs leading-5 text-muted-foreground">
-          Only change these if Kavrix cannot find your installation
+          Only change these if Trvaru cannot find your installation
           automatically. Leave empty to use the active profile.
         </p>
         <div className="grid gap-2">
@@ -119,7 +119,7 @@ function ContextFields({
             id={`${idPrefix}-config-dir`}
             value={value.configDir}
             disabled={disabled}
-            placeholder="/path/to/kavrix-config"
+            placeholder="/path/to/trvaru-config"
             browseLabel="Choose folder…"
             clearable
             onBrowse={onPickConfigDir}
@@ -333,7 +333,7 @@ export function RecoveryResetDialog({
                 <AlertTitle>Choose a passphrase you can keep safe</AlertTitle>
                 <AlertDescription>
                   Your old master passphrase stops working once the reset
-                  completes. Store the new one somewhere private — Kavrix cannot
+                  completes. Store the new one somewhere private — Trvaru cannot
                   recover it for you.
                 </AlertDescription>
               </Alert>

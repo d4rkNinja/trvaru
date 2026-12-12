@@ -38,7 +38,7 @@ export function KeyboardShortcutsDialog({
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>Bindings registered by the Kavrix shell.</DialogDescription>
+          <DialogDescription>Bindings registered by the Trvaru shell.</DialogDescription>
         </DialogHeader>
         <dl className="grid gap-2.5">
           {SHORTCUTS.map((shortcut) => (

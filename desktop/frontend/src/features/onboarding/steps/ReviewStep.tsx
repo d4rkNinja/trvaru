@@ -1,4 +1,4 @@
-﻿import type { ReactNode } from "react"
+import type { ReactNode } from "react"
 import {
   CircleCheck,
   ClipboardCheck,
@@ -263,7 +263,7 @@ export function ReviewStep({
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Insecure MongoDB transport is explicitly enabled</AlertTitle>
           <AlertDescription>
-            Kavrix may still reject the deployment. Zero-knowledge storage does
+            Trvaru may still reject the deployment. Zero-knowledge storage does
             not hide connection metadata or make insecure remote transport safe.
           </AlertDescription>
         </Alert>

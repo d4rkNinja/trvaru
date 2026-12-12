@@ -5,7 +5,7 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "run",
-        about: "Start an agent process that must request credentials through Kavrix.",
+        about: "Start an agent process that must request credentials through Trvaru.",
         hidden: false,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ExecutionRouting],

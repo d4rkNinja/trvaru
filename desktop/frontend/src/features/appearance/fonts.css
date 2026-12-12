@@ -2,7 +2,7 @@
  * Locally bundled display + technical fonts.
  *
  * Every face is served from the application bundle (Fontsource packages);
- * Kavrix never fetches fonts from a CDN. Only the weights the UI actually
+ * Trvaru never fetches fonts from a CDN. Only the weights the UI actually
  * uses are imported to keep the bundle lean.
  *
  * Licenses: Doto + Pixelify Sans (SIL OFL, Google Fonts), Inter (SIL OFL),

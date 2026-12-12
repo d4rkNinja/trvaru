@@ -6,12 +6,14 @@ import { splashDelays } from "./splash-timing"
 
 describe("splash screen", () => {
   it("renders the identity with an honest loading status", () => {
-    render(<SplashScreen />)
-    const status = screen.getByRole("status", { name: "Kavrix is starting" })
+    const { container } = render(<SplashScreen />)
+    const status = screen.getByRole("status", { name: "Trvaru is starting" })
     expect(status).toHaveAttribute("data-exiting", "false")
-    expect(screen.getByText("Kavrix")).toBeInTheDocument()
+    expect(screen.getByLabelText("Trvaru")).toBeInTheDocument()
     expect(screen.getByText("Preparing your secure vault")).toBeInTheDocument()
     expect(screen.queryByText(/%/)).not.toBeInTheDocument()
+    // Pixel-assembly hooks: one animated pixel per glyph cell.
+    expect(container.querySelectorAll("[data-brand-pixel]").length).toBeGreaterThan(40)
   })
 
   it("marks the exit fade only when asked", () => {
