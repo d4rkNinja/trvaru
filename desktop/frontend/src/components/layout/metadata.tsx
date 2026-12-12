@@ -29,7 +29,7 @@ export function MetadataRow({
       <dd
         className={
           mono
-            ? "min-w-0 font-mono text-xs break-all"
+            ? "min-w-0 font-mono text-xs break-all tabular-nums"
             : "min-w-0 break-words"
         }
       >

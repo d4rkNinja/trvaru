@@ -1,13 +1,35 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 
 import { APPEARANCE_STORAGE_KEY } from "@/features/appearance/config"
 import { AppearanceProvider } from "@/features/appearance/provider"
 import type { DatabaseStatus, ProfileSummary, StorageService, VaultMetadata } from "../contracts"
+import { UpdatesProvider } from "@/features/updates/updates"
 import { StorageScreen } from "./StorageScreen"
 
 const NOW = "2026-01-01T00:00:00.000Z"
+
+// jsdom has no layout or scrolling: the section navigator calls
+// scrollTo/scrollIntoView and reads getBoundingClientRect. Stub them so the
+// navigation click is a harmless no-op instead of a thrown TypeError.
+beforeAll(() => {
+  Element.prototype.scrollTo = vi.fn()
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  vi.stubGlobal("IntersectionObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+})
 
 const database: DatabaseStatus = {
   profileId: "default",
@@ -76,8 +98,12 @@ function makeService(overrides: Partial<StorageService> = {}): StorageService {
   } as unknown as StorageService
 }
 
+// Settings is one long scroll now: "opening" a section means clicking its
+// entry in the in-page navigator (or the narrow-width jump select). All
+// sections mount together, so the click is navigation, not tab switching --
+// the jsdom scroll stub below makes the smooth scroll a no-op.
 async function openTab(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await user.click(screen.getByRole("tab", { name }))
+  await user.click(screen.getByRole("button", { name }))
 }
 
 describe("settings screen", () => {
@@ -88,7 +114,11 @@ describe("settings screen", () => {
       value: { writeText },
     })
     expect(navigator.clipboard?.writeText).toBe(writeText)
-    render(<StorageScreen service={makeService()} onProfileChanged={vi.fn()} onVaultChanged={vi.fn()} />)
+    render(
+      <AppearanceProvider><UpdatesProvider>
+        <StorageScreen service={makeService()} onProfileChanged={vi.fn()} onVaultChanged={vi.fn()} />
+      </UpdatesProvider></AppearanceProvider>,
+    )
 
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
     expect(screen.getByText(/not authenticated verification/)).toBeInTheDocument()
@@ -105,12 +135,11 @@ describe("settings screen", () => {
     const user = userEvent.setup()
     const removeProfile = vi.fn(async () => undefined)
     const onProfileChanged = vi.fn()
-    render(
-      <StorageScreen
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
         service={makeService({ removeProfile })}
         onProfileChanged={onProfileChanged}
         onVaultChanged={vi.fn()}
-      />,
+      /></UpdatesProvider></AppearanceProvider>,
     )
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
     await openTab(user, "Profiles")
@@ -139,12 +168,11 @@ describe("settings screen", () => {
     const user = userEvent.setup()
     const useProfile = vi.fn(async () => otherProfile)
     const onProfileChanged = vi.fn()
-    render(
-      <StorageScreen
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
         service={makeService({ useProfile })}
         onProfileChanged={onProfileChanged}
         onVaultChanged={vi.fn()}
-      />,
+      /></UpdatesProvider></AppearanceProvider>,
     )
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
     await openTab(user, "Profiles")
@@ -162,12 +190,11 @@ describe("settings screen", () => {
   it("requires the exact typed vault name before removal and passes revision to the engine", async () => {
     const user = userEvent.setup()
     const removeVault = vi.fn(async () => undefined)
-    render(
-      <StorageScreen
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
         service={makeService({ removeVault })}
         onProfileChanged={vi.fn()}
         onVaultChanged={vi.fn()}
-      />,
+      /></UpdatesProvider></AppearanceProvider>,
     )
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
     await openTab(user, "Vault Management")
@@ -196,13 +223,21 @@ describe("settings screen", () => {
 
   it("disables removal for the active/default vault and explains why", async () => {
     const user = userEvent.setup()
-    render(<StorageScreen service={makeService()} onProfileChanged={vi.fn()} onVaultChanged={vi.fn()} />)
+    render(
+      <AppearanceProvider><UpdatesProvider>
+        <StorageScreen service={makeService()} onProfileChanged={vi.fn()} onVaultChanged={vi.fn()} />
+      </UpdatesProvider></AppearanceProvider>,
+    )
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
     await openTab(user, "Vault Management")
 
     expect(await screen.findByText("Personal")).toBeInTheDocument()
-    expect(screen.getByText("Active")).toBeInTheDocument()
-    expect(screen.getByText("Default")).toBeInTheDocument()
+    // Scoped to the vault row: "Active" also appears elsewhere on the
+    // one-page settings (e.g. update availability), so query within the row.
+    const personalItem = screen.getByText("Personal").closest("li")
+    expect(personalItem).not.toBeNull()
+    expect(within(personalItem as HTMLElement).getByText("Active")).toBeInTheDocument()
+    expect(within(personalItem as HTMLElement).getByText("Default")).toBeInTheDocument()
     expect(screen.getByText(/Active and default vault/)).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Actions for vault Personal" }))
@@ -214,12 +249,11 @@ describe("settings screen", () => {
     const user = userEvent.setup()
     const createVault = vi.fn(async () => undefined)
     const renameVault = vi.fn(async () => undefined)
-    render(
-      <StorageScreen
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
         service={makeService({ createVault, renameVault })}
         onProfileChanged={vi.fn()}
         onVaultChanged={vi.fn()}
-      />,
+      /></UpdatesProvider></AppearanceProvider>,
     )
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
     await openTab(user, "Vault Management")
@@ -251,12 +285,11 @@ describe("settings screen", () => {
       .fn<StorageService["listVaults"]>()
       .mockRejectedValueOnce(new Error("vault listing unavailable"))
       .mockResolvedValueOnce([vault, activeVault])
-    render(
-      <StorageScreen
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
         service={makeService({ listVaults })}
         onProfileChanged={vi.fn()}
         onVaultChanged={vi.fn()}
-      />,
+      /></UpdatesProvider></AppearanceProvider>,
     )
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
     await openTab(user, "Vault Management")
@@ -274,7 +307,7 @@ describe("settings screen", () => {
     const user = userEvent.setup()
     render(
       <AppearanceProvider>
-        <StorageScreen service={makeService()} onProfileChanged={vi.fn()} onVaultChanged={vi.fn()} />
+        <AppearanceProvider><UpdatesProvider><StorageScreen service={makeService()} onProfileChanged={vi.fn()} onVaultChanged={vi.fn()} /></UpdatesProvider></AppearanceProvider>
       </AppearanceProvider>,
     )
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)

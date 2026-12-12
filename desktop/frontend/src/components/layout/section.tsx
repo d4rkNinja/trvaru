@@ -131,7 +131,7 @@ export function DetailItem({
       <dd
         className={cn(
           "mt-0.5 min-w-0 break-words",
-          mono && "font-mono text-xs",
+          mono && "font-mono text-xs tabular-nums",
         )}
       >
         {value}

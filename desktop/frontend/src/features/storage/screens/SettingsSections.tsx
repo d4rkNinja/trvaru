@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   Check,
   ChevronDown,
   Copy,
   Database,
   Folder,
+  Search,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -126,10 +127,18 @@ function databaseState(database: DatabaseStatus) {
   }
 }
 
+/**
+ * Storage summary + definition list. The bordered summary card is the one
+ * status surface; detail rows below stay flat (no card-in-card) and
+ * technical identifiers sit behind an expandable advanced block.
+ */
 export function StorageDatabaseSection({
   data,
+  divided = false,
 }: {
   data: SettingsData
+  /** Separator above the section when stacked on the long Settings page. */
+  divided?: boolean
 }) {
   const { database, databaseError, loading, busy, refresh } = data
   const [showTechnical, setShowTechnical] = useState(false)
@@ -139,6 +148,7 @@ export function StorageDatabaseSection({
     <Section
       title="Storage & Database"
       id="settings-database"
+      divided={divided}
       description="Where this profile's encrypted database lives, and whether it is structurally readable. This is inspection, not authenticated verification: integrity is proven only by a successful unlock or the verification in Security."
     >
       {loading && !database && !databaseError ? (
@@ -241,19 +251,35 @@ export function StorageDatabaseSection({
 
 export function ProfilesSection({
   data,
+  divided = false,
   onUseProfile,
   onRemoveProfile,
 }: {
   data: SettingsData
+  /** Separator above the section when stacked on the long Settings page. */
+  divided?: boolean
   onUseProfile: (profile: ProfileSummary) => void
   onRemoveProfile: (profile: ProfileSummary) => void
 }) {
   const { profiles, profilesError, loading, busy, refresh } = data
+  const [query, setQuery] = useState("")
+  const visibleProfiles = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return profiles
+    return profiles.filter((profile) =>
+      [profile.id, profile.storage.kind, profileLocation(profile)]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
+    )
+  }, [profiles, query])
+  const filtering = query.trim().length > 0
 
   return (
     <Section
       title="Profiles"
       id="settings-profiles"
+      divided={divided}
       description="Each profile routes this installation to one encrypted database and owner key file. Switching profiles locks the workspace; you unlock again as the selected profile. Registering another profile asks for its passphrase, so it happens from the unlock screen's “Use an existing vault” flow rather than here."
     >
       {loading && profiles.length === 0 && !profilesError ? (
@@ -283,9 +309,43 @@ export function ProfilesSection({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul className="divide-y rounded-surface border">
-          {profiles.map((profile) => (
-            <li key={profile.id} className="flex min-w-0 items-start gap-3 p-3">
+        <div className="grid gap-3">
+          {profiles.length > 3 ? (
+            <div className="relative max-w-sm">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Filter profiles"
+                aria-label="Filter profiles"
+                className="pl-8"
+              />
+            </div>
+          ) : null}
+          {filtering && visibleProfiles.length === 0 ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>No profiles match “{query.trim()}”</EmptyTitle>
+                <EmptyDescription>Try a different filter, or clear it to see all profiles.</EmptyDescription>
+              </EmptyHeader>
+              <Button type="button" variant="outline" size="sm" onClick={() => setQuery("")}>
+                Clear filter
+              </Button>
+            </Empty>
+          ) : (
+            <ul className="divide-y rounded-surface border">
+              {visibleProfiles.map((profile) => (
+                <li
+                  key={profile.id}
+                  className={cn(
+                    "flex min-w-0 items-start gap-3 p-3",
+                    profile.current && "bg-muted/40",
+                  )}
+                >
               <UserRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <div className="grid min-w-0 flex-1 gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -335,9 +395,11 @@ export function ProfilesSection({
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>
-            </li>
-          ))}
-        </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </Section>
   )
@@ -349,12 +411,15 @@ export function ProfilesSection({
 
 export function VaultsSection({
   data,
+  divided = false,
   onCreateVault,
   onRenameVault,
   onUseVault,
   onRemoveVault,
 }: {
   data: SettingsData
+  /** Separator above the section when stacked on the long Settings page. */
+  divided?: boolean
   onCreateVault: () => void
   onRenameVault: (vault: VaultMetadata) => void
   onUseVault: (vault: VaultMetadata) => void
@@ -366,6 +431,7 @@ export function VaultsSection({
     <Section
       title="Vault Management"
       id="settings-vaults"
+      divided={divided}
       description="Vaults in this profile's database. Switching vaults keeps the same identity and asks you to unlock the selected vault. Switching also makes it the default vault for the next unlock."
       actions={
         <Button type="button" size="sm" disabled={busy || Boolean(vaultsError)} onClick={onCreateVault}>
@@ -402,7 +468,13 @@ export function VaultsSection({
       ) : (
         <ul className="divide-y rounded-surface border">
           {vaults.map((vault) => (
-            <li key={vault.id} className="flex min-w-0 items-start gap-3 p-3">
+            <li
+              key={vault.id}
+              className={cn(
+                "flex min-w-0 items-start gap-3 p-3",
+                vault.active && "bg-muted/40",
+              )}
+            >
               <Folder className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <div className="grid min-w-0 flex-1 gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">

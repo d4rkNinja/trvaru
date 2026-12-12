@@ -55,8 +55,9 @@ import { createTauriStorageService } from "@/features/storage/service"
 import { createKeyRecoveryResetClient } from "@/features/security/recovery-reset"
 import {
   consumePendingSettingsNavigation,
+  isSettingsSectionId,
   SETTINGS_NAVIGATION_EVENT,
-  type SettingsNavigationTab,
+  type SettingsSectionId,
 } from "@/features/settings-navigation"
 import { UpdatesProvider } from "@/features/updates/updates"
 import { createTauriSecurityService } from "@/features/security/service"
@@ -624,8 +625,8 @@ function UnlockedWorkspace({
   const [pendingCredentialId, setPendingCredentialId] = useState<string | null>(null)
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
-  const [settingsTabRequest, setSettingsTabRequest] = useState<{
-    tab: SettingsNavigationTab
+  const [settingsSectionRequest, setSettingsSectionRequest] = useState<{
+    section: SettingsSectionId
     nonce: number
   } | null>(null)
   // Keyboard switches skip the panel fade so focus and content land together.
@@ -776,15 +777,15 @@ function UnlockedWorkspace({
   }
 
   useEffect(() => {
-    const openSettingsTab = (tab: SettingsNavigationTab) => {
+    const openSettingsSection = (section: SettingsSectionId) => {
       setManagementByMode((current) => ({ ...current, [mode]: "settings" }))
-      setSettingsTabRequest({ tab, nonce: Date.now() })
+      setSettingsSectionRequest({ section, nonce: Date.now() })
     }
     const pending = consumePendingSettingsNavigation()
-    if (pending) openSettingsTab(pending)
+    if (pending) openSettingsSection(pending)
     const listener = (event: Event) => {
-      const tab = (event as CustomEvent<{ tab?: SettingsNavigationTab }>).detail?.tab
-      if (tab === "database" || tab === "updates" || tab === "about") openSettingsTab(tab)
+      const tab = (event as CustomEvent<{ tab?: unknown }>).detail?.tab
+      if (isSettingsSectionId(tab)) openSettingsSection(tab)
     }
     window.addEventListener(SETTINGS_NAVIGATION_EVENT, listener)
     return () => window.removeEventListener(SETTINGS_NAVIGATION_EVENT, listener)
@@ -1346,7 +1347,7 @@ function UnlockedWorkspace({
                     service={storageService}
                     onProfileChanged={onLocked}
                     onVaultChanged={onVaultSwitch}
-                    settingsTabRequest={settingsTabRequest}
+                    settingsSectionRequest={settingsSectionRequest}
                   />
                 ) : mode === "credentials" ? (
                   credentialSection === "dashboard" ? (

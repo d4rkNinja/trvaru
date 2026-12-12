@@ -13,6 +13,7 @@ import { listen } from "@tauri-apps/api/event"
 import { ArrowUpRight, CheckCircle2, Copy, Download, RefreshCw, RotateCw, ShieldCheck } from "lucide-react"
 
 import { KavrixMark } from "@/components/kavrix-mark"
+import { MetadataList, MetadataRow } from "@/components/layout/metadata"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -421,10 +422,22 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
 export function UpdatesSettingsSection() {
   const { status, preferences, error, check, openUpdateDialog, updatePreferences, preferencesError } = useUpdates()
   const busy = status?.phase === "checking"
+  const availability = status?.update
+    ? `Version ${status.update.version} available`
+    : status?.configured
+      ? "Up to date"
+      : "Updater not configured in this build"
   return (
     <div className="space-y-5">
+      <MetadataList>
+        <MetadataRow label="Installed version" value={status?.currentVersion ?? "Unavailable"} mono />
+        <MetadataRow label="Update channel" value={status?.releaseChannel ?? "Unknown"} />
+        <MetadataRow label="Last checked" value={formatDate(status?.lastCheckedAt ?? null)} />
+        <MetadataRow label="Availability" value={availability} />
+      </MetadataList>
+
       <section className="space-y-3">
-        <h3 className="text-sm font-medium">Updates</h3>
+        <h3 className="text-sm font-medium">Update preferences</h3>
         {[
           ["automaticallyCheck", "Automatically check for updates", "Check in the background after startup and periodically while Kavrix is open."],
           ["automaticallyDownload", "Automatically download updates", "Download and verify signed updates in the background; installation still requires your confirmation."],
@@ -441,23 +454,17 @@ export function UpdatesSettingsSection() {
           </div>
         ) : null}
       </section>
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="text-sm font-medium">Installed version</div>
-            <div className="text-xs text-muted-foreground">{status?.currentVersion ?? "Unavailable"} · Last checked {formatDate(status?.lastCheckedAt ?? null)}</div>
-          </div>
-          <Button type="button" variant="outline" size="sm" disabled={busy || !status?.configured} onClick={() => void check(true)}>
-            <RefreshCw aria-hidden="true" /> Check for updates
-          </Button>
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={busy || !status?.configured} onClick={() => void check(true)}>
+          <RefreshCw aria-hidden="true" /> Check for updates
+        </Button>
         {status?.update ? (
-          <button type="button" className="flex w-full items-center gap-2 rounded-control border border-border px-3 py-2 text-left text-sm hover:bg-hover" onClick={openUpdateDialog}>
-            <CheckCircle2 className="size-4 text-primary" aria-hidden="true" /> Kavrix {status.update.version} is available
-          </button>
-        ) : <div className="text-sm text-muted-foreground">{status?.configured ? "No update is currently available." : "Signed update endpoints are not configured in this build."}</div>}
-        {error ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
-      </section>
+          <Button type="button" size="sm" onClick={openUpdateDialog}>
+            <Download aria-hidden="true" /> View update {status.update.version}
+          </Button>
+        ) : null}
+      </div>
+      {error ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
     </div>
   )
 }
@@ -492,21 +499,27 @@ export function AboutKavrixScreen() {
       <section className="flex items-start gap-4">
         <div className="flex size-12 items-center justify-center rounded-overlay bg-primary text-primary-foreground"><KavrixMark className="size-6" /></div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-base font-semibold">Kavrix</h3>
+          <h3 className="text-panel-title font-semibold">Kavrix</h3>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">A local-first secrets firewall and credential management system designed for developers, applications, and AI agents.</p>
         </div>
       </section>
-      <section className="grid gap-3 rounded-surface border border-border p-4 text-sm @min-[44rem]:grid-cols-2">
-        <div><div className="text-muted-foreground">Version</div><div className="font-medium">{status?.currentVersion ?? "Unavailable"}</div></div>
-        <div><div className="text-muted-foreground">Build</div><div>{status?.buildProfile ?? "unknown"} · {status?.targetOs ?? "unknown"} {status?.targetArch ?? ""}</div></div>
-        <div><div className="text-muted-foreground">Release channel</div><div>{status?.releaseChannel ?? "unknown"}</div></div>
-        <div><div className="text-muted-foreground">Update status</div><div>{status?.update ? `Version ${status.update.version} available` : status?.configured ? "No update available" : "Updater not configured"}</div></div>
-        <div className="flex flex-wrap gap-2 @min-[44rem]:col-span-2">
-          <Button type="button" variant="outline" size="sm" disabled={!status?.configured || status?.phase === "checking"} onClick={() => void check(true)}><RefreshCw aria-hidden="true" /> Check for updates</Button>
-          {status?.update ? <Button type="button" size="sm" onClick={openUpdateDialog}><Download aria-hidden="true" /> View update</Button> : null}
-          <Button type="button" variant="outline" size="sm" onClick={() => void copySystemInformation()}><Copy aria-hidden="true" /> {copied ? "Copied" : "Copy system information"}</Button>
-        </div>
-      </section>
+      <MetadataList>
+        <MetadataRow label="Version" value={status?.currentVersion ?? "Unavailable"} mono />
+        <MetadataRow
+          label="Build"
+          value={`${status?.buildProfile ?? "unknown"} · ${status?.targetOs ?? "unknown"} ${status?.targetArch ?? ""}`.trim()}
+        />
+        <MetadataRow label="Release channel" value={status?.releaseChannel ?? "unknown"} />
+        <MetadataRow
+          label="Update status"
+          value={status?.update ? `Version ${status.update.version} available` : status?.configured ? "No update available" : "Updater not configured"}
+        />
+      </MetadataList>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={!status?.configured || status?.phase === "checking"} onClick={() => void check(true)}><RefreshCw aria-hidden="true" /> Check for updates</Button>
+        {status?.update ? <Button type="button" size="sm" onClick={openUpdateDialog}><Download aria-hidden="true" /> View update</Button> : null}
+        <Button type="button" variant="outline" size="sm" onClick={() => void copySystemInformation()}><Copy aria-hidden="true" /> {copied ? "Copied" : "Copy system information"}</Button>
+      </div>
       {error ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
       <section>
         <h4 className="text-sm font-medium">Resources</h4>

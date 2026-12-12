@@ -24,6 +24,10 @@ docs/design/spacing-and-sizing.md):
   primitives are documented to consume must be defined. Unconsumed tokens
   are how the old dead-token drift started, so they fail here.
 - ``font-bold`` metric figures are errors (display numerals are medium).
+- Settings is one long scroll, not tabs: the settings shell may not import
+  ``Tabs``/``TabsContent``/``TabsList``/``TabsTrigger``, and the section ids
+  registered by the shell must match the ``SettingsSectionId`` contract in
+  ``features/settings-navigation.ts``.
 
 Warnings never fail. Errors fail the check. Test files and fixtures are
 out of scope, matching check-ui-anti-slop.py conventions.
@@ -100,6 +104,17 @@ ALLOWED_LITERAL_DURATIONS = {
 
 # Display numerals at bold weight shout; data figures are font-medium.
 FONT_BOLD_RE = re.compile(r"font-bold")
+
+SETTINGS_SHELL = os.path.join(
+    FRONTEND, "features", "storage", "screens", "SettingsScreen.tsx"
+)
+SETTINGS_NAV = os.path.join(FRONTEND, "features", "settings-navigation.ts")
+SETTINGS_TABS_RE = re.compile(r"\bTabs(?:Content|List|Trigger)?\b")
+SETTINGS_SECTION_ID_RE = re.compile(
+    r'export type SettingsSectionId\s*=\s*((?:\s*\|\s*"[^"]+")+)', re.S
+)
+SETTINGS_REGISTER_RE = re.compile(r'registerSection\("([^"]+)"\)')
+SETTINGS_ANCHOR_RE = re.compile(r'id:\s*"([^"]+)"')
 
 FEATURE_RULES = [
     ("hand-rolled page gutter; consume px-(--spacing-page-x) tokens", PAGE_GUTTER_RE),
@@ -392,6 +407,42 @@ def check_radius_tokens() -> list[str]:
     return errors
 
 
+def check_settings_long_form() -> list[str]:
+    """Settings is one long scroll: no tabs, and shell anchors match the
+    navigation contract exactly (registration, rail ids, and type)."""
+    errors: list[str] = []
+    try:
+        shell = "\n".join(read_lines(SETTINGS_SHELL))
+        nav = "\n".join(read_lines(SETTINGS_NAV))
+    except OSError as exc:
+        return [f"settings shell/navigation unreadable: {exc}"]
+    # The shell must not use Tabs primitives on non-comment lines.
+    for lineno, line in enumerate(shell.splitlines(), 1):
+        code = line.split("//", 1)[0]
+        if SETTINGS_TABS_RE.search(code):
+            errors.append(
+                f"{rel(SETTINGS_SHELL)}:{lineno}: Settings is a single "
+                "scrollable page; do not reintroduce Tabs navigation"
+            )
+    type_match = SETTINGS_SECTION_ID_RE.search(nav)
+    if not type_match:
+        return errors + ["SettingsSectionId contract not found in settings-navigation.ts"]
+    contract_ids = re.findall(r'"([^"]+)"', type_match.group(1))
+    registered = SETTINGS_REGISTER_RE.findall(shell)
+    anchors = SETTINGS_ANCHOR_RE.findall(shell)
+    if sorted(set(registered)) != sorted(contract_ids):
+        errors.append(
+            "settings section registration drift: registerSection ids "
+            f"{sorted(set(registered))} != SettingsSectionId {sorted(contract_ids)}"
+        )
+    if sorted(set(anchors)) != sorted(contract_ids):
+        errors.append(
+            "settings rail anchor drift: SETTINGS_SECTIONS ids "
+            f"{sorted(set(anchors))} != SettingsSectionId {sorted(contract_ids)}"
+        )
+    return errors
+
+
 def check_tokens() -> list[str]:
     """Every motion/ease/layer token defined in index.css needs a consumer."""
     errors: list[str] = []
@@ -457,6 +508,8 @@ def main() -> int:
         errors.append(f"desktop/frontend/src/index.css: {message}")
     for message in check_radius_tokens():
         errors.append(f"desktop/frontend/src/index.css: {message}")
+    for message in check_settings_long_form():
+        errors.append(message)
 
     for warning in warnings:
         print(f"WARNING {warning}")

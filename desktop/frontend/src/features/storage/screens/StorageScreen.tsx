@@ -1,12 +1,13 @@
 import type { StorageService } from "../contracts"
+import type { SettingsSectionId } from "@/features/settings-navigation"
 import { SettingsScreen } from "./SettingsScreen"
 
 type Props = {
   service: StorageService
   onProfileChanged: () => void
   onVaultChanged: (vaultId?: string) => void
-  settingsTabRequest?: {
-    tab: "database" | "updates" | "about"
+  settingsSectionRequest?: {
+    section: SettingsSectionId
     nonce: number
   } | null
 }

@@ -21,6 +21,31 @@ Update 2026-12-07 (Dot Matrix appearance system):
 - Settings is now a shell (`features/storage/screens/SettingsScreen.tsx`)
   with Vault storage and Appearance tabs; the former `StorageScreen`
   content lives in `StoragePanels.tsx` behind a kept re-export.
+
+Update 2026-12-12 (long-form Settings page):
+
+- Settings is now one long scrollable page instead of horizontal tabs.
+  The shell (`SettingsScreen.tsx`) owns a single scroll region with six
+  stacked sections in fixed order (Storage & Database, Profiles, Vault
+  Management, Appearance, Updates, About), each a `Section` with title,
+  helper description, and `divided` separators between them. A sticky
+  right rail (`@min-[62rem]`) mirrors the section list and highlights the
+  section under the reading line; narrower widths get a compact jump
+  `Select` in the header instead. All sections mount together — navigation
+  is scroll only, never tab switching or unmounting.
+- Deep links (`features/settings-navigation.ts`) carry a
+  `SettingsSectionId` (database keeps its historic id) and scroll the
+  target section into view via the shell's `settingsSectionRequest`; the
+  titlebar menu and version surfaces keep working unchanged.
+- Per-section polish: the storage summary card stays the one status
+  surface above a flat definition list with technical details behind a
+  collapsible; profiles gain a filter (shown only above three profiles)
+  and the current profile row is emphasized; the active vault row is
+  emphasized; Updates leads with a definition list (installed version,
+  channel, last checked, availability) above the preference rows; About
+  replaces its bordered info box with the same definition list. The
+  design gate pins the structure (no `Tabs` in the settings shell, section
+  ids match the shell anchors) so the tabbed layout cannot silently return.
 - The shell titlebar owns the quick light/dark toggle. It uses
   `useColorTheme()` and the shared ghost icon `Button`; onboarding no longer
   carries a separate phase-local theme control.

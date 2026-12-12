@@ -123,3 +123,19 @@ export function PageBody({
     </div>
   )
 }
+
+/**
+ * Page-inset wrapper for a sibling region that shares the page's horizontal
+ * inset (e.g. a sticky section rail beside a flush body). The layout
+ * primitives stay the single owner of the inset value; screens never retype
+ * `px-(--spacing-page-x)` next to them.
+ */
+export function PageInset({
+  children,
+  className,
+}: {
+  children: ReactNode
+  className?: string
+}) {
+  return <div className={cn("px-(--spacing-page-x)", className)}>{children}</div>
+}

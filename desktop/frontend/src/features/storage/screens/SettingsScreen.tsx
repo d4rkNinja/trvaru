@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   Database,
   Download,
@@ -10,7 +10,8 @@ import {
   UserRound,
 } from "lucide-react"
 
-import { Page, PageBody, PageHeader } from "@/components/layout/page"
+import { Page, PageBody, PageHeader, PageInset } from "@/components/layout/page"
+import { Section } from "@/components/layout/section"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -19,8 +20,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AppearanceScreen } from "@/features/appearance/screens/AppearanceScreen"
+import type { SettingsSectionId } from "@/features/settings-navigation"
 import { AboutKavrixScreen, UpdatesSettingsSection } from "@/features/updates/updates"
 import type { ProfileSummary, StorageService, VaultMetadata } from "../contracts"
 import {
@@ -39,40 +40,64 @@ type Props = {
   service: StorageService
   onProfileChanged: () => void
   onVaultChanged: (vaultId?: string) => void
-  settingsTabRequest?: {
-    tab: "database" | "updates" | "about"
+  settingsSectionRequest?: {
+    section: SettingsSectionId
     nonce: number
   } | null
 }
 
-type SettingsTab = "database" | "profiles" | "vaults" | "appearance" | "updates" | "about"
-
-const SETTINGS_SECTIONS: Array<{
-  value: SettingsTab
+export type SettingsSection = {
+  id: SettingsSectionId
   label: string
   icon: typeof Database
-}> = [
-  { value: "database", label: "Storage & Database", icon: Database },
-  { value: "profiles", label: "Profiles", icon: UserRound },
-  { value: "vaults", label: "Vault Management", icon: Folder },
-  { value: "appearance", label: "Appearance", icon: Palette },
-  { value: "updates", label: "Updates", icon: Download },
-  { value: "about", label: "About", icon: Info },
+}
+
+/**
+ * One long-form settings page: every section lives on a single scroll, in a
+ * fixed order, with an in-page navigator instead of horizontal tabs.
+ * `database` keeps its historic id so existing anchors and callers survive.
+ */
+export const SETTINGS_SECTIONS: SettingsSection[] = [
+  { id: "database", label: "Storage & Database", icon: Database },
+  { id: "profiles", label: "Profiles", icon: UserRound },
+  { id: "settings-vaults", label: "Vault Management", icon: Folder },
+  { id: "settings-appearance", label: "Appearance", icon: Palette },
+  { id: "settings-updates", label: "Updates", icon: Download },
+  { id: "settings-about", label: "About", icon: Info },
 ]
 
 /**
- * Settings shell: one page, a compact secondary navigation, and one section
- * per destination. Only destinations backed by the engine are listed:
- * storage/profile/vault management comes from the Rust storage services and
- * appearance is local preference state that never touches vault data.
+ * Nearest section to the scroll region's reading line. Sections above the
+ * line are candidates; the last one reached wins, so the navigator tracks
+ * the section currently being read rather than the first one on screen.
  */
-export function SettingsScreen({ service, onProfileChanged, onVaultChanged, settingsTabRequest }: Props) {
-  const data = useSettingsData(service)
-  const [tab, setTab] = useState<SettingsTab>("database")
+export function nearestSectionId(
+  tops: ReadonlyArray<{ id: string; top: number }>,
+  line: number,
+): string | null {
+  let current: string | null = null
+  for (const entry of tops) {
+    if (entry.top <= line) current = entry.id
+  }
+  return current
+}
 
-  useEffect(() => {
-    if (settingsTabRequest) setTab(settingsTabRequest.tab)
-  }, [settingsTabRequest])
+/**
+ * Settings shell: one page-title header, one scroll container, and six
+ * stacked sections. The right rail (desktop widths) mirrors the section
+ * list and highlights the section under the reading line; narrow widths
+ * get a compact jump select in the header instead. All sections mount
+ * together, so navigation is scroll only — no tab state, no unmounting.
+ *
+ * Deep links (titlebar menu) arrive as `settingsSectionRequest` and scroll
+ * the target section into view once the page is mounted.
+ */
+export function SettingsScreen({ service, onProfileChanged, onVaultChanged, settingsSectionRequest }: Props) {
+  const data = useSettingsData(service)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const sectionRefs = useRef(new Map<string, HTMLElement>())
+  const [activeSection, setActiveSection] = useState<SettingsSection["id"]>(SETTINGS_SECTIONS[0].id)
+  const requestNonce = useRef(0)
   const [createVaultOpen, setCreateVaultOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<VaultMetadata | null>(null)
   const [switchProfileTarget, setSwitchProfileTarget] = useState<ProfileSummary | null>(null)
@@ -80,130 +105,232 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
   const [switchVaultTarget, setSwitchVaultTarget] = useState<VaultMetadata | null>(null)
   const [removeVaultTarget, setRemoveVaultTarget] = useState<VaultMetadata | null>(null)
 
-  const showsRefresh = tab !== "appearance" && tab !== "updates" && tab !== "about"
+  const registerSection = useCallback((id: string) => (node: HTMLElement | null) => {
+    if (node) sectionRefs.current.set(id, node)
+    else sectionRefs.current.delete(id)
+  }, [])
+
+  const scrollToSection = useCallback((id: SettingsSectionId) => {
+    const scroller = scrollRef.current
+    const target = sectionRefs.current.get(id)
+    if (!scroller || !target) return
+    const top = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+    scroller.scrollTo({ top: Math.max(0, top - 16), behavior: "smooth" })
+    setActiveSection(id)
+  }, [])
+
+  // Deep-link requests (titlebar menu, version surfaces) scroll the target
+  // section into view. The page mounts before data resolves, and section
+  // heights settle as loading states replace content, so retry briefly
+  // until the target is measurable instead of landing short.
+  useEffect(() => {
+    if (!settingsSectionRequest) return
+    setActiveSection(settingsSectionRequest.section)
+    let frames = 0
+    let cancelled = false
+    const untilReady = () => {
+      if (cancelled) return
+      scrollToSection(settingsSectionRequest.section)
+      frames += 1
+      if (frames < 12) requestAnimationFrame(untilReady)
+    }
+    const start = requestAnimationFrame(untilReady)
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(start)
+    }
+  }, [settingsSectionRequest, scrollToSection])
+
+  // Track which section sits under the reading line (top eighth of the
+  // scroll region) so the rail and the jump select stay in sync. A rAF
+  // throttle keeps this cheap on long scrolls.
+  useEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    let frame = 0
+    const measure = () => {
+      frame = 0
+      const scrollerTop = scroller.getBoundingClientRect().top
+      const line = scrollerTop + scroller.clientHeight / 8
+      const tops = SETTINGS_SECTIONS.flatMap((section) => {
+        const node = sectionRefs.current.get(section.id)
+        return node ? [{ id: section.id, top: node.getBoundingClientRect().top }] : []
+      })
+      const next = nearestSectionId(tops, line)
+      if (next) {
+        setActiveSection((current) =>
+          SETTINGS_SECTIONS.some((section) => section.id === next)
+            ? (next as SettingsSection["id"])
+            : current,
+        )
+      }
+    }
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(measure)
+    }
+    measure()
+    scroller.addEventListener("scroll", onScroll, { passive: true })
+    return () => {
+      scroller.removeEventListener("scroll", onScroll)
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [])
+
+  const jumpToSection = (id: SettingsSectionId) => {
+    requestNonce.current += 1
+    scrollToSection(id)
+  }
 
   return (
-    <Tabs
-      value={tab}
-      onValueChange={(value) => setTab(value as SettingsTab)}
-      className="min-h-0 flex-1 gap-0"
-    >
-      {/* The Page is the container: settings navigation and every section
-          inside respond to the workspace width (which changes when the
-          sidebar resizes), never the window width. */}
-      <Page className="@container">
-        <PageHeader
-          title="Settings"
-          description="Storage, profiles, vaults, and appearance for this installation."
-          actions={
-            showsRefresh ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={data.busy}
-                onClick={() => void data.refresh()}
-              >
-                <RefreshCw aria-hidden="true" /> Refresh
-              </Button>
-            ) : undefined
-          }
-        >
-          {/* Compact container width: a select. The four-tab line would
-              exceed ~576px of workspace and previously scroll-clipped the
-              Appearance tab against the edge. */}
-          <Select
-            value={tab}
-            onValueChange={(value) => setTab(value as SettingsTab)}
-            items={SETTINGS_SECTIONS.map((section) => ({
-              value: section.value,
-              label: section.label,
-            }))}
+    <Page className="@container" scroll={false}>
+      <PageHeader
+        title="Settings"
+        description="Storage, profiles, vaults, and appearance for this installation."
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={data.busy}
+            onClick={() => void data.refresh()}
           >
-            <SelectTrigger aria-label="Settings sections" className="w-full min-w-0 @min-[36rem]:hidden">
-              <SelectValue>
-                {(value: SettingsTab | undefined) => {
-                  const section = SETTINGS_SECTIONS.find((entry) => entry.value === value)
-                  if (!section) return "Settings section"
-                  const Icon = section.icon
-                  return (
-                    <>
-                      <Icon aria-hidden="true" className="size-4 shrink-0" />
-                      <span className="truncate">{section.label}</span>
-                    </>
-                  )
-                }}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {SETTINGS_SECTIONS.map((section) => {
+            <RefreshCw aria-hidden="true" /> Refresh
+          </Button>
+        }
+      >
+        {/* Narrow widths: the rail would crowd the content, so a compact
+            jump select (highlighting the section under the reading line)
+            replaces it. It scrolls; it never filters or switches tabs. */}
+        <Select
+          value={activeSection}
+          onValueChange={(value) => jumpToSection(value as SettingsSectionId)}
+          items={SETTINGS_SECTIONS.map((section) => ({ value: section.id, label: section.label }))}
+        >
+          <SelectTrigger aria-label="Jump to settings section" className="w-full min-w-0 @min-[62rem]:hidden">
+            <SelectValue>
+              {(value: SettingsSectionId | undefined) => {
+                const section = SETTINGS_SECTIONS.find((entry) => entry.id === value)
+                if (!section) return "Settings section"
                 const Icon = section.icon
                 return (
-                  <SelectItem key={section.value} value={section.value}>
+                  <>
                     <Icon aria-hidden="true" className="size-4 shrink-0" />
                     <span className="truncate">{section.label}</span>
-                  </SelectItem>
+                  </>
                 )
-              })}
-            </SelectContent>
-          </Select>
-          <TabsList
-            variant="line"
-            aria-label="Settings sections"
-            className="hidden max-w-full @min-[36rem]:inline-flex"
-          >
+              }}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
             {SETTINGS_SECTIONS.map((section) => {
               const Icon = section.icon
               return (
-                <TabsTrigger key={section.value} value={section.value} className="min-w-0 shrink">
-                  <Icon aria-hidden="true" /> {section.label}
-                </TabsTrigger>
+                <SelectItem key={section.id} value={section.id}>
+                  <Icon aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="truncate">{section.label}</span>
+                </SelectItem>
               )
             })}
-          </TabsList>
-        </PageHeader>
-        <PageBody>
-          {data.error ? (
-            <div
-              className="flex flex-wrap items-center gap-2 rounded-surface border border-destructive/40 bg-destructive/5 p-3 text-sm"
-              role="alert"
-            >
-              <ShieldAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
-              <span className="font-medium">Storage operation failed</span>
-              <span className="text-muted-foreground">{data.error}</span>
-            </div>
-          ) : null}
+          </SelectContent>
+        </Select>
+      </PageHeader>
 
-          <TabsContent value="database" className="min-h-0 flex-1">
-            <StorageDatabaseSection data={data} />
-          </TabsContent>
-          <TabsContent value="profiles" className="min-h-0 flex-1">
-            <ProfilesSection
-              data={data}
-              onUseProfile={setSwitchProfileTarget}
-              onRemoveProfile={setRemoveProfileTarget}
-            />
-          </TabsContent>
-          <TabsContent value="vaults" className="min-h-0 flex-1">
-            <VaultsSection
-              data={data}
-              onCreateVault={() => setCreateVaultOpen(true)}
-              onRenameVault={setRenameTarget}
-              onUseVault={setSwitchVaultTarget}
-              onRemoveVault={setRemoveVaultTarget}
-            />
-          </TabsContent>
-          <TabsContent value="appearance" className="min-h-0 flex-1">
-            <AppearanceScreen />
-          </TabsContent>
-          <TabsContent value="updates" className="min-h-0 flex-1">
-            <UpdatesSettingsSection />
-          </TabsContent>
-          <TabsContent value="about" className="min-h-0 flex-1">
-            <AboutKavrixScreen />
-          </TabsContent>
-        </PageBody>
-      </Page>
+      <PageBody flush className="flex-row items-stretch overflow-hidden @min-[62rem]:gap-8">
+        <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
+          <PageBody>
+            {data.error ? (
+              <div
+                className="flex flex-wrap items-center gap-2 rounded-surface border border-destructive/40 bg-destructive/5 p-3 text-sm"
+                role="alert"
+              >
+                <ShieldAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+                <span className="font-medium">Storage operation failed</span>
+                <span className="text-muted-foreground">{data.error}</span>
+              </div>
+            ) : null}
+
+            <div ref={registerSection("database")} className="scroll-mt-4">
+              <StorageDatabaseSection data={data} />
+            </div>
+            <div ref={registerSection("profiles")} className="scroll-mt-4">
+              <ProfilesSection
+                data={data}
+                divided
+                onUseProfile={setSwitchProfileTarget}
+                onRemoveProfile={setRemoveProfileTarget}
+              />
+            </div>
+            <div ref={registerSection("settings-vaults")} className="scroll-mt-4">
+              <VaultsSection
+                data={data}
+                divided
+                onCreateVault={() => setCreateVaultOpen(true)}
+                onRenameVault={setRenameTarget}
+                onUseVault={setSwitchVaultTarget}
+                onRemoveVault={setRemoveVaultTarget}
+              />
+            </div>
+            <Section
+              title="Appearance"
+              id="settings-appearance"
+              divided
+              description="Theme, type, density, and motion for the whole interface. Applies immediately and stays local to this installation."
+            >
+              <div ref={registerSection("settings-appearance")}>
+                <AppearanceScreen />
+              </div>
+            </Section>
+            <Section
+              title="Updates"
+              id="settings-updates"
+              divided
+              description="Signed updates, checked in the background. Installation always waits for your confirmation."
+            >
+              <div ref={registerSection("settings-updates")}>
+                <UpdatesSettingsSection />
+              </div>
+            </Section>
+            <Section
+              title="About"
+              id="settings-about"
+              divided
+              description="Product information, resources, and legal notices."
+            >
+              <div ref={registerSection("settings-about")}>
+                <AboutKavrixScreen />
+              </div>
+            </Section>
+          </PageBody>
+        </div>
+
+        <PageInset className="sticky top-0 hidden w-48 shrink-0 py-3 @min-[62rem]:block">
+        <nav
+          aria-label="Settings sections"
+          className="flex flex-col gap-0.5 self-start"
+        >
+          {SETTINGS_SECTIONS.map((section) => {
+            const Icon = section.icon
+            const active = section.id === activeSection
+            return (
+              <button
+                key={section.id}
+                type="button"
+                aria-current={active ? "true" : undefined}
+                onClick={() => jumpToSection(section.id)}
+                className={
+                  active
+                    ? "flex items-center gap-2 rounded-control bg-accent px-2.5 py-1.5 text-left text-control font-medium text-accent-foreground"
+                    : "flex items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-control text-muted-foreground hover:bg-hover hover:text-foreground"
+                }
+              >
+                <Icon aria-hidden="true" className="size-4 shrink-0" />
+                <span className="truncate">{section.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+        </PageInset>
+      </PageBody>
 
       <NameVaultDialog
         open={createVaultOpen}
@@ -284,6 +411,6 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
           })
         }}
       />
-    </Tabs>
+    </Page>
   )
 }

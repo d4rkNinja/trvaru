@@ -456,14 +456,12 @@ export function AppearanceScreen() {
     update({ [key]: value } as Partial<AppearanceConfig>)
   }
 
-  // Settings-only tab panel: the shell owns <Page>/<PageBody> padding, so this
-  // renders a plain stacked panel (see SettingsScreen) and never nests a Page.
+  // Settings-only panel: the shell owns <Page>/<PageBody> padding and the
+  // long Settings page already carries the section title and description,
+  // so this renders a plain stacked panel (see SettingsScreen) and never
+  // nests a Page or repeats the heading.
   return (
     <div className="grid gap-4">
-      <p className="text-sm text-muted-foreground">
-        Theme, type, density, and motion apply immediately and are stored locally. They never touch
-        vault data.
-      </p>
       {/* Side-by-side only when the workspace container (not the window)
           leaves room for a settings column AND a bounded preview column;
           below that the preview stacks full-width below the settings
