@@ -140,7 +140,7 @@ export function NotificationsButton({ service }: { service?: DashboardService })
             </Button>
           </div>
         </PopoverHeader>
-        <div className="max-h-96 overflow-y-auto" aria-live="polite">
+        <div className="max-h-96 overflow-y-auto overflow-x-clip" aria-live="polite">
           {state.status === "loading" ? (
             <div className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-muted-foreground">
               <Spinner className="size-4" />

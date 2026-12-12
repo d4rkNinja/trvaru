@@ -91,7 +91,7 @@ export function DistributionChart({
           {...AXIS_PROPS}
         />
         <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
-        <Bar dataKey="count" fill={`var(--color-count)`} radius={3} isAnimationActive={false} />
+        <Bar dataKey="count" fill={color} radius={3} isAnimationActive={false} />
       </BarChart>
     </ChartContainer>
   )
@@ -178,7 +178,7 @@ export function DistributionRowsChart({
           <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
           <Bar
             dataKey="count"
-            fill="var(--color-count)"
+            fill={SEMANTIC_COLORS.recorded}
             radius={3}
             isAnimationActive={false}
             onClick={onSelect ? (entry: { id?: string }) => entry.id && onSelect(entry.id) : undefined}

@@ -39,6 +39,9 @@ export const COLOR_PALETTE: ColorOption[] = [
 
 const PALETTE_LABELS = new Map(COLOR_PALETTE.map((option) => [option.value, option.label]))
 
+/** Neutral value for the native color input when nothing is selected yet. */
+export const DEFAULT_HEX_COLOR = "#000000"
+
 /** True when `value` is one of the curated palette hexes (case-insensitive). */
 export function isPaletteColor(value: string): boolean {
   return PALETTE_LABELS.has(value.toLowerCase())

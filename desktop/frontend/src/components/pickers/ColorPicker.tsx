@@ -10,6 +10,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import {
+  DEFAULT_HEX_COLOR,
   colorLabel,
   colorOptions,
   isHexColor,
@@ -66,7 +67,7 @@ export function ColorPicker({
   function applyHex(raw: string) {
     const normalized = normalizeHexColor(raw)
     if (!normalized) {
-      setHexError("Enter a six-digit hex color, for example #3b82f6.")
+      setHexError("Enter a six-digit hex color, for example #rrggbb.")
       return
     }
     setHexError(null)
@@ -202,7 +203,7 @@ export function ColorPicker({
                 id={hexInputId}
                 value={customHex}
                 disabled={disabled}
-                placeholder="#3b82f6"
+                placeholder="#rrggbb"
                 aria-label="Custom hex color"
                 aria-invalid={hexError ? true : undefined}
                 aria-describedby={hexError ? hexErrorId : undefined}
@@ -228,7 +229,7 @@ export function ColorPicker({
                 type="color"
                 aria-label="Pick a custom color"
                 disabled={disabled}
-                value={isHexColor(value) ? (normalizeHexColor(value) ?? "#000000") : "#000000"}
+                value={isHexColor(value) ? (normalizeHexColor(value) ?? DEFAULT_HEX_COLOR) : DEFAULT_HEX_COLOR}
                 className="size-8 shrink-0 cursor-pointer rounded-control border border-input bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-50"
                 onChange={(event) => {
                   setCustomHex(event.target.value)
@@ -252,7 +253,7 @@ export function ColorPicker({
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Six-digit hex, for example #3b82f6. Stored as-is in the vault.
+                Six-digit hex, for example #rrggbb. Stored as-is in the vault.
               </p>
             )}
           </div>

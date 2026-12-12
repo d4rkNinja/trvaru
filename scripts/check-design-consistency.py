@@ -181,6 +181,10 @@ RAW_COLOR_EXEMPT_PREFIXES = (
     "features/organization/operations.ts",
     "features/organization/tag-color.ts",
     "features/organization/components/TagManagerDialog.tsx",
+    # Shared entity-color vocabulary: persisted, user-chosen color options
+    # and the contrast pair derived from them. These are vaulted data, not
+    # theme literals, and every feature consumes them through this module.
+    "components/pickers/color-palette.ts",
 )
 RAW_COLOR_EXEMPT_LINES = ('placeholder="#2563eb"',)
 # Vendored chat-era primitives with no production consumer carry upstream

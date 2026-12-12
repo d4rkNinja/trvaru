@@ -87,9 +87,8 @@ function buildModel(width: number, height: number): FieldModel {
 }
 
 function resolveToken(name: string): string {
-  if (typeof window === "undefined") return "#888888"
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  return value || "#888888"
+  if (typeof window === "undefined") return ""
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }
 
 type Palette = { foreground: string; border: string }
@@ -103,6 +102,9 @@ function paintField(
 ): void {
   const { cols, base, phase, group, width, height } = model
   ctx.clearRect(0, 0, width, height)
+  // A missing theme token means there is no honest color to paint with;
+  // drawing a hard-coded fallback would break theme and accent parity.
+  if (!palette.foreground || !palette.border) return
 
   const t = now / 1000
   const scanX = animated ? ((t * 46) % (width + 320)) - 160 : -1000
