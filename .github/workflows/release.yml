@@ -106,6 +106,10 @@ jobs:
   security-gates:
     name: Release security gates
     needs: validate
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
     uses: ./.github/workflows/security.yml
 
   build-signed:

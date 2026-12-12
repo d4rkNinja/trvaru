@@ -110,6 +110,10 @@ jobs:
     if: >-
       github.event.schedule == '17 4 * * 1' ||
       (github.event_name == 'workflow_dispatch' && inputs.mode == 'weekly')
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
     uses: ./.github/workflows/security.yml
 
   weekly-fuzz:
