@@ -14,6 +14,8 @@
     "core:window:allow-close",
     "core:window:allow-start-dragging",
     "allow-desktop-request-close",
+    "allow-desktop-request-quit",
+    "allow-desktop-request-relaunch",
     "allow-onboarding-status",
     "allow-onboarding-defaults",
     "allow-onboarding-validate-storage",

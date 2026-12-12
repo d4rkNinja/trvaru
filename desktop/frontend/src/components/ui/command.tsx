@@ -126,7 +126,7 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "overflow-hidden p-1 text-foreground **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:py-2 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
+        "overflow-hidden p-1 text-foreground **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
         className
       )}
       {...props}
@@ -156,13 +156,24 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex min-h-9 cursor-default items-center gap-2 rounded-xs px-3 py-2 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-surface! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 hover:bg-hover data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
+        // One row recipe for every command surface: 36px minimum, icon and
+        // label vertically centered, the trailing check pinned far-right
+        // (reserved slot, so checked rows never shift the label), and the
+        // keyboard selection the primary highlight with hover as fallback.
+        // `data-checked="true"` marks the selected entry; a
+        // `CommandShortcut` replaces the check slot when present.
+        "group/command-item relative flex min-h-9 cursor-default items-center gap-2 px-3 py-2 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-surface! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 hover:bg-hover data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
         className
       )}
       {...props}
     >
       {children}
-      <CheckIcon className="ml-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100" />
+      <span
+        data-slot="command-item-check"
+        className="pointer-events-none ml-auto flex size-4 shrink-0 items-center justify-center group-has-data-[slot=command-shortcut]/command-item:hidden"
+      >
+        <CheckIcon className="opacity-0 group-data-[checked=true]/command-item:opacity-100" />
+      </span>
     </CommandPrimitive.Item>
   )
 }

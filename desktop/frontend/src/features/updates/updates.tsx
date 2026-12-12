@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog"
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
 import { Switch } from "@/components/ui/switch"
+import { KAVERIX_CHECK_UPDATES_EVENT } from "@/features/workspace/app-lifecycle"
 
 export type UpdateMetadata = {
   version: string
@@ -300,6 +301,16 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
       window.clearInterval(interval)
     }
   }, [check, preferences.automaticallyCheck])
+
+  // Application-menu "Check for Updates" arrives as a shell event; run the
+  // same manual check the Updates settings section uses.
+  useEffect(() => {
+    const manualCheck = () => {
+      void check(true)
+    }
+    window.addEventListener(KAVERIX_CHECK_UPDATES_EVENT, manualCheck)
+    return () => window.removeEventListener(KAVERIX_CHECK_UPDATES_EVENT, manualCheck)
+  }, [check])
 
   useEffect(() => {
     if (!isTauri()) return undefined

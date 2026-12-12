@@ -1,5 +1,7 @@
 const DESKTOP_COMMANDS: &[&str] = &[
     "desktop_request_close",
+    "desktop_request_quit",
+    "desktop_request_relaunch",
     "onboarding_status",
     "onboarding_defaults",
     "onboarding_validate_storage",

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Check, ChevronsUpDown, ShieldCheck, Vault } from "lucide-react"
+import { ChevronsUpDown, ShieldCheck, Vault } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -54,14 +54,14 @@ export function VaultSelector({
           <span className="flex size-4 shrink-0 items-center justify-center text-sidebar-foreground">
             <Vault className="size-4" aria-hidden="true" />
           </span>
-          <span className="grid min-w-0 text-left leading-tight group-data-[collapsible=icon]:hidden">
+          <span className="grid min-w-0 gap-0.5 text-left group-data-[collapsible=icon]:hidden">
             <span
-              className="truncate text-xs font-medium"
+              className="truncate text-xs leading-4 font-medium"
               title={activeVaultId ?? undefined}
             >
               {activeVaultId ? labelFor(activeVaultId) : "No vault selected"}
             </span>
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1 text-xs leading-4 text-muted-foreground">
               <ShieldCheck className="size-3" aria-hidden="true" /> Unlocked
             </span>
           </span>
@@ -81,7 +81,7 @@ export function VaultSelector({
           )}
         />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-0">
+      <PopoverContent align="start" className="w-72 gap-0 p-0">
         <Command>
           <CommandInput placeholder="Search vaults…" />
           <CommandList>
@@ -91,24 +91,23 @@ export function VaultSelector({
                 <CommandItem
                   key={vault.id}
                   value={vault.id}
+                  data-checked={vault.id === activeVaultId || undefined}
+                  aria-current={vault.id === activeVaultId ? "true" : undefined}
                   onSelect={() => {
                     setOpen(false)
                     if (vault.id !== activeVaultId) onRequestSwitch(vault.id)
                   }}
                 >
-                  <Vault className="size-4" aria-hidden="true" />
-                  <span className="truncate text-xs" title={vault.id}>
+                  <Vault className="shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate" title={vault.id}>
                     {labelFor(vault.id)}
                   </span>
-                  {vault.id === activeVaultId ? (
-                    <Check className="ml-auto size-4" aria-hidden="true" />
-                  ) : null}
                 </CommandItem>
               ))}
             </CommandGroup>
           </CommandList>
         </Command>
-        <p className="border-t px-3 py-2 text-xs text-muted-foreground">
+        <p className="border-t border-sidebar-border px-3 py-2.5 text-xs text-muted-foreground">
           Switching vault locks this session and asks for the master passphrase again.
         </p>
       </PopoverContent>

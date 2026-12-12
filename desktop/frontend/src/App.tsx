@@ -3,7 +3,6 @@ import type { CSSProperties } from "react"
 import {
   Activity,
   Lock,
-  Search,
   Settings2,
   ShieldCheck,
   TriangleAlert,
@@ -86,6 +85,11 @@ import {
   WorkspaceCommandPalette,
   type WorkspaceCommand,
 } from "@/features/workspace/WorkspaceCommandPalette"
+import { KeyboardShortcutsDialog } from "@/features/workspace/KeyboardShortcutsDialog"
+import {
+  KAVERIX_OPEN_SHORTCUTS_EVENT,
+  KAVERIX_WORKSPACE_DIRTY_EVENT,
+} from "@/features/workspace/app-lifecycle"
 
 
 // Mutually exclusive startup and workspace screens are split out of the shell
@@ -252,7 +256,17 @@ function ManagementNavigation({
   )
 }
 
-function AppContent() {
+function AppContent({
+  commandOpen,
+  onCommandOpenChange,
+  shortcutsOpen,
+  onShortcutsOpenChange,
+}: {
+  commandOpen: boolean
+  onCommandOpenChange: (open: boolean) => void
+  shortcutsOpen: boolean
+  onShortcutsOpenChange: (open: boolean) => void
+}) {
   const onboardingService = useMemo(() => createTauriOnboardingService(), [])
   const credentialService = useMemo(() => createTauriCredentialService(), [])
   const noteService = useMemo(() => createTauriNoteService(), [])
@@ -490,6 +504,10 @@ function AppContent() {
       dashboardService={dashboardService}
       onLocked={() => transitionToLockedWithBeat()}
       onVaultSwitch={(vaultId) => transitionToLockedWithBeat({ vaultId })}
+      commandOpen={commandOpen}
+      onCommandOpenChange={onCommandOpenChange}
+      shortcutsOpen={shortcutsOpen}
+      onShortcutsOpenChange={onShortcutsOpenChange}
     />
   )
 }
@@ -507,6 +525,11 @@ type UnlockedShellProps = {
   dashboardService: ReturnType<typeof createTauriDashboardService>
   onLocked: () => void
   onVaultSwitch: (vaultId?: string) => void
+  /** Shared with the centered titlebar trigger (App root owns the flag). */
+  commandOpen: boolean
+  onCommandOpenChange: (open: boolean) => void
+  shortcutsOpen: boolean
+  onShortcutsOpenChange: (open: boolean) => void
 }
 
 const SIDEBAR_WIDTH_STORAGE_KEY = "kavrix.sidebar-width.v1"
@@ -587,6 +610,10 @@ function UnlockedWorkspace({
   dashboardService,
   onLocked,
   onVaultSwitch,
+  commandOpen,
+  onCommandOpenChange,
+  shortcutsOpen,
+  onShortcutsOpenChange,
   sidebarRailProps,
 }: UnlockedShellProps & {
   sidebarRailProps?: { onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void }
@@ -624,7 +651,6 @@ function UnlockedWorkspace({
   const [pendingProject, setPendingProject] = useState<{ name: string; usage: boolean } | null>(null)
   const [pendingCredentialId, setPendingCredentialId] = useState<string | null>(null)
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(null)
-  const [commandOpen, setCommandOpen] = useState(false)
   const [settingsSectionRequest, setSettingsSectionRequest] = useState<{
     section: SettingsSectionId
     nonce: number
@@ -792,6 +818,23 @@ function UnlockedWorkspace({
     // Re-subscribe when the mode changes so menu navigation targets the
     // currently visible mode's independent management memory.
   }, [mode])
+
+  // Application-bar lifecycle events: the titlebar menu asks whether the
+  // workspace holds unsaved editor drafts before reload/relaunch/quit, and
+  // the shell answers from the same dirty flag mode switches consult. The
+  // shortcuts dialog and palette toggle are shell-owned state.
+  useEffect(() => {
+    const answerDirty = (event: Event) => {
+      ;(event as CustomEvent<{ dirty: boolean }>).detail.dirty = dirty
+    }
+    const openShortcuts = () => setShortcutsOpen(true)
+    window.addEventListener(KAVERIX_WORKSPACE_DIRTY_EVENT, answerDirty)
+    window.addEventListener(KAVERIX_OPEN_SHORTCUTS_EVENT, openShortcuts)
+    return () => {
+      window.removeEventListener(KAVERIX_WORKSPACE_DIRTY_EVENT, answerDirty)
+      window.removeEventListener(KAVERIX_OPEN_SHORTCUTS_EVENT, openShortcuts)
+    }
+  }, [dirty])
 
   function selectMode(next: VaultMode, initiatedByKeyboard = false) {
     if (next === mode) return true
@@ -1054,7 +1097,7 @@ function UnlockedWorkspace({
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()
-        setCommandOpen((open) => !open)
+        onCommandOpenChange(!commandOpen)
       }
     }
     function onMouseDown(event: MouseEvent) {
@@ -1067,7 +1110,7 @@ function UnlockedWorkspace({
       window.removeEventListener("keydown", onKeyDown)
       window.removeEventListener("mousedown", onMouseDown)
     }
-  }, [restoreProjectsNavigation])
+  }, [restoreProjectsNavigation, commandOpen, onCommandOpenChange])
 
   const [locking, setLocking] = useState(false)
 
@@ -1281,7 +1324,9 @@ function UnlockedWorkspace({
           <div className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-(--shell-workspace-radius) bg-card shadow-(--shadow-workspace) ring-1 ring-border">
         {/* Compact location strip: one row, vertically centered, owns no
             vertical padding of its own. Each page's header sits directly
-            below at the standard page inset. */}
+            below at the standard page inset. The single command palette
+            trigger lives centered in the global application bar, never
+            duplicated here. */}
         <header className="flex h-9 shrink-0 items-center gap-2 px-(--spacing-page-x) lg:px-(--spacing-page-x-lg)">
           {/* On narrow windows the sidebar is an off-canvas sheet, so the
               opener must live in the content chrome. Desktop keeps the
@@ -1290,18 +1335,6 @@ function UnlockedWorkspace({
           {/* Location context only. Each workspace page owns its single
               primary heading, so this is deliberately not another h1. */}
           <p className="truncate text-xs text-muted-foreground">{breadcrumb}</p>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            className="ml-auto"
-            onClick={() => setCommandOpen(true)}
-            aria-label="Open command palette"
-          >
-            <Search aria-hidden="true" />
-            <span className="hidden sm:inline">Command</span>
-            <kbd className="hidden font-technical text-micro text-muted-foreground sm:inline">Ctrl K</kbd>
-          </Button>
         </header>
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div
@@ -1457,9 +1490,11 @@ function UnlockedWorkspace({
 
       <WorkspaceCommandPalette
         open={commandOpen}
-        onOpenChange={setCommandOpen}
+        onOpenChange={onCommandOpenChange}
         onCommand={runWorkspaceCommand}
       />
+
+      <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={onShortcutsOpenChange} />
 
       <ExecutionDetailSheet
         executionId={selectedExecutionId}
@@ -1547,14 +1582,35 @@ function UnlockedWorkspace({
 }
 
 function App() {
+  const [commandOpen, setCommandOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+
+  // The centered titlebar trigger, the Ctrl/Cmd+K binding, and the palette
+  // itself all share this one flag at the app root, so the trigger works
+  // from every shell phase and never drifts from the palette state.
+  useEffect(() => {
+    const openShortcuts = () => setShortcutsOpen(true)
+    window.addEventListener(KAVERIX_OPEN_SHORTCUTS_EVENT, openShortcuts)
+    return () => window.removeEventListener(KAVERIX_OPEN_SHORTCUTS_EVENT, openShortcuts)
+  }, [])
+
   return (
     <div className="flex h-svh flex-col overflow-hidden bg-background">
-      <AppTitleBar />
+      <AppTitleBar
+        commandOpen={commandOpen}
+        onOpenCommand={() => setCommandOpen(true)}
+      />
       <div className="flex min-h-0 flex-1 flex-col">
         <UpdatesProvider>
-          <AppContent />
+          <AppContent
+            commandOpen={commandOpen}
+            onCommandOpenChange={setCommandOpen}
+            shortcutsOpen={shortcutsOpen}
+            onShortcutsOpenChange={setShortcutsOpen}
+          />
         </UpdatesProvider>
       </div>
+      <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       {/* One toast viewport for the whole application. Toasts are the only
           success channel: screens ask through `toast(...)` after the engine
           confirms a mutation, never before. */}

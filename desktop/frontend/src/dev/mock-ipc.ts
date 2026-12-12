@@ -819,6 +819,12 @@ const handlers: Record<string, Handler> = {
   updater_download: () => { throw { category: "configuration", message: "Signed updater support is not configured in the browser preview." } },
   updater_install: () => { throw { category: "configuration", message: "Signed updater support is not configured in the browser preview." } },
   updater_restart: () => undefined,
+  // Application-menu lifecycle commands are real engine commands in
+  // production (guarded relaunch/exit in Rust). The preview cannot restart
+  // or exit the browser tab, so it acknowledges without side effects.
+  desktop_request_close: () => undefined,
+  desktop_request_quit: () => undefined,
+  desktop_request_relaunch: () => undefined,
   onboarding_status: () => ({ state: "configured", canInitialize: false, profileId: PROFILE_ID }),
   onboarding_defaults: () => ({
     profileId: "default",

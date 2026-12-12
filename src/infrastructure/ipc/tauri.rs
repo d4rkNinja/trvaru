@@ -103,6 +103,41 @@ async fn desktop_request_close(
     Ok(())
 }
 
+/// Explicit user quit from the application menu. Same gate as the titlebar
+/// close: the explicit flag is set first, then the process exits. The
+/// unlocked session dies with the process; no key material is persisted.
+#[tauri::command]
+async fn desktop_request_quit(
+    app_handle: tauri::AppHandle,
+    state: State<'_, DesktopCloseState>,
+) -> Result<(), IpcError> {
+    state.request_close();
+    app_handle.exit(0);
+    Ok(())
+}
+
+/// Application-menu relaunch. Restarting is refused while a managed
+/// execution is active (the same critical section the updater restart
+/// respects); otherwise the close gate is armed and Tauri relaunches the
+/// desktop binary into a fresh locked unlock screen. The previous session
+/// is never carried into the new process.
+#[tauri::command]
+async fn desktop_request_relaunch(
+    app_handle: tauri::AppHandle,
+    activity: State<'_, super::updater::DesktopExecutionActivity>,
+    close_state: State<'_, DesktopCloseState>,
+) -> Result<(), IpcError> {
+    if activity.active_count() != 0 {
+        return Err(ipc_error_named(
+            "conflict",
+            "a managed execution is active; wait for it to finish before relaunching",
+        ));
+    }
+    close_state.request_close();
+    app_handle.request_restart();
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct IpcError {
     pub(crate) category: String,
@@ -1468,6 +1503,8 @@ fn onboarding_invoke_handler()
 -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         desktop_request_close,
+        desktop_request_quit,
+        desktop_request_relaunch,
         onboarding_status,
         onboarding_defaults,
         onboarding_validate_storage,

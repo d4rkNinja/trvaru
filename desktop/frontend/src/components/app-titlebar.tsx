@@ -1,14 +1,48 @@
 import { useEffect, useState } from "react"
 import { invoke, isTauri } from "@tauri-apps/api/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
-import { Copy, Info, Menu, Minus, Moon, Square, Sun, X } from "lucide-react"
+import {
+  CircleHelp,
+  CodeXml,
+  CornerUpLeft,
+  ExternalLink,
+  FileText,
+  Info,
+  Menu,
+  Minus,
+  Moon,
+  Palette,
+  Power,
+  RefreshCw,
+  Rocket,
+  Search,
+  Settings2,
+  Square,
+  Sun,
+  TriangleAlert,
+  X,
+} from "lucide-react"
 
 import { KavrixMark } from "@/components/kavrix-mark"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -17,22 +51,68 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { toast } from "@/components/ui/toast"
 import { useColorTheme } from "@/features/appearance/hooks/use-color-theme"
 import { NotificationsButton } from "@/features/notifications/NotificationsButton"
 import { requestSettingsNavigation } from "@/features/settings-navigation"
+import {
+  quitApplication,
+  relaunchApplication,
+  reloadInterface,
+  requestInterfaceReload,
+  requestShortcutsDialog,
+  requestUpdatesCheck,
+  requestWorkspaceDirtyCheck,
+} from "@/features/workspace/app-lifecycle"
+import { modifierShortcut } from "@/features/workspace/KeyboardShortcutsDialog"
 import { cn } from "@/lib/utils"
 
 const CONTROL_CLASS =
   "inline-flex w-11 items-center justify-center text-muted-foreground transition-colors focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
 const CONTROL_HOVER_CLASS = "hover:bg-hover hover:text-foreground"
 
+/** External destinations, matching the allowlisted opener URLs in the
+ * Tauri capability file. Documentation and issue pages open in the system
+ * browser; nothing here invents an in-app page. */
+const EXTERNAL_LINKS = {
+  gettingStarted: "https://kavrix.infynon.com/",
+  documentation: "https://github.com/d4rkNinja/kavrix/tree/main-rust/docs",
+  cliReference: "https://github.com/d4rkNinja/kavrix/tree/main-rust/docs",
+  reportIssue: "https://github.com/d4rkNinja/kavrix/issues",
+  repository: "https://github.com/d4rkNinja/kavrix",
+} as const
+
+type LifecycleAction = "reload" | "relaunch" | "quit"
+
+function lifecycleErrorMessage(cause: unknown, fallback: string): string {
+  if (cause && typeof cause === "object") {
+    const record = cause as { message?: unknown; category?: unknown }
+    if (typeof record.message === "string" && record.message.length > 0) return record.message
+  }
+  if (cause instanceof Error && cause.message.length > 0) return cause.message
+  return fallback
+}
+
 /**
- * In-app window chrome replacing the native caption.
+ * Global application bar, replacing the native caption on the undecorated
+ * window.
  *
- * The window is undecorated, so dragging and the window actions are explicit
- * here and the bar keeps the app's own theme on every platform.
+ * Three areas: brand + application menu (left), the centered command
+ * palette trigger (always the horizontal center of the window, independent
+ * of sidebar state), and notifications/theme/window controls (right). The
+ * bar is a drag region; every interactive control opts out locally.
  */
-export function AppTitleBar({ className }: { className?: string }) {
+export function AppTitleBar({
+  className,
+  commandOpen = false,
+  onOpenCommand = () => {},
+}: {
+  className?: string
+  /** Whether the shell's command palette is open (mirrors the trigger). */
+  commandOpen?: boolean
+  /** Opens the shell command palette centered in this bar. */
+  onOpenCommand?: () => void
+}) {
   // `isTauri()` is also true under the development IPC mock (preview.html),
   // which has no window plugin; resolve the window defensively so the
   // browser preview renders without window controls instead of crashing.
@@ -45,9 +125,11 @@ export function AppTitleBar({ className }: { className?: string }) {
     }
   })()
   const [maximized, setMaximized] = useState(false)
+  const [pendingLifecycle, setPendingLifecycle] = useState<LifecycleAction | null>(null)
   const { theme, toggleTheme } = useColorTheme()
   const nextTheme = theme === "dark" ? "light" : "dark"
   const themeLabel = `Switch to ${nextTheme} theme`
+  const commandShortcut = modifierShortcut("K")
 
   useEffect(() => {
     if (!appWindow) return
@@ -83,108 +165,324 @@ export function AppTitleBar({ className }: { className?: string }) {
     }
   }
 
+  function requestLifecycle(action: LifecycleAction) {
+    // Unsaved editor drafts live in the workspace; reloading or exiting
+    // discards them. Ask the shell first and confirm explicitly instead of
+    // destroying work silently.
+    if (requestWorkspaceDirtyCheck()) {
+      setPendingLifecycle(action)
+      return
+    }
+    void runLifecycle(action)
+  }
+
+  async function runLifecycle(action: LifecycleAction) {
+    try {
+      if (action === "reload") {
+        requestInterfaceReload()
+        await reloadInterface()
+      } else if (action === "relaunch") {
+        await relaunchApplication()
+      } else {
+        await quitApplication()
+      }
+    } catch (cause) {
+      toast.add({
+        title:
+          action === "reload"
+            ? "The interface could not be reloaded"
+            : action === "relaunch"
+              ? "Kavrix could not be relaunched"
+              : "Kavrix could not be quit",
+        description: lifecycleErrorMessage(
+          cause,
+          "The engine reported no detail. The current session was left unchanged.",
+        ),
+      })
+    }
+  }
+
+  const lifecycleCopy: Record<
+    LifecycleAction,
+    { title: string; description: string; confirm: string }
+  > = {
+    reload: {
+      title: "Reload interface?",
+      description:
+        "The open editor has unsaved changes. Reloading the interface discards the draft; saved credentials and notes are unaffected.",
+      confirm: "Discard and reload",
+    },
+    relaunch: {
+      title: "Relaunch Kavrix?",
+      description:
+        "The open editor has unsaved changes. Relaunching discards the draft and locks the vault; saved data is unaffected.",
+      confirm: "Discard and relaunch",
+    },
+    quit: {
+      title: "Quit Kavrix?",
+      description:
+        "The open editor has unsaved changes. Quitting discards the draft; saved credentials and notes are unaffected.",
+      confirm: "Discard and quit",
+    },
+  }
+
   return (
-    <header
-      data-tauri-drag-region
-      onDoubleClick={() => act("toggle")}
-      className={cn(
-        "flex h-(--shell-titlebar-height) shrink-0 items-center gap-2 bg-background pl-3 select-none",
-        className,
-      )}
-    >
-      {/* Mark only: the sidebar header owns the wordmark in the unlocked
-          workspace (one identity owner per shell state). The titlebar mark
-          covers locked/onboarding states where no sidebar exists. */}
-      <div className="pointer-events-none flex items-center gap-2" data-slot="titlebar-mark">
-        <KavrixMark className="size-4 text-foreground" />
-      </div>
-      <div data-tauri-drag-region className="h-full flex-1" />
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Application menu"
-              onDoubleClick={(event) => event.stopPropagation()}
-            />
-          }
-        >
-          <Menu aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuItem onClick={() => requestSettingsNavigation("about")}>
-            <Info aria-hidden="true" /> About Kavrix
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => requestSettingsNavigation("updates")}>
-            Updates
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => requestSettingsNavigation("database")}>
-            Settings
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <NotificationsButton />
-      <TooltipProvider delay={150}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={themeLabel}
-                className="mr-1"
-                onClick={toggleTheme}
-                onDoubleClick={(event) => event.stopPropagation()}
-              />
-            }
+    <>
+      <header
+        data-tauri-drag-region
+        onDoubleClick={() => act("toggle")}
+        className={cn(
+          "relative flex h-(--shell-titlebar-height) shrink-0 items-center gap-2 bg-background px-2 select-none",
+          className,
+        )}
+      >
+        {/* Left: brand identity and the grouped application menu. The
+            sidebar header owns the Kavrix wordmark in the unlocked
+            workspace; the titlebar mark covers locked/onboarding states
+            where no sidebar exists, so the wordmark is never duplicated. */}
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div
+            className="pointer-events-none flex items-center gap-2"
+            data-slot="titlebar-mark"
+            data-tauri-drag-region
           >
-            {theme === "dark" ? (
-              <Sun aria-hidden="true" />
-            ) : (
-              <Moon aria-hidden="true" />
-            )}
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{themeLabel}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-      {appWindow ? (
-        <div
-          className="flex h-full items-stretch"
-          onDoubleClick={(event) => event.stopPropagation()}
-        >
-          <button
-            type="button"
-            aria-label="Minimize window"
-            className={cn(CONTROL_CLASS, CONTROL_HOVER_CLASS)}
-            onClick={() => act("minimize")}
-          >
-            <Minus className="size-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label={maximized ? "Restore window" : "Maximize window"}
-            className={cn(CONTROL_CLASS, CONTROL_HOVER_CLASS)}
-            onClick={() => act("toggle")}
-          >
-            {maximized ? (
-              <Copy className="size-3" aria-hidden="true" />
-            ) : (
-              <Square className="size-3" aria-hidden="true" />
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label="Close window"
-            className={cn(CONTROL_CLASS, "hover:bg-destructive hover:text-destructive-foreground")}
-            onClick={() => act("close")}
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </button>
+            <KavrixMark className="size-4 text-foreground" />
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Application menu"
+                  onDoubleClick={(event) => event.stopPropagation()}
+                />
+              }
+            >
+              <Menu aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" sideOffset={6} className="w-64">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Application</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => requestLifecycle("reload")}>
+                  <RefreshCw aria-hidden="true" /> Reload Interface
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => requestLifecycle("relaunch")}>
+                  <Rocket aria-hidden="true" /> Relaunch Kavrix
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={requestUpdatesCheck}>
+                  <CornerUpLeft aria-hidden="true" /> Check for Updates
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => requestLifecycle("quit")}
+                >
+                  <Power aria-hidden="true" /> Quit Kavrix
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Preferences</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => requestSettingsNavigation("database")}>
+                  <Settings2 aria-hidden="true" /> Settings
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => requestSettingsNavigation("settings-appearance")}>
+                  <Palette aria-hidden="true" /> Appearance
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={requestShortcutsDialog}>
+                  <FileText aria-hidden="true" /> Keyboard Shortcuts
+                  <DropdownMenuShortcut>{commandShortcut}</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Help &amp; Support</DropdownMenuLabel>
+                <DropdownMenuItem
+                  render={
+                    <a
+                      href={EXTERNAL_LINKS.gettingStarted}
+                      target="_blank"
+                      rel="noreferrer"
+                    />
+                  }
+                >
+                  <CircleHelp aria-hidden="true" /> Getting Started
+                  <ExternalLink aria-hidden="true" className="ml-auto size-3.5" />
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  render={
+                    <a
+                      href={EXTERNAL_LINKS.documentation}
+                      target="_blank"
+                      rel="noreferrer"
+                    />
+                  }
+                >
+                  <FileText aria-hidden="true" /> Documentation
+                  <ExternalLink aria-hidden="true" className="ml-auto size-3.5" />
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  render={
+                    <a
+                      href={EXTERNAL_LINKS.cliReference}
+                      target="_blank"
+                      rel="noreferrer"
+                    />
+                  }
+                >
+                  <FileText aria-hidden="true" /> CLI Reference
+                  <ExternalLink aria-hidden="true" className="ml-auto size-3.5" />
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  render={
+                    <a
+                      href={EXTERNAL_LINKS.reportIssue}
+                      target="_blank"
+                      rel="noreferrer"
+                    />
+                  }
+                >
+                  <TriangleAlert aria-hidden="true" /> Report an Issue
+                  <ExternalLink aria-hidden="true" className="ml-auto size-3.5" />
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  render={
+                    <a
+                      href={EXTERNAL_LINKS.repository}
+                      target="_blank"
+                      rel="noreferrer"
+                    />
+                  }
+                >
+                  <CodeXml aria-hidden="true" /> GitHub Repository
+                  <ExternalLink aria-hidden="true" className="ml-auto size-3.5" />
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => requestSettingsNavigation("settings-about")}>
+                  <Info aria-hidden="true" /> About Kavrix
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      ) : null}
-    </header>
+
+        {/* Center: the one command palette trigger, pinned to the exact
+            horizontal center of the window so it never moves with sidebar
+            state, page navigation, or width changes. It is a control, not
+            a drag surface. */}
+        <div
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+          data-slot="titlebar-command"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 w-56 gap-2 pr-2.5 pl-3 text-muted-foreground"
+            onClick={onOpenCommand}
+            onDoubleClick={(event) => event.stopPropagation()}
+            aria-label="Open command palette"
+            aria-expanded={commandOpen || undefined}
+          >
+            <Search aria-hidden="true" className="size-3.5" />
+            <span className="flex-1 text-left text-xs">Command</span>
+            <kbd className="font-technical text-micro text-muted-foreground">
+              {commandShortcut}
+            </kbd>
+          </Button>
+        </div>
+
+        {/* Right: notifications, theme, and window controls. */}
+        <div className="flex flex-1 items-center justify-end gap-1">
+          <NotificationsButton />
+          <TooltipProvider delay={150}>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={themeLabel}
+                    onClick={toggleTheme}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                  />
+                }
+              >
+                {theme === "dark" ? (
+                  <Sun aria-hidden="true" />
+                ) : (
+                  <Moon aria-hidden="true" />
+                )}
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{themeLabel}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+          {appWindow ? (
+            <div
+              className="flex h-full items-stretch"
+              onDoubleClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                aria-label="Minimize window"
+                className={cn(CONTROL_CLASS, CONTROL_HOVER_CLASS)}
+                onClick={() => act("minimize")}
+              >
+                <Minus className="size-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={maximized ? "Restore window" : "Maximize window"}
+                className={cn(CONTROL_CLASS, CONTROL_HOVER_CLASS)}
+                onClick={() => act("toggle")}
+              >
+                {maximized ? (
+                  <Square aria-hidden="true" className="size-3 rotate-90" />
+                ) : (
+                  <Square className="size-3" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Close window"
+                className={cn(CONTROL_CLASS, "hover:bg-destructive hover:text-destructive-foreground")}
+                onClick={() => act("close")}
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </header>
+
+      <AlertDialog
+        open={pendingLifecycle !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingLifecycle(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{pendingLifecycle ? lifecycleCopy[pendingLifecycle].title : ""}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingLifecycle ? lifecycleCopy[pendingLifecycle].description : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Stay here</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const action = pendingLifecycle
+                setPendingLifecycle(null)
+                if (action) void runLifecycle(action)
+              }}
+            >
+              {pendingLifecycle ? lifecycleCopy[pendingLifecycle].confirm : "Continue"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }
