@@ -272,10 +272,8 @@ impl DatabaseService {
         invocation: &CommandInvocation,
         context: &AppContext,
     ) -> Result<CommandOutcome, AppError> {
-        let _ = (invocation, context);
-        Err(AppError::internal(
-            "database operations require the typed database service boundary",
-        ))
+        let _ = context;
+        Err(AppError::unimplemented_command(invocation.path()))
     }
 }
 

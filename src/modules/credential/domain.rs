@@ -588,6 +588,7 @@ pub(crate) enum CredentialSort {
     Name,
     CreatedAt,
     UpdatedAt,
+    Template,
 }
 
 /// Sort direction.

@@ -1007,6 +1007,7 @@ pub(crate) async fn credential_list(
         None | Some("name") => CredentialSort::Name,
         Some("createdAt") => CredentialSort::CreatedAt,
         Some("updatedAt") => CredentialSort::UpdatedAt,
+        Some("template") => CredentialSort::Template,
         Some(_) => {
             return Err(ipc_error_named(
                 "validation",

@@ -2246,11 +2246,7 @@ impl CredentialService {
                 Self::enrich_organization_projection(payload, &mut details);
                 rows.push(summary(&details));
             }
-            match request.sort {
-                CredentialSort::Name => rows.sort_by(|a, b| a.name.cmp(&b.name)),
-                CredentialSort::CreatedAt => rows.sort_by(|a, b| a.created_at.cmp(&b.created_at)),
-                CredentialSort::UpdatedAt => rows.sort_by(|a, b| a.updated_at.cmp(&b.updated_at)),
-            }
+            sort_summaries(&mut rows, request.sort);
             if request.direction == SortDirection::Descending {
                 rows.reverse();
             }
@@ -2991,6 +2987,21 @@ impl CredentialService {
     }
 }
 
+/// Applies one documented list sort key. Template grouping orders by
+/// template id and then by credential name so equal templates stay stable.
+fn sort_summaries(rows: &mut [CredentialSummary], sort: CredentialSort) {
+    match sort {
+        CredentialSort::Name => rows.sort_by(|a, b| a.name.cmp(&b.name)),
+        CredentialSort::CreatedAt => rows.sort_by(|a, b| a.created_at.cmp(&b.created_at)),
+        CredentialSort::UpdatedAt => rows.sort_by(|a, b| a.updated_at.cmp(&b.updated_at)),
+        CredentialSort::Template => rows.sort_by(|a, b| {
+            a.template_id
+                .cmp(&b.template_id)
+                .then_with(|| a.name.cmp(&b.name))
+        }),
+    }
+}
+
 fn summary(details: &CredentialDetails) -> CredentialSummary {
     CredentialSummary {
         id: details.id.clone(),
@@ -3300,4 +3311,51 @@ pub(crate) fn reveal_value_public(
     value: &Value,
 ) -> Result<RevealedFieldValue, CredentialError> {
     reveal_value(definition, value)
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::{CredentialSort, CredentialSummary, sort_summaries};
+    use crate::modules::credential::domain::{CredentialId, TemplateId, VaultId};
+
+    fn summary(name: &str, template: &str) -> CredentialSummary {
+        CredentialSummary {
+            id: CredentialId::new("item_1").expect("credential id"),
+            vault_id: VaultId::new("vault_1").expect("vault id"),
+            name: name.into(),
+            description: None,
+            template_id: TemplateId::new(template).expect("template id"),
+            tags: Vec::new(),
+            folder_id: None,
+            tag_ids: Vec::new(),
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-01T00:00:00.000Z".into(),
+            revision: 0,
+            deleted_at: None,
+            expires_at: None,
+        }
+    }
+
+    fn names(rows: &[CredentialSummary]) -> Vec<&str> {
+        rows.iter().map(|row| row.name.as_str()).collect()
+    }
+
+    #[test]
+    fn template_sort_groups_by_template_then_name() {
+        let mut rows = vec![
+            summary("zeta", "login"),
+            summary("beta", "api"),
+            summary("alpha", "login"),
+            summary("gamma", "api"),
+        ];
+        sort_summaries(&mut rows, CredentialSort::Template);
+        assert_eq!(names(&rows), ["beta", "gamma", "alpha", "zeta"]);
+    }
+
+    #[test]
+    fn name_sort_remains_alphabetical() {
+        let mut rows = vec![summary("zeta", "login"), summary("alpha", "api")];
+        sort_summaries(&mut rows, CredentialSort::Name);
+        assert_eq!(names(&rows), ["alpha", "zeta"]);
+    }
 }

@@ -85,7 +85,7 @@ export interface CredentialUnlockRequest {
   allowInsecureTransport?: boolean
 }
 
-export type CredentialSortKey = "name" | "createdAt" | "updatedAt"
+export type CredentialSortKey = "name" | "createdAt" | "updatedAt" | "template"
 export type CredentialSortDirection = "ascending" | "descending"
 
 export type CredentialReference =

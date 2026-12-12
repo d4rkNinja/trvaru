@@ -211,6 +211,33 @@ fn hidden_frames_init_documents_modern_mandatory_recovery_contract() {
 }
 
 #[test]
+fn scaffolded_database_doctor_health_reports_typed_unimplemented() {
+    let output = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+        .args(["db", "doctor", "health", "--json"])
+        .output()
+        .expect("run kavrix db doctor health");
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_stderr_empty(&output);
+    let envelope = error_envelope(&output);
+    assert_eq!(envelope["error"]["code"], "UNIMPLEMENTED");
+    assert_eq!(envelope["error"]["exitCode"], 1);
+    let message = envelope["error"]["message"]
+        .as_str()
+        .expect("message is a string");
+    assert!(message.contains("db doctor health"), "message: {message}");
+    assert!(
+        !message.contains("typed database service boundary"),
+        "internal boundary detail leaked: {message}"
+    );
+}
+
+#[test]
 fn clap_parse_error_with_json_intent_uses_machine_envelope() {
     let _serial = blackbox_serial();
     let output = Command::new(env!("CARGO_BIN_EXE_kavrix"))
@@ -1302,6 +1329,27 @@ fn credential_adapter_flags_are_wired_to_the_service() {
             .as_u64()
             .is_some_and(|total| total >= 1),
         "sorted list must include the created credential"
+    );
+
+    // `credential list --sort template` is part of the documented sort
+    // contract (docs/contracts/credentials.md) and must reach the service.
+    let by_template = run_with_frames(
+        &[
+            "credential",
+            "list",
+            "--sort",
+            "template",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+            "--json",
+        ],
+        &frames_for(pass, &[]),
+    );
+    assert!(
+        by_template.status.success(),
+        "template-sorted list must succeed\nstderr:\n{}",
+        String::from_utf8_lossy(&by_template.stderr)
     );
 
     // `--clear-description` is declared and wired through the edit adapter.

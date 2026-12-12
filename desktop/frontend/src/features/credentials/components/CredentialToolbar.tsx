@@ -33,6 +33,7 @@ const SORT_OPTIONS: ReadonlyArray<{
 }> = [
   { label: "Name A–Z", sort: "name", direction: "ascending" },
   { label: "Name Z–A", sort: "name", direction: "descending" },
+  { label: "Template", sort: "template", direction: "ascending" },
   { label: "Recently updated", sort: "updatedAt", direction: "descending" },
   { label: "Recently created", sort: "createdAt", direction: "descending" },
 ]

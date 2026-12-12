@@ -56,7 +56,39 @@ pub(crate) fn execute(
             allow_insecure_transport: matches.get_flag("allow-insecure-transport"),
         })
     };
-    if let Err(unlock_error) = unlock_with(SecretString::new(passphrase)) {
+    // A failed attempt keeps the passphrase prompt authoritative: the
+    // recovery question must never consume a retyped passphrase.
+    let mut passphrase = SecretString::new(passphrase);
+    let mut attempts = 0;
+    let unlock_error = loop {
+        match unlock_with(passphrase.clone_secret()) {
+            Ok(_) => break None,
+            Err(error) => {
+                attempts += 1;
+                let authentication_failed = matches!(
+                    error,
+                    crate::modules::credential::domain::CredentialError::Authentication
+                );
+                if authentication_failed && attempts < 3 {
+                    eprintln!("Authentication failed. Try the passphrase again.");
+                    let retry = Password::new()
+                        .with_prompt("Vault passphrase")
+                        .report(false)
+                        .allow_empty_password(false)
+                        .interact()
+                        .map_err(|prompt_error| {
+                            AppError::unclassified(format!(
+                                "passphrase prompt failed: {prompt_error}"
+                            ))
+                        })?;
+                    passphrase = SecretString::new(retry);
+                    continue;
+                }
+                break Some(error);
+            }
+        }
+    };
+    if let Some(unlock_error) = unlock_error {
         let authentication_failed = matches!(
             unlock_error,
             crate::modules::credential::domain::CredentialError::Authentication

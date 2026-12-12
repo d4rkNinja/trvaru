@@ -124,7 +124,10 @@ pub(crate) fn run_list(
                 None | Some("name") => CredentialSort::Name,
                 Some("created" | "createdAt") => CredentialSort::CreatedAt,
                 Some("updated" | "updatedAt") => CredentialSort::UpdatedAt,
-                Some(_) => return Err(usage("sort must be name, created, or updated")),
+                Some("template") => CredentialSort::Template,
+                Some(_) => {
+                    return Err(usage("sort must be name, template, created, or updated"));
+                }
             },
             direction: if flag(matches, "desc") {
                 SortDirection::Descending

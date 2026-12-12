@@ -764,10 +764,8 @@ impl ProfileService {
         invocation: &CommandInvocation,
         context: &AppContext,
     ) -> Result<CommandOutcome, AppError> {
-        let _ = (invocation, context);
-        Err(AppError::internal(
-            "profile operations require the typed profile service boundary",
-        ))
+        let _ = context;
+        Err(AppError::unimplemented_command(invocation.path()))
     }
 }
 

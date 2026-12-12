@@ -378,6 +378,10 @@ fn render_details(frame: &mut Frame, state: &AppState, theme: Theme, area: Rect)
         .border_style(theme.border(focused));
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    // The frame buffer is not reset between draws, so retained rows from a
+    // previously selected credential must be cleared before either branch
+    // renders; Paragraph and Table only write the cells they have content for.
+    frame.render_widget(Clear, inner);
 
     let Some(details) = &state.details else {
         frame.render_widget(
@@ -1515,9 +1519,13 @@ fn parse_italic(text: &str, base: Style) -> Vec<Span<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compact_keymap_hint, fit_keymap_hint, keymap_hint};
+    use super::{compact_keymap_hint, fit_keymap_hint, keymap_hint, render_details};
     use crate::presentation::tui::components::display_width;
     use crate::presentation::tui::state::AppState;
+    use crate::presentation::tui::theme::{Theme, ThemeId};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::widgets::Paragraph;
 
     #[test]
     fn hints_degrade_to_compact_without_cutting_keys() {
@@ -1530,6 +1538,39 @@ mod tests {
             display_width(compact) <= 80,
             "compact hint must fit the 80x24 minimum, got {} cells",
             display_width(compact)
+        );
+    }
+
+    #[test]
+    fn details_placeholder_clears_the_previous_credentials_rows() {
+        let state = AppState::new(None);
+        let theme = Theme::resolve(ThemeId::default_platform(), false, false);
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("test terminal");
+        terminal
+            .draw(|frame| {
+                // Simulate the retained cells of a previously selected
+                // credential: ratatui does not reset the frame buffer. The
+                // row sits inside the pane below the one-line hint so only
+                // an explicit clear removes it.
+                let area = frame.area();
+                frame.render_widget(
+                    Paragraph::new("STALE-DETAIL-ROW"),
+                    ratatui::layout::Rect::new(area.x + 2, area.y + 4, 40, 1),
+                );
+                render_details(frame, &state, theme, area);
+            })
+            .expect("draw details placeholder");
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        assert!(rendered.contains("Select a credential"));
+        assert!(
+            !rendered.contains("STALE-DETAIL-ROW"),
+            "placeholder must clear retained rows from the previous selection"
         );
     }
 }

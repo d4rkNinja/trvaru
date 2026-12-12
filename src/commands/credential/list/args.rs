@@ -27,7 +27,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "sort",
                 "sort",
                 "key",
-                "Sort by name, created, or updated.",
+                "Sort by name, template, created, or updated.",
             ),
             crate::commands::support::flag("desc", "desc", "Sort in descending order."),
             crate::commands::support::value(
