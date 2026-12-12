@@ -1,0 +1,65 @@
+# Gitleaks fingerprint allowlist for full-history scans.
+#
+# Every entry below was reviewed against the flagged line at its commit:
+# all are generic-api-key false positives, not real credentials.
+# Categories:
+# - Synthetic test fixtures in the deleted Node-era packages/ and apps/
+#   trees (goldenCopyKey / idempotencyKey test values).
+# - The intentional encrypted compatibility fixtures under
+#   compat/fixtures/onb001/ (synthetic vault blobs for legacy-format tests).
+# - Ordinary code identifiers in historical commits of files that still
+#   exist (current lines at those positions are function headers and
+#   algorithm-name strings, e.g. "xchacha20-poly1305-ietf").
+#
+# Fingerprints are commit-scoped: these entries suppress only the exact
+# historical occurrence. The same pattern at HEAD or in any new commit
+# produces a different fingerprint and still fails the scan.
+#
+# Format: <commit>:<file>:<rule>:<startLine>
+# Regenerate after auditing findings with:
+#   gitleaks detect --source . --log-opts="--all" --report-format sarif
+20c39fa865e1dae88552bea52f1e2ee8da5df891:apps/api/test/api.test.ts:generic-api-key:697
+20c39fa865e1dae88552bea52f1e2ee8da5df891:apps/api/test/api.test.ts:generic-api-key:860
+20c39fa865e1dae88552bea52f1e2ee8da5df891:apps/api/test/validation.test.ts:generic-api-key:110
+20c39fa865e1dae88552bea52f1e2ee8da5df891:apps/api/test/validation.test.ts:generic-api-key:154
+20c39fa865e1dae88552bea52f1e2ee8da5df891:packages/local-store/test/sqlite-local-store.test.ts:generic-api-key:407
+20c39fa865e1dae88552bea52f1e2ee8da5df891:packages/sync/test/sync-engine.test.ts:generic-api-key:388
+3ba2e561558c60a8015735f0ebdd919a36306c44:src/presentation/tui/app.rs:generic-api-key:5008
+566fe1117c68f230175329931d625a19979ab8b4:packages/core/test/stored-totp.test.ts:generic-api-key:311
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:519
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:570
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:623
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:824
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:1280
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:1305
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:1330
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:1359
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:1497
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:1522
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:1567
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:1596
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:2186
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:2268
+7a11faa30c19e5bb6aa99c51811dfc0557db5430:packages/crypto/src/collaboration.ts:generic-api-key:2525
+7b2391e9f4d15512347f7ae44dc73eb7c030caff:desktop/frontend/src/dev/mock-ipc.ts:generic-api-key:485
+7ff6e813cb0d9ab48ca95fd8fa9fa0ebaa63f9ce:packages/sync/test/outbound-observation.test.ts:generic-api-key:41
+7ff6e813cb0d9ab48ca95fd8fa9fa0ebaa63f9ce:packages/sync/test/outbound-observation.test.ts:generic-api-key:239
+90dfc8d2d9c7d183658ca39ae674000cc442d608:packages/storage/test/documents.test.ts:generic-api-key:136
+963452d155742884f7e5430798a25a6c05ce133c:packages/crypto/test/key-file.test.ts:generic-api-key:20
+963452d155742884f7e5430798a25a6c05ce133c:packages/schemas/test/encrypted-records.test.ts:generic-api-key:127
+963452d155742884f7e5430798a25a6c05ce133c:packages/schemas/test/encrypted-records.test.ts:generic-api-key:135
+963452d155742884f7e5430798a25a6c05ce133c:packages/schemas/test/encrypted-records.test.ts:generic-api-key:165
+a03d8450a49f561b8383def74c0a9ed8603b572a:docs/superpowers/specs/2026-08-14-backup-verify-design.md:generic-api-key:72
+bf7f5b3c6c02a4b75999e3b7235b5addd6b2897f:desktop/frontend/src/features/security/security-screen.test.tsx:generic-api-key:9
+bf7f5b3c6c02a4b75999e3b7235b5addd6b2897f:desktop/frontend/src/features/security/service.test.ts:generic-api-key:7
+bf7f5b3c6c02a4b75999e3b7235b5addd6b2897f:src/modules/security/service.rs:generic-api-key:92
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/manifest.json:generic-api-key:1
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev0/container:generic-api-key:1
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev0/owner.key.database-anchor:generic-api-key:1
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev1/container:generic-api-key:1
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev1/owner.key.database-anchor:generic-api-key:1
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev2/container:generic-api-key:1
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev2/owner.key.database-anchor:generic-api-key:1
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev2/recovery.kit:generic-api-key:1
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev2/recovery.kit.database-anchor:generic-api-key:1
+cbe669d702af9a06eff6d0bc87d77c37433fd5cf:docs/features/credential-templates.md:generic-api-key:82
