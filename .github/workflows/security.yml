@@ -148,3 +148,32 @@ jobs:
             echo "| Full-history secret scan | ${{ job.status }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
+        with:
+          fail-on-severity: moderate
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Dependency review"
+            echo ""
+            echo "| Gate | Result |"
+            echo "| --- | --- |"
+            echo "| Dependency changes vs base (fail on moderate+) | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
