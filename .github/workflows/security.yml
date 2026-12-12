@@ -224,6 +224,12 @@ jobs:
   codeql:
     name: CodeQL
     if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',codeql,') }}
+    # SARIF upload on push events needs security-events: write; the workflow-level
+    # permissions (contents: read) cap every job, and reusable-caller grants can
+    # only narrow from there. Callers grant security-events: write as well.
+    permissions:
+      contents: read
+      security-events: write
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
