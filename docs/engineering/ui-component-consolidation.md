@@ -39,6 +39,18 @@ Update 2026-12-12 (protected authentication surface):
   the surface above the `z-0` matrix canvas on `z-10` content. Do not
   re-create the fill/feather per screen or turn it into a bordered card.
 
+Update 2026-12-12 (shared empty state):
+
+- New `src/components/ui/empty-state.tsx` (+ CSS module): the morphing
+  empty/unavailable surface, adapted from the uiarc EmptyState registry
+  component to Kavrix tokens and `lib/motion-tokens`. It renders a labelled
+  section with a decorative icon chip, an h3 title, a balanced description,
+  and an optional action; copy and icon swap in place and the height frame
+  follows content. `features/dashboard/shared/EmptyAnalytics.tsx` is the
+  dashboard adapter, so every dashboard chart, list, and inventory empty
+  state shares one presentation. Keep it mounted and change props to morph
+  states; do not fork a per-screen empty box.
+
 ## Desktop inventory
 
 - One library: shadcn/ui (base-nova) in `src/components/ui/`, 63 generated

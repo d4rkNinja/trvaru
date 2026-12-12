@@ -1,12 +1,14 @@
 import type { ReactNode } from "react"
 import { ChartNoAxesColumn } from "lucide-react"
 
+import { EmptyState } from "@/components/ui/empty-state"
+
 /**
  * Honest empty or unavailable state.
  *
  * Dashboards show this instead of zero-filled charts when the vault holds no
  * records for the period, so an empty history never looks like measured zero
- * activity.
+ * activity. It is the dashboard adapter over the shared EmptyState surface.
  */
 export function EmptyAnalytics({
   title,
@@ -18,11 +20,12 @@ export function EmptyAnalytics({
   action?: ReactNode
 }) {
   return (
-    <div className="flex min-h-32 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed px-3 py-5 text-center">
-      <ChartNoAxesColumn className="size-4 text-muted-foreground" aria-hidden="true" />
-      <p className="text-sm font-medium">{title}</p>
-      <p className="max-w-sm text-xs text-muted-foreground">{description}</p>
-      {action}
-    </div>
+    <EmptyState
+      icon={<ChartNoAxesColumn width={24} height={24} strokeWidth={1.5} />}
+      title={title}
+      description={description}
+      action={action}
+      label={title}
+    />
   )
 }

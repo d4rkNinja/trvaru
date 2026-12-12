@@ -1,0 +1,92 @@
+.root {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.5rem 1.25rem;
+  text-align: center;
+}
+
+.icon {
+  position: relative;
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  animation: empty-state-icon var(--motion-normal) var(--ease-enter) both;
+}
+
+.glyph {
+  display: grid;
+  place-items: center;
+}
+
+.frame {
+  width: 100%;
+  max-width: 100%;
+}
+
+.copy {
+  display: flow-root;
+}
+
+.root h3 {
+  position: relative;
+  margin: 1rem 0 0;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.root p {
+  position: relative;
+  max-width: 18rem;
+  margin: 0.5rem auto 0;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+/* Centered copy wraps into even lines, so a new description never leaves a
+   single word hanging. */
+.line {
+  display: block;
+  text-wrap: balance;
+}
+
+.action {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+/* The icon settles in once when the state first appears; later changes
+   crossfade in place. */
+@keyframes empty-state-icon {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon {
+    animation: none;
+  }
+}
+
+:global([data-motion="off"]) .icon,
+:global([data-motion="reduced"]) .icon {
+  animation: none;
+}
