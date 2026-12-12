@@ -12,20 +12,20 @@ const draft: OnboardingDraft = {
   existingProfileIds: [],
   profileId: "default",
   storageType: "mongodb",
-  localDataFile: "/tmp/trvaru/container.kvx",
-  mongoDatabase: "kavrix",
+  localDataFile: "/tmp/kavrix/container.kvx",
+  mongoDatabase: "trvaru",
   mongoDatabaseCollection: "databases",
   mongoVaultCollection: "vaults",
   mongoAllowInsecureTransport: false,
-  keyFile: "/tmp/trvaru/owner.key",
-  recoveryFile: "/tmp/trvaru/recovery.kvx",
+  keyFile: "/tmp/kavrix/owner.key",
+  recoveryFile: "/tmp/kavrix/recovery.kvx",
   vaultName: "Personal",
   recoveryAcknowledged: true,
 }
 
 describe("incomplete inspection action", () => {
   it("sends a MongoDB inspection URI once, clears it, and never browser-persists it", async () => {
-    const inspectionSecret = "mongodb+srv://inspection-sentinel-94ca@example.invalid/kavrix"
+    const inspectionSecret = "mongodb+srv://inspection-sentinel-94ca@example.invalid/trvaru"
     const service = createMockOnboardingService()
     const user = userEvent.setup()
     render(
@@ -157,7 +157,7 @@ describe("incomplete inspection action", () => {
       retrySafe: true,
       artifacts: [
         {
-          path: "kavrix",
+          path: "trvaru",
           artifactKind: "mongodb-database",
           kind: "database",
           consistency: "unknown" as const,

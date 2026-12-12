@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix folder show`.
+//! Execution adapter for `trvaru folder show`.
 
 use clap::ArgMatches;
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix policy import`.
+//! Argument shape for `trvaru policy import`.
 
 use clap::Command;
 

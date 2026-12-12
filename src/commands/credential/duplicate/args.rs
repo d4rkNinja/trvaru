@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix credential duplicate`.
+//! Argument shape for `trvaru credential duplicate`.
 
 use clap::Command;
 

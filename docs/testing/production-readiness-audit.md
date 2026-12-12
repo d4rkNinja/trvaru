@@ -1,4 +1,4 @@
-# Kavrix production-readiness audit report
+# Trvaru production-readiness audit report
 
 ## Verdict
 
@@ -46,7 +46,7 @@ Native Windows, synthetic canaries only:
 | Python child injection | BLOCKED | Python is broken/missing on this host (`WindowsApps` stub and configured Python 3.13 path both fail) |
 | Linux/macOS execution in this pass | NOT TESTED | this host is Windows; historical macOS test evidence exists but was not independently rerun here |
 
-Important boundary: an authorized child process receives plaintext environment values and can print, exfiltrate, or otherwise disclose them. Kavrix currently provides controlled delivery, minimal inherited environment, shell-free argv invocation, output redaction for exact injected values, timeout termination, and encrypted metadata. It is **not** a sandbox and does not make a secret unreadable to the receiving process.
+Important boundary: an authorized child process receives plaintext environment values and can print, exfiltrate, or otherwise disclose them. Trvaru currently provides controlled delivery, minimal inherited environment, shell-free argv invocation, output redaction for exact injected values, timeout termination, and encrypted metadata. It is **not** a sandbox and does not make a secret unreadable to the receiving process.
 
 ## Verification results in this pass
 
@@ -107,7 +107,7 @@ Important boundary: an authorized child process receives plaintext environment v
 
 | Step | Status |
 |---|---|
-| Open Kavrix desktop | PARTIALLY VERIFIED — startup/preview evidence only, not a current production-webview workflow |
+| Open Trvaru desktop | PARTIALLY VERIFIED — startup/preview evidence only, not a current production-webview workflow |
 | Create vault/project/environment/credentials | PASS through real CLI/manual workflows |
 | Configure execution policy | BLOCKED — policy service absent |
 | Start external AI coding agent | BLOCKED — broker/session/grant model absent |
@@ -132,11 +132,11 @@ Important boundary: an authorized child process receives plaintext environment v
 4. Extend the fresh unsigned Windows NSIS evidence with interactive-copy review, upgrade/downgrade replacement, per-machine installation, cancellation/partial-write recovery, reboot interaction, and signed-installer validation. Basic custom-directory install, CLI-in-use refusal/retry, shortcut, payload, CLI onboarding, production-webview smoke, and removal evidence now exists.
 5. Run Python child-process injection with the working Python interpreter; repository Python gates themselves now pass.
 6. Run current Linux and macOS runtime matrices.
-7. Extend ADR 0010 evidence beyond this Windows artifact. The synchronized `kavrix`/`kavrix-desktop` split, installer inclusion, shortcut targeting, non-interactive CLI onboarding, in-use protection, and uninstall behavior are now evidenced on Windows; Linux/macOS artifacts, signed updater behavior, upgrade replacement, and distribution-channel coexistence remain unverified.
+7. Extend ADR 0010 evidence beyond this Windows artifact. The synchronized `trvaru`/`trvaru-desktop` split, installer inclusion, shortcut targeting, non-interactive CLI onboarding, in-use protection, and uninstall behavior are now evidenced on Windows; Linux/macOS artifacts, signed updater behavior, upgrade replacement, and distribution-channel coexistence remain unverified.
 8. Define usage-summary dimension semantics and make every analytics/UI label distinguish attempted references, delivered injections, and observed use.
 9. Implement crash reconciliation and platform-specific process-tree cleanup evidence.
 10. Validate signed end-to-end updates, invalid signatures, interrupted downloads, migration failure recovery, and an actual tag run of the release workflow; controlled supply-chain gates and the quiet full frontend suite now pass with documented warnings.
 
 ## Bottom line
 
-Kavrix has a credible managed local execution foundation, but it is not yet the production-ready AI-agent secrets firewall described in the acceptance objective. Local project-environment execution is partially verified on Windows; policy/grant/agent broker workflows are absent and must not be represented as working.
+Trvaru has a credible managed local execution foundation, but it is not yet the production-ready AI-agent secrets firewall described in the acceptance objective. Local project-environment execution is partially verified on Windows; policy/grant/agent broker workflows are absent and must not be represented as working.

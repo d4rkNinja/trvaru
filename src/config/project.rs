@@ -268,7 +268,7 @@ pub(crate) fn discover_project_config(
     let path = if let Some(explicit) = explicit {
         PathBuf::from(explicit)
     } else {
-        let candidates = ["kavrix.yaml", "kavrix.yml", "kavrix.json"]
+        let candidates = ["trvaru.yaml", "trvaru.yml", "trvaru.json"]
             .iter()
             .map(|name| cwd.join(name))
             .filter(|path| path.is_file())
@@ -399,14 +399,14 @@ mod tests {
     #[test]
     fn json_config_is_strict_and_supports_vault_binding() {
         let parsed = parse_project_config(
-            Path::new("kavrix.json"),
+            Path::new("trvaru.json"),
             br#"{"version":1,"vault":"work","project":"demo","defaultEnvironment":"dev","environments":["dev"]}"#,
         )
         .unwrap();
         assert_eq!(parsed.vault.as_deref(), Some("work"));
         assert_eq!(
             parse_project_config(
-                Path::new("kavrix.json"),
+                Path::new("trvaru.json"),
                 br#"{"project":"demo","unknown":true}"#,
             )
             .unwrap_err(),
@@ -418,10 +418,10 @@ mod tests {
     fn rendered_project_config_round_trips_and_refuses_overwrite() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(format!("project-config-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("kavrix.yaml");
+        let path = dir.join("trvaru.yaml");
         let _ = std::fs::remove_file(&path);
         let config = ProjectFileConfig {
             vault: Some("work".into()),

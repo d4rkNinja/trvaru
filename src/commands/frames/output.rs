@@ -249,7 +249,7 @@ pub(crate) fn render_all() -> String {
     let mut output =
         String::from("Stdin frame contracts (--*-stdin flows read one frame per line):\n\n");
     for (command, frames) in CONTRACTS {
-        output.push_str("  kavrix ");
+        output.push_str("  trvaru ");
         output.push_str(command);
         output.push_str("\n    ");
         output.push_str(frames);
@@ -263,7 +263,7 @@ pub(crate) fn render_one(command: &str) -> Option<String> {
     CONTRACTS
         .iter()
         .find(|(candidate, _)| *candidate == command)
-        .map(|(candidate, frames)| format!("kavrix {candidate}\n  Frames: {frames}\n"))
+        .map(|(candidate, frames)| format!("trvaru {candidate}\n  Frames: {frames}\n"))
 }
 
 #[cfg(test)]
@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn all_contract_output_includes_modern_init_entry() {
         let rendered = render_all();
-        assert!(rendered.contains("  kavrix init\n"));
+        assert!(rendered.contains("  trvaru init\n"));
         assert!(rendered.contains("recovery frames are mandatory"));
     }
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db key create`.
+//! Argument shape for `trvaru db key create`.
 
 use clap::Command;
 

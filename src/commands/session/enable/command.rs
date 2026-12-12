@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix session enable`.
+//! Execution adapter for `trvaru session enable`.
 
 use clap::ArgMatches;
 

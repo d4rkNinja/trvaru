@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix item create`.
+//! Argument shape for `trvaru item create`.
 
 use clap::Command;
 

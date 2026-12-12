@@ -19,7 +19,7 @@ Legacy ships password/token generation with length/classes/hex/base64url, direct
 
 ## User journeys
 
-Generate password/token; store directly encrypted; create `.kavrix` project config; map env vars to credential fields; validate/dry-run; use exact stdin frames; consume compact JSON/exit codes in CI.
+Generate password/token; store directly encrypted; create `.trvaru` project config; map env vars to credential fields; validate/dry-run; use exact stdin frames; consume compact JSON/exit codes in CI.
 
 ## Business rules
 

@@ -1,6 +1,6 @@
-# Kavrix desktop frontend
+# Trvaru desktop frontend
 
-This is the approved React/TypeScript presentation workspace for the future Kavrix Tauri desktop interface. It is governed by ADR 0007 and `rules/07-desktop-rules.md`.
+This is the approved React/TypeScript presentation workspace for the future Trvaru Tauri desktop interface. It is governed by ADR 0007 and `rules/07-desktop-rules.md`.
 
 ## Boundary
 

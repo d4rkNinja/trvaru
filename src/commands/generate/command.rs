@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix generate`.
+//! Execution adapter for `trvaru generate`.
 
 use clap::ArgMatches;
 

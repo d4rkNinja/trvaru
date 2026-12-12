@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix recovery create`.
+//! Execution adapter for `trvaru recovery create`.
 
 use clap::ArgMatches;
 

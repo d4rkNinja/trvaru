@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix backup verify`.
+//! Execution adapter for `trvaru backup verify`.
 
 use clap::ArgMatches;
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db profile add`.
+//! Argument shape for `trvaru db profile add`.
 
 use clap::Command;
 

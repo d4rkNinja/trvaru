@@ -90,7 +90,7 @@ type VisibleRow =
 function readExpansion(vaultId: string | undefined): ReadonlySet<string> {
   if (!vaultId) return new Set()
   try {
-    const raw = localStorage.getItem("kavrix.sidebar.project-expansion.v1")
+    const raw = localStorage.getItem("trvaru.sidebar.project-expansion.v1")
     const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
     const rows = parsed[vaultId]
     return new Set(Array.isArray(rows) ? rows.filter((row): row is string => typeof row === "string") : [])
@@ -102,10 +102,10 @@ function readExpansion(vaultId: string | undefined): ReadonlySet<string> {
 function writeExpansion(vaultId: string | undefined, expanded: ReadonlySet<string>) {
   if (!vaultId) return
   try {
-    const raw = localStorage.getItem("kavrix.sidebar.project-expansion.v1")
+    const raw = localStorage.getItem("trvaru.sidebar.project-expansion.v1")
     const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
     parsed[vaultId] = [...expanded]
-    localStorage.setItem("kavrix.sidebar.project-expansion.v1", JSON.stringify(parsed))
+    localStorage.setItem("trvaru.sidebar.project-expansion.v1", JSON.stringify(parsed))
   } catch {
     // Expansion is a presentation preference; storage failure never blocks navigation.
   }

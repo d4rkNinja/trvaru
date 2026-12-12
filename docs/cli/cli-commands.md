@@ -2,12 +2,12 @@
 
 The routes below are wired to the shared credential, organization, and migration services. `item history list|show|restore` are wired to the authenticated history service (`restore` requires `--yes` or an interactive confirmation). Credential-area routes that remain deferred: `context *`, `service *`, `stats`, and the legacy-shaped `note add` adapter (see the notes section).
 
-- `kavrix add <name>` / `credential create` — create from a built-in template. Non-interactive input: `--value-stdin` (single required value), `--values-stdin` (JSON `{ "<key>": <value> }`), or `--definition-stdin` (JSON definition). Interactive TTY gives a guided flow. `--overwrite` updates the primary value of an existing single-value-template credential.
-- `kavrix get <name>` / `credential show <name>` — masked details; `--reveal` prints the primary secret field plaintext (explicit confirmation).
-- `kavrix ls [query]` / `list` / `credential list` — list summaries (`--limit`, `--include-removed`, `--json`).
-- `kavrix rm <name>` / `remove` / `credential remove` — soft-remove; `--yes` confirms non-interactively.
-- `kavrix mv <old> <new>` / `credential rename` — rename.
-- `kavrix edit <name>` / `credential edit` — `--description`, `--expires-at`, `--rotate-days`, `--values-stdin` patch (`{"key": value | {"action":"clear"}}`).
+- `trvaru add <name>` / `credential create` — create from a built-in template. Non-interactive input: `--value-stdin` (single required value), `--values-stdin` (JSON `{ "<key>": <value> }`), or `--definition-stdin` (JSON definition). Interactive TTY gives a guided flow. `--overwrite` updates the primary value of an existing single-value-template credential.
+- `trvaru get <name>` / `credential show <name>` — masked details; `--reveal` prints the primary secret field plaintext (explicit confirmation).
+- `trvaru ls [query]` / `list` / `credential list` — list summaries (`--limit`, `--include-removed`, `--json`).
+- `trvaru rm <name>` / `remove` / `credential remove` — soft-remove; `--yes` confirms non-interactively.
+- `trvaru mv <old> <new>` / `credential rename` — rename.
+- `trvaru edit <name>` / `credential edit` — `--description`, `--expires-at`, `--rotate-days`, `--values-stdin` patch (`{"key": value | {"action":"clear"}}`).
 - `credential duplicate <name> <new-name> --authorized`.
 - `credential field add|list|get|edit|remove` — field operations; `get --reveal|--copy`.
 - `template list|show|validate` — built-in registry reads; `template create|edit|duplicate|remove` return typed unsupported errors.

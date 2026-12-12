@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix project root show`.
+//! Execution adapter for `trvaru project root show`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

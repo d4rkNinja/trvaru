@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix folder remove`.
+//! Argument shape for `trvaru folder remove`.
 
 use clap::Command;
 

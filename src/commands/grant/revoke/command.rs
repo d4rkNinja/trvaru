@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix grant revoke`.
+//! Execution adapter for `trvaru grant revoke`.
 
 use clap::ArgMatches;
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix context create`.
+//! Argument shape for `trvaru context create`.
 
 use clap::Command;
 

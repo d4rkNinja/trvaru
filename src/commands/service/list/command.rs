@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix service list`.
+//! Execution adapter for `trvaru service list`.
 
 use clap::ArgMatches;
 

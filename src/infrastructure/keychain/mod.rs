@@ -39,7 +39,7 @@ impl KeychainReference {
     /// Canonical session reference for one non-secret profile id.
     #[must_use]
     pub fn session_for_profile(profile: &ProfileId) -> Self {
-        Self::new("kavrix-session", profile.as_str())
+        Self::new("trvaru-session", profile.as_str())
     }
 }
 

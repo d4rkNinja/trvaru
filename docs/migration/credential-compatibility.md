@@ -41,4 +41,4 @@ Every credential mutation re-reads and re-authenticates the vault payload, reval
 
 ## Evidence
 
-`src/infrastructure/credential_integration_test.rs` exercises real `LocalDatabaseStoreFactory` vaults end-to-end (create/read/update/reveal/remove/duplicate/custom-field lifecycle/reorder/cross-vault/corruption-fail-closed, draft validation, clipboard copy, structured-path resolution). `database_format_tests.rs` and `legacy_format_fixture_tests.rs` pin wire compatibility. All artifacts live under `target/kavrix-test-tmp/` and are removed at test end.
+`src/infrastructure/credential_integration_test.rs` exercises real `LocalDatabaseStoreFactory` vaults end-to-end (create/read/update/reveal/remove/duplicate/custom-field lifecycle/reorder/cross-vault/corruption-fail-closed, draft validation, clipboard copy, structured-path resolution). `database_format_tests.rs` and `legacy_format_fixture_tests.rs` pin wire compatibility. All artifacts live under `target/trvaru-test-tmp/` and are removed at test end.

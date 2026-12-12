@@ -6,12 +6,12 @@ Statuses use: **legacy** for pinned 0.3.4 behavior, **target** for the approved 
 
 ### J1 — Initialize and create first credential
 
-1. Run `kavrix init` or launch the interface.
+1. Run `trvaru init` or launch the interface.
 2. Choose default local encrypted storage without learning profiles.
 3. Enter a strong passphrase through a protected prompt.
 4. Create a default vault and recovery kit.
-5. Add a credential named `openai` through `kavrix add openai` or guided credential creation.
-6. Verify it appears masked in `kavrix list` / credential list.
+5. Add a credential named `openai` through `trvaru add openai` or guided credential creation.
+6. Verify it appears masked in `trvaru list` / credential list.
 
 Legacy: supported but exposes context/service/item complexity in advanced flows.  
 Target: same outcome with simplified terminology and automatic default vault.  
@@ -19,8 +19,8 @@ Current Rust: route exists; workflow fails closed as unimplemented.
 
 ### J2 — Use a credential in a command
 
-1. Run `kavrix run --secret OPENAI_API_KEY=openai -- curl …` or guided equivalent.
-2. Kavrix authenticates, evaluates authorization, decrypts only the selected value, injects it into exactly one child environment, and redacts captured output.
+1. Run `trvaru run --secret OPENAI_API_KEY=openai -- curl …` or guided equivalent.
+2. Trvaru authenticates, evaluates authorization, decrypts only the selected value, injects it into exactly one child environment, and redacts captured output.
 3. The child exit code/signal is preserved.
 
 Legacy: shipped. Target: preserved and easier to authorize. Current Rust: scaffolded only.
@@ -29,7 +29,7 @@ Legacy: shipped. Target: preserved and easier to authorize. Current Rust: scaffo
 
 1. Choose a credential.
 2. Select a preset such as “allow this executable,” “require confirmation,” “allow one operation,” or “deny plaintext reveal.”
-3. Kavrix creates a reusable policy bound to stable credential identity.
+3. Trvaru creates a reusable policy bound to stable credential identity.
 4. `policy check`/`explain` demonstrates the decision without decrypting.
 
 Legacy: powerful but advanced flags are exposed directly. Target: presets plus advanced rules. Current Rust: scaffolded only.

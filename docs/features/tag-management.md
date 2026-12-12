@@ -62,7 +62,7 @@ Desktop: one shared `TagEditorDialog` (create/edit: name, shared `TagColorPicker
 
 ## CLI, TUI, and desktop interactions
 
-- **CLI** — `kavrix tag create|list|show|rename|edit|assign|unassign|merge|remove`; `credential list` gains repeatable `--tag`, `--match-any`, `--without-tags`; `credential create`/`add` and `credential edit` accept repeatable `--tag`; removal confirms interactively or with `--confirm`.
+- **CLI** — `trvaru tag create|list|show|rename|edit|assign|unassign|merge|remove`; `credential list` gains repeatable `--tag`, `--match-any`, `--without-tags`; `credential create`/`add` and `credential edit` accept repeatable `--tag`; removal confirms interactively or with `--confirm`.
 - **TUI** — tag operations on keys `C/W/x/A/z/T/a/y` (create/rename/remove/assign/unassign/filter-add/match-toggle/merge) plus full command-palette coverage; bulk tag operations use `v`/`V` marks.
 - **Desktop** — shared TagEditor dialog for create/edit (name + color picker + live preview) from the sidebar header, badge context menu, and tag manager; searchable TagManager (row menus for edit/merge/remove, merge target search with pre-confirm counts, removal confirmation stating items survive); TagPicker with inline create on credential/note forms and `allowCreate={false}` on filters, colored chips, and visible load-failure retry; sidebar tag badges with filter/color/rename/merge/remove context menus; bulk credential tag assign/remove dialogs over `tag_*` IPC; evidence is jsdom-level plus browser-preview QA (create/recolor/merge/remove against the stateful mock), not native-webview interaction.
 

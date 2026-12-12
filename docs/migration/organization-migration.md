@@ -42,11 +42,11 @@ Empty or whitespace-only titles are an explicit exception: they are representabl
 
 ## Commands
 
-### `kavrix migrate preview [--vault <id>] [--json]`
+### `trvaru migrate preview [--vault <id>] [--json]`
 
 Read-only combined inspection and dry-run (the separate `migration_inspect` command was not added — preview covers both). Emits the deterministic plan: source payload version; context/group/item counts; planned folders (with keys, parents, legacy source ids, base/final names, suffix flags); planned tags (normalized/display names, reuse-vs-create, occurrences); per-item wiring (target path, derived tags, inherited and item-note tag counts, replaced/missing flags); secret-free per-note plans (source owner/index/legacy id, final title, content byte count, sensitivity/pin/archive state, target folder or credential inheritance, tag disposition, id-preservation decision, and fallback flags); the full conflict list with severities and optional per-note subjects; and the resolution rules. A vault already carrying the completion marker reports `alreadyMigrated` with no plan.
 
-### `kavrix migrate apply --backup-file <path> [--vault <id>] [--confirm] [--json]`
+### `trvaru migrate apply --backup-file <path> [--vault <id>] [--confirm] [--json]`
 
 Applies the migration. Requirements, in order:
 
@@ -92,7 +92,7 @@ The migration backup is a **migration-scoped encrypted snapshot**, not the legac
 ## Verification evidence (as recorded in the implementation handoff)
 
 - `cargo test --locked migration`: 11/11 passed — pure planner tests (duplicate merging, suffix allocation, whitespace adjustment, missing references) plus file-store integration tests: atomic/verified/idempotent apply with credential preservation, existing-backup-destination blocking, root fallback assignment, well-formed item/group note conversion including sensitivity/pin/archive flags and tags, malformed-note and invalid-tag per-note nonblocking conflicts, oversized-note conflict without truncation, original embedded-note preservation, secret-free reporting, deleted-credential archive invariant handling, and post-apply idempotent state.
-- Earlier manual CLI smoke on a disposable file vault under `target/kavrix-test-tmp/`: init → `migrate preview --json` → `migrate apply --json --confirm --backup-file` → post-apply preview. Observed: payload version 1 → 3, two planned folders, backup mode `-rw-------`, readback verified, vault revision 0 → 1, marker present, post-apply status `alreadyMigrated`. That smoke predates embedded-note migration and is organizational evidence only.
+- Earlier manual CLI smoke on a disposable file vault under `target/trvaru-test-tmp/`: init → `migrate preview --json` → `migrate apply --json --confirm --backup-file` → post-apply preview. Observed: payload version 1 → 3, two planned folders, backup mode `-rw-------`, readback verified, vault revision 0 → 1, marker present, post-apply status `alreadyMigrated`. That smoke predates embedded-note migration and is organizational evidence only.
 - Full repository gates, release build, audit/deny, and frontend gates were not run for this bounded scope; no live MongoDB migration test exists (service-generic through `CredentialService`, but unproven).
 
 ## Deviations from the target migration specification

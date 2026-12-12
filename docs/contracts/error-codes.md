@@ -21,7 +21,7 @@ The pinned legacy stable process codes are defined by `packages/schemas/src/cli-
 
 Exact command-specific usage must be tested against the legacy binary before the Rust implementation is frozen. Do not invent narrower meanings merely because they seem convenient.
 
-`kavrix run` and `kavrix agent run` propagate the child's own exit code. Child signal death maps to conventional `128+n`. Output-limit termination uses 143 with `termination: "output-limit"` in the documented execution output contract.
+`trvaru run` and `trvaru agent run` propagate the child's own exit code. Child signal death maps to conventional `128+n`. Output-limit termination uses 143 with `termination: "output-limit"` in the documented execution output contract.
 
 ## CLI JSON error envelope
 

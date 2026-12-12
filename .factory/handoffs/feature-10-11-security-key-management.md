@@ -29,14 +29,14 @@
 
 ## Evidence on final integrated tree
 
-Host: macOS arm64 development machine; synthetic secrets only; artifacts under `target/kavrix-test-tmp/`.
+Host: macOS arm64 development machine; synthetic secrets only; artifacts under `target/trvaru-test-tmp/`.
 
 Passed:
 
 - `cargo fmt --all -- --check`
 - `cargo check --locked --all-targets`
 - `cargo clippy --locked --all-targets -- -D warnings` (zero warnings)
-- `cargo test --locked`: 328 lib tests, 14 CLI black-box tests, 2 org-parity tests, all passed; one live MongoDB test ignored without `KAVRIX_MONGOD`
+- `cargo test --locked`: 328 lib tests, 14 CLI black-box tests, 2 org-parity tests, all passed; one live MongoDB test ignored without `TRVARU_MONGOD`
 - `cargo test --locked key_lifecycle_test --lib`: 8/8 passed after final rewrap/copy verification changes
 - `cargo test --locked key_security_ipc_round_trip_and_transport_boundaries --lib`: passed
 - `python3 -B scripts/check-module-boundaries.py`
@@ -126,7 +126,7 @@ Implemented after the initial Feature 10/11 checkpoint: shared recovery-authenti
 
 ## Known limitations/non-evidence
 
-- No transaction-capable MongoDB integration evidence. `127.0.0.1:27017` was unavailable and the live replica-set test remains ignored without `KAVRIX_MONGOD`; MongoDB behavior must not be claimed verified.
+- No transaction-capable MongoDB integration evidence. `127.0.0.1:27017` was unavailable and the live replica-set test remains ignored without `TRVARU_MONGOD`; MongoDB behavior must not be claimed verified.
 - No scripted or human interactive PTY evidence for Ratatui security workflows.
 - No production embedded-webview, visual/accessibility, packaging/installer, native-picker, Windows, or Linux evidence.
 - No true cargo-fuzz target/corpus-duration evidence. Current adversarial tests are strong deterministic negative coverage, not sustained fuzzing.

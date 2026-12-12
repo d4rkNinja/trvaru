@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix tag assign`.
+//! Argument shape for `trvaru tag assign`.
 
 use clap::Command;
 

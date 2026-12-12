@@ -32,7 +32,7 @@ Secrets are never ordinary positional arguments, option values, environment vari
 
 ## Bare invocation and interfaces
 
-- Bare `kavrix` on an interactive terminal should enter onboarding or TUI once implemented.
+- Bare `trvaru` on an interactive terminal should enter onboarding or TUI once implemented.
 - Non-interactive bare invocation must render help or a machine-safe result without waiting for input.
-- `kavrix desktop`, when approved and implemented, must enter GUI mode without starting a terminal interface.
+- `trvaru desktop`, when approved and implemented, must enter GUI mode without starting a terminal interface.
 - Non-interactive invocations must never accidentally open a desktop window or block on inaccessible prompts.

@@ -27,7 +27,7 @@ Configure agent permissions in a project file; validate/dry-run; launch agent; a
 - Broker/session tokens are secrets and never logged or persisted plaintext.
 - Live stored deny applies even mid-session.
 - Session budgets/queues/request sizes/rate limits/timeouts are bounded.
-- Broker process is launched by the same `kavrix` executable internal mode.
+- Broker process is launched by the same `trvaru` executable internal mode.
 - Actual secret delivery goes directly to the authorized child process.
 
 ## Domain entities

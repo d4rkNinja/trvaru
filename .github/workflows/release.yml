@@ -105,9 +105,9 @@ jobs:
           if (!notes) throw new Error(`CHANGELOG.md release section for ${version} is empty`)
           fs.writeFileSync('target/release-notes.md', `${notes}\n`)
           NODE
-          echo "body<<KAVRIX_RELEASE_NOTES" >> "$GITHUB_OUTPUT"
+          echo "body<<TRVARU_RELEASE_NOTES" >> "$GITHUB_OUTPUT"
           cat target/release-notes.md >> "$GITHUB_OUTPUT"
-          echo "KAVRIX_RELEASE_NOTES" >> "$GITHUB_OUTPUT"
+          echo "TRVARU_RELEASE_NOTES" >> "$GITHUB_OUTPUT"
 
       - name: Create desktop Cargo bridge
         run: |
@@ -127,7 +127,7 @@ jobs:
           tauriScript: npx --yes @tauri-apps/cli@2.13.0
           args: ${{ matrix.args }}
           tagName: ${{ github.ref_name }}
-          releaseName: Kavrix ${{ github.ref_name }}
+          releaseName: Trvaru ${{ github.ref_name }}
           releaseBody: ${{ steps.release-notes.outputs.body }}
           releaseDraft: true
           prerelease: false

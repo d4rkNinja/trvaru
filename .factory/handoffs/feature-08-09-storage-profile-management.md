@@ -20,12 +20,12 @@
 - `db profile add --initialize` now initializes a new additional database/profile using exact protected stdin frames or masked interactive prompts.
 - Added Tauri IPC commands for profile list/status/use/remove/register, database status/ping, and vault admin list/create/use/rename/remove.
 - Added a React Storage screen exposing database status, profile selection/removal, and authenticated vault lifecycle operations. Selecting/removing profiles locks the credential context; vault switching re-locks for explicit re-authentication.
-- Manual macOS CLI evidence: initialized a local encrypted database, listed authenticated vault metadata, and listed profile routing successfully. Evidence artifacts were under `target/kavrix-test-tmp/manual-f08/`.
+- Manual macOS CLI evidence: initialized a local encrypted database, listed authenticated vault metadata, and listed profile routing successfully. Evidence artifacts were under `target/trvaru-test-tmp/manual-f08/`.
 
 ## Important gaps / blockers
 
 - Ratatui storage/profile/vault-management workflows are **not implemented**. Existing TUI remains credentials/organization/notes focused.
-- `db init`, key management, recovery management, doctor repair, and migration command adapters remain scaffold/fail-closed except where onboarding already exists through `kavrix init`.
+- `db init`, key management, recovery management, doctor repair, and migration command adapters remain scaffold/fail-closed except where onboarding already exists through `trvaru init`.
 - Profile registry remains the Rust version-2 `profiles.json` format. It does not implement legacy `datastore-profiles.json` schema-v1-read/v2-write byte compatibility and does not yet carry description/created/modified/revision metadata requested by the target model.
 - `DatabaseService::status` is structural for local databases and non-authenticated; MongoDB inspection requires URI/ping and does not yet provide full authenticated database-wide verification.
 - Registry writes in onboarding/profile service now use locking/atomic publication, but some pre-existing vault default mutation code still writes the registry directly rather than through `ProfileService`; this is a reuse violation to fix.

@@ -415,9 +415,9 @@ mod tests {
             key_file: "default.key".to_owned(),
             recovery_file: "default.recovery".to_owned(),
             vault_name: "Personal".to_owned(),
-            database: "kavrix".to_owned(),
-            database_collection: "kavrix_databases".to_owned(),
-            vault_collection: "kavrix_vaults".to_owned(),
+            database: "trvaru".to_owned(),
+            database_collection: "trvaru_databases".to_owned(),
+            vault_collection: "trvaru_vaults".to_owned(),
         }
     }
 

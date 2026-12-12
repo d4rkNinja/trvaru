@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix item history restore`.
+//! Argument shape for `trvaru item history restore`.
 
 use clap::Command;
 

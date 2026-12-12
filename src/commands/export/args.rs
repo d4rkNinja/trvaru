@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix export`.
+//! Argument shape for `trvaru export`.
 
 use clap::Command;
 

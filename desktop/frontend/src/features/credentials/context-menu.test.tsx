@@ -407,6 +407,6 @@ describe("credential row context menu", () => {
       effectAllowed: "",
     }
     fireEvent.dragStart(row, { dataTransfer })
-    expect(data.get("application/x-kavrix-credential-id")).toBe("item_1")
+    expect(data.get("application/x-trvaru-credential-id")).toBe("item_1")
   })
 })

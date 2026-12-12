@@ -6,7 +6,7 @@ pub mod time;
 use std::collections::BTreeSet;
 use std::fmt;
 
-/// Canonical command path relative to the `kavrix` executable.
+/// Canonical command path relative to the `trvaru` executable.
 ///
 /// The root invocation is an empty path. Segments are canonical names only;
 /// the revised CLI has no aliases.
@@ -50,9 +50,9 @@ impl CommandPath {
     #[must_use]
     pub fn display_with_program(&self) -> String {
         if self.segments.is_empty() {
-            "kavrix".to_owned()
+            "trvaru".to_owned()
         } else {
-            format!("kavrix {}", self.segments.join(" "))
+            format!("trvaru {}", self.segments.join(" "))
         }
     }
 
@@ -161,10 +161,10 @@ mod tests {
 
     #[test]
     fn command_path_display_is_canonical() {
-        assert_eq!(CommandPath::root().display_with_program(), "kavrix");
+        assert_eq!(CommandPath::root().display_with_program(), "trvaru");
         assert_eq!(
             CommandPath::from_segments(["db", "vault", "list"]).display_with_program(),
-            "kavrix db vault list",
+            "trvaru db vault list",
         );
     }
 

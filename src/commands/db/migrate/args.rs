@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db migrate`.
+//! Argument shape for `trvaru db migrate`.
 
 use clap::Command;
 

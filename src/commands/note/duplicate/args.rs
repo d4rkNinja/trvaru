@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix note duplicate`.
+//! Argument shape for `trvaru note duplicate`.
 
 use clap::Command;
 

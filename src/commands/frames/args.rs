@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix frames`.
+//! Argument shape for `trvaru frames`.
 
 use clap::Command;
 

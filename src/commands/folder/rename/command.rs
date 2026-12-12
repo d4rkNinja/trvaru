@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix folder rename`.
+//! Execution adapter for `trvaru folder rename`.
 
 use clap::ArgMatches;
 

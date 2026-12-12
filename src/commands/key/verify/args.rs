@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix key verify`.
+//! Argument shape for `trvaru key verify`.
 
 use clap::Command;
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix project root set`.
+//! Argument shape for `trvaru project root set`.
 
 use clap::Command;
 

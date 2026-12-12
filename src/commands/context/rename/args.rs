@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix context rename`.
+//! Argument shape for `trvaru context rename`.
 
 use clap::Command;
 

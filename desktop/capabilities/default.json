@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "kavrix-onboarding",
-  "description": "Least-privilege access for the Kavrix desktop onboarding window. No shell, filesystem, clipboard, or remote network plugin permissions are granted; external opening is limited to the seven explicit project, documentation, and maintainer HTTPS URLs listed below.",
+  "identifier": "trvaru-onboarding",
+  "description": "Least-privilege access for the Trvaru desktop onboarding window. No shell, filesystem, clipboard, or remote network plugin permissions are granted; external opening is limited to the seven explicit project, documentation, and maintainer HTTPS URLs listed below.",
   "windows": [
     "main"
   ],
@@ -155,10 +155,10 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         {
-          "url": "https://kavrix.infynon.com/"
+          "url": "https://trvaru.infynon.com/"
         },
         {
-          "url": "https://github.com/d4rkNinja/kavrix"
+          "url": "https://github.com/d4rkNinja/trvaru"
         },
         {
           "url": "https://github.com/d4rkNinja/kavrix/tree/main-rust/docs"

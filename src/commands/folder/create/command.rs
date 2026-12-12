@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix folder create`.
+//! Execution adapter for `trvaru folder create`.
 
 use clap::ArgMatches;
 

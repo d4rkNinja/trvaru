@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix credential move`.
+//! Execution adapter for `trvaru credential move`.
 
 use clap::ArgMatches;
 

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix run-config create`.
+//! Execution adapter for `trvaru run-config create`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

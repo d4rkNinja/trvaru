@@ -32,7 +32,7 @@ impl TestDir {
         );
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(unique);
         std::fs::create_dir_all(&path).expect("create organization test directory");
         Self { path }
@@ -55,13 +55,13 @@ fn frames(passphrase: &str, extra: &[&str]) -> Vec<u8> {
 }
 
 fn spawn(args: &[String], input: &[u8]) -> Child {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn kavrix");
+        .expect("spawn trvaru");
     child
         .stdin
         .as_mut()
@@ -75,7 +75,7 @@ fn spawn(args: &[String], input: &[u8]) -> Child {
 fn run(args: &[String], input: &[u8]) -> Output {
     spawn(args, input)
         .wait_with_output()
-        .expect("wait for kavrix")
+        .expect("wait for trvaru")
 }
 
 fn json_stdout(output: &Output, context: &str) -> serde_json::Value {
@@ -104,14 +104,14 @@ fn init_vault(dir: &TestDir) -> String {
         "file".to_owned(),
         "--data-file".to_owned(),
         artifacts
-            .join("kavrix.vault")
+            .join("trvaru.vault")
             .to_string_lossy()
             .into_owned(),
         "--key-file".to_owned(),
-        artifacts.join("kavrix.key").to_string_lossy().into_owned(),
+        artifacts.join("trvaru.key").to_string_lossy().into_owned(),
         "--recovery-file".to_owned(),
         artifacts
-            .join("kavrix.recovery")
+            .join("trvaru.recovery")
             .to_string_lossy()
             .into_owned(),
         "--config-dir".to_owned(),

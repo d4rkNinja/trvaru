@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A Kavrix vault has two peer workspaces over the same encrypted security boundary:
+A Trvaru vault has two peer workspaces over the same encrypted security boundary:
 
 - **Credentials** for ordinary secret management (items, templates, custom fields, folders, tags, notes, history, reveal policy).
 - **Projects** for developer environments (projects, dynamic environments, direct encrypted values, credential references, `.env` import, comparison, validation, history, managed execution).
@@ -46,10 +46,10 @@ Environment names never determine authorization. An environment called `prod` is
 The primary model is a temporary, single-command, process-scoped injection:
 
 ```bash
-kavrix run -v work -p karnsha -e dev -- npm run dev
+trvaru run -v work -p karnsha -e dev -- npm run dev
 ```
 
-Kavrix resolves the project and ordered environments, validates authorization and references, resolves the executable and working directory, constructs a minimal child environment, launches the child shell-free, monitors it, records a redacted execution trace, and releases runtime resources. It never writes a temporary plaintext `.env`, never evaluates shell activation, and never mutates the parent shell environment.
+Trvaru resolves the project and ordered environments, validates authorization and references, resolves the executable and working directory, constructs a minimal child environment, launches the child shell-free, monitors it, records a redacted execution trace, and releases runtime resources. It never writes a temporary plaintext `.env`, never evaluates shell activation, and never mutates the parent shell environment.
 
 Execution is process hygiene, not sandboxing. A child process (or an authorized agent that can modify application code) can disclose values it receives. Detached descendants and same-user process inspection cannot always be terminated or prevented; see `docs/security/runtime-secret-injection.md`.
 

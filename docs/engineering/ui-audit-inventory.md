@@ -57,7 +57,7 @@ Status vocabulary: **fixed** (changed and covered by the listed check),
 
 A second full pass re-reviewed every desktop screen and TUI view against the
 quality references (Linear, Raycast, 1Password, GitHub Desktop) while keeping
-the Kavrix identity. Entries below record this pass; earlier rows are kept as
+the Trvaru identity. Entries below record this pass; earlier rows are kept as
 history.
 
 ### Desktop
@@ -141,7 +141,7 @@ controls. Consolidation decisions (code truth wins over stale docs):
 | Gates | New `scripts/check-design-consistency.py` (gutter literals, arbitrary type, `ring-[3px]`, raw radius steps/bare `rounded`/arbitrary radius literals, pill controls, `transition-all`, off-scale durations, `font-bold` figures, dead motion/layer/radius tokens) | exits 0 |
 
 Known remaining items (unchanged by this pass, tracked for a follow-up):
-duplicate Kavrix wordmark (titlebar + sidebar), saturated tag-pill brightness
+duplicate Trvaru wordmark (titlebar + sidebar), saturated tag-pill brightness
 (`network 1`), dashboard symmetric card grid, Projects empty-state voids.
 (The rogue `advanced-data-table` was deleted in the floating-shell pass.)
 
@@ -154,8 +154,8 @@ collapsed. The Tauri window itself was not launched; see limitations.
 
 | Area | Problem found | Change | Verification |
 | --- | --- | --- | --- |
-| Shell (`App.tsx`, `sidebar.tsx`) | Floating-card sidebar on a separate gray panel; collapse preference in `document.cookie` (unreadable in the Tauri origin, so never actually persisted) | Integrated flush sidebar on the continuous outer background with one floating workspace surface (12px gap/insets, surface-token radius, `--shadow-workspace`); preference in vault-independent localStorage (`kavrix.sidebar.v1`, drag width `kavrix.sidebar-width.v1`), read before first paint | Preview screenshots expanded/collapsed; frontend suite |
-| Shell header | No product identity row; vault plane occupied the top slot and vanished in the icon rail | Kavrix mark + wordmark + collapse control row; vault selector and mode tabs below as full controls that render centered icon-only when collapsed | Screenshots expanded/collapsed (vault dot marks unlocked state) |
+| Shell (`App.tsx`, `sidebar.tsx`) | Floating-card sidebar on a separate gray panel; collapse preference in `document.cookie` (unreadable in the Tauri origin, so never actually persisted) | Integrated flush sidebar on the continuous outer background with one floating workspace surface (12px gap/insets, surface-token radius, `--shadow-workspace`); preference in vault-independent localStorage (`trvaru.sidebar.v1`, drag width `trvaru.sidebar-width.v1`), read before first paint | Preview screenshots expanded/collapsed; frontend suite |
+| Shell header | No product identity row; vault plane occupied the top slot and vanished in the icon rail | Trvaru mark + wordmark + collapse control row; vault selector and mode tabs below as full controls that render centered icon-only when collapsed | Screenshots expanded/collapsed (vault dot marks unlocked state) |
 | Navigation rows | `data-active:font-medium` bold-shift; no signature | 34px rows at the `--shell-nav-height` token in all densities, 10px icon gap, hover/active surface steps, focus ring; 2x2 Dot Matrix accent mark on the active row only | Screenshots both modes; `mode-switcher.test.tsx` |
 | Workspace header | Full-bleed bordered bar duplicating page chrome | Quiet breadcrumb strip (location context, not a second `h1`) over the floating shell background | Screenshots |
 | Credentials-mode nav | Buttons at 28px (`size="sm"`) vs 32px sidebar rows; labels had no tooltip path when collapsed | Shared `--shell-nav-height` rows with `title` tooltips when collapsed; folder rows unchanged | Screenshots collapsed/expanded |

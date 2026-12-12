@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn validates_lexical_path_text() {
-        assert!(ProtectedPathBuf::new("./kavrix.key").is_ok());
+        assert!(ProtectedPathBuf::new("./trvaru.key").is_ok());
         assert_eq!(
             ProtectedPathBuf::new("").unwrap_err(),
             InvalidProtectedPath::Empty

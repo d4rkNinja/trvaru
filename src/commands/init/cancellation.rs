@@ -4,7 +4,7 @@
 //! second termination signal performs the conventional abrupt process exit so
 //! the operator is not trapped if a storage or cryptographic operation cannot
 //! reach a stage checkpoint. Registrations are intentionally process-lifetime
-//! scoped: `kavrix` executes one command and then exits, and `signal-hook`'s
+//! scoped: `trvaru` executes one command and then exits, and `signal-hook`'s
 //! unregistration API does not restore the prior/default process handler.
 
 #[cfg(unix)]

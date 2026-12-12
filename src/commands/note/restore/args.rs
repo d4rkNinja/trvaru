@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix note restore`.
+//! Argument shape for `trvaru note restore`.
 
 use clap::Command;
 

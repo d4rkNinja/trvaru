@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix session status`.
+//! Argument shape for `trvaru session status`.
 
 use clap::Command;
 

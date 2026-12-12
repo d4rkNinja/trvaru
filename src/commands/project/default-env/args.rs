@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix project default-env`.
+//! Argument shape for `trvaru project default-env`.
 
 use clap::Command;
 

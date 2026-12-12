@@ -1,6 +1,6 @@
 # Factory CLI project configuration
 
-This directory is the single canonical in-repository location for Kavrix agent skills, droid roles, pipelines, handoffs, and checklists used by the active Factory CLI harness.
+This directory is the single canonical in-repository location for Trvaru agent skills, droid roles, pipelines, handoffs, and checklists used by the active Factory CLI harness.
 
 - skills: `.factory/skills/<skill-name>/SKILL.md`
 - droid roles: `.factory/droids/<role>.md`; heavyweight delegated work uses `.factory/droids/heavy-task-agent.md`

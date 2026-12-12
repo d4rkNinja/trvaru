@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix env validate`.
+//! Execution adapter for `trvaru env validate`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

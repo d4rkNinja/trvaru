@@ -1158,11 +1158,11 @@ impl VaultService {
         }
         if key_database.is_some() || recovery_database.is_some() {
             return Err(invalid(
-                "destroy artifact is bound to a different Kavrix database",
+                "destroy artifact is bound to a different Trvaru database",
             ));
         }
         Err(invalid(
-            "destroy artifact is not a valid Kavrix key file or recovery kit",
+            "destroy artifact is not a valid Trvaru key file or recovery kit",
         ))
     }
 
@@ -1172,9 +1172,9 @@ impl VaultService {
             return Vec::new();
         };
         let mut candidates = vec![
-            parent.join("kavrix.recovery"),
+            parent.join("trvaru.recovery"),
             parent.join("recovery.kvx"),
-            parent.join("kavrix-recovery.key"),
+            parent.join("trvaru-recovery.key"),
         ];
         if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
             && !stem.is_empty()

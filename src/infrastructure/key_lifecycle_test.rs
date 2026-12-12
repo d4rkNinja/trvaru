@@ -1,5 +1,5 @@
 //! End-to-end key lifecycle tests over disposable encrypted file databases.
-//! All secrets are synthetic and artifacts stay under `target/kavrix-test-tmp/`.
+//! All secrets are synthetic and artifacts stay under `target/trvaru-test-tmp/`.
 
 #[cfg(test)]
 mod tests {
@@ -35,7 +35,7 @@ mod tests {
         );
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(unique);
         std::fs::create_dir_all(&dir).expect("create test dir");
         crate::infrastructure::windows_acl::harden_test_dir_for_windows(&dir);
@@ -74,10 +74,10 @@ mod tests {
             let request = InitializationRequest {
                 profile_id: None,
                 storage: StorageSelection::File {
-                    data_file: dir.join("kavrix.vault").to_string_lossy().into_owned(),
+                    data_file: dir.join("trvaru.vault").to_string_lossy().into_owned(),
                 },
-                key_file: dir.join("kavrix.key").to_string_lossy().into_owned(),
-                recovery_file: dir.join("kavrix.recovery").to_string_lossy().into_owned(),
+                key_file: dir.join("trvaru.key").to_string_lossy().into_owned(),
+                recovery_file: dir.join("trvaru.recovery").to_string_lossy().into_owned(),
                 vault_name: "Personal".into(),
                 master_passphrase: SecretString::new(OWNER.to_owned()),
                 master_passphrase_confirmation: SecretString::new(OWNER.to_owned()),
@@ -238,7 +238,7 @@ mod tests {
 
         // Overwrite is intentionally narrow: an arbitrary protected artifact is
         // not a valid target even when the caller explicitly requests overwrite.
-        for artifact in ["kavrix.vault", "kavrix.key.database-anchor"] {
+        for artifact in ["trvaru.vault", "trvaru.key.database-anchor"] {
             let artifact_path = fixture.path(artifact);
             let before = std::fs::read(&artifact_path).expect("artifact bytes");
             let rejected = fixture
@@ -317,7 +317,7 @@ mod tests {
             .service
             .verify(&fixture.context(), &secret(OWNER))
             .expect("initial verification");
-        let key_before = std::fs::read(fixture.path("kavrix.key")).expect("owner key before");
+        let key_before = std::fs::read(fixture.path("trvaru.key")).expect("owner key before");
         // Advance the catalog through a real vault mutation before recovery.
         // The recovery slot is intentionally not rewrapped by catalog-only
         // revisions, so this exercises disaster recovery after revision 2.
@@ -347,7 +347,7 @@ mod tests {
             .service
             .reset_passphrase_with_recovery(
                 &fixture.context(),
-                &fixture.path("kavrix.recovery"),
+                &fixture.path("trvaru.recovery"),
                 &secret("recovery-passphrase-16+"),
                 &secret("reset-8chr"),
                 &secret("reset-8chr"),
@@ -359,7 +359,7 @@ mod tests {
         );
         assert_ne!(receipt.key_slot_id, before.key_slot_id);
         assert_ne!(
-            std::fs::read(fixture.path("kavrix.key")).expect("owner key after"),
+            std::fs::read(fixture.path("trvaru.key")).expect("owner key after"),
             key_before
         );
         let old = fixture
@@ -387,8 +387,8 @@ mod tests {
                 .verify(&fixture.context(), &secret(OWNER))
                 .expect("initial verification")
                 .database_revision;
-            let key_before = std::fs::read(fixture.path("kavrix.key")).expect("owner key before");
-            let recovery_path = fixture.path("kavrix.recovery");
+            let key_before = std::fs::read(fixture.path("trvaru.key")).expect("owner key before");
+            let recovery_path = fixture.path("trvaru.recovery");
             let original_recovery = std::fs::read(&recovery_path).expect("recovery kit");
             if tamper {
                 let mut damaged = original_recovery.clone();
@@ -417,7 +417,7 @@ mod tests {
                 .expect_err("invalid recovery input must fail");
             assert_eq!(error.category, KeyErrorCategory::Authentication);
             assert_eq!(
-                std::fs::read(fixture.path("kavrix.key")).expect("owner key after"),
+                std::fs::read(fixture.path("trvaru.key")).expect("owner key after"),
                 key_before
             );
             assert_eq!(
@@ -446,7 +446,7 @@ mod tests {
             .service
             .reset_passphrase_with_recovery(
                 &fixture.context(),
-                &other.path("kavrix.recovery"),
+                &other.path("trvaru.recovery"),
                 &secret("recovery-passphrase-16+"),
                 &secret("reset-8chr"),
                 &secret("reset-8chr"),
@@ -457,7 +457,7 @@ mod tests {
             .service
             .reset_passphrase_with_recovery(
                 &fixture.context(),
-                &fixture.path("kavrix.recovery"),
+                &fixture.path("trvaru.recovery"),
                 &secret("recovery-passphrase-16+"),
                 &secret("reset-8chr"),
                 &secret("different-8"),
@@ -476,7 +476,7 @@ mod tests {
     fn recovery_reset_observes_transition_lock_and_rejects_non_key_occupant() {
         let fixture = Fixture::new();
         let transition_lock_path = crate::shared::paths::ProtectedPathBuf::new(
-            fixture.dir.join("kavrix.vault.transition.lock"),
+            fixture.dir.join("trvaru.vault.transition.lock"),
         )
         .expect("transition lock path");
         let held = LocalLocking::new()
@@ -489,7 +489,7 @@ mod tests {
             .service
             .reset_passphrase_with_recovery(
                 &fixture.context(),
-                &fixture.path("kavrix.recovery"),
+                &fixture.path("trvaru.recovery"),
                 &secret("recovery-passphrase-16+"),
                 &secret("reset-8chr"),
                 &secret("reset-8chr"),
@@ -498,11 +498,11 @@ mod tests {
         assert_eq!(conflict.category, KeyErrorCategory::Conflict);
         drop(held);
 
-        let key_path = fixture.path("kavrix.key");
+        let key_path = fixture.path("trvaru.key");
         let original_key = std::fs::read(&key_path).expect("owner key");
         std::fs::write(
             &key_path,
-            std::fs::read(fixture.path("kavrix.vault")).expect("vault"),
+            std::fs::read(fixture.path("trvaru.vault")).expect("vault"),
         )
         .expect("replace key with non-key bytes");
         #[cfg(unix)]
@@ -515,7 +515,7 @@ mod tests {
             .service
             .reset_passphrase_with_recovery(
                 &fixture.context(),
-                &fixture.path("kavrix.recovery"),
+                &fixture.path("trvaru.recovery"),
                 &secret("recovery-passphrase-16+"),
                 &secret("reset-8chr"),
                 &secret("reset-8chr"),
@@ -532,7 +532,7 @@ mod tests {
     #[test]
     fn malformed_or_tampered_key_file_fails_closed() {
         let fixture = Fixture::new();
-        let bytes = std::fs::read(fixture.path("kavrix.key")).expect("key file");
+        let bytes = std::fs::read(fixture.path("trvaru.key")).expect("key file");
         let mut tampered = bytes.clone();
         let position = tampered.len().saturating_sub(30);
         tampered[position] = if tampered[position] == b'A' {
@@ -580,7 +580,7 @@ mod tests {
         // Repoint the disposable profile registry at the recipient's share key.
         let registry_path = fixture.dir.join("config").join("profiles.json");
         let registry = std::fs::read_to_string(&registry_path).expect("registry");
-        let owner_path = fixture.path("kavrix.key");
+        let owner_path = fixture.path("trvaru.key");
         // The registry is JSON: on Windows the stored path carries escaped
         // backslashes, so match the escaped form there.
         let owner_pattern = owner_path.replace('\\', "\\\\");
@@ -611,7 +611,7 @@ mod tests {
             })
         };
         let transition_lock_path = crate::shared::paths::ProtectedPathBuf::new(
-            fixture.dir.join("kavrix.vault.transition.lock"),
+            fixture.dir.join("trvaru.vault.transition.lock"),
         )
         .expect("transition lock path");
         let transition_lock_metadata = format!(
@@ -650,7 +650,7 @@ mod tests {
         let fixture = Fixture::new();
         let fs = LocalProtectedFileSystem::new();
         let stores = LocalDatabaseStoreFactory::new();
-        let data_file = fixture.path("kavrix.vault");
+        let data_file = fixture.path("trvaru.vault");
         let store_path = crate::shared::paths::ProtectedPathBuf::new(&data_file)
             .expect("database path must be protected");
         let mut store = stores.file_store(&fs, store_path);

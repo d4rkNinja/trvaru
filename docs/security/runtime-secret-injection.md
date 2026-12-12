@@ -2,15 +2,15 @@
 
 ## Trust boundaries
 
-- The encrypted vault payload is trusted storage; plaintext exists only inside the unlocked Kavrix process.
+- The encrypted vault payload is trusted storage; plaintext exists only inside the unlocked Trvaru process.
 - The launched child process is untrusted with respect to the secrets it receives. It can log, transmit, or re-export them.
 - The Tauri webview is untrusted relative to Rust. It receives only narrowly projected metadata (and explicit sanitized child output for an authorized run), never a decrypted environment map.
 - Terminal output is hostile and is sanitized before rendering.
-- Project configuration files (`kavrix.yaml`/`.json`) are untrusted, non-secret routing metadata. They never grant authority or silently select a project/environment.
+- Project configuration files (`trvaru.yaml`/`.json`) are untrusted, non-secret routing metadata. They never grant authority or silently select a project/environment.
 
 ## Injection model
 
-`kavrix run` performs temporary, single-command, process-scoped injection. The child is launched with an argv array and `env_clear()`, then a documented minimal baseline (`PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `TEMP`, `TMP`, `SystemRoot` where present) plus only the resolved environment variables. Kavrix does not inherit unrelated parent environment variables, does not modify the parent environment, and does not write a plaintext `.env` file.
+`trvaru run` performs temporary, single-command, process-scoped injection. The child is launched with an argv array and `env_clear()`, then a documented minimal baseline (`PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `TEMP`, `TMP`, `SystemRoot` where present) plus only the resolved environment variables. Trvaru does not inherit unrelated parent environment variables, does not modify the parent environment, and does not write a plaintext `.env` file.
 
 Executable resolution happens against the same PATH value that the child receives. Loader/interpreter override variables (`LD_PRELOAD`, `DYLD_*`, `NODE_OPTIONS`, ...) are not inherited because the environment is cleared and allowlisted.
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix service rename`.
+//! Argument shape for `trvaru service rename`.
 
 use clap::Command;
 

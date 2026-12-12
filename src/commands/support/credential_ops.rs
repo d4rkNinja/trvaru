@@ -1,8 +1,8 @@
 //! Shared leaf-operation adapters for credential routes.
 //!
 //! Each `run_*` function is the single handler body for every CLI route that
-//! maps to the same [`CredentialService`] operation (for example `kavrix ls`,
-//! `kavrix list`, and `kavrix credential list`). They only collect interface
+//! maps to the same [`CredentialService`] operation (for example `trvaru ls`,
+//! `trvaru list`, and `trvaru credential list`). They only collect interface
 //! input, invoke the service, map typed errors, and format output.
 
 use std::fmt::Write as _;
@@ -87,8 +87,8 @@ fn count_command_frames(matches: &ArgMatches, ids: &[&str]) -> usize {
     ids.iter().filter(|id| flag(matches, id)).count()
 }
 
-/// `kavrix ls [pattern]`, `kavrix list [pattern]`, `kavrix credential list`,
-/// `kavrix item list`.
+/// `trvaru ls [pattern]`, `trvaru list [pattern]`, `trvaru credential list`,
+/// `trvaru item list`.
 pub(crate) fn run_list(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -166,7 +166,7 @@ pub(crate) fn run_list(
     }
 }
 
-/// `kavrix get <name>` / `kavrix credential show <name>` / `kavrix item show`.
+/// `trvaru get <name>` / `trvaru credential show <name>` / `trvaru item show`.
 pub(crate) fn run_show(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -216,7 +216,7 @@ pub(crate) fn run_show(
     }
 }
 
-/// `kavrix has <name>`.
+/// `trvaru has <name>`.
 pub(crate) fn run_has(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -237,7 +237,7 @@ pub(crate) fn run_has(
     }
 }
 
-/// `kavrix mv` / `kavrix credential rename` / `kavrix item rename`.
+/// `trvaru mv` / `trvaru credential rename` / `trvaru item rename`.
 pub(crate) fn run_rename(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -270,8 +270,8 @@ pub(crate) fn run_rename(
     }
 }
 
-/// `kavrix rm` / `kavrix remove` / `kavrix credential remove` /
-/// `kavrix item remove`.
+/// `trvaru rm` / `trvaru remove` / `trvaru credential remove` /
+/// `trvaru item remove`.
 pub(crate) fn run_remove(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -318,7 +318,7 @@ pub(crate) fn run_remove(
     }
 }
 
-/// `kavrix view` — secret-free status plus a compact credential list.
+/// `trvaru view` — secret-free status plus a compact credential list.
 pub(crate) fn run_view(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -376,7 +376,7 @@ pub(crate) fn run_view(
     }
 }
 
-/// `kavrix credential duplicate` (requires `--authorized`).
+/// `trvaru credential duplicate` (requires `--authorized`).
 pub(crate) fn run_duplicate(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -408,7 +408,7 @@ pub(crate) fn run_duplicate(
     }
 }
 
-/// `kavrix credential field list <name>` / `kavrix field list`.
+/// `trvaru credential field list <name>` / `trvaru field list`.
 pub(crate) fn run_field_list(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -447,7 +447,7 @@ pub(crate) fn run_field_list(
     }
 }
 
-/// `kavrix credential field get` / `kavrix field get`.
+/// `trvaru credential field get` / `trvaru field get`.
 pub(crate) fn run_field_get(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -704,7 +704,7 @@ fn mutation_outcome(
     }
 }
 
-/// `kavrix credential field add`.
+/// `trvaru credential field add`.
 pub(crate) fn run_field_add(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -758,7 +758,7 @@ pub(crate) fn run_field_add(
     mutation_outcome(matches, invocation, &receipt)
 }
 
-/// `kavrix credential field remove` / `kavrix field remove`.
+/// `trvaru credential field remove` / `trvaru field remove`.
 pub(crate) fn run_field_remove(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -792,7 +792,7 @@ pub(crate) fn run_field_remove(
     mutation_outcome(matches, invocation, &receipt)
 }
 
-/// `kavrix edit` / `kavrix credential edit`.
+/// `trvaru edit` / `trvaru credential edit`.
 pub(crate) fn run_edit(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -881,8 +881,8 @@ fn interactive_value() -> Result<CustomFieldInput, AppError> {
     })
 }
 
-/// Shared create adapter for `kavrix add`, `kavrix credential create`, and
-/// `kavrix item create`. Credentials are composed of inline fields only.
+/// Shared create adapter for `trvaru add`, `trvaru credential create`, and
+/// `trvaru item create`. Credentials are composed of inline fields only.
 #[allow(clippy::too_many_lines)] // Single sequential create flow; splitting harms readability.
 pub(crate) fn run_create(
     matches: &ArgMatches,
@@ -1188,7 +1188,7 @@ fn parse_definition_frame(raw: &str) -> Result<DefinitionFrame, AppError> {
         custom_fields: parse_definition_custom_fields(&map)?,
     })
 }
-/// `kavrix item history list`.
+/// `trvaru item history list`.
 pub(crate) fn run_history_list(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -1220,7 +1220,7 @@ pub(crate) fn run_history_list(
     }
 }
 
-/// `kavrix item history show`.
+/// `trvaru item history show`.
 pub(crate) fn run_history_show(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -1245,7 +1245,7 @@ pub(crate) fn run_history_show(
     }
 }
 
-/// `kavrix item history restore`.
+/// `trvaru item history restore`.
 pub(crate) fn run_history_restore(
     matches: &ArgMatches,
     invocation: &CommandInvocation,

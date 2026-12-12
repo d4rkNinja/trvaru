@@ -280,7 +280,7 @@ export function OrganizationSidebar({
 
   async function dropCredential(event: React.DragEvent, folder?: FolderDetails) {
     event.preventDefault()
-    const dragFolderId = event.dataTransfer.getData("application/x-kavrix-folder-id")
+    const dragFolderId = event.dataTransfer.getData("application/x-trvaru-folder-id")
     if (dragFolderId && folder && dragFolderId !== folder.id) {
       setBusy(true)
       setError(null)
@@ -300,7 +300,7 @@ export function OrganizationSidebar({
       }
       return
     }
-    const credentialId = event.dataTransfer.getData("application/x-kavrix-credential-id")
+    const credentialId = event.dataTransfer.getData("application/x-trvaru-credential-id")
     if (!credentialId) return
     setBusy(true)
     setError(null)
@@ -379,7 +379,7 @@ export function OrganizationSidebar({
         onDrop={(event) => void dropCredential(event, folder)}
         draggable
         onDragStart={(event) => {
-          event.dataTransfer.setData("application/x-kavrix-folder-id", folder.id)
+          event.dataTransfer.setData("application/x-trvaru-folder-id", folder.id)
           event.dataTransfer.effectAllowed = "move"
         }}
       >
@@ -771,7 +771,7 @@ export function OrganizationSidebar({
         className="border-b p-2"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
-          const folderId = event.dataTransfer.getData("application/x-kavrix-folder-id")
+          const folderId = event.dataTransfer.getData("application/x-trvaru-folder-id")
           if (folderId) {
             event.preventDefault()
             const source = flatten(tree).find((candidate) => candidate.id === folderId)

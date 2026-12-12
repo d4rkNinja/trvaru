@@ -4,7 +4,7 @@
 
 Product Projects, Environments, Execution records, and Usage events are additive optional collections in the encrypted vault payload. They were introduced with payload schema version 4. Reads of older payloads (versions 1-3) succeed through serde defaults and produce empty collections.
 
-Writing any project/environment/usage mutation validates the whole payload and writes version 4. Older Kavrix builds that only understand versions 1-3 must not be expected to read a vault after such a write. Keep a protected backup before first use of the new schema in a valuable vault.
+Writing any project/environment/usage mutation validates the whole payload and writes version 4. Older Trvaru builds that only understand versions 1-3 must not be expected to read a vault after such a write. Keep a protected backup before first use of the new schema in a valuable vault.
 
 No migration rewrites existing credential data, custom fields, folders, tags, notes, history, policy references, grants, encryption formats, or revision anchors.
 
@@ -26,7 +26,7 @@ Project/environment deletion is refused while execution or usage history referen
 
 ## Rollback
 
-Rolling back to a pre-v4 Kavrix build after writing project/usage data is not supported. Restoring an earlier vault backup is the supported recovery path and discards later project/usage writes. MongoDB and file backends share the same encrypted payload format, so the same limits apply to both.
+Rolling back to a pre-v4 Trvaru build after writing project/usage data is not supported. Restoring an earlier vault backup is the supported recovery path and discards later project/usage writes. MongoDB and file backends share the same encrypted payload format, so the same limits apply to both.
 
 ## Verification limits
 

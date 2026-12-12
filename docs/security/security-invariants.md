@@ -1,4 +1,4 @@
-> **Architecture-status correction:** Kavrix is now a single-package modular monolith. Crate/workspace names elsewhere in this document are historical ownership shorthand; use the module boundaries in ADR 0005. Current implementation is a development-preview foundation, not a production implementation.
+> **Architecture-status correction:** Trvaru is now a single-package modular monolith. Crate/workspace names elsewhere in this document are historical ownership shorthand; use the module boundaries in ADR 0005. Current implementation is a development-preview foundation, not a production implementation.
 
 # Security invariants
 
@@ -174,7 +174,7 @@ trust anchor; storage/host deletion and rollback remain limitations.
 ## INV-009: hostile terminal handling
 
 All externally controlled terminal content MUST be treated as hostile. Before
-rendering, Kavrix MUST sanitize ANSI/OSC/control sequences and control terminal
+rendering, Trvaru MUST sanitize ANSI/OSC/control sequences and control terminal
 hyperlinks or other active content. Non-interactive machine output MUST remain
 ANSI-free and stable only under a documented schema.
 

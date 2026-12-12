@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix context rename`.
+//! Execution adapter for `trvaru context rename`.
 
 use clap::ArgMatches;
 

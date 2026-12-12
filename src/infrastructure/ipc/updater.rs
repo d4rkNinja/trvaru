@@ -13,7 +13,7 @@ use tauri_plugin_updater::{Error as UpdaterError, Update, UpdaterExt};
 
 use super::tauri::{DesktopCloseState, IpcError, ipc_error_named};
 
-pub(crate) const UPDATER_PROGRESS_EVENT: &str = "kavrix://updater-progress";
+pub(crate) const UPDATER_PROGRESS_EVENT: &str = "trvaru://updater-progress";
 
 /// In-process count of managed child executions started by this desktop
 /// instance. It is deliberately not a usage-record projection: usage records

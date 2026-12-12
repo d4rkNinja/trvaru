@@ -258,15 +258,15 @@ pub(crate) async fn profile_register(
                     .ok_or_else(|| ipc_error_named("validation", "data file is required"))?,
             },
             "mongodb" => ProfileStorageInput::MongoDb {
-                database: request.database.clone().unwrap_or_else(|| "kavrix".into()),
+                database: request.database.clone().unwrap_or_else(|| "trvaru".into()),
                 database_collection: request
                     .database_collection
                     .clone()
-                    .unwrap_or_else(|| "kavrix_databases".into()),
+                    .unwrap_or_else(|| "trvaru_databases".into()),
                 vault_collection: request
                     .vault_collection
                     .clone()
-                    .unwrap_or_else(|| "kavrix_vaults".into()),
+                    .unwrap_or_else(|| "trvaru_vaults".into()),
                 allow_insecure_transport: request.allow_insecure_transport.unwrap_or(false),
             },
             _ => {

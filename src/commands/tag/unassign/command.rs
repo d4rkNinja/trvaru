@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix tag unassign`.
+//! Execution adapter for `trvaru tag unassign`.
 
 use clap::ArgMatches;
 

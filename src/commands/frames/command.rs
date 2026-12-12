@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix frames`.
+//! Execution adapter for `trvaru frames`.
 
 use clap::ArgMatches;
 
@@ -25,7 +25,7 @@ pub(crate) fn execute(
         return Ok(CommandOutcome::with_stdout(rendered));
     }
     Err(AppError::usage(format!(
-        "No stdin frame contract is documented for '{}'. Run `kavrix frames` for every command.",
+        "No stdin frame contract is documented for '{}'. Run `trvaru frames` for every command.",
         sanitize_control_text(&requested)
     )))
 }

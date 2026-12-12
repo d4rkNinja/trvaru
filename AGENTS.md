@@ -1,11 +1,11 @@
-# Kavrix engineering guide
+# Trvaru engineering guide
 
 ## Mission
 
-Kavrix is a production-oriented, local-first secrets firewall for developers,
+Trvaru is a production-oriented, local-first secrets firewall for developers,
 applications, and AI agents. Encrypted vault storage is infrastructure behind
 scoped secret execution, policies, grants, and agent brokers. The product and
-terminal command are both named `kavrix`.
+terminal command are both named `trvaru`.
 
 The repository is Rust-native on this branch. The former Node.js/TypeScript
 implementation remains migration evidence on the preserved legacy `main`
@@ -22,10 +22,10 @@ and release gates are implemented and verified.
 
 - Exactly one Cargo package and one shared Rust application engine.
 - Exactly two executable targets approved by ADR 0010: the console CLI/TUI
-  entry point `kavrix` at `src/main.rs` and the windowed desktop entry point
-  `kavrix-desktop` at `src/desktop-main.rs`. No other executable targets.
+  entry point `trvaru` at `src/main.rs` and the windowed desktop entry point
+  `trvaru-desktop` at `src/desktop-main.rs`. No other executable targets.
 - Exactly one root `Cargo.toml` and one committed `Cargo.lock`.
-- No internal Cargo workspace and no internal Kavrix crates.
+- No internal Cargo workspace and no internal Trvaru crates.
 - No separate CLI backend, engine, agent, TUI, server, or daemon executables.
 - Internal functionality is organized as a modular monolith under `src/`.
 - Every executable CLI command and executable subcommand has its own dedicated
@@ -143,7 +143,7 @@ the claimed platform. MongoDB claims require a real transaction-capable
 integration test. Windows ACL/process claims require native Windows evidence.
 
 All test artifacts must remain inside the repository, normally under
-`target/kavrix-test-tmp/`, and tests must clean up their generated data. Do
+`target/trvaru-test-tmp/`, and tests must clean up their generated data. Do
 not write test data to real home/config directories or arbitrary external
 temporary locations.
 

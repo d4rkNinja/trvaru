@@ -970,13 +970,13 @@ mod tests {
     fn defaults() -> OnboardingDefaults {
         OnboardingDefaults {
             profile_id: "default".to_owned(),
-            data_file: "target/kavrix-test-tmp/default.vault".to_owned(),
-            key_file: "target/kavrix-test-tmp/default.key".to_owned(),
-            recovery_file: "target/kavrix-test-tmp/default.recovery".to_owned(),
+            data_file: "target/trvaru-test-tmp/default.vault".to_owned(),
+            key_file: "target/trvaru-test-tmp/default.key".to_owned(),
+            recovery_file: "target/trvaru-test-tmp/default.recovery".to_owned(),
             vault_name: "Personal".to_owned(),
-            database: "kavrix".to_owned(),
-            database_collection: "kavrix_databases".to_owned(),
-            vault_collection: "kavrix_vaults".to_owned(),
+            database: "trvaru".to_owned(),
+            database_collection: "trvaru_databases".to_owned(),
+            vault_collection: "trvaru_vaults".to_owned(),
         }
     }
 
@@ -1187,7 +1187,7 @@ mod tests {
     fn mongo_selection_reveals_only_then_required_advanced_fields() {
         let visible = ["", "2", "", "", "", "", "", "", "", "", ""];
         let secrets = [
-            "mongodb://example.invalid/kavrix",
+            "mongodb://example.invalid/trvaru",
             "synthetic master pass",
             "synthetic master pass",
             "synthetic recovery pass",
@@ -1216,7 +1216,7 @@ mod tests {
             "",
             "",
             "",
-            "target/kavrix-test-tmp/corrected.vault",
+            "target/trvaru-test-tmp/corrected.vault",
             "",
             "",
             "",
@@ -1233,7 +1233,7 @@ mod tests {
         assert!(matches!(
             request.storage,
             crate::commands::init::backend::StorageConfiguration::Local { ref data_file }
-                if data_file == "target/kavrix-test-tmp/corrected.vault"
+                if data_file == "target/trvaru-test-tmp/corrected.vault"
         ));
     }
 
@@ -1254,7 +1254,7 @@ mod tests {
             "",
             "",
             "",
-            "target/kavrix-test-tmp/clean.vault",
+            "target/trvaru-test-tmp/clean.vault",
             "",
             "",
             "",
@@ -1271,7 +1271,7 @@ mod tests {
         assert!(matches!(
             request.storage,
             crate::commands::init::backend::StorageConfiguration::Local { ref data_file }
-                if data_file == "target/kavrix-test-tmp/clean.vault"
+                if data_file == "target/trvaru-test-tmp/clean.vault"
         ));
     }
 
@@ -1284,8 +1284,8 @@ mod tests {
         );
         let visible = ["", "2", "", "", "", "", "", "", "", "", ""];
         let secrets = [
-            "mongodb://bad.invalid/kavrix",
-            "mongodb://good.invalid/kavrix",
+            "mongodb://bad.invalid/trvaru",
+            "mongodb://good.invalid/trvaru",
             "synthetic master pass",
             "synthetic master pass",
             "synthetic recovery pass",
@@ -1299,7 +1299,7 @@ mod tests {
                 .as_ref()
                 .expect("mongo uri")
                 .expose_secret(),
-            "mongodb://good.invalid/kavrix"
+            "mongodb://good.invalid/trvaru"
         );
     }
 
@@ -1338,7 +1338,7 @@ mod tests {
             "",
             "",
             "",
-            "target/kavrix-test-tmp/corrected.recovery",
+            "target/trvaru-test-tmp/corrected.recovery",
             "",
             "",
             "",
@@ -1356,7 +1356,7 @@ mod tests {
         let request = guided(&visible, &secrets, &backend).expect("corrected recovery destination");
         assert_eq!(
             request.recovery_file,
-            "target/kavrix-test-tmp/corrected.recovery"
+            "target/trvaru-test-tmp/corrected.recovery"
         );
     }
 

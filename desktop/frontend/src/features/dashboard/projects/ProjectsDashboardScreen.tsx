@@ -68,7 +68,7 @@ const FORECAST_METRICS: Array<{ id: ForecastMetric; label: string }> = [
   { id: "duration", label: "Duration" },
 ]
 
-const THRESHOLD_KEY = "kavrix.dashboard.forecast-threshold"
+const THRESHOLD_KEY = "trvaru.dashboard.forecast-threshold"
 
 function readThreshold(): number | undefined {
   try {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the Kavrix documentation/engineering operating system.
+"""Validate the Trvaru documentation/engineering operating system.
 
 This is a consistency gate, not proof that documented features are implemented.
 It checks required files, structural completeness, stable identifier references,

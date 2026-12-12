@@ -38,4 +38,4 @@ Needs: guided workflows, masked input, clear permission explanations, no duplica
 
 ## 6. Future contributor or AI engineering agent
 
-A contributor modifies Kavrix. They need a permanent operating system of rules, skills, feature IDs, contracts, review gates, and migration evidence so they cannot accidentally fork terminology, duplicate services, or fake security behavior.
+A contributor modifies Trvaru. They need a permanent operating system of rules, skills, feature IDs, contracts, review gates, and migration evidence so they cannot accidentally fork terminology, duplicate services, or fake security behavior.

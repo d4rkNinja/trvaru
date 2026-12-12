@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix project edit`.
+//! Argument shape for `trvaru project edit`.
 
 use clap::Command;
 

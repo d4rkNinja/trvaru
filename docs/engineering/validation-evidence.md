@@ -3,7 +3,7 @@
 This register records current evidence and its limits. It must not be read as a release approval. Evidence is host- and scope-bound; unlisted platforms, deployment shapes, and interface behaviors are unverified.
 ## Cross-cutting real-world stress sweep on Windows (2026-12-12)
 
-Scope: native Windows x86_64 source-tree stress testing of the CLI/engine, raw Tauri IPC probes, the Rust TUI state layer, and the React desktop frontend. Synthetic vaults and passphrases only; every artifact stayed under `target/kavrix-test-tmp/` and was cleaned up by its test. This is not release-artifact, live-MongoDB, interactive-PTY, packaged-desktop-webview, or cross-platform evidence.
+Scope: native Windows x86_64 source-tree stress testing of the CLI/engine, raw Tauri IPC probes, the Rust TUI state layer, and the React desktop frontend. Synthetic vaults and passphrases only; every artifact stayed under `target/trvaru-test-tmp/` and was cleaned up by its test. This is not release-artifact, live-MongoDB, interactive-PTY, packaged-desktop-webview, or cross-platform evidence.
 
 ### Defects found and fixed
 
@@ -23,7 +23,7 @@ Scope: native Windows x86_64 source-tree stress testing of the CLI/engine, raw T
 - `cargo check --locked --all-targets`: pass.
 - `cargo clippy --locked --all-targets -- -D warnings`: pass.
 - `cargo test --locked`: pass. 471 library tests passed (1 ignored by default: live MongoDB), 30 CLI black-box tests, 2 organization-parity tests, 0 doc-tests.
-- Live MongoDB: the ignored `mongodb_initialization_end_to_end_against_replica_set` test passed against a repository-local replica set started from the installed MongoDB 8.3 `mongod` (`KAVRIX_MONGOD`).
+- Live MongoDB: the ignored `mongodb_initialization_end_to_end_against_replica_set` test passed against a repository-local replica set started from the installed MongoDB 8.3 `mongod` (`TRVARU_MONGOD`).
 - `cargo audit --file Cargo.lock` and `cargo deny --locked check all`: exit 0 with the previously documented non-failing unmaintained/unsound and default-feature warnings.
 - `scripts/check-module-boundaries.py`, `scripts/check-docs.py`, `scripts/check-ui-anti-slop.py`: pass.
 - Desktop frontend: `tsc -b` pass; 74 files / 602 tests pass; `vite build` pass; `oxlint` exits 0 with the pre-existing 581 design-system warnings and no errors.
@@ -36,8 +36,8 @@ Scope: native Windows x86_64 source-tree stress testing of the CLI/engine, raw T
 ### Packaged desktop webview evidence
 
 - The desktop artifact must be built with `--features custom-protocol` to embed `desktop/frontend/dist`; a plain `--release` build loads the configured dev URL instead and is not desktop evidence. This sweep initially executed such an artifact, saw a foreign dev-server UI, and rejected the result rather than counting it.
-- `target/release/kavrix-desktop.exe` (34,974,208 bytes, SHA-256 `07DD4B283B8A3A3F499EF81248DB27276AE07E10D869BEBE122CFF0719033A42`) was launched with isolated XDG config, HOME, and WebView2 data directories and driven through Windows UI Automation (`UIAutomationClient`/`UIAutomationTypes` from PowerShell, no extra tooling).
-- The real window titled `Kavrix` rendered the embedded onboarding interface: the seven-step progress list, Welcome-step copy, setup-type choices, and storage options. Invoking `Begin setup` advanced the interface to `Step 2 of 7: Storage` with the storage-type controls, proving webview-to-IPC navigation in the packaged artifact.
+- `target/release/trvaru-desktop.exe` (34,974,208 bytes, SHA-256 `07DD4B283B8A3A3F499EF81248DB27276AE07E10D869BEBE122CFF0719033A42`) was launched with isolated XDG config, HOME, and WebView2 data directories and driven through Windows UI Automation (`UIAutomationClient`/`UIAutomationTypes` from PowerShell, no extra tooling).
+- The real window titled `Trvaru` rendered the embedded onboarding interface: the seven-step progress list, Welcome-step copy, setup-type choices, and storage options. Invoking `Begin setup` advanced the interface to `Step 2 of 7: Storage` with the storage-type controls, proving webview-to-IPC navigation in the packaged artifact.
 - Limit: a complete vault initialization was not driven through UIA; engine initialization is covered by the CLI and integration evidence above.
 
 ### Sweep limits
@@ -47,43 +47,43 @@ No interactive TUI PTY session, signed update, or macOS execution was performed 
 
 ## KAV-ONB-001/KAV-UI-003 final unsigned Windows dual-entry-point snapshot (2026-12-11)
 
-Scope: native Windows x86_64 repository-local build, install, CLI onboarding, production-webview interaction, installer in-use protection, shortcut behavior, reinstall preservation, and removal. All test data was isolated below `target/kavrix-test-tmp/`; synthetic passphrases only were used. This is evidence for one unsigned local artifact on this host only; it is not a signed release, signed-updater proof, cross-platform proof, interactive PTY proof, visual-design review, or production-readiness approval.
+Scope: native Windows x86_64 repository-local build, install, CLI onboarding, production-webview interaction, installer in-use protection, shortcut behavior, reinstall preservation, and removal. All test data was isolated below `target/trvaru-test-tmp/`; synthetic passphrases only were used. This is evidence for one unsigned local artifact on this host only; it is not a signed release, signed-updater proof, cross-platform proof, interactive PTY proof, visual-design review, or production-readiness approval.
 
 ### Final artifact identity
 
-- CLI: `target/release/kavrix.exe`, 34,464,256 bytes, PE subsystem 3 (console), SHA-256 `99e6db88a4fdae62770052da61adb06692c023ee8408ef8cead9e2af88f674b6`.
-- Desktop: `target/release/kavrix-desktop.exe`, 31,139,840 bytes, PE subsystem 2 (Windows GUI), SHA-256 `604e7da9b04fd418ba9cb147db720bfde33c287db471eeb3ea93e39f9ca61351`.
-- Installer: `target/release/bundle/nsis/Kavrix_0.1.0_x64-setup.exe`, 19,976,941 bytes, SHA-256 `4b28f4663c6995b5b223c0faccfa570dc4ea097bcfa10650e4b537406ea3a67f`.
-- The generated NSIS script uses `kavrix-desktop.exe` as `MAINBINARYNAME`/`MAINBINARYSRCPATH`; shortcuts and finish actions launch it directly with no arguments. Temporary `desktop/Cargo.toml` and `desktop/target` bridge paths were absent after build cleanup.
-- The installer payload contains `kavrix.exe`, `kavrix-desktop.exe`, and `uninstall.exe`. The installed CLI SHA-256 exactly matches the release CLI. The installed desktop SHA-256 is `52a56eefc8d8e742e0274340a6ca5d6b61b72a89ed8021069a4087ff30940049`; the small intentional difference from the release desktop binary is the documented Tauri NSIS bundle-type patch, not corruption.
+- CLI: `target/release/trvaru.exe`, 34,464,256 bytes, PE subsystem 3 (console), SHA-256 `99e6db88a4fdae62770052da61adb06692c023ee8408ef8cead9e2af88f674b6`.
+- Desktop: `target/release/trvaru-desktop.exe`, 31,139,840 bytes, PE subsystem 2 (Windows GUI), SHA-256 `604e7da9b04fd418ba9cb147db720bfde33c287db471eeb3ea93e39f9ca61351`.
+- Installer: `target/release/bundle/nsis/Trvaru_0.1.0_x64-setup.exe`, 19,976,941 bytes, SHA-256 `4b28f4663c6995b5b223c0faccfa570dc4ea097bcfa10650e4b537406ea3a67f`.
+- The generated NSIS script uses `trvaru-desktop.exe` as `MAINBINARYNAME`/`MAINBINARYSRCPATH`; shortcuts and finish actions launch it directly with no arguments. Temporary `desktop/Cargo.toml` and `desktop/target` bridge paths were absent after build cleanup.
+- The installer payload contains `trvaru.exe`, `trvaru-desktop.exe`, and `uninstall.exe`. The installed CLI SHA-256 exactly matches the release CLI. The installed desktop SHA-256 is `52a56eefc8d8e742e0274340a6ca5d6b61b72a89ed8021069a4087ff30940049`; the small intentional difference from the release desktop binary is the documented Tauri NSIS bundle-type patch, not corruption.
 
 ### Installer lifecycle evidence
 
 - Silent installation to a custom repository-local directory exited 0 and wrote the complete payload.
-- Desktop and Start Menu shortcuts were created, both targeting the installed `kavrix-desktop.exe` with empty arguments.
-- The user uninstall registry entry reported `DisplayName` Kavrix, `DisplayVersion` 0.1.0, the custom install location, and the local uninstaller path.
-- With the installed CLI deliberately kept running while awaiting protected stdin frames, rerunning the installer exited 2 and stdout was exactly `Kavrix CLI is running! Please close it first then try again.` The running CLI process remained alive. After controlled termination, the same installer invocation exited 0 and restored the complete payload.
+- Desktop and Start Menu shortcuts were created, both targeting the installed `trvaru-desktop.exe` with empty arguments.
+- The user uninstall registry entry reported `DisplayName` Trvaru, `DisplayVersion` 0.1.0, the custom install location, and the local uninstaller path.
+- With the installed CLI deliberately kept running while awaiting protected stdin frames, rerunning the installer exited 2 and stdout was exactly `Trvaru CLI is running! Please close it first then try again.` The running CLI process remained alive. After controlled termination, the same installer invocation exited 0 and restored the complete payload.
 - After CLI onboarding, a same-version silent reinstall exited 0. `auth verify` still exited 0 with zero stderr bytes, and SHA-256 hashes of `data.kvx`, `owner.key`, `recovery.kit`, and `profiles.json` were byte-for-byte unchanged.
 - Silent uninstall exited 0; the custom install directory, both shortcuts, and the uninstall registry entry were absent afterward.
 - Shortcut text and interactive installer copy were not visually reviewed. Upgrade/downgrade replacement across differing versions, per-machine installation, cancellation, partial-write recovery, signed installer validation, and reboot interaction remain untested.
 
 ### Installed-CLI onboarding evidence
 
-- The installed `kavrix.exe` completed `init --json --non-interactive --passphrase-stdin` against isolated synthetic local file storage with exit 0 and zero stderr bytes. Output JSON reported `status: completed`, profile `final-installed-rebuild`, and all verification booleans true (`datastoreReadbackAuthenticated`, `keyFileAuthenticated`, `profileSelected`, `recoveryKitAuthenticated`).
+- The installed `trvaru.exe` completed `init --json --non-interactive --passphrase-stdin` against isolated synthetic local file storage with exit 0 and zero stderr bytes. Output JSON reported `status: completed`, profile `final-installed-rebuild`, and all verification booleans true (`datastoreReadbackAuthenticated`, `keyFileAuthenticated`, `profileSelected`, `recoveryKitAuthenticated`).
 - `auth verify --json --passphrase-stdin` against that profile exited 0 with zero stderr bytes, authenticated the passphrase/binding/database/catalog/anchor, reported one verified vault, and reported database revision 2.
 - The encrypted datastore, owner key, recovery kit, and `profiles.json` were present.
 - `init --help` and `frames init` on the installed CLI document guided terminal onboarding, `--json --non-interactive`, `--passphrase-stdin`, and the exact non-interactive frame order. Non-GUI scripted onboarding is therefore directly proven on the final installed Windows CLI. Guided human terminal onboarding still lacks interactive Windows PTY automation evidence.
 
 ### Production-webview smoke evidence
 
-- The installed `kavrix-desktop.exe` was launched with isolated repository-local `HOME`, XDG config, application-data, and WebView2 data directories. The production binary was driven through Windows UI Automation against the real window and real embedded production frontend. CDP was not used: release builds intentionally disable WebView2 devtools, so a remote-debugging endpoint is not part of the production artifact or validation contract.
+- The installed `trvaru-desktop.exe` was launched with isolated repository-local `HOME`, XDG config, application-data, and WebView2 data directories. The production binary was driven through Windows UI Automation against the real window and real embedded production frontend. CDP was not used: release builds intentionally disable WebView2 devtools, so a remote-debugging endpoint is not part of the production artifact or validation contract.
 - The synthetic vault unlock screen was exposed through UIA with the stored-vault path and master-passphrase edit control. Entering the synthetic passphrase and invoking Unlock opened the real workspace navigation (`Dashboard`, credential areas, `Runtime Activity`, `Security`, and `Settings`).
 - Application menu → About opened successfully. UIA verified the required product description, version 0.1.0, `Updater not configured`, maintainer `d4rkNinja`, the public maintainer bio, MIT/license acknowledgement text, Rust/Tauri/React acknowledgement text, and Copy System Information.
 - The visible external-resource links were Website, GitHub, Documentation, Changelog, Report an issue, Security disclosure, and the `d4rkNinja` maintainer link. UIA does not expose their href values; exact URL review is source/static evidence rather than runtime DOM evidence in this snapshot.
 - Copy System Information wrote only `Application`, `Channel`, `Platform`, updater configuration/phase, active managed execution count, and user agent lines to the clipboard. It did not contain either synthetic passphrase or the isolated home/config paths.
 - Application menu → Updates opened the settings section. UIA verified the automatic-check, automatic-download, and release-notes preferences, manual Check for updates action, installed version, and the honest unsigned-build message that signed updater support/endpoints are not configured.
 - Desktop process stdout and stderr remained zero bytes.
-- The production opener capability was checked as an exact static ACL allowlist: it contains only the approved Kavrix website, GitHub repository/docs/releases/issues/security, and maintainer URLs; it does not contain `example.com` or a wildcard. Direct renderer-to-plugin denial for a disallowed URL could not be driven through UIA and remains covered only by static ACL/source review plus raw IPC ACL tests, not by this production-window interaction.
+- The production opener capability was checked as an exact static ACL allowlist: it contains only the approved Trvaru website, GitHub repository/docs/releases/issues/security, and maintainer URLs; it does not contain `example.com` or a wildcard. Direct renderer-to-plugin denial for a disallowed URL could not be driven through UIA and remains covered only by static ACL/source review plus raw IPC ACL tests, not by this production-window interaction.
 - A plaintext canary scan after CLI onboarding and the desktop UIA interaction found neither synthetic master nor recovery passphrase anywhere in generated files under the isolated run root, including WebView2 profile data and desktop output files.
 - This smoke does not prove complete business workflows, visual resizing/accessibility, external browser completion, signed update installation, Linux/macOS webviews, or picker settlement.
 
@@ -109,17 +109,17 @@ for current artifact hashes and installed-CLI evidence.
 
 Scope: explicit command-line onboarding without any GUI, using the native Windows release CLI artifact and repository-local isolated destinations. This is local CLI evidence only; it is not installer, desktop-webview, MongoDB, interactive-PTY, or cross-platform evidence.
 
-- `target/release/kavrix.exe --help` exposes `init` as the first command and prints the first-run hint "New here? Run `kavrix init`".
-- `target/release/kavrix.exe init --help` documents both guided terminal onboarding and `--json --non-interactive` protected stdin-frame onboarding. `target/release/kavrix.exe frames init` documents the exact mandatory modern frame order.
+- `target/release/trvaru.exe --help` exposes `init` as the first command and prints the first-run hint "New here? Run `trvaru init`".
+- `target/release/trvaru.exe init --help` documents both guided terminal onboarding and `--json --non-interactive` protected stdin-frame onboarding. `target/release/trvaru.exe frames init` documents the exact mandatory modern frame order.
 - A manual native Windows release-binary initialization used `--json --non-interactive` with local file storage and synthetic passphrase frames. It exited 0, emitted exactly one compact JSON document, emitted zero stderr bytes, created the encrypted database, owner key, recovery kit, revision anchors, and profile registry, and reported `datastoreReadbackAuthenticated`, `keyFileAuthenticated`, `profileSelected`, and `recoveryKitAuthenticated` as true.
 - `auth verify --json --passphrase-stdin` against that newly initialized profile exited 0 and authenticated the passphrase, key binding, database access, catalog, one vault, and revision anchor.
 - A plaintext scan of generated artifacts found neither synthetic master nor recovery passphrase canary.
 - `cargo test --locked --test cli_blackbox initialization -- --test-threads=1` passed 3/3: successful non-interactive initialization, machine-safe validation failure, and concurrent initialization winner/loser behavior.
 - `cargo test --locked --test cli_blackbox hidden_frames_init_documents_modern_mandatory_recovery_contract -- --exact` passed.
 - `cargo test --locked --lib commands::init -- --test-threads=1` passed 53/53, including scripted guided-flow navigation, cancellation, validation correction, protected-frame parsing, output sanitization, and adapter mapping tests.
-- Manual test artifacts were confined below `target/kavrix-test-tmp/` and removed after verification.
+- Manual test artifacts were confined below `target/trvaru-test-tmp/` and removed after verification.
 
-Limit: guided terminal onboarding is implemented in `kavrix init` and covered by scripted terminal-adapter tests, but this Windows host has no interactive PTY automation evidence. Non-GUI scripted onboarding is directly proven by the release-binary black-box evidence above.
+Limit: guided terminal onboarding is implemented in `trvaru init` and covered by scripted terminal-adapter tests, but this Windows host has no interactive PTY automation evidence. Non-GUI scripted onboarding is directly proven by the release-binary black-box evidence above.
 
 ## KAV-UI-003 unsigned Windows desktop packaging snapshot (2026-12-11)
 
@@ -132,11 +132,11 @@ native install/removal evidence.
 Scope: unsigned local test artifact built from the current dirty working tree with `packaging/build-windows-local.ps1`. This is not a signed release, updater verification, installer lifecycle test, or production-readiness claim.
 
 - The Tauri/NSIS build completed in release mode with `custom-protocol` and `--no-sign`.
-- Corrected executable: `target/release/kavrix-desktop.exe`, 30,990,848 bytes, PE subsystem 2 (Windows GUI), SHA-256 `418f94b0239650e02620ab12ad971c84f664075e96739766c81994b1cc31e007`.
-- Independent CLI executable built in the same package: `target/release/kavrix.exe`, 34,316,800 bytes, PE subsystem 3 (console), SHA-256 `38e087bc0876c6fd68da6788dc320ddf7c38abdf7af94afc6fb3ccfa3f2d1ed1`. The distinct subsystem and hash prove the desktop artifact is not the earlier misselected console executable.
-- Installer: `target/release/bundle/nsis/Kavrix_0.1.0_x64-setup.exe`, 9,598,013 bytes, SHA-256 `132822dec0ee19559ddf8cca151f6ff147294b40bbc35bd6c4b82eadc8e87665`.
-- The generated NSIS script uses `kavrix-desktop.exe` as `MAINBINARYNAME` and `MAINBINARYSRCPATH`; shortcuts and finish actions pass no CLI route argument.
-- The corrected desktop executable launched a native top-level window titled `Kavrix` in an isolated repository-local home/config smoke environment and remained running until controlled termination.
+- Corrected executable: `target/release/trvaru-desktop.exe`, 30,990,848 bytes, PE subsystem 2 (Windows GUI), SHA-256 `418f94b0239650e02620ab12ad971c84f664075e96739766c81994b1cc31e007`.
+- Independent CLI executable built in the same package: `target/release/trvaru.exe`, 34,316,800 bytes, PE subsystem 3 (console), SHA-256 `38e087bc0876c6fd68da6788dc320ddf7c38abdf7af94afc6fb3ccfa3f2d1ed1`. The distinct subsystem and hash prove the desktop artifact is not the earlier misselected console executable.
+- Installer: `target/release/bundle/nsis/Trvaru_0.1.0_x64-setup.exe`, 9,598,013 bytes, SHA-256 `132822dec0ee19559ddf8cca151f6ff147294b40bbc35bd6c4b82eadc8e87665`.
+- The generated NSIS script uses `trvaru-desktop.exe` as `MAINBINARYNAME` and `MAINBINARYSRCPATH`; shortcuts and finish actions pass no CLI route argument.
+- The corrected desktop executable launched a native top-level window titled `Trvaru` in an isolated repository-local home/config smoke environment and remained running until controlled termination.
 - Temporary `desktop/Cargo.toml` and `desktop/target` bridge paths were absent after the build cleanup.
 
 Limits: the installer payload was verified through the generated script and exact source artifact metadata, not by extracting the NSIS payload or completing install/upgrade/uninstall. The updater public key remains an empty placeholder in source and `--no-sign` was used, so real signed update download/install behavior is not proven.
@@ -149,12 +149,12 @@ Build and smoke evidence on this Windows host:
 
 - `npm --prefix desktop/frontend run build` — passed; the existing non-fatal >500 kB chunk warning remains.
 - `cargo build --locked --release --features custom-protocol` — passed in 4m23s; only the pre-existing unused-`rustix` manifest warning was emitted.
-- Artifact: `target/release/kavrix.exe`, 33 MiB, SHA-256 `74f76d82a789d609f295caabf2ac0263ef476a04f91e74015bfbb30f3360050f`.
-- `./target/release/kavrix.exe --version` — passed, output `kavrix 0.1.0`.
-- `./target/release/kavrix.exe desktop --help` — passed and confirms the desktop route.
-- The production `desktop/frontend/dist` output did not contain the development mock IPC markers (`vault_ui_preview`, `mock-ipc`, or `preview.html`). The built desktop was launched as `kavrix.exe desktop`, not through Vite or `preview.html`.
-- Isolated smoke launch used repository-local `HOME`, `APPDATA`, `XDG_CONFIG_HOME`, and `WEBVIEW2_USER_DATA_FOLDER` values under `target/desktop-smoke/`. The process remained alive and responding with a visible top-level window titled `Kavrix`; stdout and stderr were both zero bytes. The process was then terminated. This proves runtime startup and real webview creation on this host only; it does not prove onboarding completion, vault unlock, secret operations, packaging, installer behavior, or visual correctness inside the production window.
-- Convenience launcher written for local testing: `target/release/start-kavrix-desktop.cmd`. It is a disposable build artifact, not packaging implementation.
+- Artifact: `target/release/trvaru.exe`, 33 MiB, SHA-256 `74f76d82a789d609f295caabf2ac0263ef476a04f91e74015bfbb30f3360050f`.
+- `./target/release/trvaru.exe --version` — passed, output `trvaru 0.1.0`.
+- `./target/release/trvaru.exe desktop --help` — passed and confirms the desktop route.
+- The production `desktop/frontend/dist` output did not contain the development mock IPC markers (`vault_ui_preview`, `mock-ipc`, or `preview.html`). The built desktop was launched as `trvaru.exe desktop`, not through Vite or `preview.html`.
+- Isolated smoke launch used repository-local `HOME`, `APPDATA`, `XDG_CONFIG_HOME`, and `WEBVIEW2_USER_DATA_FOLDER` values under `target/desktop-smoke/`. The process remained alive and responding with a visible top-level window titled `Trvaru`; stdout and stderr were both zero bytes. The process was then terminated. This proves runtime startup and real webview creation on this host only; it does not prove onboarding completion, vault unlock, secret operations, packaging, installer behavior, or visual correctness inside the production window.
+- Convenience launcher written for local testing: `target/release/start-trvaru-desktop.cmd`. It is a disposable build artifact, not packaging implementation.
 
 ## KAV-UI-001 desktop polish snapshot (2026-12-07, Windows development host)
 
@@ -174,7 +174,7 @@ Limits: no clipboard, secret handling, authorization, MongoDB, packaging, produc
 
 ## KAV-ONB-001 current host snapshot
 
-Host: macOS arm64 development machine. Worktree: uncommitted `main-rust` implementation. Test artifacts were confined below `target/kavrix-test-tmp/` during verification and are cleaned after use. Synthetic passphrases/URIs only; no production secrets were used.
+Host: macOS arm64 development machine. Worktree: uncommitted `main-rust` implementation. Test artifacts were confined below `target/trvaru-test-tmp/` during verification and are cleaned after use. Synthetic passphrases/URIs only; no production secrets were used.
 
 ### 2026-12-01 final coordinated remediation snapshot
 
@@ -184,7 +184,7 @@ The shared encrypted catalog/vault document model does **not** persist a vault d
 
 ### Repository gates
 
-The following gates were rerun after those source changes on this macOS arm64 host. Log artifacts are under `target/kavrix-test-tmp/final-gates/` in the working tree used for verification; those logs are disposable verification artifacts rather than source documentation.
+The following gates were rerun after those source changes on this macOS arm64 host. Log artifacts are under `target/trvaru-test-tmp/final-gates/` in the working tree used for verification; those logs are disposable verification artifacts rather than source documentation.
 
 | Gate/check | Current result | Evidence limit |
 | --- | --- | --- |
@@ -203,11 +203,11 @@ The following gates were rerun after those source changes on this macOS arm64 ho
 | `cargo audit --file Cargo.lock` | Exit 0 with one allowed warning | `chrono` unmaintained warning; no fixed upgrade reported |
 | `cargo deny --locked check all` | Passed | advisories/bans/licenses/sources pass; duplicate/default-feature warnings remain review signals |
 
-A custom-protocol release binary built from the final source was launched as `target/release/kavrix desktop` with isolated repository-local `HOME`/XDG directories. The process remained alive after six seconds and produced zero stdout and zero stderr bytes before controlled termination. macOS accessibility automation (`osascript` window inspection) was unavailable/hung in this shell and was terminated, so this smoke test does **not** count windows or prove visual rendering. It is process/runtime smoke evidence only.
+A custom-protocol release binary built from the final source was launched as `target/release/trvaru desktop` with isolated repository-local `HOME`/XDG directories. The process remained alive after six seconds and produced zero stdout and zero stderr bytes before controlled termination. macOS accessibility automation (`osascript` window inspection) was unavailable/hung in this shell and was terminated, so this smoke test does **not** count windows or prove visual rendering. It is process/runtime smoke evidence only.
 
 ### Legacy compatibility evidence
 
-`compat/fixtures/onb001/` contains a synthetic onboarding fixture family generated by unmodified legacy `DatabaseSession`/`FileEncryptedDatabaseStore` code at legacy commit `b98c9fc0bcb084c989eb44befbc62b19bc838302` (`kavrix` legacy package 0.3.4). The manifest records artifact hashes, plaintext hashes, key digests, database/vault/slot identifiers, and synthetic fixture inputs. These passphrases are fixture-only values and must never be used outside tests.
+`compat/fixtures/onb001/` contains a synthetic onboarding fixture family generated by unmodified legacy `DatabaseSession`/`FileEncryptedDatabaseStore` code at legacy commit `b98c9fc0bcb084c989eb44befbc62b19bc838302` (`trvaru` legacy package 0.3.4). The manifest records artifact hashes, plaintext hashes, key digests, database/vault/slot identifiers, and synthetic fixture inputs. These passphrases are fixture-only values and must never be used outside tests.
 
 Automated fixture evidence currently proves:
 
@@ -265,10 +265,10 @@ This is meaningful macOS webview/IPC evidence, but it is still not visual, keybo
 
 ### MongoDB evidence
 
-A repository-local MongoDB Server 8.2.12 arm64 binary was downloaded into `target/kavrix-test-tmp/mongo-tooling` solely for verification. The ignored live test was explicitly run with `KAVRIX_MONGOD` and passed:
+A repository-local MongoDB Server 8.2.12 arm64 binary was downloaded into `target/trvaru-test-tmp/mongo-tooling` solely for verification. The ignored live test was explicitly run with `TRVARU_MONGOD` and passed:
 
 ```text
-KAVRIX_MONGOD=<repo-local>/mongodb-macos-aarch64--8.2.12/bin/mongod   cargo test --locked mongodb_initialization_end_to_end_against_replica_set --lib -- --ignored
+TRVARU_MONGOD=<repo-local>/mongodb-macos-aarch64--8.2.12/bin/mongod   cargo test --locked mongodb_initialization_end_to_end_against_replica_set --lib -- --ignored
 ```
 
 The test started an isolated single-node replica set, completed initialization, probed real transaction capability, performed server-side incomplete inspection, observed database revision 2 and exactly one vault document, confirmed `complete-no-incomplete-evidence` with consistent structural evidence, and found no plaintext synthetic passphrases or MongoDB URI in inspected stored artifacts. No `mongod` process remained afterward.
@@ -304,9 +304,9 @@ The implementation at the time of the pre-2026-12-01-wave sweep included the fol
 
 ## KAV-CRED credential feature snapshot (preliminary — pending gate rerun)
 
-Host: macOS arm64 development machine. Worktree: uncommitted `main-rust` implementation. Test artifacts were confined below `target/kavrix-test-tmp/`; synthetic secrets only.
+Host: macOS arm64 development machine. Worktree: uncommitted `main-rust` implementation. Test artifacts were confined below `target/trvaru-test-tmp/`; synthetic secrets only.
 
-Scope: KAV-CRED-001 through KAV-CRED-007 and KAV-CRED-013 implemented end to end over `CredentialService` on CLI, TUI, and desktop IPC. New service surface: `template_details`, `validate_template_draft`, `list_vaults`, `duplicate_name_report`, `copy_field`, `CredentialReference::Structured` resolution, and the `ClipboardPort` port with the `LocalClipboard` (arboard) adapter wired in `bootstrap`. Interface surface: all credential CLI leaf routes including legacy `item`/`field` structured adapters and the new `credential`/`template`/hidden `vault`/`has`/`view` namespaces; the Ratatui TUI (`kavrix tui`); and the desktop credentials workspace (`credential_*` typed IPC plus `desktop/frontend/src/features/credentials/`).
+Scope: KAV-CRED-001 through KAV-CRED-007 and KAV-CRED-013 implemented end to end over `CredentialService` on CLI, TUI, and desktop IPC. New service surface: `template_details`, `validate_template_draft`, `list_vaults`, `duplicate_name_report`, `copy_field`, `CredentialReference::Structured` resolution, and the `ClipboardPort` port with the `LocalClipboard` (arboard) adapter wired in `bootstrap`. Interface surface: all credential CLI leaf routes including legacy `item`/`field` structured adapters and the new `credential`/`template`/hidden `vault`/`has`/`view` namespaces; the Ratatui TUI (`trvaru tui`); and the desktop credentials workspace (`credential_*` typed IPC plus `desktop/frontend/src/features/credentials/`).
 
 ### 2026-12-04 preliminary snapshot (pre-gate-rerun)
 
@@ -328,7 +328,7 @@ The following table records the gate results from the earlier credential snapsho
 | `cargo fmt --all -- --check` | Passed | formatting only |
 | `cargo check --locked --all-targets` | Passed | compile/typecheck only |
 | `cargo clippy --locked --all-targets -- -D warnings` | Passed | lint evidence only |
-| `cargo test --locked` | Passed: **221 unit/integration tests, 0 failed, 1 ignored** (live MongoDB replica-set test unchanged, requires `KAVRIX_MONGOD`), plus **9 black-box CLI tests** | macOS host only |
+| `cargo test --locked` | Passed: **221 unit/integration tests, 0 failed, 1 ignored** (live MongoDB replica-set test unchanged, requires `TRVARU_MONGOD`), plus **9 black-box CLI tests** | macOS host only |
 | `cargo build --locked --release` | Passed | compile evidence only; no installer/packaging |
 | `python3 -B scripts/check-module-boundaries.py` | Passed | import-boundary evidence only |
 | `python3 -B scripts/check-docs.py` | Passed | documentation consistency only |
@@ -360,7 +360,7 @@ Scope: folders, managed tags, secure notes, credential moves, organization-aware
 
 - Engine integration tests in `src/infrastructure/credential_integration_test.rs`: folder hierarchy/movement/filtering/removal atomicity; managed-tag normalization/assign/filter/merge; secure-note unified lifecycle, inheritance rejection, reveal gating, archival. All passing in their recorded runs on macOS.
 - Migration tests (`cargo test --locked migration`): 8/8 passed — pure planner tests plus file-store integration tests for atomic/verified/idempotent apply, backup-destination conflict blocking, root fallback, pre-existing-folder suffixing, whitespace adjustment.
-- Manual CLI smoke on a disposable file vault under `target/kavrix-test-tmp/`: init → `migrate preview --json` → `migrate apply --json --confirm --backup-file` → post-apply preview; payload version 1→3, backup mode `-rw-------` with verified readback, vault revision 0→1, completion marker present, post-apply `alreadyMigrated`.
+- Manual CLI smoke on a disposable file vault under `target/trvaru-test-tmp/`: init → `migrate preview --json` → `migrate apply --json --confirm --backup-file` → post-apply preview; payload version 1→3, backup mode `-rw-------` with verified readback, vault revision 0→1, completion marker present, post-apply `alreadyMigrated`.
 - TUI state/palette unit tests covering organization actions, filtering, marks, and note-editor state transitions; a prior full `cargo test` run during the feature checkpoint reported 251 lib + 14 black-box passes, but that run predates the migration tooling and the in-progress TUI editor upgrade.
 - Desktop frontend: typecheck/lint/build pass; 169/169 jsdom tests pass including organization sidebar, notes screen, context menus, and the `assertNoSecretResponseKeys` contract guard.
 
@@ -409,7 +409,7 @@ Recorded during the security/key-management implementation cycle. Entries are ev
 - `infrastructure::key_lifecycle_test`: initial 6/6 file-store lifecycle tests passed locally; `share_key_first_unlock_creates_anchor_and_consumes_bootstrap_once` subsequently passed in 14.37 s.
 - `infrastructure::credential_integration_test`: 10/10 passed before later key/anchor integration edits.
 - Targeted onboarding/vault/migration set: 10/10 passed before later integration edits.
-- Manual CLI fixture: `kavrix init --json --non-interactive --passphrase-stdin` succeeded; `kavrix key verify --json` returned full authenticated verification with catalog, one vault, and anchor verification for a local file-backed fixture.
+- Manual CLI fixture: `trvaru init --json --non-interactive --passphrase-stdin` succeeded; `trvaru key verify --json` returned full authenticated verification with catalog, one vault, and anchor verification for a local file-backed fixture.
 - `python3 -B scripts/check-docs.py`: passed after security/key documentation updates.
 - `python3 -B scripts/check-module-boundaries.py`: passed after security/key implementation.
 - `cargo audit --file Cargo.lock`: exited 0 with four allowed warnings. Noted advisories: unmaintained `chrono 0.4.45` and `paste 1.0.15`; unsound `lru 0.12.5` advisories RUSTSEC-2026-0253 and RUSTSEC-2026-0002, both transitive with patched upgrades available. These warnings are not cryptography-specific and require dependency triage before release claims.
@@ -425,14 +425,14 @@ Recorded during the security/key-management implementation cycle. Entries are ev
 
 ### 2026-12-04 integrated Feature 10/11 gate snapshot
 
-Host: macOS arm64 development machine. Synthetic secrets only; artifacts below `target/kavrix-test-tmp/`.
+Host: macOS arm64 development machine. Synthetic secrets only; artifacts below `target/trvaru-test-tmp/`.
 
 Passed on the final integrated tree after security/key, CLI, TUI, desktop IPC, and adversarial-test integration:
 
 - `cargo fmt --all -- --check`: passed.
 - `cargo check --locked --all-targets`: passed.
 - `cargo clippy --locked --all-targets -- -D warnings`: passed with zero warnings.
-- `cargo test --locked`: passed — 328 lib tests plus 14 CLI black-box tests and 2 organization parity tests; one live MongoDB test remains ignored without `KAVRIX_MONGOD`.
+- `cargo test --locked`: passed — 328 lib tests plus 14 CLI black-box tests and 2 organization parity tests; one live MongoDB test remains ignored without `TRVARU_MONGOD`.
 - `cargo test --locked key_lifecycle_test --lib`: passed 8/8 after adding final database verification following rewrap/copy.
 - `cargo test --locked key_security_ipc_round_trip_and_transport_boundaries --lib`: passed, proving registered raw mock-runtime IPC round trip, malformed/unknown-field rejection, confirmation enforcement, ACL remote-origin denial, and output/event secret-canary absence for security/key commands.
 - `python3 -B scripts/check-module-boundaries.py`: passed.
@@ -445,7 +445,7 @@ Passed on the final integrated tree after security/key, CLI, TUI, desktop IPC, a
 - `cargo audit --file Cargo.lock`: exit 0 with four allowed warnings (`chrono`, `paste`, and two `lru` unsound advisories). These are dependency-review debt and must be triaged before release claims.
 - `cargo deny --locked check all`: exit 0; advisories/bans/licenses/sources pass with pre-existing feature warnings.
 
-Manual CLI file-backed lifecycle evidence on macOS, using `target/kavrix-test-tmp/manual-security-cli/`:
+Manual CLI file-backed lifecycle evidence on macOS, using `target/trvaru-test-tmp/manual-security-cli/`:
 
 - `key change-passphrase`: returned verified `passphrase-rewrap-not-key-rotation` receipt.
 - `key copy`: returned verified `protected-copy-same-database-authority` receipt.
@@ -501,14 +501,14 @@ After full-test remediation, the CLI incomplete-installation gate now treats *lo
 
 ## 2026-12-05 hidden file-backed database destruction snapshot
 
-Scope: hidden `kavrix destroy` for authenticated modern file-backed database containers (`OP-VAULT-011`/`KAV-VAULT-008`). The operation deletes the encrypted database/all vaults, owner key, validated same-database key/share/recovery artifacts and adjacent anchors, lock artifacts, and the selected profile registration; when the registry becomes empty it also removes the registry and an empty configuration directory. MongoDB destruction, legacy v2 destroy parity, TUI/desktop destruction, interactive PTY evidence, and non-macOS evidence remain absent.
+Scope: hidden `trvaru destroy` for authenticated modern file-backed database containers (`OP-VAULT-011`/`KAV-VAULT-008`). The operation deletes the encrypted database/all vaults, owner key, validated same-database key/share/recovery artifacts and adjacent anchors, lock artifacts, and the selected profile registration; when the registry becomes empty it also removes the registry and an empty configuration directory. MongoDB destruction, legacy v2 destroy parity, TUI/desktop destruction, interactive PTY evidence, and non-macOS evidence remain absent.
 
-Targeted evidence on macOS arm64 with synthetic secrets under `target/kavrix-test-tmp/`:
+Targeted evidence on macOS arm64 with synthetic secrets under `target/trvaru-test-tmp/`:
 
-- `cargo test --locked hidden_destroy --test cli_blackbox -- --nocapture`: **2/2 passed** — default `kavrix.recovery` auto-discovery destruction, custom recovery `--artifact` destruction, missing custom-artifact refusal, wrong exact-confirmation refusal, arbitrary non-Kavrix artifact refusal, artifact/profile/registry/config cleanup assertions, and plaintext-canary scans.
+- `cargo test --locked hidden_destroy --test cli_blackbox -- --nocapture`: **2/2 passed** — default `trvaru.recovery` auto-discovery destruction, custom recovery `--artifact` destruction, missing custom-artifact refusal, wrong exact-confirmation refusal, arbitrary non-Trvaru artifact refusal, artifact/profile/registry/config cleanup assertions, and plaintext-canary scans.
 - `cargo test --locked hidden_frames_destroy --test cli_blackbox -- --nocapture`: passed — `frames destroy` documents `passphrase, DESTROY <databaseId>, DELETE REVISION <revision>` and no legacy vault/challenge contract.
 - `cargo test --locked catalog_contains_exactly_the_approved_executable_surface --lib -- --nocapture`: passed.
-- Release smoke: `target/release/kavrix destroy --help` shows only supported profile/confirmation/artifact options; unsupported legacy direct routing flags are not advertised.
+- Release smoke: `target/release/trvaru destroy --help` shows only supported profile/confirmation/artifact options; unsupported legacy direct routing flags are not advertised.
 
 Final gate sweep for the current tree on macOS arm64:
 
@@ -517,7 +517,7 @@ Final gate sweep for the current tree on macOS arm64:
 - `cargo clippy --locked --all-targets -- -D warnings`: passed with zero warnings.
 - `cargo test --locked`: passed — **339 lib tests, 0 failed, 1 ignored** (live MongoDB test remains environment-gated), **18 CLI black-box tests passed**, **2 organization-parity tests passed**, doc-tests trivially passed.
 - `cargo build --locked --release`: passed.
-- `cargo build --locked --release --features custom-protocol`: passed; `target/release/kavrix` reports `kavrix 0.1.0`, size approximately 17 MiB, SHA256 `8bcbc0a3442d86d827539111d902772370af2c1dcad7bcc3198df5277988dc74`.
+- `cargo build --locked --release --features custom-protocol`: passed; `target/release/trvaru` reports `trvaru 0.1.0`, size approximately 17 MiB, SHA256 `8bcbc0a3442d86d827539111d902772370af2c1dcad7bcc3198df5277988dc74`.
 - `python3 -B scripts/check-module-boundaries.py`: passed.
 - `python3 -B scripts/check-docs.py`: passed.
 - `git diff --check`: passed.
@@ -737,7 +737,7 @@ Implemented packaging surface:
 
 - `desktop/tauri.conf.json` now selects `desktop/windows/hooks.nsh` for NSIS.
 - The NSIS hooks make Start Menu/Desktop shortcuts and the installer finish
-  action invoke the single executable as `kavrix.exe desktop`. The bare
+  action invoke the single executable as `trvaru.exe desktop`. The bare
   executable remains the CLI/TUI route; no startup-routing rule was weakened.
 
 Verification actually run on this host:
@@ -752,31 +752,31 @@ Verification actually run on this host:
   ../Cargo.toml`. Post-run inspection confirmed that neither
   `desktop/Cargo.toml` nor `desktop/target` remained in the worktree.
 - Final installer artifact:
-  `target/release/bundle/nsis/Kavrix_0.1.0_x64-setup.exe`
+  `target/release/bundle/nsis/Trvaru_0.1.0_x64-setup.exe`
   (9,209,788 bytes). SHA-256:
   `64967e2f14d39fe41f41e364a0ad88ce28bc6cc38d2188b37776d4140e172db9`.
-- Final bundler-patched executable: `target/release/kavrix.exe`
+- Final bundler-patched executable: `target/release/trvaru.exe`
   (29,633,024 bytes). SHA-256:
   `403f872ec7595ca9534759b9575cb2b1dcb42e21b1b4cf10312bfdc2420b1efb`.
-  `./target/release/kavrix.exe --version` printed `kavrix 0.1.0`, and
+  `./target/release/trvaru.exe --version` printed `trvaru 0.1.0`, and
   `desktop --help` printed the desktop route. The production frontend
   distribution still contains no mock IPC/preview markers.
 - The installer was silently installed into repository-local
-  `target/kavrix-install-smoke/` and then removed. Both the Start Menu and
-  Desktop shortcuts pointed at the installed `kavrix.exe` with arguments exactly
+  `target/trvaru-install-smoke/` and then removed. Both the Start Menu and
+  Desktop shortcuts pointed at the installed `trvaru.exe` with arguments exactly
   `desktop`. The installed executable launched a responding native window
-  titled `Kavrix`. Silent uninstall exited 0; the test installation directory,
+  titled `Trvaru`. Silent uninstall exited 0; the test installation directory,
   both shortcuts, and the per-user uninstall registry entry were absent after
   cleanup.
-- The final installed executable was launched as `kavrix.exe desktop` with
+- The final installed executable was launched as `trvaru.exe desktop` with
   repository-local `HOME`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`,
   `TEMP`, `TMP`, and `WEBVIEW2_USER_DATA_FOLDER` values. The process remained
-  responding with window title `Kavrix`; the WebView2 child command line used
+  responding with window title `Trvaru`; the WebView2 child command line used
   the isolated repository-local user-data folder; stdout and stderr were both
   zero bytes. The smoke process was terminated and the smoke directory removed.
 - Convenience local shortcut written as a disposable build artifact:
-  `target/release/Kavrix Desktop.lnk`; inspected target was
-  `target/release/kavrix.exe`, arguments exactly `desktop`, working directory
+  `target/release/Trvaru Desktop.lnk`; inspected target was
+  `target/release/trvaru.exe`, arguments exactly `desktop`, working directory
   `target/release`.
 - `desktop/tauri.conf.json` parses as JSON and `git diff --check` passed for
   the packaging/documentation files touched in this pass.
@@ -821,7 +821,7 @@ Evidence:
   not introduced by this change.
 - Manual end-to-end through the release binary: initialized a full vault into
   a directory whose DACL was broadened to `Everyone:(OI)(CI)(F)` (the reported
-  `D:\kavrix` scenario). Init completed with
+  `D:\trvaru` scenario). Init completed with
   `datastoreReadbackAuthenticated`, `keyFileAuthenticated`,
   `recoveryKitAuthenticated`, `profileSelected` all true. `icacls` confirmed
   `vault.db`, `vault.key`, and `recovery.kit` each carry exactly one ACE

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix tag assign`.
+//! Execution adapter for `trvaru tag assign`.
 
 use clap::ArgMatches;
 

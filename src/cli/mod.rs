@@ -55,13 +55,13 @@ pub fn run_lazy(
 fn bare_invocation(bootstrap: impl FnOnce() -> AppContext) -> i32 {
     if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         // Bare interactive invocations enter the interactive TUI default, the
-        // same route as explicit `kavrix tui`, so no interaction logic is
+        // same route as explicit `trvaru tui`, so no interaction logic is
         // duplicated here. Legacy additionally routed never-onboarded machines
         // into the init onboarding wizard; detecting that state requires the
         // profile-registry service boundary and is not yet exposed to adapters,
         // so a fresh machine currently fails closed through the TUI unlock
         // error instead of entering onboarding.
-        let tui_argv = [OsString::from("kavrix"), OsString::from("tui")];
+        let tui_argv = [OsString::from("trvaru"), OsString::from("tui")];
         return match parse(&tui_argv) {
             Ok(parsed) => dispatch_with_bootstrap(&parsed, bootstrap),
             Err(error) => render_parse_error(&error, false),
@@ -127,10 +127,10 @@ mod tests {
     #[test]
     fn help_version_and_noninteractive_bare_invocation_never_bootstrap() {
         for args in [
-            &["kavrix"][..],
-            &["kavrix", "--help"],
-            &["kavrix", "--version"],
-            &["kavrix", "project", "--help"],
+            &["trvaru"][..],
+            &["trvaru", "--help"],
+            &["trvaru", "--version"],
+            &["trvaru", "project", "--help"],
         ] {
             let calls = Cell::new(0);
             let _ = run_lazy(argv(args), || {
@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn executable_route_bootstraps_exactly_once() {
         let calls = Cell::new(0);
-        let _ = run_lazy(argv(&["kavrix", "frames", "init"]), || {
+        let _ = run_lazy(argv(&["trvaru", "frames", "init"]), || {
             calls.set(calls.get() + 1);
             AppContext::builder().build()
         });

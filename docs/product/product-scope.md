@@ -6,7 +6,7 @@
 - Interactive terminal interface using Ratatui.
 - Native desktop interface using Tauri, React, and TypeScript. ADR 0007 approves the `desktop/frontend/` presentation workspace and ADR 0006 the single-package Tauri integration; the implemented onboarding shell remains evidence-bound per platform and is not a production desktop interface.
 - Windows, macOS, and Linux.
-- One Rust application engine and one Cargo package. ADR 0010 approves exactly two thin entry-point executables: the `kavrix` console CLI/TUI and the `kavrix-desktop` windowed desktop shell.
+- One Rust application engine and one Cargo package. ADR 0010 approves exactly two thin entry-point executables: the `trvaru` console CLI/TUI and the `trvaru-desktop` windowed desktop shell.
 - Encrypted local-file storage and direct zero-knowledge MongoDB storage.
 - Multiple independently encrypted vaults.
 - Simple and structured credentials, typed fields, folders, tags, notes, expiry/rotation metadata, version history.
@@ -22,7 +22,7 @@ The target must read legacy artifacts documented in `docs/migration/data-compati
 
 ## Explicitly deferred
 
-- Hosted Kavrix cloud.
+- Hosted Trvaru cloud.
 - Automatic cloud synchronization.
 - Multi-user collaboration.
 - Enterprise RBAC.
@@ -37,4 +37,4 @@ Deferred items may be documented as future possibilities but must not have specu
 
 ## Out of scope security claims
 
-Kavrix does not claim protection against privileged or same-user host compromise, keyloggers, memory inspection, screen/clipboard capture, malicious authorized child processes, or complete memory erasure. Process-scoped injection is authorization and hygiene, not containment.
+Trvaru does not claim protection against privileged or same-user host compromise, keyloggers, memory inspection, screen/clipboard capture, malicious authorized child processes, or complete memory erasure. Process-scoped injection is authorization and hygiene, not containment.

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix grant list`.
+//! Execution adapter for `trvaru grant list`.
 
 use clap::ArgMatches;
 

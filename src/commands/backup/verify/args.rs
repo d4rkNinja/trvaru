@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix backup verify`.
+//! Argument shape for `trvaru backup verify`.
 
 use clap::Command;
 

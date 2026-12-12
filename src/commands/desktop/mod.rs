@@ -1,4 +1,4 @@
-//! `kavrix desktop` command adapter.
+//! `trvaru desktop` command adapter.
 
 pub(crate) mod args;
 pub(crate) mod command;

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix note rename`.
+//! Execution adapter for `trvaru note rename`.
 
 use clap::ArgMatches;
 

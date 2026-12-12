@@ -76,7 +76,7 @@ fn test_dir(tag: &str) -> PathBuf {
     );
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("target")
-        .join("kavrix-test-tmp")
+        .join("trvaru-test-tmp")
         .join(unique);
     std::fs::create_dir_all(&dir).expect("create IPC probe directory");
     crate::infrastructure::windows_acl::harden_test_dir_for_windows(&dir);
@@ -114,10 +114,10 @@ fn initialized_service(dir: &Path) -> Arc<CredentialService> {
             &InitializationRequest {
                 profile_id: None,
                 storage: StorageSelection::File {
-                    data_file: dir.join("kavrix.vault").to_string_lossy().into_owned(),
+                    data_file: dir.join("trvaru.vault").to_string_lossy().into_owned(),
                 },
-                key_file: dir.join("kavrix.key").to_string_lossy().into_owned(),
-                recovery_file: dir.join("kavrix.recovery").to_string_lossy().into_owned(),
+                key_file: dir.join("trvaru.key").to_string_lossy().into_owned(),
+                recovery_file: dir.join("trvaru.recovery").to_string_lossy().into_owned(),
                 vault_name: "Personal".into(),
                 master_passphrase: SecretString::new(MASTER.to_owned()),
                 master_passphrase_confirmation: SecretString::new(MASTER.to_owned()),
@@ -894,7 +894,7 @@ fn key_security_ipc_round_trip_and_transport_boundaries() {
         "key_recovery_reset",
         Some(json!({
             "context": { "configDir": config_dir },
-            "recoveryFile": fixture.dir.join("kavrix.recovery").to_string_lossy(),
+            "recoveryFile": fixture.dir.join("trvaru.recovery").to_string_lossy(),
             "recoveryPassphrase": RECOVERY,
             "newPassphrase": RESET_PASSPHRASE,
             "newPassphraseConfirmation": RESET_PASSPHRASE
@@ -909,7 +909,7 @@ fn key_security_ipc_round_trip_and_transport_boundaries() {
         "key_recovery_reset",
         Some(json!({
             "context": { "configDir": config_dir },
-            "recoveryFile": fixture.dir.join("kavrix.recovery").to_string_lossy(),
+            "recoveryFile": fixture.dir.join("trvaru.recovery").to_string_lossy(),
             "recoveryPassphrase": RECOVERY,
             "newPassphrase": RESET_PASSPHRASE,
             "newPassphraseConfirmation": RESET_PASSPHRASE,
@@ -1392,7 +1392,7 @@ fn raw_ipc_project_environment_and_usage_probes() {
     assert_eq!(configs["items"][0]["environments"][0], "customer-demo");
 
     // No working-directory segment and no one-time override must block:
-    // Kavrix never falls back to its own process directory.
+    // Trvaru never falls back to its own process directory.
     expect_error(
         &fixture,
         "execution_preview",
@@ -1633,12 +1633,12 @@ fn raw_ipc_existing_vault_registration_probes() {
     let config_dir_text = config_dir.to_string_lossy().into_owned();
     let data_file = fixture
         .dir
-        .join("kavrix.vault")
+        .join("trvaru.vault")
         .to_string_lossy()
         .into_owned();
     let key_file = fixture
         .dir
-        .join("kavrix.key")
+        .join("trvaru.key")
         .to_string_lossy()
         .into_owned();
     let profile_id = "ipc-probe-registered-profile";

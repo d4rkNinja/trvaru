@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix migrate apply`.
+//! Argument shape for `trvaru migrate apply`.
 
 use clap::Command;
 

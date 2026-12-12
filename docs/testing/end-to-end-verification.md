@@ -25,8 +25,8 @@ executed from what remains blocked.
 
 ### Live release-binary lifecycle (Windows, `node.exe` child)
 
-Executed against `target/release/kavrix.exe` with isolated synthetic vault
-under `target/kavrix-test-tmp/e2e-manual2/`:
+Executed against `target/release/trvaru.exe` with isolated synthetic vault
+under `target/trvaru-test-tmp/e2e-manual2/`:
 
 1. `init` (file datastore, stdin frames) → `status:completed`, authenticated
    readback verification true.
@@ -60,7 +60,7 @@ module is reachable solely through `preview.html`.
   jsdom component tests, the design-token/anti-slop checks, and source
   review — not screenshots at 800×600…1920×1080.
 - **Live MongoDB transaction test:** blocked — no `mongod` binary available
-  on this host. The one ignored lib test requires `KAVRIX_MONGOD`. MongoDB
+  on this host. The one ignored lib test requires `TRVARU_MONGOD`. MongoDB
   adapter behavior is covered by unit/transport tests only in this audit.
 - **`cargo audit` / `cargo deny`:** not installed in this environment;
   recorded as skipped, not passed.
@@ -168,16 +168,16 @@ About, opener-capability, installer-hook, and dependency fixes:
   and production-bundle mock-marker checks passed.
 - The final unsigned NSIS artifact is recorded with hashes in
   `docs/engineering/validation-evidence.md`. It installs both synchronized
-  binaries, creates shortcuts to `kavrix-desktop.exe` without arguments,
+  binaries, creates shortcuts to `trvaru-desktop.exe` without arguments,
   refuses installation while the installed CLI is running without killing it,
   retries successfully after the CLI closes, preserves encrypted onboarding
   artifacts byte-for-byte across a same-version reinstall, and removes the
   payload, shortcuts, and registry entry on silent uninstall.
-- The installed console `kavrix.exe` completed isolated non-interactive CLI
+- The installed console `trvaru.exe` completed isolated non-interactive CLI
   onboarding and authenticated verification with zero stderr bytes. Help and
   frame documentation for non-GUI onboarding were verified on the installed
   artifact.
-- The installed windowed `kavrix-desktop.exe` was exercised through Windows UI
+- The installed windowed `trvaru-desktop.exe` was exercised through Windows UI
   Automation against the real production WebView2 window using isolated
   repository-local home/config/data directories. The unlock screen accepted
   the synthetic passphrase, the workspace opened, Application menu → About

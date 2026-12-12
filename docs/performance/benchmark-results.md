@@ -6,14 +6,14 @@ changes in `optimization-report.md`. No production vault or secret was used.
 
 ## Method
 
-- CLI startup: `python3 scripts/bench-cli.py --binary target/release/kavrix`,
+- CLI startup: `python3 scripts/bench-cli.py --binary target/release/trvaru`,
   wall-clock from process spawn to exit with stdout/stderr discarded. The
   baseline used 20 iterations per command; the final "after" figures are the
   median of three independent 100-iteration runs on the same host.
 - Spawn floor: 30 runs of `/usr/bin/true` measured in the same session as each
   side of the comparison.
 - Frontend: production `npm run build` output, raw bytes and `gzip -c` size.
-- Binary: `target/release/kavrix` size on disk.
+- Binary: `target/release/trvaru` size on disk.
 
 The host is a shared developer machine, so absolute numbers move by roughly
 ±0.5 ms between sessions. Compare medians and relative improvement, not single
@@ -23,17 +23,17 @@ runs; p95 values are especially unstable.
 
 | Command | Baseline median | After median | Baseline p95 | After p95 |
 |---|---:|---:|---:|---:|
-| `kavrix --help` | 6.30 ms | 5.04 ms | 7.09 ms | 5.4–5.9 ms |
-| `kavrix --version` | 5.44 ms | 4.91 ms | 6.83 ms | 5.2–5.3 ms |
-| `kavrix project --help` | 5.55 ms | 4.93 ms | 6.28 ms | 5.3–5.5 ms |
-| `kavrix env --help` | 5.57 ms | 4.96 ms | 6.23 ms | 5.4–5.5 ms |
-| `kavrix run --help` | 5.22 ms | 5.01 ms | 6.01 ms | 5.3–5.6 ms |
-| `kavrix doctor --help` | 5.05 ms | 4.96 ms | 6.59 ms | 5.3–5.4 ms |
+| `trvaru --help` | 6.30 ms | 5.04 ms | 7.09 ms | 5.4–5.9 ms |
+| `trvaru --version` | 5.44 ms | 4.91 ms | 6.83 ms | 5.2–5.3 ms |
+| `trvaru project --help` | 5.55 ms | 4.93 ms | 6.28 ms | 5.3–5.5 ms |
+| `trvaru env --help` | 5.57 ms | 4.96 ms | 6.23 ms | 5.4–5.5 ms |
+| `trvaru run --help` | 5.22 ms | 5.01 ms | 6.01 ms | 5.3–5.6 ms |
+| `trvaru doctor --help` | 5.05 ms | 4.96 ms | 6.59 ms | 5.3–5.4 ms |
 | `/usr/bin/true` spawn floor | 1.56 ms | 1.30 ms | 2.84 ms | 1.41 ms |
 
 The spawn floor is itself noisy at the ±0.3 ms level, so the derived "work
 above spawn" figure is an estimate, not a point measurement. Depending on
-which floor sample is used, Kavrix's own work per invocation fell by roughly
+which floor sample is used, Trvaru's own work per invocation fell by roughly
 0.3–0.5 ms (about 7–14%, mean around 10%). The largest and most consistent
 single improvement is `--help`, whose median fell from 6.30 ms to about
 5.0 ms. The mechanism is parsing the command line before composing
@@ -55,7 +55,7 @@ Onboarding (98.47 kB), notes (83.90 kB), security (22.17 kB), usage
 
 | Artifact | Baseline | After |
 |---|---:|---:|
-| `target/release/kavrix` | 19,565,360 B | 19,270,176 B |
+| `target/release/trvaru` | 19,565,360 B | 19,270,176 B |
 | `desktop/frontend/dist` | 1.3 MB | 1.4 MB |
 
 The release binary is 295,184 bytes (1.5%) smaller. Individual lazy-loaded

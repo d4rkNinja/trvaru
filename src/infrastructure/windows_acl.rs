@@ -26,7 +26,7 @@ use std::sync::OnceLock;
 /// Resolves an OS helper binary without consulting the mutable process
 /// search path. On Windows, `CreateProcess` searches the current directory
 /// and `PATH` before some system locations, so a planted `icacls.exe` in a
-/// user-controlled project directory could otherwise run with Kavrix's
+/// user-controlled project directory could otherwise run with Trvaru's
 /// authority. Helpers are OS components and always live in
 /// `%SystemRoot%\System32`.
 fn helper_program(program: &str) -> std::ffi::OsString {
@@ -130,7 +130,7 @@ fn read_dacl_sddl(path: &Path) -> Result<String, String> {
         .ok_or("ACL path has no file name")?
         .to_string_lossy();
     let unique = format!(
-        ".{name}.kavrix-acl-{}-{}.tmp",
+        ".{name}.trvaru-acl-{}-{}.tmp",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

@@ -1,7 +1,7 @@
 # Build and binary optimization
 
 Analysis of the release profile, dependency weight, and build artifacts for
-the single `kavrix` package. Measurements are in `benchmark-results.md`.
+the single `trvaru` package. Measurements are in `benchmark-results.md`.
 
 ## Current release profile
 
@@ -50,7 +50,7 @@ Potential reductions, each needing its own decision record:
 
 | Artifact | Size |
 |---|---:|
-| `target/release/kavrix` | 19,270,176 B |
+| `target/release/trvaru` | 19,270,176 B |
 | `target/release` | 1.5 GB |
 | `target/debug` | 9.7 GB |
 | `desktop/frontend/dist` | 1.4 MB |

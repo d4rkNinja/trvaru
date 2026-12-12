@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix security crypto`.
+//! Argument shape for `trvaru security crypto`.
 
 use clap::Command;
 

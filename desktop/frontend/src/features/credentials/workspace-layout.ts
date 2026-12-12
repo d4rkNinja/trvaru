@@ -13,7 +13,7 @@ export interface CredentialsWorkspaceLayout {
   density: CredentialListDensity
 }
 
-export const CREDENTIALS_LAYOUT_STORAGE_KEY = "kavrix.credentials-workspace.v1"
+export const CREDENTIALS_LAYOUT_STORAGE_KEY = "trvaru.credentials-workspace.v1"
 
 export const CREDENTIALS_LAYOUT_DEFAULTS: CredentialsWorkspaceLayout = {
   listPct: 30,

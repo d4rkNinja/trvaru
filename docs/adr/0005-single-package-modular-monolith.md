@@ -5,9 +5,9 @@ Supersedes: ADR 0001 and the crate-specific portions of ADRs 0002-0004
 
 ## Decision
 
-Kavrix is implemented as one Cargo package and one executable. Internal
+Trvaru is implemented as one Cargo package and one executable. Internal
 capabilities are modules in the same crate, not independent Cargo crates. The
-only executable target is `kavrix` at `src/main.rs`. There is one root
+only executable target is `trvaru` at `src/main.rs`. There is one root
 `Cargo.toml` and one committed `Cargo.lock`.
 
 ## Rationale

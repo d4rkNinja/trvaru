@@ -17,10 +17,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window"
  * open dirty editor and confirms before discarding.
  */
 
-export const KAVERIX_WORKSPACE_DIRTY_EVENT = "kavrix:workspace-dirty"
-export const KAVERIX_RELOAD_INTERFACE_EVENT = "kavrix:reload-interface"
-export const KAVERIX_CHECK_UPDATES_EVENT = "kavrix:check-updates"
-export const KAVERIX_OPEN_SHORTCUTS_EVENT = "kavrix:open-shortcuts"
+export const KAVERIX_WORKSPACE_DIRTY_EVENT = "trvaru:workspace-dirty"
+export const KAVERIX_RELOAD_INTERFACE_EVENT = "trvaru:reload-interface"
+export const KAVERIX_CHECK_UPDATES_EVENT = "trvaru:check-updates"
+export const KAVERIX_OPEN_SHORTCUTS_EVENT = "trvaru:open-shortcuts"
 
 export function requestWorkspaceDirtyCheck(): boolean {
   // The shell answers synchronously: it owns the dirty flag reported by the

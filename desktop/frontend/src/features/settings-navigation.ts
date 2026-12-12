@@ -30,8 +30,8 @@ export function isSettingsSectionId(value: unknown): value is SettingsSectionId 
   return typeof value === "string" && (SECTION_IDS as readonly string[]).includes(value)
 }
 
-export const SETTINGS_NAVIGATION_EVENT = "kavrix:navigate-settings"
-const PENDING_SETTINGS_SECTION_KEY = "kavrix.pending-settings-section.v1"
+export const SETTINGS_NAVIGATION_EVENT = "trvaru:navigate-settings"
+const PENDING_SETTINGS_SECTION_KEY = "trvaru.pending-settings-section.v1"
 
 export function requestSettingsNavigation(tab: SettingsSectionId) {
   window.sessionStorage.setItem(PENDING_SETTINGS_SECTION_KEY, tab)

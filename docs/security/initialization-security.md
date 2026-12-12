@@ -104,4 +104,4 @@ Progress events use static stage messages. Desktop progress additionally carries
 
 ## Explicit non-claims
 
-Kavrix initialization does not claim protection against privileged host compromise, same-user memory inspection, keyloggers, screen capture, clipboard capture, malicious browsers/webviews, malicious authorized child processes, or loss of all unlock and recovery material. A strong passphrase improves resistance to offline guessing but does not guarantee protection against every attack.
+Trvaru initialization does not claim protection against privileged host compromise, same-user memory inspection, keyloggers, screen capture, clipboard capture, malicious browsers/webviews, malicious authorized child processes, or loss of all unlock and recovery material. A strong passphrase improves resistance to offline guessing but does not guarantee protection against every attack.

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix has`.
+//! Argument shape for `trvaru has`.
 
 use clap::Command;
 

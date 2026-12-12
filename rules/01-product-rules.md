@@ -2,7 +2,7 @@
 
 ## Progressive disclosure
 
-Simple workflows must remain simple. A beginner must be able to initialize Kavrix, create a credential, find it, use it in one command, apply a basic restriction, and create recovery material without understanding storage profiles, key hierarchies, MongoDB, policies-as-data, or cryptographic envelopes.
+Simple workflows must remain simple. A beginner must be able to initialize Trvaru, create a credential, find it, use it in one command, apply a basic restriction, and create recovery material without understanding storage profiles, key hierarchies, MongoDB, policies-as-data, or cryptographic envelopes.
 
 Advanced behavior must be available through explicit progressive disclosure: advanced CLI namespaces, guided TUI/desktop panels, and documented configuration. It must not become mandatory setup knowledge.
 
@@ -28,7 +28,7 @@ Internal legacy schema names may remain where technically necessary, but adapter
 
 ## Product boundary
 
-Kavrix is a local-first secrets firewall, not a conventional cloud password manager. The differentiator is controlled use of credentials by applications, processes, and AI agents. Do not dilute the product into either:
+Trvaru is a local-first secrets firewall, not a conventional cloud password manager. The differentiator is controlled use of credentials by applications, processes, and AI agents. Do not dilute the product into either:
 
 - a vault editor with execution bolted on; or
 - an execution wrapper with vault storage bolted on.

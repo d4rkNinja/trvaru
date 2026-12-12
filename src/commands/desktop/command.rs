@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix desktop`.
+//! Execution adapter for `trvaru desktop`.
 
 use clap::ArgMatches;
 

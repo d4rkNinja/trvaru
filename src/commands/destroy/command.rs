@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix destroy`.
+//! Execution adapter for `trvaru destroy`.
 
 use std::io::IsTerminal;
 

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix init`.
+//! Execution adapter for `trvaru init`.
 
 use std::io::{IsTerminal as _, Read};
 
@@ -340,13 +340,13 @@ mod tests {
     fn defaults() -> OnboardingDefaults {
         OnboardingDefaults {
             profile_id: "default".to_owned(),
-            data_file: "target/kavrix-test-tmp/default.vault".to_owned(),
-            key_file: "target/kavrix-test-tmp/default.key".to_owned(),
-            recovery_file: "target/kavrix-test-tmp/default.recovery".to_owned(),
+            data_file: "target/trvaru-test-tmp/default.vault".to_owned(),
+            key_file: "target/trvaru-test-tmp/default.key".to_owned(),
+            recovery_file: "target/trvaru-test-tmp/default.recovery".to_owned(),
             vault_name: "Personal".to_owned(),
-            database: "kavrix".to_owned(),
-            database_collection: "kavrix_databases".to_owned(),
-            vault_collection: "kavrix_vaults".to_owned(),
+            database: "trvaru".to_owned(),
+            database_collection: "trvaru_databases".to_owned(),
+            vault_collection: "trvaru_vaults".to_owned(),
         }
     }
 
@@ -356,9 +356,9 @@ mod tests {
             database_id: "database-id".to_owned(),
             vault_id: "vault-id".to_owned(),
             storage_type: storage,
-            storage_location: "target/kavrix-test-tmp/default.vault".to_owned(),
-            key_file: "target/kavrix-test-tmp/default.key".to_owned(),
-            recovery_file: "target/kavrix-test-tmp/default.recovery".to_owned(),
+            storage_location: "target/trvaru-test-tmp/default.vault".to_owned(),
+            key_file: "target/trvaru-test-tmp/default.key".to_owned(),
+            recovery_file: "target/trvaru-test-tmp/default.recovery".to_owned(),
             recovery_ready: true,
             verification: InitializationVerification {
                 key_file_authenticated: true,

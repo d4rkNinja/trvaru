@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix env edit`.
+//! Execution adapter for `trvaru env edit`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

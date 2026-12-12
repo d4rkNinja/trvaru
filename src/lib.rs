@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Kavrix single-package modular monolith.
+//! Trvaru single-package modular monolith.
 //!
 //! The crate is internally layered, but it is distributed as exactly one
 //! executable. Interfaces compose the same business services instead of

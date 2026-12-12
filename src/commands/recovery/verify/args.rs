@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix recovery verify`.
+//! Argument shape for `trvaru recovery verify`.
 
 use clap::Command;
 
@@ -18,7 +18,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "key-file",
                 "path",
                 "Portable-key path whose trusted revision anchor must be present.",
-                "./kavrix.key",
+                "./trvaru.key",
             ),
             crate::commands::support::value("vault", "vault", "id", "Opaque vault identifier."),
             crate::commands::support::value(

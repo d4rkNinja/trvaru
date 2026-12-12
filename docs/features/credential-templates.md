@@ -19,8 +19,8 @@ Users need guided, correctly-shaped credential forms for common secret types wit
 
 ## User journeys
 
-- A user runs `kavrix template list`, inspects `template show login`, then creates a credential in any interface by picking the `login` template and filling `username`/`password` through the same schema.
-- A script pipes `--definition-stdin` into `kavrix credential create`, or calls `template validate` first to collect all draft issues in one round trip.
+- A user runs `trvaru template list`, inspects `template show login`, then creates a credential in any interface by picking the `login` template and filling `username`/`password` through the same schema.
+- A script pipes `--definition-stdin` into `trvaru credential create`, or calls `template validate` first to collect all draft issues in one round trip.
 - A desktop user searches the template picker; the React layer renders the dynamic form exclusively from `template_get` IPC output.
 
 ## Built-in registry
@@ -69,7 +69,7 @@ Registry keys are lowercase hyphenated 1–64 byte identifiers; versions are pos
 
 ## CLI, TUI, and desktop interactions
 
-- **CLI** — `kavrix template list|show|validate` and guided selection inside `kavrix add`/`credential create`; lifecycle verbs return the typed unsupported outcome.
+- **CLI** — `trvaru template list|show|validate` and guided selection inside `trvaru add`/`credential create`; lifecycle verbs return the typed unsupported outcome.
 - **TUI** — template picker inside the create flow uses the same registry.
 - **Desktop** — `template_list`/`template_get`/`template_validate` IPC drives the searchable picker and dynamic forms; no TypeScript template registry exists.
 

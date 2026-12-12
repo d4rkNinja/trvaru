@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix project remove`.
+//! Execution adapter for `trvaru project remove`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

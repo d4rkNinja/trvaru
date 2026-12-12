@@ -101,7 +101,7 @@ confirmed reveal completes, so the two modal layers never compete.
 - `components/ui/context-menu.tsx` is built on `@base-ui/react` v1.9.0 (there
   is no radix dependency). Menu items render `role="menuitem"`; triggers accept
   a `render` prop so the row element itself is the trigger — list layout and
-  drag-and-drop (`application/x-kavrix-credential-id`) are unchanged
+  drag-and-drop (`application/x-trvaru-credential-id`) are unchanged
   (regression-tested).
 - Keyboard invocation (ContextMenu key / Shift+F10) is inherited: browsers
   synthesize `contextmenu` on the focused element, rows are focusable buttons

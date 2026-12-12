@@ -2,7 +2,7 @@
 
 > **Status: historical working document.** This inventories the features of the
 > removed Node.js/TypeScript implementation at legacy commit `b98c9fc`
-> (`kavrix@0.3.4`) to drive the native Rust migration. It is migration evidence,
+> (`trvaru@0.3.4`) to drive the native Rust migration. It is migration evidence,
 > not a description of the current product. Every feature listed here must be
 > either implemented, explicitly dropped, or explicitly deferred with rationale
 > in the migration roadmap.
@@ -14,7 +14,7 @@
   per vault, one vault per store, one owner key slot plus recovery slots.
   Created by `init --legacy` or any pre-container install; still fully
   operable (add/get/ls/rm/mv, legacy recovery/key/vault hidden commands).
-- **Modern database containers** (`kavrix-database`, canonical JSON schema
+- **Modern database containers** (`trvaru-database`, canonical JSON schema
   family `database-container`): one container holds many named vaults,
   per-vault wrapped key hierarchies, container-level vault registry, shared
   execution policy state, revision anchor. Created by modern `init`,
@@ -24,9 +24,9 @@
   named profiles, a selected-profile pointer, and per-profile default vault.
   Registry writes are atomic-rename publications with owner-only ACL/mode
   repair; the profile-config directory itself is ACL-healed.
-- **Storage backends**: local file (`<vault>.json`/`kavrix.json` style data
-  files with sibling lock files) or MongoDB (database defaulting to `kavrix`,
-  collections `kavrix_databases` / `kavrix_vaults` plus collaborative
+- **Storage backends**: local file (`<vault>.json`/`trvaru.json` style data
+  files with sibling lock files) or MongoDB (database defaulting to `trvaru`,
+  collections `trvaru_databases` / `trvaru_vaults` plus collaborative
   collections). MongoDB is zero-knowledge: only ciphertext ever crosses the
   wire. Remote MongoDB requires TLS (`tls=true`/`ssl=true` in the URI);
   plaintext non-local connections are refused unless
@@ -98,8 +98,8 @@
 - Windows `.cmd`/`.bat` targets refused (cannot be spawned shell-free).
 - Environment validation rejects dangerous keys (`PATH`-family manipulators
   and injection-unsafe names) with exit 14 before spawn; spawn misses exit 18.
-- Project file discovery: exactly one of `kavrix.yaml`/`kavrix.yml`/
-  `kavrix.json` in the working directory unless `--config` is explicit;
+- Project file discovery: exactly one of `trvaru.yaml`/`trvaru.yml`/
+  `trvaru.json` in the working directory unless `--config` is explicit;
   ambiguity or malformed content fails closed. Environments, variables, and
   secret mappings can be declared there.
 - Bare-grant injection name derivation: grant consumed by credential name
@@ -136,8 +136,8 @@
 ## 4. Agent broker
 
 - `agent run` spawns a long-lived agent process behind a broker: the child
-  receives only `KAVRIX_AGENT_BROKER` (socket/pipe path) and
-  `KAVRIX_AGENT_TOKEN` (bearer) in its environment; the agent must fetch
+  receives only `TRVARU_AGENT_BROKER` (socket/pipe path) and
+  `TRVARU_AGENT_TOKEN` (bearer) in its environment; the agent must fetch
   secrets through the broker with `agent exec` or the documented HTTP-ish
   loopback protocol.
 - Broker concurrency controls: ≤ 4 concurrent permission evaluations, ≤ 32
@@ -219,13 +219,13 @@
   views, audit view, settings.
 - Command palette on `:`/`Ctrl+K`; `/` opens credential filtering; vim-ish and
   arrow navigation; mouse support (SGR + X10 protocols) with
-  `--no-mouse`/`KAVRIX_TUI_MOUSE=0` opt-outs.
+  `--no-mouse`/`TRVARU_TUI_MOUSE=0` opt-outs.
 - Themes: `gold` (default), `ocean`, `magma`, `forest`, `violet`; selection
-  precedence `--theme` flag > `KAVRIX_TUI_THEME` > `~/.kavrix/tui-theme.json`
+  precedence `--theme` flag > `TRVARU_TUI_THEME` > `~/.kavrix/tui-theme.json`
   > default; unknown ids fail closed. ASCII fallback mode (`--ascii`,
   auto-detected for limited terminals). `NO_COLOR` honored.
-- Splash screen (skippable with `--no-splash`/`KAVRIX_TUI_NO_SPLASH=1`);
-  reduced-motion honored (`KAVRIX_TUI_REDUCED_MOTION`,
+- Splash screen (skippable with `--no-splash`/`TRVARU_TUI_NO_SPLASH=1`);
+  reduced-motion honored (`TRVARU_TUI_REDUCED_MOTION`,
   `PREFERS_REDUCED_MOTION`); screen-reader mode via `INK_SCREEN_READER`.
 - Idle auto-lock: 2 minutes of inactivity or 15 minutes since unlock,
   whichever first; locking wipes decrypted state and returns to unlock.
@@ -239,10 +239,10 @@
 - `init` interactive onboarding: welcome screen, storage choice, destinations,
   protected creation, post-creation verification of the recovery kit before
   selecting the profile.
-- Writes `config.toml` under `~/.kavrix` as a non-secret onboarding reference —
+- Writes `config.toml` under `~/.trvaru` as a non-secret onboarding reference —
   **the file is generated but never read back by any code path** (documented
   quirk; a migration decision, not a behavior to replicate blindly).
-- First-run hint on bare `kavrix` when no profile registry exists.
+- First-run hint on bare `trvaru` when no profile registry exists.
 
 ## 11. Output, terminal, and UX guarantees
 
@@ -279,7 +279,7 @@
 
 ## 13. Packaging and distribution
 
-- npm package `kavrix` with a `files` allowlist, `prepack` verification,
+- npm package `trvaru` with a `files` allowlist, `prepack` verification,
   compiled ESM output + type declarations only; engines
   `node >=24.12.0 <25 || >=25.1.0`; single dependency-of-note surface
   (commander 15, ink, zod, argon2/bcrypt-ish native deps via

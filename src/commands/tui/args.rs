@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix tui`.
+//! Argument shape for `trvaru tui`.
 
 use clap::Command;
 

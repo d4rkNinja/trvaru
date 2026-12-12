@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix session revoke`.
+//! Execution adapter for `trvaru session revoke`.
 
 use clap::ArgMatches;
 

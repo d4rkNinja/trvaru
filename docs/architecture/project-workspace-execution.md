@@ -29,7 +29,7 @@ relative segments in this precedence order:
 3. Environment relative segment.
 4. Project relative segment or local root itself.
 5. No valid directory: execution is blocked with an actionable validation
-   error. The Kavrix process directory is never used as a silent fallback.
+   error. The Trvaru process directory is never used as a silent fallback.
 
 Relative segments are validated as relative, component-normalized paths with
 no parent traversal above the project root. Resolved directories must exist

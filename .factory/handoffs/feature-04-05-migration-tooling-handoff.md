@@ -30,7 +30,7 @@ No changes were made to `src/bootstrap.rs`, TUI files, desktop files, Cargo file
 10. **Atomicity:** application re-plans the freshly authenticated payload inside one `CredentialService::mutate` closure. Folder creation, tag materialization, item wiring, payload version 3, completion assertions, and marker publication are one revision-checked mutation. Blocking conflicts abort before mutation.
 11. **Verification:** after mutation, authoritative storage is re-read. Evidence checks include item count/order IDs, per-item field counts, non-organizational metadata equality (excluding only `folder_id`/`tag_ids` because those are the intended additive changes), exact folder assignments, exact tag assignments, created folder/tag records, and marker presence. The CLI reports these checks and exits with integrity failure if any fail.
 12. **Backup:** because the general backup service is still scaffolded/deferred, a narrow migration-specific encrypted snapshot writer was added to `CredentialService`. It authenticates/decrypts the source vault in memory through the normal path, writes only encrypted database/vault records as canonical JSON to a create-only owner-only protected file, reads it back bounded, byte-compares it, and reparses/compares both encrypted document models. Failed verification removes the artifact best-effort and blocks migration.
-13. **CLI:** `kavrix migrate preview` is read-only and emits the combined inspect/dry-run report. `kavrix migrate apply` requires `--backup-file <path>` plus `--confirm` or an interactive confirmation whose prompt includes the planned context/group/item scope and conflict/blocking counts. `--json` output is structured and control-sanitized. No secret values are emitted.
+13. **CLI:** `trvaru migrate preview` is read-only and emits the combined inspect/dry-run report. `trvaru migrate apply` requires `--backup-file <path>` plus `--confirm` or an interactive confirmation whose prompt includes the planned context/group/item scope and conflict/blocking counts. `--json` output is structured and control-sanitized. No secret values are emitted.
 
 ## Verification evidence
 
@@ -50,7 +50,7 @@ Commands run in this worktree:
 - `cargo clippy --locked --lib -- -D warnings`: **passed** at the final local run; zero owned-file matches.
 - `python3 -B scripts/check-module-boundaries.py`: **passed**.
 - `python3 -B scripts/check-docs.py`: **passed** (no documentation files were edited; see integration notes).
-- Manual CLI smoke on a disposable file vault under `target/kavrix-test-tmp/`: `init`, `migrate preview --json`, `migrate apply --json --confirm --backup-file`, and post-apply `migrate preview --json` all succeeded. Evidence observed: payload version 1 -> 3, two planned folders, backup mode `-rw-------`, readback verified, vault revision 0 -> 1, marker present, post-apply status `alreadyMigrated`. Temporary artifacts were removed.
+- Manual CLI smoke on a disposable file vault under `target/trvaru-test-tmp/`: `init`, `migrate preview --json`, `migrate apply --json --confirm --backup-file`, and post-apply `migrate preview --json` all succeeded. Evidence observed: payload version 1 -> 3, two planned folders, backup mode `-rw-------`, readback verified, vault revision 0 -> 1, marker present, post-apply status `alreadyMigrated`. Temporary artifacts were removed.
 
 ## Limitations, deviations, and unresolved decisions
 

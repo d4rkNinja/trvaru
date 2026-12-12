@@ -25,8 +25,8 @@ export interface DashboardLayout {
 
 const RANGE_PRESETS: RangePreset[] = ["today", "24h", "7d", "30d", "90d", "custom"]
 
-export const CREDENTIALS_LAYOUT_KEY = "kavrix.dashboard.credentials-layout.v1"
-export const PROJECTS_LAYOUT_KEY = "kavrix.dashboard.projects-layout.v1"
+export const CREDENTIALS_LAYOUT_KEY = "trvaru.dashboard.credentials-layout.v1"
+export const PROJECTS_LAYOUT_KEY = "trvaru.dashboard.projects-layout.v1"
 
 export function parseDashboardLayout(
   raw: string | null,

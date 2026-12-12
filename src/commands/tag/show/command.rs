@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix tag show`.
+//! Execution adapter for `trvaru tag show`.
 
 use clap::ArgMatches;
 

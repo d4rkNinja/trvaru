@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix note history show`.
+//! Argument shape for `trvaru note history show`.
 
 use clap::Command;
 

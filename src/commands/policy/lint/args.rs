@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix policy lint`.
+//! Argument shape for `trvaru policy lint`.
 
 use clap::Command;
 

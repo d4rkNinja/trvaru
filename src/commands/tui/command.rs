@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix tui`: unlocks the shared credential service
+//! Execution adapter for `trvaru tui`: unlocks the shared credential service
 //! through a masked prompt and launches the Ratatui credential manager.
 
 use clap::ArgMatches;
@@ -23,7 +23,7 @@ pub(crate) fn execute(
     let environment = context.environment();
     if !(environment.stdin_is_terminal() && environment.stdout_is_terminal()) {
         return Err(AppError::usage(
-            "`kavrix tui` requires an interactive terminal on stdin and stdout",
+            "`trvaru tui` requires an interactive terminal on stdin and stdout",
         ));
     }
 

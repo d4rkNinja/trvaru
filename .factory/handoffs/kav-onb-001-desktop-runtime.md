@@ -18,7 +18,7 @@ The detailed timestamps, commands, and limitations below remain useful evidence 
 
 Verified on this host:
 
-- the single `kavrix` binary compiles with the `desktop` route;
+- the single `trvaru` binary compiles with the `desktop` route;
 - the custom Tauri context in `desktop/tauri.conf.json` is accepted by Tauri codegen;
 - a debug desktop process launches in the current macOS Aqua session;
 - a native on-screen window matching the configured `980x760` size was observed;
@@ -40,12 +40,12 @@ This handoff is investigation evidence only. It does not make KAV-ONB-001 releas
 ## Scope, constraints, and worktree caveat
 
 - Feature IDs: `KAV-ONB-001`; relevant presentation context: `KAV-UI-003`.
-- Repository: `/Users/radheykrishnaaa/Documents/GitHub/oss/kavrix`.
+- Repository: `/Users/radheykrishnaaa/Documents/GitHub/oss/trvaru`.
 - Branch: `main-rust`, HEAD `e3e91c1`, with a dirty worktree before and during the investigation.
 - Host: macOS `27.2.1` (`26B131`), arm64, Darwin kernel `27.2.0`; active GUI session was `Aqua` for uid 501.
 - Toolchain observed: `rustc 1.100.0`, `cargo 1.100.0`, `node v26.4.0`, `npm 11.17.0`.
 - The user prohibited edits to Rust source/docs and prohibited commits. No Rust source, documentation, or commit was modified by this investigation. This handoff file is the only intentional repository file written by this task.
-- Temporary runtime files were confined to `target/kavrix-test-tmp/desktop-*` and removed.
+- Temporary runtime files were confined to `target/trvaru-test-tmp/desktop-*` and removed.
 - **Concurrency caveat:** another implementation agent actively modified `src/infrastructure/ipc/tauri.rs` and `src/modules/onboarding/service.rs` during the investigation. Evidence below identifies which binary/source snapshot it applies to. Final compile evidence applies to the final snapshot; the full synthetic desktop-IPC initialization was run before the last adapter edit. The final binary was smoke-launched afterward, but the full IPC initialization was not repeated against that exact final hash.
 
 ## Files changed by this investigation
@@ -82,14 +82,14 @@ This proves presentation assets can build on this host. It does **not** prove pr
 
 Final source-snapshot gates:
 
-- `cargo check --locked --all-targets` — exit 0. Final output reported `kavrix` library generated 6 warnings and test target 6 duplicate warnings.
+- `cargo check --locked --all-targets` — exit 0. Final output reported `trvaru` library generated 6 warnings and test target 6 duplicate warnings.
 - `cargo build --locked` — exit 0 in 4.28 s. Final output reported 6 library warnings.
-- `target/debug/kavrix desktop --help` — exit 0 and printed:
+- `target/debug/trvaru desktop --help` — exit 0 and printed:
 
 ```text
-Open the Kavrix desktop application.
+Open the Trvaru desktop application.
 
-Usage: kavrix desktop
+Usage: trvaru desktop
 
 Options:
   -h, --help  Print help
@@ -99,7 +99,7 @@ Final file/binary snapshot after the last concurrent edit/build:
 
 - `src/infrastructure/ipc/tauri.rs`, mtime `Dec 1 14:13:21 2026`, SHA256 `e6c44d2d7cb27ffc24b3c7b3662ebd084b19dcf761da1581543021e88118a9a3`.
 - `src/modules/onboarding/service.rs`, mtime `Dec 1 14:10:49 2026`, SHA256 `ed7ed90e8e2cc54eb307661352756ed565eb68bdcf4144997715f39792aefe10`.
-- `target/debug/kavrix`, mtime `Dec 1 14:13:33 2026`, 70984856 bytes, SHA256 `27f49d34e201974f603150250b20fc169994de45a9f36cb501da0ab78f634896`.
+- `target/debug/trvaru`, mtime `Dec 1 14:13:33 2026`, 70984856 bytes, SHA256 `27f49d34e201974f603150250b20fc169994de45a9f36cb501da0ab78f634896`.
 - `desktop/tauri.conf.json` SHA256 `8e4a3025bb9341f6a15a3e45c1c762cce45214856051b95b623e521ac7d8b3a5`.
 - `Cargo.toml` SHA256 `83d9d4250e0584893e67ec2577625ae68a2c5d3cc983da4b623dc085ad96fdae`.
 - `build.rs` SHA256 `536e506bb90914c243a12b397b9a998f85ae2cbd9ba02dfd03a9e155ca5ca0f4`.
@@ -107,7 +107,7 @@ Final file/binary snapshot after the last concurrent edit/build:
 `cargo build --features custom-protocol` was also tested and failed with:
 
 ```text
-the package `kavrix` does not contain this feature: custom-protocol
+the package `trvaru` does not contain this feature: custom-protocol
 ```
 
 That is direct evidence that the root package currently lacks the standard root feature used by Tauri codegen to select production local-asset mode.
@@ -116,7 +116,7 @@ That is direct evidence that the root package currently lacks the standard root 
 
 `desktop/tauri.conf.json` is valid JSON and contains the expected single-window development configuration, including:
 
-- product name `Kavrix`, version `0.1.0`, identifier `app.kavrix.desktop`, main binary `kavrix`;
+- product name `Trvaru`, version `0.1.0`, identifier `app.trvaru.desktop`, main binary `trvaru`;
 - `frontendDist: "frontend/dist"`;
 - `devUrl: "http://localhost:1420"`;
 - npm `beforeDevCommand`/`beforeBuildCommand`;
@@ -129,7 +129,7 @@ Tauri macro source confirms the custom config path is resolved relative to `CARG
 Compile/codegen evidence:
 
 - `tauri::generate_context!("desktop/tauri.conf.json")` compiled successfully.
-- Generated Cargo `OUT_DIR` artifacts included a 4096-byte RGBA icon cache, the original 125-byte PNG copy, and a generated 352-byte `Info.plist` containing `CFBundleName=Kavrix` and version `0.1.0`.
+- Generated Cargo `OUT_DIR` artifacts included a 4096-byte RGBA icon cache, the original 125-byte PNG copy, and a generated 352-byte `Info.plist` containing `CFBundleName=Trvaru` and version `0.1.0`.
 
 Icon validation:
 
@@ -144,14 +144,14 @@ The icons are structurally valid enough for compile/dev-window evidence, but the
 
 ### Controlled launch and native window observation
 
-A controlled debug launch of `target/debug/kavrix desktop`:
+A controlled debug launch of `target/debug/trvaru desktop`:
 
 - process stayed alive for the full observation window;
 - stdout and stderr remained empty;
 - the test terminated it with SIGTERM; final return code was `-15`;
-- no exact `comm=kavrix` process remained afterward.
+- no exact `comm=trvaru` process remained afterward.
 
-A CoreGraphics window probe during a second controlled launch reported five window entries owned by `kavrix`:
+A CoreGraphics window probe during a second controlled launch reported five window entries owned by `trvaru`:
 
 - four entries were `1470x33` at `(0,0)`;
 - one entry was exactly `980x760` at `(245,92)`, alpha `1`, layer `0`, `isOnscreen: true`;
@@ -167,25 +167,25 @@ After the final concurrent adapter edit and final build, the final binary SHA256
 - alive after 4 seconds;
 - stdout and stderr empty;
 - test-terminated with SIGTERM; final return code `-15`;
-- no exact `comm=kavrix` process afterward.
+- no exact `comm=trvaru` process afterward.
 
 The full IPC initialization evidence below was produced with the immediately prior binary SHA256 `14e655d5254ba4b346688e772ed9cd66dc5af6bab383e7bcb3dceb350cefab84`, built from adapter SHA256 `852395a7ac1a2fb1d73267389591252c17de74b959a218eed748f8a355f39915`; because the other agent subsequently edited the adapter, treat the full initialization result as strong integration evidence for the architecture but not a byte-exact proof of the final binary hash.
 
 ## devUrl / webview evidence
 
-A temporary controlled local server bound port 1420 and served a canary page. Launching `target/debug/kavrix desktop` produced:
+A temporary controlled local server bound port 1420 and served a canary page. Launching `target/debug/trvaru desktop` produced:
 
 - one `GET /` from `::1`;
 - user agent `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)`;
 - desktop process stayed alive, stdout/stderr empty;
 - test termination with SIGTERM, final return code `-15`;
-- afterward no port-1420 listener and no Kavrix process.
+- afterward no port-1420 listener and no Trvaru process.
 
 This proves the debug desktop webview navigated to `devUrl` using macOS WebKit. It does not prove production embedded frontend serving.
 
 ## Real desktop IPC and synthetic initialization evidence
 
-A controlled local server served a probe page to the real desktop webview. The probe used only synthetic passphrases and wrote only inside `target/kavrix-test-tmp/desktop-e2e-probe` with isolated `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_DATA_HOME`. The server did not log request secrets.
+A controlled local server served a probe page to the real desktop webview. The probe used only synthetic passphrases and wrote only inside `target/trvaru-test-tmp/desktop-e2e-probe` with isolated `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_DATA_HOME`. The server did not log request secrets.
 
 The webview posted exactly one result after `5.347` seconds. Relevant exact results:
 
@@ -195,12 +195,12 @@ The webview posted exactly one result after `5.347` seconds. Relevant exact resu
 ```json
 {
   "canInitialize": true,
-  "message": "No existing Kavrix installation was detected.",
+  "message": "No existing Trvaru installation was detected.",
   "state": "not-configured"
 }
 ```
 
-- `onboarding_defaults` succeeded and returned absolute macOS `Library/Application Support/Kavrix` paths under the isolated synthetic home.
+- `onboarding_defaults` succeeded and returned absolute macOS `Library/Application Support/Trvaru` paths under the isolated synthetic home.
 - `onboarding_validate_vault` succeeded with `valid: true` and no issues.
 - `onboarding_validate_passphrase` succeeded with `valid: true`, `strength: null`, and no issues.
 - `onboarding_validate_storage` succeeded for an isolated local vault path with `valid: true` and no issues.
@@ -229,7 +229,7 @@ The webview posted exactly one result after `5.347` seconds. Relevant exact resu
 ```json
 {
   "canInitialize": false,
-  "message": "Kavrix is already configured.",
+  "message": "Trvaru is already configured.",
   "profileId": "default",
   "state": "configured"
 }
@@ -239,11 +239,11 @@ Artifact inspection before mandatory cleanup found:
 
 | Relative test artifact | Type | Mode | Bytes |
 | --- | --- | --- | --- |
-| `home/kavrix.key` | file | `0600` | 534 |
-| `home/kavrix.key.anchor` | file | `0600` | 405 |
-| `home/kavrix.recovery` | file | `0600` | 460 |
-| `home/kavrix.vault` | file | `0600` | 5273 |
-| `xdg/kavrix` | directory | `0700` | — |
+| `home/trvaru.key` | file | `0600` | 534 |
+| `home/trvaru.key.anchor` | file | `0600` | 405 |
+| `home/trvaru.recovery` | file | `0600` | 460 |
+| `home/trvaru.vault` | file | `0600` | 5273 |
+| `xdg/trvaru` | directory | `0700` | — |
 | `xdg/kavrix/profiles.json` | file | `0600` | 441 |
 
 The desktop process remained alive after completion and was test-terminated; stdout/stderr were empty. The probe directory was then recursively removed and confirmed absent.
@@ -262,11 +262,11 @@ Backend initialization still succeeded, but the frontend test suite's mocked pro
 
 ## Capability / least-privilege integration finding
 
-`desktop/capabilities/default.json` is valid JSON with identifier `kavrix-onboarding`, window `main`, and permission `core:default`. However:
+`desktop/capabilities/default.json` is valid JSON with identifier `trvaru-onboarding`, window `main`, and permission `core:default`. However:
 
 1. `build.rs` is only `fn main() {}` and the root package has no direct `tauri-build` build dependency.
 2. No `capabilities.json` output was found in generated Tauri `OUT_DIR` artifacts.
-3. The debug binary strings did not contain `kavrix-onboarding` or `core:default`.
+3. The debug binary strings did not contain `trvaru-onboarding` or `core:default`.
 4. The capability file's editor schema reference `../gen/schemas/desktop-schema.json` does not resolve in the repository.
 5. Real custom onboarding commands succeeded even without evidence of an application ACL manifest. Tauri source shows custom application commands on local URLs are accepted when no application ACL entry exists; therefore success is **not** proof of explicit capability authorization.
 6. The core event subscription failure above is consistent with capability/ACL wiring not being established, although this investigation did not isolate every possible cause.
@@ -320,14 +320,14 @@ The evidence in this handoff does **not** prove:
 
 After the final probes:
 
-- no exact `comm=kavrix` process remained;
+- no exact `comm=trvaru` process remained;
 - no TCP listener remained on port 1420;
 - investigation-owned directories were absent:
-  - `target/kavrix-test-tmp/desktop-runtime-investigation`
-  - `target/kavrix-test-tmp/desktop-ipc-probe`
-  - `target/kavrix-test-tmp/desktop-e2e-probe`
+  - `target/trvaru-test-tmp/desktop-runtime-investigation`
+  - `target/trvaru-test-tmp/desktop-ipc-probe`
+  - `target/trvaru-test-tmp/desktop-e2e-probe`
 
-Pre-existing artifacts elsewhere under `target/kavrix-test-tmp` were not created by this investigation and were deliberately left intact.
+Pre-existing artifacts elsewhere under `target/trvaru-test-tmp` were not created by this investigation and were deliberately left intact.
 
 ## Recommended next decisions/tasks
 

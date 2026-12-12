@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix init`.
+//! Argument shape for `trvaru init`.
 
 use clap::Command;
 
@@ -125,7 +125,7 @@ mod tests {
                 "--vault-name",
                 "Work",
                 "--recovery-file",
-                "target/kavrix-test-tmp/example.recovery",
+                "target/trvaru-test-tmp/example.recovery",
             ])
             .expect("valid init arguments");
 
@@ -145,7 +145,7 @@ mod tests {
                 "--datastore",
                 "mongodb",
                 "--database",
-                "kavrix",
+                "trvaru",
                 "--database-collection",
                 "databases",
                 "--vault-collection",

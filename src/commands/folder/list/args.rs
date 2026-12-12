@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix folder list`.
+//! Argument shape for `trvaru folder list`.
 
 use clap::Command;
 

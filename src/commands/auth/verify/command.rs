@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix auth verify`.
+//! Execution adapter for `trvaru auth verify`.
 
 use clap::ArgMatches;
 

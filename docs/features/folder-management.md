@@ -64,7 +64,7 @@ Rust: `FolderService` (`src/modules/credential/folders/`) is implemented end to 
 
 ## CLI, TUI, and desktop interactions
 
-- **CLI** — `kavrix folder create|list|tree|show|rename|edit|move|remove` and `kavrix credential move <name> --folder <f>|--root`; `credential list` gains `--folder`, `--include-descendants`, `--unfiled`; removal confirms interactively or with `--confirm`/`--recursive`. JSON output is redacted metadata. See `docs/cli/cli-commands.md`.
+- **CLI** — `trvaru folder create|list|tree|show|rename|edit|move|remove` and `trvaru credential move <name> --folder <f>|--root`; `credential list` gains `--folder`, `--include-descendants`, `--unfiled`; removal confirms interactively or with `--confirm`/`--recursive`. JSON output is redacted metadata. See `docs/cli/cli-commands.md`.
 - **TUI** — three-pane layout (tree/list/details) at width ≥ 140 columns with two-pane fallback below; tree navigation `j/k/h/l/Enter`, folder operations on keys `F/w/g/G/X`, credential moves `M/O` with `v`/`V` marks, folder filtering `f/U/u`; every action is also reachable from the command palette.
 - **Desktop** — organization sidebar folder tree with expand/collapse, inline rename, folder move dialog, drag-and-drop credential rows onto folder rows (plus root drop), right-click context menus, and the shared deletion-strategy dialog over `folder_*`/`credential_move`/`credential_bulk_move` IPC; evidence is jsdom-level only.
 

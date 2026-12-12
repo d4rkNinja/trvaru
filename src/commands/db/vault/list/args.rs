@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db vault list`.
+//! Argument shape for `trvaru db vault list`.
 
 use clap::Command;
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix project remove`.
+//! Argument shape for `trvaru project remove`.
 
 use clap::Command;
 

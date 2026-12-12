@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix key copy`.
+//! Argument shape for `trvaru key copy`.
 
 use clap::Command;
 

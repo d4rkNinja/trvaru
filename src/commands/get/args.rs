@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix get`.
+//! Argument shape for `trvaru get`.
 
 use clap::Command;
 

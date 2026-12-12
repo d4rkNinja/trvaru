@@ -1,6 +1,6 @@
 # Performance engineering rules
 
-Normative rules for every Kavrix interface and backend. `PERF-` identifiers
+Normative rules for every Trvaru interface and backend. `PERF-` identifiers
 are cited in reviews and handoffs. These rules never override the security
 invariants; a performance change that weakens authentication, authorization,
 revision checks, filesystem protection, or secret handling is rejected.

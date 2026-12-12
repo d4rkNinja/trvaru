@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix desktop`.
+//! Argument shape for `trvaru desktop`.
 
 use clap::Command;
 

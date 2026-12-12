@@ -229,13 +229,13 @@ pub(crate) fn unlock(
     // be probed through their own value shape rather than a shared accessor.
     if flag(matches, "session") {
         return Err(usage(
-            "--session is not supported by the credential engine; routing comes from the datastore profile (see `kavrix db profile`).",
+            "--session is not supported by the credential engine; routing comes from the datastore profile (see `trvaru db profile`).",
         ));
     }
     for id in ["data-file", "key-file", "database", "collection"] {
         if explicit(matches, id).is_some() {
             return Err(usage(format!(
-                "--{id} is not supported by the credential engine; routing comes from the datastore profile (see `kavrix db profile`)."
+                "--{id} is not supported by the credential engine; routing comes from the datastore profile (see `trvaru db profile`)."
             )));
         }
     }
@@ -580,7 +580,7 @@ pub(crate) fn primary_secret_key(details: &CredentialDetails) -> Result<String, 
         return Ok(sensitive[0].key.as_str().to_owned());
     }
     Err(usage(
-        "this credential has no single primary secret field; use `kavrix credential field get <name> <key> --reveal`",
+        "this credential has no single primary secret field; use `trvaru credential field get <name> <key> --reveal`",
     ))
 }
 

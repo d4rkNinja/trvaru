@@ -1,4 +1,4 @@
-//! Interface model for `kavrix init`.
+//! Interface model for `trvaru init`.
 //!
 //! These types describe only command-line representation and adapter transport.
 //! The onboarding service remains authoritative for validation and initialization.

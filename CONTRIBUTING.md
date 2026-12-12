@@ -1,6 +1,6 @@
-# Contributing to Kavrix
+# Contributing to Trvaru
 
-Kavrix is a security product with documentation-driven, evidence-bound development. Read `AGENTS.md` before changing anything. It is the required entry point to the engineering operating system.
+Trvaru is a security product with documentation-driven, evidence-bound development. Read `AGENTS.md` before changing anything. It is the required entry point to the engineering operating system.
 
 ## Required reading order
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix folder move`.
+//! Argument shape for `trvaru folder move`.
 
 use clap::Command;
 

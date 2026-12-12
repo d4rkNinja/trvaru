@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix grant list`.
+//! Argument shape for `trvaru grant list`.
 
 use clap::Command;
 

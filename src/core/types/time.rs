@@ -36,7 +36,7 @@ impl Timestamp {
     }
 
     /// Unix epoch milliseconds when representable. Times before the epoch are
-    /// clamped to zero because persisted Kavrix metadata is epoch-relative.
+    /// clamped to zero because persisted Trvaru metadata is epoch-relative.
     #[must_use]
     pub fn unix_millis(self) -> u64 {
         self.0.duration_since(UNIX_EPOCH).map_or(0, |duration| {

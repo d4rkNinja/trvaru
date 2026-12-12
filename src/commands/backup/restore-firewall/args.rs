@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix backup restore-firewall`.
+//! Argument shape for `trvaru backup restore-firewall`.
 
 use clap::Command;
 

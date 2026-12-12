@@ -1,6 +1,6 @@
 //! End-to-end legacy organization migration tests over the concrete protected
 //! file store. Test secrets are synthetic and all artifacts stay under
-//! `target/kavrix-test-tmp/` and are removed at test end.
+//! `target/trvaru-test-tmp/` and are removed at test end.
 
 #[cfg(test)]
 mod tests {
@@ -38,7 +38,7 @@ mod tests {
         );
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(unique);
         std::fs::create_dir_all(&dir).expect("create test dir");
         crate::infrastructure::windows_acl::harden_test_dir_for_windows(&dir);
@@ -69,10 +69,10 @@ mod tests {
             let request = InitializationRequest {
                 profile_id: None,
                 storage: StorageSelection::File {
-                    data_file: dir.join("kavrix.vault").to_string_lossy().into_owned(),
+                    data_file: dir.join("trvaru.vault").to_string_lossy().into_owned(),
                 },
-                key_file: dir.join("kavrix.key").to_string_lossy().into_owned(),
-                recovery_file: dir.join("kavrix.recovery").to_string_lossy().into_owned(),
+                key_file: dir.join("trvaru.key").to_string_lossy().into_owned(),
+                recovery_file: dir.join("trvaru.recovery").to_string_lossy().into_owned(),
                 vault_name: "Personal".into(),
                 master_passphrase: SecretString::new("owner-passphrase-16+".to_string()),
                 master_passphrase_confirmation: SecretString::new(

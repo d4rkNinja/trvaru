@@ -1,10 +1,10 @@
-# KAVRIX dual dashboards, usage analytics, and workspace transition
+# TRVARU dual dashboards, usage analytics, and workspace transition
 
 Status: **implemented on `main-rust`, uncommitted, not pushed**. Desktop and Ratatui dashboards, shared analytics, IPC, documentation, and the workspace/terminal transitions are delivered; the gate results and remaining limitations are recorded below.
 
 ## Governing request
 
-KAVRIX dual workspace dashboards, advanced usage analytics, and a cinematic mode transition. Constraints carried through the work:
+TRVARU dual workspace dashboards, advanced usage analytics, and a cinematic mode transition. Constraints carried through the work:
 
 - Real persisted data only. No mock statistics, fabricated growth, hardcoded activity, or security score.
 - One shared analytics service in Rust for both dashboards and both interfaces.
@@ -42,7 +42,7 @@ KAVRIX dual workspace dashboards, advanced usage analytics, and a cinematic mode
 ### Desktop window chrome
 
 - `desktop/tauri.conf.json`: the main window is undecorated (`decorations: false`), so the native caption bar is gone and the app owns its chrome.
-- `desktop/frontend/src/components/app-title-bar.tsx` (new): themed title bar with the Kavrix identity, a drag region, and minimize/maximize-restore/close controls backed by the Tauri window API. It tracks the maximized state from resize events and is inert outside Tauri.
+- `desktop/frontend/src/components/app-title-bar.tsx` (new): themed title bar with the Trvaru identity, a drag region, and minimize/maximize-restore/close controls backed by the Tauri window API. It tracks the maximized state from resize events and is inert outside Tauri.
 - `App.tsx`: the previous root component is now `AppContent`, wrapped by a full-height shell that renders the title bar above every phase (loading, onboarding, unlock, workspace).
 - Layout adjustments so content sits below the bar: app-level `min-h-svh`/`h-svh` containers became `min-h-full`/`h-full`, and the sidebar container is positioned within the shell instead of the viewport.
 - `build.rs` and `desktop/capabilities/default.json`: registered the two analytics commands (they were missing from the generated permission list, which would have denied the dashboards at runtime) and granted only the window permissions the title bar uses (minimize, toggle-maximize, is-maximized, close, start-dragging).
@@ -52,7 +52,7 @@ KAVRIX dual workspace dashboards, advanced usage analytics, and a cinematic mode
 - `OrganizationSidebar`: Dashboard entry plus All Credentials, Secure Notes, Templates.
 - `ProjectNavigation`: Dashboard and All Projects entries.
 - `App.tsx`: per-mode landing destination (dashboard by default), per-mode management state, transition integration for mode switches and dirty-state confirmation, execution detail sheet, transition control in the sidebar footer.
-- `features/workspace/workspace-transition.tsx`: `Cinematic | Minimal | Off` preference persisted at `kavrix.workspace.transition`, live OS reduced-motion respect, four stages (disengagement, scan, reconstruction, complete) over roughly 480 ms with a 900 ms safety net; overlapping requests commit immediately instead of being dropped; purely decorative overlay with no text, DOM copy, or captured pixels.
+- `features/workspace/workspace-transition.tsx`: `Cinematic | Minimal | Off` preference persisted at `trvaru.workspace.transition`, live OS reduced-motion respect, four stages (disengagement, scan, reconstruction, complete) over roughly 480 ms with a 900 ms safety net; overlapping requests commit immediately instead of being dropped; purely decorative overlay with no text, DOM copy, or captured pixels.
 
 ### Ratatui dashboards and terminal transition
 
@@ -62,7 +62,7 @@ Scope: `src/presentation/tui/` only. New `dashboard.rs`, `screens/dashboard.rs`,
 - All numbers come from `UsageService::credentials_dashboard` / `projects_dashboard` with the default analytics request. The TUI performs no aggregation.
 - Locked and other errors render an explicit message with a retry affordance; empty histories render empty sections; stale active executions are labeled `STALE` with age and no running claim; forecast numbers appear only when the contract enables them, otherwise the contract's reason is shown.
 - Scrolling with `j/k`, arrows, PageUp/PageDown, `g/G`; `R` reloads.
-- Terminal transition: 160 ms right-to-left wipe with a leading scanline, integer easing, drawn only over an already-composed frame (no buffer copy or content snapshot), wall-clock based so it never blocks input or waits on data, and driven from the existing poll timeout so idle CPU returns to zero. Disabled by reduced motion (`KAVRIX_REDUCED_MOTION`) or no-color (`NO_COLOR`/`--no-color`).
+- Terminal transition: 160 ms right-to-left wipe with a leading scanline, integer easing, drawn only over an already-composed frame (no buffer copy or content snapshot), wall-clock based so it never blocks input or waits on data, and driven from the existing poll timeout so idle CPU returns to zero. Disabled by reduced motion (`TRVARU_REDUCED_MOTION`) or no-color (`NO_COLOR`/`--no-color`).
 
 ## Security and data semantics
 

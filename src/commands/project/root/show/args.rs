@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix project root show`.
+//! Argument shape for `trvaru project root show`.
 
 use clap::Command;
 

@@ -36,7 +36,7 @@ const database: DatabaseStatus = {
   backend: "file",
   databaseId: "db-1",
   defaultVaultId: "vault_1",
-  storageLocation: "/test/kavrix.db",
+  storageLocation: "/test/trvaru.db",
   storagePresent: true,
   databasePresent: true,
   databaseRevision: 4,
@@ -49,7 +49,7 @@ const profile: ProfileSummary = {
   id: "default",
   current: true,
   keyFile: "/test/owner.key",
-  storage: { kind: "file", dataFile: "/test/kavrix.db" },
+  storage: { kind: "file", dataFile: "/test/trvaru.db" },
   databaseId: "db-1",
   defaultVaultId: "vault_1",
   keyFilePresent: true,
@@ -127,7 +127,7 @@ describe("settings screen", () => {
     const copyButtons = await screen.findAllByRole("button", { name: "Copy storage location" })
     expect(copyButtons.length).toBeGreaterThan(0)
     fireEvent.click(copyButtons[0])
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/test/kavrix.db"))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/test/trvaru.db"))
     expect(await screen.findByRole("button", { name: "storage location copied" })).toBeInTheDocument()
   })
 

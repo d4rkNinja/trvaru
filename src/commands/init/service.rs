@@ -380,13 +380,13 @@ impl InitBackend for SharedInitBackend {
         };
         Ok(OnboardingDefaults {
             profile_id: get("profileId", "default"),
-            data_file: get("dataFile", "./kavrix.vault"),
-            key_file: get("keyFile", "./kavrix.key"),
-            recovery_file: get("recoveryFile", "./kavrix.recovery"),
+            data_file: get("dataFile", "./trvaru.vault"),
+            key_file: get("keyFile", "./trvaru.key"),
+            recovery_file: get("recoveryFile", "./trvaru.recovery"),
             vault_name: get("vaultName", "Personal"),
-            database: get("database", "kavrix"),
-            database_collection: get("databaseCollection", "kavrix_databases"),
-            vault_collection: get("vaultCollection", "kavrix_vaults"),
+            database: get("database", "trvaru"),
+            database_collection: get("databaseCollection", "trvaru_databases"),
+            vault_collection: get("vaultCollection", "trvaru_vaults"),
         })
     }
 

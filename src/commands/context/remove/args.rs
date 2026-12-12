@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix context remove`.
+//! Argument shape for `trvaru context remove`.
 
 use clap::Command;
 

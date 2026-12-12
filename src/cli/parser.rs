@@ -65,13 +65,13 @@ mod tests {
 
     #[test]
     fn resolves_nested_leaf() {
-        let parsed = parse(&argv(&["kavrix", "db", "vault", "list"])).expect("valid route");
+        let parsed = parse(&argv(&["trvaru", "db", "vault", "list"])).expect("valid route");
         assert_eq!(parsed.path(), ["db", "vault", "list"]);
     }
 
     #[test]
     fn executable_parent_remains_leaf_without_subcommand() {
-        let parsed = parse(&argv(&["kavrix", "doctor"])).expect("valid route");
+        let parsed = parse(&argv(&["trvaru", "doctor"])).expect("valid route");
         assert_eq!(parsed.path(), ["doctor"]);
     }
 }

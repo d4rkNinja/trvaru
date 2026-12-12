@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix destroy`.
+//! Argument shape for `trvaru destroy`.
 
 use clap::Command;
 

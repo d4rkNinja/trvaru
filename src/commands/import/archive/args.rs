@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix import archive`.
+//! Argument shape for `trvaru import archive`.
 
 use clap::Command;
 

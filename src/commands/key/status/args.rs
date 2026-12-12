@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix key status`.
+//! Argument shape for `trvaru key status`.
 
 use clap::Command;
 

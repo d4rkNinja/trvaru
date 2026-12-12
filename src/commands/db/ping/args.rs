@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db ping`.
+//! Argument shape for `trvaru db ping`.
 
 use clap::Command;
 
@@ -43,7 +43,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "collection",
                 "name",
                 "MongoDB collection name.",
-                "kavrix_vaults",
+                "trvaru_vaults",
             ),
         ],
         trailing: None,

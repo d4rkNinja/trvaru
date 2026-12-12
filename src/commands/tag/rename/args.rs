@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix tag rename`.
+//! Argument shape for `trvaru tag rename`.
 
 use clap::Command;
 

@@ -4,7 +4,7 @@
 
 ## Boundary
 
-Kavrix has one inward cryptographic primitive boundary, `CryptoPrimitives` in `src/security/crypto/mod.rs`, and one production implementation, `RustCryptoPrimitives` in `src/infrastructure/crypto/mod.rs`. Feature modules use typed database/vault/key-file operations layered over that boundary. They do not import `chacha20poly1305`, `argon2`, `hkdf`, `hmac`, or `sha2` directly.
+Trvaru has one inward cryptographic primitive boundary, `CryptoPrimitives` in `src/security/crypto/mod.rs`, and one production implementation, `RustCryptoPrimitives` in `src/infrastructure/crypto/mod.rs`. Feature modules use typed database/vault/key-file operations layered over that boundary. They do not import `chacha20poly1305`, `argon2`, `hkdf`, `hmac`, or `sha2` directly.
 
 ## Fixed primitive suite
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix ls`.
+//! Argument shape for `trvaru ls`.
 
 use clap::Command;
 

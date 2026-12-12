@@ -617,7 +617,7 @@ impl ExecutionService {
 
     /// Working-directory precedence: one-time override, run-configuration
     /// segment, first environment segment in requested order, project
-    /// segment. There is deliberately no fallback to the Kavrix process
+    /// segment. There is deliberately no fallback to the Trvaru process
     /// directory: an unconfigured run blocks with an actionable error.
     /// Stored segments resolve under the machine-local project root and the
     /// final candidate must exist as a directory.
@@ -642,7 +642,7 @@ impl ExecutionService {
             };
             let Some(segment) = segment else {
                 return Err(CredentialError::Validation(
-                        "no working directory is configured for this run; choose one in the run panel or with --working-directory (Kavrix never substitutes its own process directory)"
+                        "no working directory is configured for this run; choose one in the run panel or with --working-directory (Trvaru never substitutes its own process directory)"
                             .into(),
                     ));
             };
@@ -659,7 +659,7 @@ impl ExecutionService {
                 &summary.id,
             ) else {
                 return Err(CredentialError::Validation(
-                        "no local project root is mapped on this machine for this project; choose the project directory once and Kavrix will remember it locally"
+                        "no local project root is mapped on this machine for this project; choose the project directory once and Trvaru will remember it locally"
                             .into(),
                     ));
             };
@@ -1185,7 +1185,7 @@ mod tests {
         assert!(resolve_executable("relative/not-here", None).is_none());
         assert!(
             resolve_executable(
-                "definitely-not-a-real-executable-kavrix",
+                "definitely-not-a-real-executable-trvaru",
                 Some("/bin:/usr/bin")
             )
             .is_none()

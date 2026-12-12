@@ -1,30 +1,30 @@
 [package]
-name = "kavrix"
+name = "trvaru"
 version = "0.1.0-beta.1"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
-repository = "https://github.com/d4rkNinja/kavrix"
-authors = ["Kavrix contributors"]
+repository = "https://github.com/d4rkNinja/trvaru"
+authors = ["Trvaru contributors"]
 publish = false
 description = "Local-first secrets firewall for developers, applications, and AI agents."
 # Tauri uses Cargo's default-run metadata to identify the main binary in this
-# multi-binary package. Explicit CLI invocations remain `cargo run --bin kavrix`.
-default-run = "kavrix-desktop"
+# multi-binary package. Explicit CLI invocations remain `cargo run --bin trvaru`.
+default-run = "trvaru-desktop"
 
 [lib]
-name = "kavrix"
+name = "trvaru"
 path = "src/lib.rs"
 
-# The package binary `kavrix` is auto-discovered from src/main.rs. It is not
+# The package binary `trvaru` is auto-discovered from src/main.rs. It is not
 # repeated here because Tauri treats an explicit package-named bin as a main
 # desktop artifact candidate even when default-run selects the windowed binary.
 
 # GUI-subsystem entry point for the desktop app: same engine, no console
-# window. `kavrix desktop` inside this binary is the only sensible route,
+# window. `trvaru desktop` inside this binary is the only sensible route,
 # so it launches the desktop directly instead of parsing CLI commands.
 [[bin]]
-name = "kavrix-desktop"
+name = "trvaru-desktop"
 path = "src/desktop-main.rs"
 
 [features]

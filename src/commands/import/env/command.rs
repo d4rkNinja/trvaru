@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix import env`.
+//! Execution adapter for `trvaru import env`.
 
 use clap::ArgMatches;
 

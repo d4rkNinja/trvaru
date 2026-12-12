@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix note create`.
+//! Execution adapter for `trvaru note create`.
 
 use clap::ArgMatches;
 

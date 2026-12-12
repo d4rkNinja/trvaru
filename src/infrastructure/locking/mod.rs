@@ -545,7 +545,7 @@ mod tests {
         );
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(unique);
         std::fs::create_dir_all(&dir).expect("create test dir");
         crate::infrastructure::windows_acl::harden_test_dir_for_windows(&dir);

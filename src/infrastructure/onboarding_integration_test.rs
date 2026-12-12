@@ -30,7 +30,7 @@ mod tests {
         );
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(unique);
         std::fs::create_dir_all(&dir).expect("create test dir");
         crate::infrastructure::windows_acl::harden_test_dir_for_windows(&dir);
@@ -54,10 +54,10 @@ mod tests {
         InitializationRequest {
             profile_id: None,
             storage: StorageSelection::File {
-                data_file: dir.join("kavrix.vault").to_string_lossy().into_owned(),
+                data_file: dir.join("trvaru.vault").to_string_lossy().into_owned(),
             },
-            key_file: dir.join("kavrix.key").to_string_lossy().into_owned(),
-            recovery_file: dir.join("kavrix.recovery").to_string_lossy().into_owned(),
+            key_file: dir.join("trvaru.key").to_string_lossy().into_owned(),
+            recovery_file: dir.join("trvaru.recovery").to_string_lossy().into_owned(),
             vault_name: "Personal".into(),
             master_passphrase: SecretString::new("owner-passphrase-16+".to_string()),
             master_passphrase_confirmation: SecretString::new("owner-passphrase-16+".to_string()),
@@ -109,7 +109,7 @@ mod tests {
         let engine = engine(&crypto, &fs, &locking, &stores, &clock);
         let valid = dir
             .join("missing")
-            .join("kavrix.vault")
+            .join("trvaru.vault")
             .to_string_lossy()
             .into_owned();
         engine
@@ -118,7 +118,7 @@ mod tests {
         let invalid = dir
             .join("missing")
             .join("deeper")
-            .join("kavrix.vault")
+            .join("trvaru.vault")
             .to_string_lossy()
             .into_owned();
         assert!(
@@ -442,10 +442,10 @@ mod tests {
         let request = InitializationRequest {
             profile_id: None,
             storage: StorageSelection::File {
-                data_file: dir.join("kavrix.vault").to_string_lossy().into_owned(),
+                data_file: dir.join("trvaru.vault").to_string_lossy().into_owned(),
             },
-            key_file: dir.join("kavrix.key").to_string_lossy().into_owned(),
-            recovery_file: dir.join("kavrix.recovery").to_string_lossy().into_owned(),
+            key_file: dir.join("trvaru.key").to_string_lossy().into_owned(),
+            recovery_file: dir.join("trvaru.recovery").to_string_lossy().into_owned(),
             vault_name: "Personal".into(),
             master_passphrase: SecretString::new("owner-passphrase-16+".to_string()),
             master_passphrase_confirmation: SecretString::new("owner-passphrase-16+".to_string()),
@@ -472,11 +472,11 @@ mod tests {
         );
         // Artifacts exist and are owner-only protected.
         for artifact in [
-            "kavrix.vault",
-            "kavrix.key",
-            "kavrix.recovery",
-            "kavrix.key.database-anchor",
-            "kavrix.recovery.database-anchor",
+            "trvaru.vault",
+            "trvaru.key",
+            "trvaru.recovery",
+            "trvaru.key.database-anchor",
+            "trvaru.recovery.database-anchor",
         ] {
             let path = dir.join(artifact);
             assert!(path.exists(), "{artifact} must exist");
@@ -488,7 +488,7 @@ mod tests {
             }
         }
         // Lock file is released.
-        assert!(!dir.join("kavrix.vault.lock").exists());
+        assert!(!dir.join("trvaru.vault.lock").exists());
         // Registry published with the profile selected and no secrets inside.
         let registry_bytes = std::fs::read(config_dir.join("profiles.json")).expect("registry");
         let registry_text = String::from_utf8(registry_bytes).expect("utf8");
@@ -496,7 +496,7 @@ mod tests {
         assert!(!registry_text.contains("uri"));
         assert!(!registry_text.contains("passphrase"));
         // Key file reopens with the master passphrase and binds the receipt.
-        let key_path = ProtectedPathBuf::new(dir.join("kavrix.key")).expect("path");
+        let key_path = ProtectedPathBuf::new(dir.join("trvaru.key")).expect("path");
         let key_bytes = fs
             .read_owner_only_file(
                 &key_path,
@@ -521,7 +521,7 @@ mod tests {
             .is_err()
         );
         // Recovery kit reopens with the recovery passphrase.
-        let recovery_path = ProtectedPathBuf::new(dir.join("kavrix.recovery")).expect("path");
+        let recovery_path = ProtectedPathBuf::new(dir.join("trvaru.recovery")).expect("path");
         let kit_bytes = fs
             .read_owner_only_file(
                 &recovery_path,
@@ -537,7 +537,7 @@ mod tests {
         assert_eq!(rdb, receipt.database_id);
         assert_eq!(rslot, receipt.recovery_slot_id);
         // The container is canonical and re-parseable with strict validation.
-        let container_bytes = std::fs::read(dir.join("kavrix.vault")).expect("container");
+        let container_bytes = std::fs::read(dir.join("trvaru.vault")).expect("container");
         let container = crate::modules::database::documents::container_from_bytes(&container_bytes)
             .expect("container must parse strictly");
         assert_eq!(container.database.id, receipt.database_id);
@@ -570,7 +570,7 @@ mod tests {
         let request2 = InitializationRequest {
             profile_id: Some("second".into()),
             storage: StorageSelection::File {
-                data_file: dir.join("kavrix.vault").to_string_lossy().into_owned(),
+                data_file: dir.join("trvaru.vault").to_string_lossy().into_owned(),
             },
             key_file: dir.join("other.key").to_string_lossy().into_owned(),
             recovery_file: dir.join("other.recovery").to_string_lossy().into_owned(),
@@ -616,8 +616,8 @@ mod tests {
             failure.category,
             crate::modules::onboarding::service::FailureCategory::Cancelled
         );
-        assert!(!dir.join("kavrix.key").exists());
-        assert!(!dir.join("kavrix.vault").exists());
+        assert!(!dir.join("trvaru.key").exists());
+        assert!(!dir.join("trvaru.vault").exists());
         assert!(!dir.join("config").join("profiles.json").exists());
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
@@ -644,8 +644,8 @@ mod tests {
             failure.category,
             crate::modules::onboarding::service::FailureCategory::Incomplete
         );
-        assert!(dir.join("kavrix.key").exists());
-        assert!(dir.join("kavrix.vault").exists());
+        assert!(dir.join("trvaru.key").exists());
+        assert!(dir.join("trvaru.vault").exists());
         assert!(!dir.join("config").join("profiles.json").exists());
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
@@ -1125,12 +1125,12 @@ mod tests {
     fn mongo_request(dir: &std::path::Path) -> InitializationRequest {
         let mut request = local_request(dir);
         request.storage = StorageSelection::MongoDb {
-            database: "kavrix".into(),
+            database: "trvaru".into(),
             database_collection: "databases".into(),
             vault_collection: "vaults".into(),
             allow_insecure_transport: false,
         };
-        request.mongo_uri = Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix"));
+        request.mongo_uri = Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru"));
         request
     }
 
@@ -1216,9 +1216,9 @@ mod tests {
                 .contains("already contain initialization records"),
             "occupancy failure must name the blocking collections"
         );
-        assert!(!dir.join("kavrix.key").exists());
-        assert!(!dir.join("kavrix.key.database-anchor").exists());
-        assert!(!dir.join("kavrix.recovery").exists());
+        assert!(!dir.join("trvaru.key").exists());
+        assert!(!dir.join("trvaru.key.database-anchor").exists());
+        assert!(!dir.join("trvaru.recovery").exists());
         let state = stores.state.lock().expect("memory mongo lock");
         assert_eq!(state.databases.len(), initial_database_count);
         assert_eq!(state.vaults.len(), initial_vault_count);
@@ -1248,7 +1248,7 @@ mod tests {
     }
 
     fn persisted_container_revision(dir: &std::path::Path) -> u64 {
-        let bytes = std::fs::read(dir.join("kavrix.vault")).expect("container bytes");
+        let bytes = std::fs::read(dir.join("trvaru.vault")).expect("container bytes");
         crate::modules::database::documents::container_from_bytes(&bytes)
             .expect("container must parse")
             .database
@@ -1256,7 +1256,7 @@ mod tests {
     }
 
     fn persisted_owner_anchor_revision(dir: &std::path::Path) -> u64 {
-        let bytes = std::fs::read(dir.join("kavrix.key.database-anchor")).expect("anchor bytes");
+        let bytes = std::fs::read(dir.join("trvaru.key.database-anchor")).expect("anchor bytes");
         let (metadata, _) = crate::modules::database::documents::revision_anchor_parse(&bytes)
             .expect("anchor must parse");
         metadata
@@ -1301,9 +1301,9 @@ mod tests {
         );
         assert_eq!(persisted_container_revision(&dir), expected_revision);
         assert_eq!(persisted_owner_anchor_revision(&dir), expected_revision);
-        assert!(dir.join("kavrix.key").exists());
-        assert!(!dir.join("kavrix.recovery").exists());
-        assert!(!dir.join("kavrix.recovery.database-anchor").exists());
+        assert!(dir.join("trvaru.key").exists());
+        assert!(!dir.join("trvaru.recovery").exists());
+        assert!(!dir.join("trvaru.recovery.database-anchor").exists());
         assert!(!dir.join("config").join("profiles.json").exists());
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
@@ -1365,7 +1365,7 @@ mod tests {
             "post-mutation guidance must state retention definitively"
         );
         assert!(
-            dir.join("kavrix.key").exists(),
+            dir.join("trvaru.key").exists(),
             "owner key must be retained because the mutation outcome is unproven"
         );
         std::fs::remove_dir_all(&dir).expect("cleanup");
@@ -1412,7 +1412,7 @@ mod tests {
             "ambiguous failure must direct operators to non-destructive inspection"
         );
         assert!(
-            dir.join("kavrix.key").exists(),
+            dir.join("trvaru.key").exists(),
             "owner key must be retained for an uncertain outcome"
         );
         assert_eq!(
@@ -1457,11 +1457,11 @@ mod tests {
             "pre-mutation failure must not claim post-mutation state"
         );
         assert!(
-            !dir.join("kavrix.key").exists(),
+            !dir.join("trvaru.key").exists(),
             "scan failure happens before artifact creation"
         );
-        assert!(!dir.join("kavrix.key.database-anchor").exists());
-        assert!(!dir.join("kavrix.recovery").exists());
+        assert!(!dir.join("trvaru.key.database-anchor").exists());
+        assert!(!dir.join("trvaru.recovery").exists());
         let state = stores.state.lock().expect("memory mongo lock");
         assert!(
             state.databases.is_empty() && state.vaults.is_empty(),
@@ -1531,8 +1531,8 @@ mod tests {
                 failure.message.contains("single line") || failure.message.contains("NUL"),
                 "{label}: control rejection must name the violated shape"
             );
-            assert!(!dir.join("kavrix.key").exists(), "{label}");
-            assert!(!dir.join("kavrix.vault").exists(), "{label}");
+            assert!(!dir.join("trvaru.key").exists(), "{label}");
+            assert!(!dir.join("trvaru.vault").exists(), "{label}");
         }
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
@@ -1571,9 +1571,9 @@ mod tests {
         assert!(dir.join("OwNeR.KeY.database-anchor").exists());
         assert!(dir.join("ReCoVeRy.KiT").exists());
         assert!(dir.join("ReCoVeRy.KiT.database-anchor").exists());
-        assert!(dir.join("kavrix.vault").exists());
+        assert!(dir.join("trvaru.vault").exists());
         assert!(
-            !dir.join("kavrix.vault.lock").exists(),
+            !dir.join("trvaru.vault.lock").exists(),
             "locks release after completion"
         );
         std::fs::remove_dir_all(&dir).expect("cleanup");
@@ -1639,8 +1639,8 @@ mod tests {
         let clock = crate::core::types::time::SystemClock;
         let engine = engine(&crypto, &fs, &locking, &stores, &clock);
         let mut request = local_request(&dir);
-        request.key_file = dir.join("KAVRIX.KEY").to_string_lossy().into_owned();
-        request.recovery_file = dir.join("kavrix.key").to_string_lossy().into_owned();
+        request.key_file = dir.join("TRVARU.KEY").to_string_lossy().into_owned();
+        request.recovery_file = dir.join("trvaru.key").to_string_lossy().into_owned();
         let error = engine
             .onboarding_initialize(&request, &NeverCancelled, None)
             .expect_err("case-folded collision must fail closed");
@@ -1649,8 +1649,8 @@ mod tests {
             crate::modules::onboarding::service::FailureCategory::Validation
         );
         assert!(error.message.contains("distinct paths"));
-        assert!(!dir.join("KAVRIX.KEY").exists());
-        assert!(!dir.join("kavrix.key").exists());
+        assert!(!dir.join("TRVARU.KEY").exists());
+        assert!(!dir.join("trvaru.key").exists());
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
@@ -1711,7 +1711,7 @@ mod tests {
     fn malformed_owner_key_makes_partial_artifacts_inconsistent() {
         let inspection = inspect_failed_revision_zero_after(|dir| {
             std::fs::write(
-                dir.join("kavrix.key"),
+                dir.join("trvaru.key"),
                 b"not-a-key-file
 ",
             )
@@ -1720,7 +1720,7 @@ mod tests {
             {
                 use std::os::unix::fs::PermissionsExt as _;
                 std::fs::set_permissions(
-                    dir.join("kavrix.key"),
+                    dir.join("trvaru.key"),
                     std::fs::Permissions::from_mode(0o600),
                 )
                 .expect("chmod key");
@@ -1736,7 +1736,7 @@ mod tests {
     #[test]
     fn mismatched_anchor_revision_makes_partial_artifacts_inconsistent() {
         let inspection = inspect_failed_revision_zero_after(|dir| {
-            let path = dir.join("kavrix.key.database-anchor");
+            let path = dir.join("trvaru.key.database-anchor");
             let bytes = std::fs::read(&path).expect("read anchor");
             let text = String::from_utf8(bytes).expect("anchor utf8");
             let tampered = text.replacen("\"databaseRevision\":0", "\"databaseRevision\":1", 1);
@@ -1767,7 +1767,7 @@ mod tests {
             {
                 use std::os::unix::fs::PermissionsExt as _;
                 std::fs::set_permissions(
-                    dir.join("kavrix.key"),
+                    dir.join("trvaru.key"),
                     std::fs::Permissions::from_mode(0o644),
                 )
                 .expect("chmod exposed key");
@@ -1778,7 +1778,7 @@ mod tests {
                 // inspection observes an exposed key: grant World full
                 // control without re-hardening.
                 let status = std::process::Command::new("icacls")
-                    .arg(dir.join("kavrix.key"))
+                    .arg(dir.join("trvaru.key"))
                     .arg("/grant")
                     .arg("*S-1-1-0:F")
                     .status()
@@ -1861,8 +1861,8 @@ mod tests {
                 crate::modules::onboarding::service::FailureCategory::Validation,
                 "{label}"
             );
-            assert!(!dir.join("kavrix.key").exists(), "{label}");
-            assert!(!dir.join("kavrix.vault").exists(), "{label}");
+            assert!(!dir.join("trvaru.key").exists(), "{label}");
+            assert!(!dir.join("trvaru.vault").exists(), "{label}");
         }
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
@@ -1916,7 +1916,7 @@ mod tests {
 
         let mut request = local_request(&dir);
         request.storage = StorageSelection::MongoDb {
-            database: "kavrix".into(),
+            database: "trvaru".into(),
             database_collection: "databases".into(),
             vault_collection: "vaults".into(),
             allow_insecure_transport: false,
@@ -1930,7 +1930,7 @@ mod tests {
         );
 
         request.mongo_uri = Some(crate::security::secrets::SecretString::new(
-            "mongodb://user:pass@203.0.113.10:27017/kavrix",
+            "mongodb://user:pass@203.0.113.10:27017/trvaru",
         ));
         let failure = engine
             .validate_request(&request)
@@ -1941,13 +1941,13 @@ mod tests {
         );
 
         request.storage = StorageSelection::MongoDb {
-            database: "kavrix".into(),
+            database: "trvaru".into(),
             database_collection: "same".into(),
             vault_collection: "same".into(),
             allow_insecure_transport: false,
         };
         request.mongo_uri = Some(crate::security::secrets::SecretString::new(
-            "mongodb://127.0.0.1:27017/kavrix",
+            "mongodb://127.0.0.1:27017/trvaru",
         ));
         let failure = engine
             .validate_request(&request)
@@ -1969,7 +1969,7 @@ mod tests {
         let stores = LocalDatabaseStoreFactory::new();
         let clock = crate::core::types::time::SystemClock;
         let engine = validation_engine(&crypto, &fs, &locking, &stores, &clock);
-        let key_path = dir.join("kavrix.key");
+        let key_path = dir.join("trvaru.key");
         std::fs::write(&key_path, b"pre-existing-user-key").expect("plant key");
         #[cfg(unix)]
         {
@@ -1987,7 +1987,7 @@ mod tests {
             crate::modules::onboarding::service::FailureCategory::ExistingInstallation
         );
         assert_eq!(std::fs::read(&key_path).expect("read planted key"), before);
-        assert!(!dir.join("kavrix.vault").exists());
+        assert!(!dir.join("trvaru.vault").exists());
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
@@ -2028,8 +2028,8 @@ mod tests {
             "unexpected loser category: {:?}",
             failure.category
         );
-        assert!(dir.join("kavrix.vault").exists());
-        assert!(dir.join("kavrix.key").exists());
+        assert!(dir.join("trvaru.vault").exists());
+        assert!(dir.join("trvaru.key").exists());
         assert!(dir.join("config").join("profiles.json").exists());
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
@@ -2039,7 +2039,7 @@ mod tests {
         prepare_config(&dir);
         let crypto = RustCryptoPrimitives::new();
         let fs = LocalProtectedFileSystem::new();
-        let corrupting_fs = CorruptingFs::new(&fs, "kavrix.recovery");
+        let corrupting_fs = CorruptingFs::new(&fs, "trvaru.recovery");
         let locking = LocalLocking::new();
         let stores = LocalDatabaseStoreFactory::new();
         let clock = crate::core::types::time::SystemClock;
@@ -2061,9 +2061,9 @@ mod tests {
         // Verification failure happens after datastore publication. The
         // owner key, recovery kit, and datastore are retained together for
         // operator reconciliation instead of deleting sole key material.
-        assert!(dir.join("kavrix.vault").exists());
-        assert!(dir.join("kavrix.key").exists());
-        assert!(dir.join("kavrix.recovery").exists());
+        assert!(dir.join("trvaru.vault").exists());
+        assert!(dir.join("trvaru.key").exists());
+        assert!(dir.join("trvaru.recovery").exists());
         assert!(!dir.join("config").join("profiles.json").exists());
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
@@ -2105,7 +2105,7 @@ mod tests {
         let inspected = engine
             .onboarding_inspect_incomplete(&inspection_query(
                 &request,
-                Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix")),
+                Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
             ))
             .expect("server-side MongoDB inspection must succeed");
         assert_eq!(
@@ -2137,7 +2137,7 @@ mod tests {
         let missing_server_document = engine
             .onboarding_inspect_incomplete(&inspection_query(
                 &request,
-                Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix")),
+                Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
             ))
             .expect("inspection after server document removal must return evidence");
         assert_eq!(
@@ -2184,7 +2184,7 @@ mod tests {
         let connect_failure = engine
             .onboarding_inspect_incomplete(&inspection_query(
                 &request,
-                Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix")),
+                Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
             ))
             .expect("connection failure must be reported as inspection evidence");
         assert_eq!(
@@ -2200,7 +2200,7 @@ mod tests {
         let malformed = engine
             .onboarding_inspect_incomplete(&inspection_query(
                 &request,
-                Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix")),
+                Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
             ))
             .expect("malformed server state must be reported as inspection evidence");
         assert_eq!(
@@ -2221,7 +2221,7 @@ mod tests {
         let read_failure = engine
             .onboarding_inspect_incomplete(&inspection_query(
                 &request,
-                Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix")),
+                Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
             ))
             .expect("read failure must be reported as inspection evidence");
         assert_eq!(
@@ -2249,7 +2249,7 @@ mod tests {
         let error = engine
             .onboarding_inspect_incomplete(&inspection_query(
                 &request,
-                Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix")),
+                Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
             ))
             .expect_err("local inspection must reject a MongoDB secret URI");
         assert_eq!(
@@ -2265,7 +2265,7 @@ mod tests {
         let dir = test_dir();
         prepare_config(&dir);
         let (stores, request, receipt) = initialized_memory_mongo(&dir);
-        let uri = || Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix"));
+        let uri = || Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru"));
 
         {
             let mut state = stores.state.lock().expect("memory mongo lock");
@@ -2331,7 +2331,7 @@ mod tests {
             &stores,
             &inspection_query(
                 &request,
-                Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix")),
+                Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
             ),
         );
         assert_eq!(
@@ -2364,7 +2364,7 @@ mod tests {
             key_file: Some(request.key_file.clone()),
             recovery_file: Some(request.recovery_file.clone()),
             config_dir: Some(empty_config.to_string_lossy().into_owned()),
-            mongo_uri: Some(SecretString::new("mongodb://127.0.0.1:27017/kavrix")),
+            mongo_uri: Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
         };
         let inspection = inspect_initialized_memory_mongo(&stores, &query);
         assert_eq!(
@@ -2392,16 +2392,16 @@ mod tests {
 
     /// Automated real MongoDB lifecycle evidence. This test is ignored by
     /// default because it requires an external `mongod` binary supplied through
-    /// `KAVRIX_MONGOD`; CI/release evidence must provide that binary explicitly.
+    /// `TRVARU_MONGOD`; CI/release evidence must provide that binary explicitly.
     /// It uses a temporary single-node replica set only because standalone
     /// MongoDB cannot perform the required multi-document transaction.
     #[test]
-    #[ignore = "requires KAVRIX_MONGOD and starts a repository-local mongod"]
+    #[ignore = "requires TRVARU_MONGOD and starts a repository-local mongod"]
     #[allow(clippy::too_many_lines)]
     fn mongodb_initialization_end_to_end_against_replica_set() {
         use mongodb::bson::doc;
 
-        let mongod = std::env::var("KAVRIX_MONGOD").expect("KAVRIX_MONGOD must name mongod");
+        let mongod = std::env::var("TRVARU_MONGOD").expect("TRVARU_MONGOD must name mongod");
         let dir = test_dir();
         prepare_config(&dir);
         let dbpath = dir.join("mongo-data");

@@ -6,7 +6,7 @@
 
 ## 1. Executive summary
 
-Kavrix already has a real owner-key lifecycle service and a hidden CLI key surface, plus a TUI `View::Security` state machine that calls the same `KeyService`. The missing unified piece is **recovery-based owner replacement** (`OP-KEY-008` / `OP-REC-005`) and a coherent user-facing `auth` surface. Recovery CLI routes are currently placeholder delegates that always fail closed; TUI has no recovery flow; desktop has key IPC but no forgot-password/recovery unlock path.
+Trvaru already has a real owner-key lifecycle service and a hidden CLI key surface, plus a TUI `View::Security` state machine that calls the same `KeyService`. The missing unified piece is **recovery-based owner replacement** (`OP-KEY-008` / `OP-REC-005`) and a coherent user-facing `auth` surface. Recovery CLI routes are currently placeholder delegates that always fail closed; TUI has no recovery flow; desktop has key IPC but no forgot-password/recovery unlock path.
 
 Recommended first slice:
 
@@ -170,10 +170,10 @@ Add a public `auth` group as a **simplified addition** that delegates to the sam
 
 | Route | Operation | Service call | Secret input |
 |---|---|---|---|
-| `kavrix auth status` | `OP-KEY-002` | `KeyService::status` | none |
-| `kavrix auth verify` | `OP-KEY-001` | `KeyService::verify` | `[mongodb-url,] passphrase` |
-| `kavrix auth change-passphrase` | `OP-KEY-005` | `KeyService::change_passphrase` | `[mongodb-url,] current,new,new-confirm` |
-| `kavrix auth recover` | `OP-KEY-008` / `OP-REC-005` | `KeyService::replace_owner_from_recovery` | `[mongodb-url,] recovery-passphrase,new-owner,new-owner-confirm` |
+| `trvaru auth status` | `OP-KEY-002` | `KeyService::status` | none |
+| `trvaru auth verify` | `OP-KEY-001` | `KeyService::verify` | `[mongodb-url,] passphrase` |
+| `trvaru auth change-passphrase` | `OP-KEY-005` | `KeyService::change_passphrase` | `[mongodb-url,] current,new,new-confirm` |
+| `trvaru auth recover` | `OP-KEY-008` / `OP-REC-005` | `KeyService::replace_owner_from_recovery` | `[mongodb-url,] recovery-passphrase,new-owner,new-owner-confirm` |
 
 Do **not** add `auth unlock`/`auth login`: CLI commands are invocation-scoped and already authenticate per operation. Persistent unlock belongs to TUI/Desktop/session work.
 

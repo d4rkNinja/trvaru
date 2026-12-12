@@ -46,7 +46,7 @@ The probes use:
   production composition;
 - real `CredentialService`, `FolderService`, `TagService`, and `NoteService`
   behavior backed by encrypted disposable file vaults under
-  `target/kavrix-test-tmp/`.
+  `target/trvaru-test-tmp/`.
 
 This is stronger than direct function-call tests: it exercises real command
 routing, Tauri command argument extraction, serde deserialization, typed error
@@ -152,7 +152,7 @@ cargo test --locked --test org_parity concurrent_cli_note_mutations_are_exactly_
 1 passed; 0 failed
 ```
 
-Six independent `kavrix` processes concurrently created six unique secure
+Six independent `trvaru` processes concurrently created six unique secure
 notes against the same encrypted file vault. The scheduler-dependent outcome
 varied across repeated runs: observed distributions included four successful
 writes with two typed nonzero failures, and five successful writes with one
@@ -245,7 +245,7 @@ cargo clippy --locked --test org_parity --lib -- -D warnings
 
 `rustfmt --edition 2024` was run only on the owned Rust files.
 
-Test artifacts were confined to `target/kavrix-test-tmp/`; fixture `Drop`
+Test artifacts were confined to `target/trvaru-test-tmp/`; fixture `Drop`
 implementations remove their directories. A post-test check found no leftover
 `ipc-probe-*` or `org-parity-*` directories.
 

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix update`.
+//! Execution adapter for `trvaru update`.
 
 use clap::ArgMatches;
 

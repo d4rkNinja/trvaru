@@ -5,7 +5,7 @@
 
 ## Purpose and user problem
 
-First-time users need a guided, safe path from installing Kavrix to a verified encrypted vault without understanding storage internals. Onboarding introduces the product, configures local or MongoDB storage, collects the master and recovery passphrases through approved secret channels, creates the owner key/database/default vault/recovery kit, verifies the result, and selects the initialized profile.
+First-time users need a guided, safe path from installing Trvaru to a verified encrypted vault without understanding storage internals. Onboarding introduces the product, configures local or MongoDB storage, collects the master and recovery passphrases through approved secret channels, creates the owner key/database/default vault/recovery kit, verifies the result, and selects the initialized profile.
 
 ## Existing implementation status
 
@@ -25,7 +25,7 @@ Current implementation evidence must be read from `docs/engineering/validation-e
 
 ## User journeys
 
-A first-time CLI user runs `kavrix init`, accepts the recommended local encrypted database, enters a master passphrase and recovery passphrase through masked prompts, accepts the default `Personal` vault, reviews a sanitized summary, watches real initialization stages, and reaches credential management without a forced tour. A desktop user follows the same seven steps in a focused native window with an accessible persistent stepper.
+A first-time CLI user runs `trvaru init`, accepts the recommended local encrypted database, enters a master passphrase and recovery passphrase through masked prompts, accepts the default `Personal` vault, reviews a sanitized summary, watches real initialization stages, and reaches credential management without a forced tour. A desktop user follows the same seven steps in a focused native window with an accessible persistent stepper.
 
 An existing installation is detected before initialization and is not overwritten. A user whose initialization is interrupted can inspect incomplete protected state and receive non-destructive recovery guidance. Automation uses non-interactive JSON output and protected stdin frames rather than plaintext command arguments.
 
@@ -56,18 +56,18 @@ Validation covers profile IDs, vault names, passphrases and confirmations, indep
 Initialization requires permission to create owner-only protected files/directories and to write the non-secret profile registry. It does not require broad shell or unrestricted filesystem access.
 
 Parent/destination directory permissions are intentionally not a gate: a
-user-chosen folder may be a drive root (`D:\kavrix`), a home subdirectory, or
+user-chosen folder may be a drive root (`D:\trvaru`), a home subdirectory, or
 a shared/writable directory. The engine creates every protected file
 (vault container, owner key, recovery kit, anchors, registry) with its own
 owner-only DACL (Windows) or mode 0600 (macOS/Linux), publishes it through a
 create-new staging object, and revalidates it after publication, so the file
 objects themselves — not the parent directory — are the secrecy boundary.
 Existing directories are accepted as real non-link directories; only
-directories Kavrix itself creates are owner-only from creation.
+directories Trvaru itself creates are owner-only from creation.
 
 ## CLI, TUI, and desktop interactions
 
-- **CLI** — `kavrix init` owns guided terminal onboarding and explicit non-interactive JSON/stdin-frame onboarding. It maps arguments/frames into typed service requests and renders sanitized human or JSON output only.
+- **CLI** — `trvaru init` owns guided terminal onboarding and explicit non-interactive JSON/stdin-frame onboarding. It maps arguments/frames into typed service requests and renders sanitized human or JSON output only.
 - **TUI** — A future Ratatui adapter must consume the same onboarding service and contracts. No separate onboarding business logic is approved for TUI.
 - **Desktop** — The React onboarding screen consumes narrow typed Tauri commands and progress events. It provides the stepper, forms, pickers, tooltips, validation display, and completion navigation only; Rust remains authoritative.
 

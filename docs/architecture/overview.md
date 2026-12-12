@@ -1,6 +1,6 @@
 # Architecture overview
 
-Kavrix is a Rust single-package modular monolith distributed as one `kavrix`
+Trvaru is a Rust single-package modular monolith distributed as one `trvaru`
 executable. This document is the active architecture overview; older workspace
 documents are historical only.
 

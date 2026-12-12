@@ -1,4 +1,4 @@
-> **Architecture-status correction:** Kavrix is now a single-package modular monolith. Crate/workspace names elsewhere in this document are historical ownership shorthand; use the module boundaries in ADR 0005. Current implementation is a development-preview foundation, not a production implementation.
+> **Architecture-status correction:** Trvaru is now a single-package modular monolith. Crate/workspace names elsewhere in this document are historical ownership shorthand; use the module boundaries in ADR 0005. Current implementation is a development-preview foundation, not a production implementation.
 
 # Trust boundaries
 
@@ -16,8 +16,8 @@ exists.
 
 ```text
 TB-0  Operator and physical/terminal environment
-TB-1  Kavrix process: CLI/TUI/application/domain/policy
-TB-2  Kavrix security capabilities: crypto/process/platform adapters
+TB-1  Trvaru process: CLI/TUI/application/domain/policy
+TB-2  Trvaru security capabilities: crypto/process/platform adapters
 TB-3  Local operating system, filesystem, keychain, clipboard, memory
 TB-4  Protected local persistence and backups
 TB-5  Optional remote/zero-knowledge datastore (implemented for onboarding MongoDB storage only)
@@ -54,18 +54,18 @@ validated because it can influence security behavior.
 | Application ↔ domain/policy/agent/audit | Domain values, evaluation inputs, authorization decisions, redacted audit metadata | Plaintext secrets in policy/audit models or printable types | Default deny; malformed state fails closed | None |
 | Application ↔ crypto | Opaque keys/envelopes through narrow reviewed APIs | invented primitives, constant keys, deterministic nonces, plaintext persistence | Authentication/integrity failure before use | None |
 | Application/storage ↔ filesystem | Bounded validated ciphertext/config/protected files through safe paths and permissions | plaintext credential files, unsafe permissions, symlinks/unknown types where forbidden, unbounded reads | Permission/type/corruption/conflict failure; atomic or no publication | None |
-| Kavrix ↔ remote datastore | Opaque authenticated records and minimum metadata | passphrases, keys, plaintext credential data, decryptable server-side fields | Transport/authentication/transaction ambiguity fails closed | None in the Rust foundation; no adapter exists |
-| Kavrix ↔ child process | Explicit executable/argv, only authorized environment values, bounded/sanitized captured output | secrets in argv, parent-wide secret environment, unbounded capture, shell interpolation | Denial before spawn; accurate exit/termination; output-limit failure | None |
+| Trvaru ↔ remote datastore | Opaque authenticated records and minimum metadata | passphrases, keys, plaintext credential data, decryptable server-side fields | Transport/authentication/transaction ambiguity fails closed | None in the Rust foundation; no adapter exists |
+| Trvaru ↔ child process | Explicit executable/argv, only authorized environment values, bounded/sanitized captured output | secrets in argv, parent-wide secret environment, unbounded capture, shell interpolation | Denial before spawn; accurate exit/termination; output-limit failure | None |
 | Agent ↔ broker | Versioned authenticated requests and explicit outcomes | credential material to the agent, ambient authority, unbounded frames/concurrency | Deny unknown/malformed/expired authority; explicit denial outcome | None in the Rust foundation; no broker exists |
-| Kavrix build ↔ supply chain | Reviewed pinned dependencies and reproducible artifacts when available | unreviewed runtime dependency, unauthenticated artifact mutation, leaked credentials in packages | Fail release gate; do not publish | Foundation lockfile/dependency gates exist; no release artifact evidence |
+| Trvaru build ↔ supply chain | Reviewed pinned dependencies and reproducible artifacts when available | unreviewed runtime dependency, unauthenticated artifact mutation, leaked credentials in packages | Fail release gate; do not publish | Foundation lockfile/dependency gates exist; no release artifact evidence |
 
 ## Detailed boundaries
 
-### TB-0/TB-1: operator and terminal to Kavrix
+### TB-0/TB-1: operator and terminal to Trvaru
 
 The terminal is hostile input and output. Credential names, child output,
 errors, filenames, datastore-derived labels, and agent-provided text can contain
-control sequences. Kavrix must sanitize ANSI/OSC/control sequences before
+control sequences. Trvaru must sanitize ANSI/OSC/control sequences before
 rendering and must not emit terminal control in non-interactive machine output.
 
 Secret input is limited to masked prompts, dedicated protected key files, real
@@ -112,7 +112,7 @@ encryption, password-based key derivation, OS secure randomness integration,
 or key wrapping. Any temporary success-returning encryption or
 verification path is a critical defect, not a placeholder.
 
-### TB-3: Kavrix to operating system
+### TB-3: Trvaru to operating system
 
 The OS supplies randomness, clocks, file metadata, permissions/ACLs, process
 execution, keychain/clipboard facilities, and memory protection primitives.
@@ -125,10 +125,10 @@ detection, ACLs, process groups, keychain accessibility, or terminal modes canno
 be enforced correctly on a platform, the operation must fail closed or be
 documented as unsupported. Do not silently skip the enforcement.
 
-### TB-4: Kavrix to protected local persistence
+### TB-4: Trvaru to protected local persistence
 
 Protected files and local containers must be treated as untrusted input every
-time they are read, even if Kavrix wrote them previously. Requirements include:
+time they are read, even if Trvaru wrote them previously. Requirements include:
 
 - strict versioned bounded parsing;
 - authentication before use where integrity is required;
@@ -141,7 +141,7 @@ time they are read, even if Kavrix wrote them previously. Requirements include:
 File permissions reduce exposure to other ordinary users. They do not stop the
 same user, administrators, or malware running in the user's session.
 
-### TB-5: Kavrix to remote datastore
+### TB-5: Trvaru to remote datastore
 
 There is no remote datastore adapter in the Rust foundation. The following is a conditional boundary
 for any future implementation:
@@ -158,9 +158,9 @@ for any future implementation:
 MongoDB must be a zero-knowledge storage layer, not a trusted authorization or
 decryption service.
 
-### TB-6: Kavrix to child process
+### TB-6: Trvaru to child process
 
-A child process is outside Kavrix's control once spawned. The execution design
+A child process is outside Trvaru's control once spawned. The execution design
 may reduce accidental leakage by:
 
 - using explicit executable paths and argument arrays with no shell;

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix backup restore`.
+//! Execution adapter for `trvaru backup restore`.
 
 use clap::ArgMatches;
 

@@ -350,7 +350,7 @@ fn legacy_database_only_args(command: Command) -> Command {
             "collection",
             "name",
             "MongoDB collection name.",
-            "kavrix_vaults",
+            "trvaru_vaults",
         )))
 }
 
@@ -375,7 +375,7 @@ fn legacy_key_args(command: Command) -> Command {
             "key-file",
             "path",
             "Protected portable-key file path.",
-            "./kavrix.key",
+            "./trvaru.key",
         )))
         .arg(option_arg(&defaulted_value(
             "vault",
@@ -597,7 +597,7 @@ fn key_only_args(command: Command) -> Command {
             "key-file",
             "path",
             "Protected portable-key file path.",
-            "./kavrix.key",
+            "./trvaru.key",
         )))
         .arg(opt(
             "source",

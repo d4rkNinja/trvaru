@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix env rename`.
+//! Argument shape for `trvaru env rename`.
 
 use clap::Command;
 

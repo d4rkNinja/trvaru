@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix env clone`.
+//! Argument shape for `trvaru env clone`.
 
 use clap::Command;
 

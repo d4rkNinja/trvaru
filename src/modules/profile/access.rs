@@ -22,11 +22,11 @@ mod tests {
     fn explicit_overrides_win_in_order() {
         assert_eq!(
             resolve_config_dir(Some("/xdg"), Some("/home"), Some("/appdata")),
-            PathBuf::from("/xdg").join("kavrix")
+            PathBuf::from("/xdg").join("trvaru")
         );
         assert_eq!(
             resolve_config_dir(None, Some("/home"), Some("/appdata")),
-            PathBuf::from("/home").join(".config").join("kavrix")
+            PathBuf::from("/home").join(".config").join("trvaru")
         );
     }
 
@@ -34,7 +34,7 @@ mod tests {
     fn empty_values_are_ignored() {
         assert_eq!(
             resolve_config_dir(Some(""), Some("/home"), None),
-            PathBuf::from("/home").join(".config").join("kavrix")
+            PathBuf::from("/home").join(".config").join("trvaru")
         );
     }
 
@@ -43,7 +43,7 @@ mod tests {
     fn windows_without_home_uses_appdata_instead_of_a_relative_path() {
         assert_eq!(
             resolve_config_dir(None, None, Some(r"C:\Users\example\AppData\Roaming")),
-            PathBuf::from(r"C:\Users\example\AppData\Roaming").join("Kavrix")
+            PathBuf::from(r"C:\Users\example\AppData\Roaming").join("Trvaru")
         );
         // Only when no real per-user location exists does the relative
         // fallback remain, and it is explicitly relative.
@@ -73,17 +73,17 @@ pub(crate) enum ProfileAccessError {
 /// data is the last real location there.
 fn resolve_config_dir(xdg: Option<&str>, home: Option<&str>, appdata: Option<&str>) -> PathBuf {
     if let Some(xdg) = xdg.filter(|value| !value.is_empty()) {
-        return PathBuf::from(xdg).join("kavrix");
+        return PathBuf::from(xdg).join("trvaru");
     }
     if let Some(home) = home.filter(|value| !value.is_empty()) {
-        return PathBuf::from(home).join(".config").join("kavrix");
+        return PathBuf::from(home).join(".config").join("trvaru");
     }
     if cfg!(windows)
         && let Some(appdata) = appdata.filter(|value| !value.is_empty())
     {
-        return PathBuf::from(appdata).join("Kavrix");
+        return PathBuf::from(appdata).join("Trvaru");
     }
-    PathBuf::from(".kavrix-config")
+    PathBuf::from(".trvaru-config")
 }
 
 /// Platform default configuration directory used for `profiles.json`.

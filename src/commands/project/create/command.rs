@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix project create`.
+//! Execution adapter for `trvaru project create`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix item history show`.
+//! Execution adapter for `trvaru item history show`.
 
 use clap::ArgMatches;
 

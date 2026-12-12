@@ -21,7 +21,7 @@ pub enum CanonicalJsonError {
 /// `serde_json::Map` uses sorted keys unless the `preserve_order` feature is
 /// enabled, and this package does not enable that feature. Compact output with
 /// sorted object keys matches the legacy `canonicalJson` byte shape for the
-/// integer/string/boolean/null/array/object values persisted in Kavrix
+/// integer/string/boolean/null/array/object values persisted in Trvaru
 /// formats.
 ///
 /// # Errors

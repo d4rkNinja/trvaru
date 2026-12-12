@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix db migrate`.
+//! Execution adapter for `trvaru db migrate`.
 
 use clap::ArgMatches;
 

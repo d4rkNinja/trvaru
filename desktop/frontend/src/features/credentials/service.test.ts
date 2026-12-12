@@ -57,7 +57,7 @@ describe("credential service contract parsing", () => {
       credential_status: {
         locked: true,
         storageKind: "local",
-        storageLocation: "D:\\kavrix\\dwe.vault",
+        storageLocation: "D:\\trvaru\\dwe.vault",
         storageFilePresent: false,
         keyFilePresent: true,
       },

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix project rename`.
+//! Argument shape for `trvaru project rename`.
 
 use clap::Command;
 

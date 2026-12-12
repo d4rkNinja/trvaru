@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix stats`.
+//! Execution adapter for `trvaru stats`.
 
 use clap::ArgMatches;
 

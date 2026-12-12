@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix service create`.
+//! Argument shape for `trvaru service create`.
 
 use clap::Command;
 

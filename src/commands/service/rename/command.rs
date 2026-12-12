@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix service rename`.
+//! Execution adapter for `trvaru service rename`.
 
 use clap::ArgMatches;
 

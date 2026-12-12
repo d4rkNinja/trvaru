@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db recovery create`.
+//! Argument shape for `trvaru db recovery create`.
 
 use clap::Command;
 

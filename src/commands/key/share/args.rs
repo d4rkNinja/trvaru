@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix key share`.
+//! Argument shape for `trvaru key share`.
 
 use clap::Command;
 

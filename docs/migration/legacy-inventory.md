@@ -1,7 +1,7 @@
 # Legacy inventory and audit baseline
 
 **Status:** authoritative migration evidence index  
-**Legacy source:** git branch `main`, commit `b98c9fc0bcb084c989eb44befbc62b19bc838302`, published as npm `kavrix@0.3.4`  
+**Legacy source:** git branch `main`, commit `b98c9fc0bcb084c989eb44befbc62b19bc838302`, published as npm `trvaru@0.3.4`  
 **Current Rust source:** branch `main-rust`, Phase 1 foundation scaffold  
 **Date of audit:** 2026-12-01
 
@@ -34,7 +34,7 @@ This document is the index and audit summary for the legacy implementation. It d
 
 ### Legacy product shape
 
-- The legacy product is a Node.js/TypeScript npm package with one user executable named `kavrix`.
+- The legacy product is a Node.js/TypeScript npm package with one user executable named `trvaru`.
 - Active release packages are `apps/cli` plus private packages `core`, `schemas`, `crypto`, `key-files`, `storage`, `runner`, and `tui`.
 - The public command tree has 109 canonical help routes and zero aliases as pinned by `apps/cli/test/public-command-help.test.ts`.
 - Hidden but functional command families include `destroy`, `view`, `stats`, `has`, `recovery`, `vault`, `key`, and `frames`.
@@ -76,7 +76,7 @@ The legacy tree contains collaboration, device identity, rotation, attachment, a
 - Exactly one Cargo package and one binary target exist.
 - 106 executable leaf commands are registered and each has a dedicated folder with `args.rs` and `command.rs`.
 - Centralized clap parsing and typed dispatch are implemented.
-- `kavrix frames` is the only useful executable introspection workflow.
+- `trvaru frames` is the only useful executable introspection workflow.
 - All feature services are fail-closed deferred boundaries returning typed `UNIMPLEMENTED` errors with exit code 1.
 - Secret ownership/redaction primitives, authorization vocabulary, typed IDs, time/validation helpers, output envelopes, infrastructure ports, and lifecycle/context types exist.
 - No real vault encryption/decryption, storage adapter, protected filesystem implementation, locking, keychain access, process execution, policy/grant evaluation, agent broker, backup/recovery, interactive TUI, desktop app, or MongoDB workflow exists.
@@ -155,7 +155,7 @@ Use these distinctions consistently:
 10. The bare-grant creation comment is false in the legacy binary; `grant create` is the compatible form.
 11. The destroy MongoDB stdin-frame documentation contradicts implementation order; implementation order is the consistent choice but must be confirmed with fixtures/tests.
 12. npm self-update has no compatible meaning for a native Rust binary and must be replaced rather than copied.
-13. Tauri packaging still requires native install/update/removal evidence. ADR 0010 resolves the former single CLI/GUI executable constraint by approving synchronized `kavrix` and `kavrix-desktop` entry-point binaries over one engine.
+13. Tauri packaging still requires native install/update/removal evidence. ADR 0010 resolves the former single CLI/GUI executable constraint by approving synchronized `trvaru` and `trvaru-desktop` entry-point binaries over one engine.
 
 ## 8. Documentation conflicts discovered
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db vault rename`.
+//! Argument shape for `trvaru db vault rename`.
 
 use clap::Command;
 

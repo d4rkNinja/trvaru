@@ -19,7 +19,7 @@ const cryptoFixture: CryptoInformation = {
   argon2idPassesRange: { minimum: 1, maximum: 8 },
   argon2idParallelismRange: { minimum: 1, maximum: 4 },
   maximumEnvelopeCiphertextBytes: 1048576,
-  databaseEnvelopeFormat: "kavrix-db-envelope-v1",
+  databaseEnvelopeFormat: "trvaru-db-envelope-v1",
   ownerKeyFileVersions: [1, 2],
   revisionAnchorFormatVersion: 1,
 }

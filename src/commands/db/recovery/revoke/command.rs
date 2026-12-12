@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix db recovery revoke`.
+//! Execution adapter for `trvaru db recovery revoke`.
 
 use clap::ArgMatches;
 

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix env/variable add`.
+//! Execution adapter for `trvaru env/variable add`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

@@ -28,7 +28,7 @@ This is a hard implementation constraint, not a documentation gap.
 
 The CLI uses centralized clap parsing, a typed route catalog, and one folder per
 leaf command. Credential leaf adapters unlock the invocation-scoped service via
-masked prompt or protected stdin frames. `kavrix run` is registered but deferred.
+masked prompt or protected stdin frames. `trvaru run` is registered but deferred.
 The Ratatui application is a credential/organization/security manager over
 `CredentialService`. Desktop uses typed Tauri IPC adapters over the same
 credential service; React has working credential, note, organization, storage,
@@ -56,7 +56,7 @@ Existing vaults do not require a destructive migration: absent collections mean
 an empty Projects collection and empty usage/execution history. When a project
 workflow first mutates a vault the payload is validated and written with the
 additive schema. This is an intentional forward data-format evolution; legacy
-versions of Kavrix must not be expected to interpret the new product entities.
+versions of Trvaru must not be expected to interpret the new product entities.
 
 ## Reuse decisions
 

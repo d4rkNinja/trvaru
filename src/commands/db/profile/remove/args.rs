@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db profile remove`.
+//! Argument shape for `trvaru db profile remove`.
 
 use clap::Command;
 

@@ -35,12 +35,12 @@ Behavior implemented in the adapter:
 
 Commands run and results:
 
-- Temporary baseline-overlay compile copy under `target/kavrix-test-tmp/init-adapter-compile`: `cargo check --all-targets` — passed.
+- Temporary baseline-overlay compile copy under `target/trvaru-test-tmp/init-adapter-compile`: `cargo check --all-targets` — passed.
 - Same copy: `cargo clippy --all-targets -- -D warnings` — passed.
 - Same copy: `cargo test --locked --lib` — 76 passed, 0 failed.
 - Same copy final adapter subset: `cargo test --lib commands::init` — 41 passed, 0 failed.
 - `rustfmt --edition 2024 --check src/commands/init/*.rs` — passed with no diff output.
-- Temporary copy and artifacts were removed; `test ! -e target/kavrix-test-tmp/init-adapter-compile` passed.
+- Temporary copy and artifacts were removed; `test ! -e target/trvaru-test-tmp/init-adapter-compile` passed.
 
 Actual repository gates at handoff time:
 

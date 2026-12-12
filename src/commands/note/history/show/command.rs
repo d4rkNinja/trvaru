@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix note history show`.
+//! Execution adapter for `trvaru note history show`.
 
 use clap::ArgMatches;
 

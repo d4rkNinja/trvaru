@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix auth recover`.
+//! Execution adapter for `trvaru auth recover`.
 
 use clap::ArgMatches;
 

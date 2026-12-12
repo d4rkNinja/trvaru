@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix export`.
+//! Execution adapter for `trvaru export`.
 
 use clap::ArgMatches;
 

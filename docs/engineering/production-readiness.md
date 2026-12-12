@@ -13,7 +13,7 @@ fixtures, product workflows, platform matrix, and release gates are complete.
 
 ## What is implemented and verified
 
-- One Cargo package, one `kavrix` executable, modular monolith boundaries
+- One Cargo package, one `trvaru` executable, modular monolith boundaries
   enforced by `scripts/check-module-boundaries.py`.
 - Authenticated, versioned vault envelopes with reviewed primitives
   (Argon2id KDF floors, HKDF, ChaCha20-Poly1305, HMAC), revision
@@ -55,7 +55,7 @@ execution feature module and implemented by
 The TUI, desktop organization, and migrate adapters resolve their services
 from the composition root.
 
-Credential version history is now reachable: `kavrix item history
+Credential version history is now reachable: `trvaru item history
 list|show|restore` call the existing authenticated history service, with
 restore requiring explicit confirmation.
 

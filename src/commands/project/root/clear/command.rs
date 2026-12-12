@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix project root clear`.
+//! Execution adapter for `trvaru project root clear`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

@@ -65,7 +65,7 @@ impl ProcessRunner for LocalProcessRunner {
         {
             use std::os::unix::process::CommandExt as _;
             // A dedicated process group lets termination reach grandchildren
-            // without signalling the Kavrix process itself.
+            // without signalling the Trvaru process itself.
             command.process_group(0);
         }
         let child = command.spawn().map_err(|error| match error.kind() {

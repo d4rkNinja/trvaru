@@ -32,7 +32,7 @@ impl TestDir {
         );
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(unique);
         std::fs::create_dir_all(&path).expect("create black-box test directory");
         Self { path }
@@ -60,10 +60,10 @@ impl InitChild {
         profile_id: &str,
         protected_frames: &[u8],
     ) -> Self {
-        let data_file = artifact_dir.join("kavrix.vault");
-        let key_file = artifact_dir.join("kavrix.key");
-        let recovery_file = artifact_dir.join("kavrix.recovery");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+        let data_file = artifact_dir.join("trvaru.vault");
+        let key_file = artifact_dir.join("trvaru.key");
+        let recovery_file = artifact_dir.join("trvaru.recovery");
+        let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
             .args([
                 "init",
                 "--json",
@@ -87,7 +87,7 @@ impl InitChild {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn kavrix");
+            .expect("spawn trvaru");
 
         let write_result = child
             .stdin
@@ -113,7 +113,7 @@ impl InitChild {
             .take()
             .expect("child present")
             .wait_with_output()
-            .expect("wait for kavrix")
+            .expect("wait for trvaru")
     }
 }
 
@@ -188,10 +188,10 @@ fn framed_input(master: &str, recovery: &str) -> String {
 
 #[test]
 fn hidden_frames_init_documents_modern_mandatory_recovery_contract() {
-    let output = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args(["frames", "init"])
         .output()
-        .expect("run kavrix frames init");
+        .expect("run trvaru frames init");
     assert!(
         output.status.success(),
         "stdout:\n{}\nstderr:\n{}",
@@ -200,7 +200,7 @@ fn hidden_frames_init_documents_modern_mandatory_recovery_contract() {
     );
     assert_stderr_empty(&output);
     let stdout = String::from_utf8(output.stdout).expect("frames stdout utf8");
-    assert!(stdout.contains("kavrix init"));
+    assert!(stdout.contains("trvaru init"));
     assert!(stdout.contains(
         "passphrase, passphrase-confirm, recovery-passphrase, recovery-passphrase-confirm"
     ));
@@ -212,10 +212,10 @@ fn hidden_frames_init_documents_modern_mandatory_recovery_contract() {
 
 #[test]
 fn scaffolded_database_doctor_health_reports_typed_unimplemented() {
-    let output = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args(["db", "doctor", "health", "--json"])
         .output()
-        .expect("run kavrix db doctor health");
+        .expect("run trvaru db doctor health");
     assert_eq!(
         output.status.code(),
         Some(1),
@@ -240,10 +240,10 @@ fn scaffolded_database_doctor_health_reports_typed_unimplemented() {
 #[test]
 fn clap_parse_error_with_json_intent_uses_machine_envelope() {
     let _serial = blackbox_serial();
-    let output = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args(["init", "--json", "--definitely-bad"])
         .output()
-        .expect("run kavrix with invalid argument");
+        .expect("run trvaru with invalid argument");
     assert_eq!(output.status.code(), Some(2));
     assert_stderr_empty(&output);
     let envelope = error_envelope(&output);
@@ -289,9 +289,9 @@ fn noninteractive_cli_initialization_never_persists_or_echoes_secret_canaries() 
     let mut leaks = Vec::new();
     scan_files(dir.path(), &[master, recovery], &mut leaks);
     assert!(leaks.is_empty(), "plaintext canary leaks: {leaks:?}");
-    assert!(artifact_dir.join("kavrix.vault").is_file());
-    assert!(artifact_dir.join("kavrix.key").is_file());
-    assert!(artifact_dir.join("kavrix.recovery").is_file());
+    assert!(artifact_dir.join("trvaru.vault").is_file());
+    assert!(artifact_dir.join("trvaru.key").is_file());
+    assert!(artifact_dir.join("trvaru.recovery").is_file());
     assert!(config_dir.join("profiles.json").is_file());
 }
 
@@ -320,7 +320,7 @@ fn public_auth_verify_and_recovery_reset_round_trip_without_secret_echo() {
         String::from_utf8_lossy(&init_output.stderr)
     );
 
-    let mut verify = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let mut verify = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args([
             "auth",
             "verify",
@@ -352,8 +352,8 @@ fn public_auth_verify_and_recovery_reset_round_trip_without_secret_echo() {
     );
     assert_output_has_no_canaries(&verify_output, &[master, recovery]);
 
-    let recovery_file = artifact_dir.join("kavrix.recovery");
-    let mut reset = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let recovery_file = artifact_dir.join("trvaru.recovery");
+    let mut reset = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args([
             "auth",
             "recover",
@@ -389,7 +389,7 @@ fn public_auth_verify_and_recovery_reset_round_trip_without_secret_echo() {
     assert!(reset_stdout.contains("recovery-owner-key-rotation-not-database-root-rotation"));
     assert_output_has_no_canaries(&reset_output, &[master, recovery, replacement]);
 
-    let mut verify_new = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let mut verify_new = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args([
             "auth",
             "verify",
@@ -430,10 +430,10 @@ fn public_auth_verify_and_recovery_reset_round_trip_without_secret_echo() {
 
 #[test]
 fn hidden_frames_destroy_documents_exact_database_confirmations() {
-    let output = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args(["frames", "destroy"])
         .output()
-        .expect("run kavrix frames destroy");
+        .expect("run trvaru frames destroy");
     assert!(
         output.status.success(),
         "stdout:\n{}\nstderr:\n{}",
@@ -504,9 +504,9 @@ fn malformed_secret_frames_are_machine_errors_without_echoing_input() {
                 .any(|window| window == canary.as_slice()),
             "{name} stderr echoed malformed frame content"
         );
-        assert!(!artifact_dir.join("kavrix.vault").exists());
-        assert!(!artifact_dir.join("kavrix.key").exists());
-        assert!(!artifact_dir.join("kavrix.recovery").exists());
+        assert!(!artifact_dir.join("trvaru.vault").exists());
+        assert!(!artifact_dir.join("trvaru.key").exists());
+        assert!(!artifact_dir.join("trvaru.recovery").exists());
         assert!(!config_dir.join("profiles.json").exists());
     }
 }
@@ -542,9 +542,9 @@ fn initialization_validation_error_is_machine_safe_and_does_not_echo_secrets() {
         "validation message should identify the non-secret failure class"
     );
     assert_output_has_no_canaries(&output, &[master, mismatch, recovery]);
-    assert!(!artifact_dir.join("kavrix.vault").exists());
-    assert!(!artifact_dir.join("kavrix.key").exists());
-    assert!(!artifact_dir.join("kavrix.recovery").exists());
+    assert!(!artifact_dir.join("trvaru.vault").exists());
+    assert!(!artifact_dir.join("trvaru.key").exists());
+    assert!(!artifact_dir.join("trvaru.recovery").exists());
     assert!(!config_dir.join("profiles.json").exists());
 }
 
@@ -577,9 +577,9 @@ fn equal_master_and_recovery_passphrases_fail_before_artifact_creation_without_e
         "validation message should identify independent-passphrase failure"
     );
     assert_output_has_no_canaries(&output, &[shared]);
-    assert!(!artifact_dir.join("kavrix.vault").exists());
-    assert!(!artifact_dir.join("kavrix.key").exists());
-    assert!(!artifact_dir.join("kavrix.recovery").exists());
+    assert!(!artifact_dir.join("trvaru.vault").exists());
+    assert!(!artifact_dir.join("trvaru.key").exists());
+    assert!(!artifact_dir.join("trvaru.recovery").exists());
     assert!(!config_dir.join("profiles.json").exists());
 }
 
@@ -647,7 +647,7 @@ fn concurrent_cli_initializations_allow_exactly_one_completion_and_duplicate_fai
 
     let completed_datafiles = [&first_artifacts, &second_artifacts]
         .iter()
-        .filter(|artifact_dir| artifact_dir.join("kavrix.vault").is_file())
+        .filter(|artifact_dir| artifact_dir.join("trvaru.vault").is_file())
         .count();
     assert_eq!(completed_datafiles, 1);
     assert!(shared_config.join("profiles.json").is_file());
@@ -738,10 +738,10 @@ fn sigint_during_noninteractive_initialization_uses_graceful_cancellation_checkp
     );
     assert_output_has_no_canaries(&output, &[master, recovery]);
 
-    assert!(!artifact_dir.join("kavrix.vault").exists());
-    assert!(!artifact_dir.join("kavrix.vault.lock").exists());
-    assert!(!artifact_dir.join("kavrix.key").exists());
-    assert!(!artifact_dir.join("kavrix.recovery").exists());
+    assert!(!artifact_dir.join("trvaru.vault").exists());
+    assert!(!artifact_dir.join("trvaru.vault.lock").exists());
+    assert!(!artifact_dir.join("trvaru.key").exists());
+    assert!(!artifact_dir.join("trvaru.recovery").exists());
     assert!(!config_dir.join("profiles.json").exists());
     assert!(
         !config_dir
@@ -792,9 +792,9 @@ fn sigkill_leaves_stale_initialization_lock_and_retry_reconciles_dead_owner() {
         "SIGKILL must leave the stale lock"
     );
 
-    assert!(!artifact_dir.join("kavrix.vault").exists());
-    assert!(!artifact_dir.join("kavrix.key").exists());
-    assert!(!artifact_dir.join("kavrix.recovery").exists());
+    assert!(!artifact_dir.join("trvaru.vault").exists());
+    assert!(!artifact_dir.join("trvaru.key").exists());
+    assert!(!artifact_dir.join("trvaru.recovery").exists());
     assert!(!config_dir.join("profiles.json").exists());
 
     let second_master = "blackbox-retry-master-passphrase-16";
@@ -815,9 +815,9 @@ fn sigkill_leaves_stale_initialization_lock_and_retry_reconciles_dead_owner() {
     );
     assert_stderr_empty(&retry_output);
     assert!(!initialization_lock.exists());
-    assert!(artifact_dir.join("kavrix.vault").is_file());
-    assert!(artifact_dir.join("kavrix.key").is_file());
-    assert!(artifact_dir.join("kavrix.recovery").is_file());
+    assert!(artifact_dir.join("trvaru.vault").is_file());
+    assert!(artifact_dir.join("trvaru.key").is_file());
+    assert!(artifact_dir.join("trvaru.recovery").is_file());
     assert!(config_dir.join("profiles.json").is_file());
 
     let canaries = [first_master, first_recovery, second_master, second_recovery];
@@ -828,17 +828,17 @@ fn sigkill_leaves_stale_initialization_lock_and_retry_reconciles_dead_owner() {
     assert!(leaks.is_empty(), "plaintext canary leaks: {leaks:?}");
 }
 
-/// Runs one kavrix invocation with the given protected stdin frames and
+/// Runs one trvaru invocation with the given protected stdin frames and
 /// captures output. Frames are newline-delimited; the passphrase frame always
 /// comes first for credential-engine commands.
 fn run_with_frames(args: &[&str], frames: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn kavrix");
+        .expect("spawn trvaru");
     child
         .stdin
         .as_mut()
@@ -846,7 +846,7 @@ fn run_with_frames(args: &[&str], frames: &[u8]) -> Output {
         .write_all(frames)
         .expect("write protected stdin frames");
     drop(child.stdin.take());
-    child.wait_with_output().expect("wait for kavrix")
+    child.wait_with_output().expect("wait for trvaru")
 }
 
 const ADAPTER_MASTER: &str = "blackbox-adapter-master-passphrase-16";
@@ -895,11 +895,11 @@ fn hidden_destroy_removes_file_backed_database_and_only_validated_artifacts() {
     let dir = TestDir::new();
     let config_dir = init_adapter_vault(&dir);
     let artifact_dir = dir.path().join("artifacts");
-    let original_recovery = artifact_dir.join("kavrix.recovery");
+    let original_recovery = artifact_dir.join("trvaru.recovery");
     let custom_recovery = artifact_dir.join("custom-recovery-copy");
     std::fs::rename(&original_recovery, &custom_recovery).expect("rename recovery artifact");
     std::fs::rename(
-        artifact_dir.join("kavrix.recovery.database-anchor"),
+        artifact_dir.join("trvaru.recovery.database-anchor"),
         artifact_dir.join("custom-recovery-copy.database-anchor"),
     )
     .expect("rename recovery anchor artifact");
@@ -965,15 +965,15 @@ fn hidden_destroy_removes_file_backed_database_and_only_validated_artifacts() {
         !missing_artifact.status.success(),
         "destruction without the custom recovery artifact must fail"
     );
-    assert!(artifact_dir.join("kavrix.vault").is_file());
-    assert!(artifact_dir.join("kavrix.key").is_file());
+    assert!(artifact_dir.join("trvaru.vault").is_file());
+    assert!(artifact_dir.join("trvaru.key").is_file());
     assert!(custom_recovery.is_file());
 
     let custom_recovery_text = custom_recovery
         .to_str()
         .expect("utf8 recovery path")
         .to_owned();
-    let arbitrary = artifact_dir.join("not-a-kavrix-artifact");
+    let arbitrary = artifact_dir.join("not-a-trvaru-artifact");
     std::fs::write(&arbitrary, b"synthetic user content that must survive\n")
         .expect("write arbitrary protected file");
     #[cfg(unix)]
@@ -992,7 +992,7 @@ fn hidden_destroy_removes_file_backed_database_and_only_validated_artifacts() {
         "an arbitrary artifact must reject the entire destruction scope"
     );
     assert!(arbitrary.is_file());
-    assert!(artifact_dir.join("kavrix.vault").is_file());
+    assert!(artifact_dir.join("trvaru.vault").is_file());
     assert!(custom_recovery.is_file());
 
     let wrong_confirmation = frames_for(
@@ -1007,8 +1007,8 @@ fn hidden_destroy_removes_file_backed_database_and_only_validated_artifacts() {
         !refused.status.success(),
         "wrong exact destruction confirmation must fail"
     );
-    assert!(artifact_dir.join("kavrix.vault").is_file());
-    assert!(artifact_dir.join("kavrix.key").is_file());
+    assert!(artifact_dir.join("trvaru.vault").is_file());
+    assert!(artifact_dir.join("trvaru.key").is_file());
     assert!(custom_recovery.is_file());
 
     let destroyed =
@@ -1028,9 +1028,9 @@ fn hidden_destroy_removes_file_backed_database_and_only_validated_artifacts() {
     assert_eq!(receipt["registryRemoved"].as_bool(), Some(true));
 
     for path in [
-        artifact_dir.join("kavrix.vault"),
-        artifact_dir.join("kavrix.key"),
-        artifact_dir.join("kavrix.key.database-anchor"),
+        artifact_dir.join("trvaru.vault"),
+        artifact_dir.join("trvaru.key"),
+        artifact_dir.join("trvaru.key.database-anchor"),
         custom_recovery.clone(),
         artifact_dir.join("custom-recovery-copy.database-anchor"),
         config_dir.join("profiles.json"),
@@ -1098,12 +1098,12 @@ fn hidden_destroy_discovers_default_recovery_artifact() {
     let receipt: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("destroy JSON receipt");
     assert_eq!(receipt["complete"].as_bool(), Some(true));
-    assert!(!artifact_dir.join("kavrix.vault").exists());
-    assert!(!artifact_dir.join("kavrix.key").exists());
-    assert!(!artifact_dir.join("kavrix.recovery").exists());
+    assert!(!artifact_dir.join("trvaru.vault").exists());
+    assert!(!artifact_dir.join("trvaru.key").exists());
+    assert!(!artifact_dir.join("trvaru.recovery").exists());
     assert!(
         !artifact_dir
-            .join("kavrix.recovery.database-anchor")
+            .join("trvaru.recovery.database-anchor")
             .exists()
     );
     assert!(!config_dir.join("profiles.json").exists());
@@ -1562,10 +1562,10 @@ fn frames_output_documents_passphrase_first_for_engine_routes() {
         "credential field edit",
         "field set",
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+        let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
             .args(["frames", route])
             .output()
-            .expect("run kavrix frames");
+            .expect("run trvaru frames");
         assert!(
             output.status.success(),
             "frames {route} must succeed\nstderr:\n{}",
@@ -1837,7 +1837,7 @@ fn run_protected_output(
     environment: &[(&str, &str)],
     json: bool,
 ) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_kavrix"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_trvaru"));
     let separator = args
         .iter()
         .position(|argument| *argument == "--")
@@ -1858,7 +1858,7 @@ fn run_protected_output(
     for (key, value) in environment {
         command.env(key, value);
     }
-    let mut child = command.spawn().expect("spawn protected kavrix command");
+    let mut child = command.spawn().expect("spawn protected trvaru command");
     let mut input = format!("{master}\n");
     for frame in extra_frames {
         input.push_str(frame);
@@ -1931,7 +1931,7 @@ fn init_blackbox_vault(dir: &TestDir, master: &str, recovery: &str) -> PathBuf {
 }
 
 #[test]
-#[cfg(unix)] // Drives /bin/sh -c; Windows has no /bin/sh and Kavrix never spawns a shell.
+#[cfg(unix)] // Drives /bin/sh -c; Windows has no /bin/sh and Trvaru never spawns a shell.
 #[allow(clippy::too_many_lines)] // One end-to-end scenario; splitting would duplicate vault setup.
 fn project_environment_execution_and_usage_round_trip_redacts_and_persists() {
     let _serial = blackbox_serial();
@@ -2565,7 +2565,7 @@ fn project_environment_lifecycle_dotenv_history_and_canaries() {
 }
 
 #[test]
-#[cfg(unix)] // Drives /bin/sh -c; Windows has no /bin/sh and Kavrix never spawns a shell.
+#[cfg(unix)] // Drives /bin/sh -c; Windows has no /bin/sh and Trvaru never spawns a shell.
 #[allow(clippy::too_many_lines)]
 fn managed_execution_injects_environments_and_propagates_outcomes() {
     let _serial = blackbox_serial();
@@ -2874,9 +2874,9 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "--",
             "/bin/sh",
             "-c",
-            "printf '%s|%s|%s' \"$DIRECT_VALUE\" \"$REFERENCE\" \"${KAVRIX_PARENT_MARKER-unset}\"",
+            "printf '%s|%s|%s' \"$DIRECT_VALUE\" \"$REFERENCE\" \"${TRVARU_PARENT_MARKER-unset}\"",
         ],
-        &[("KAVRIX_PARENT_MARKER", "parent-only")],
+        &[("TRVARU_PARENT_MARKER", "parent-only")],
     );
     let injected_json = json_success(&injected);
     assert_eq!(injected_json["status"].as_str(), Some("completed"));
@@ -2891,7 +2891,7 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
         .to_owned();
     assert_output_has_no_canaries(&injected, &[direct_canary, reference_canary]);
 
-    // Child exit codes propagate to the kavrix process and the JSON result.
+    // Child exit codes propagate to the trvaru process and the JSON result.
     let failed = run_protected(
         &config_dir,
         master,
@@ -3317,7 +3317,7 @@ fn windows_managed_execution_injects_isolates_redacts_and_persists_usage() {
     ));
     assert_eq!(after_dry["total"].as_u64(), Some(1));
 
-    let output_command = r#"[Console]::Out.Write($env:DIRECT_VALUE + "|" + $env:API_TOKEN + "|" + $(if ($env:KAVRIX_PARENT_MARKER) { $env:KAVRIX_PARENT_MARKER } else { "unset" }))"#;
+    let output_command = r#"[Console]::Out.Write($env:DIRECT_VALUE + "|" + $env:API_TOKEN + "|" + $(if ($env:TRVARU_PARENT_MARKER) { $env:TRVARU_PARENT_MARKER } else { "unset" }))"#;
     let injected = run_protected_with_env(
         &config_dir,
         master,
@@ -3338,7 +3338,7 @@ fn windows_managed_execution_injects_isolates_redacts_and_persists_usage() {
             output_command,
         ],
         &[
-            ("KAVRIX_PARENT_MARKER", "parent-only"),
+            ("TRVARU_PARENT_MARKER", "parent-only"),
             ("DIRECT_VALUE", "parent-value-that-must-not-win"),
         ],
     );
@@ -3831,7 +3831,7 @@ fn legacy_nonpty_output_definition_frames_and_control_rendering_are_machine_safe
         vec!["frames", "add"],
         vec!["frames", "env", "variable", "add"],
     ] {
-        let frames = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+        let frames = Command::new(env!("CARGO_BIN_EXE_trvaru"))
             .args(&args)
             .output()
             .expect("run frames catalog");
@@ -4182,7 +4182,7 @@ fn strict_cli_validation_and_dotenv_conflict_regressions_fail_closed() {
             "--working-directory",
             dir.path().to_str().expect("utf8 working directory"),
             "--",
-            "definitely-missing-kavrix-executable",
+            "definitely-missing-trvaru-executable",
         ],
     );
     assert_eq!(missing.status.code(), Some(18));
@@ -4697,15 +4697,15 @@ fn windows_configuration_falls_back_to_appdata_when_home_is_absent() {
         let artifact_dir = dir.path().join("artifacts");
         let appdata = dir.path().join("appdata");
         std::fs::create_dir_all(&artifact_dir).expect("create artifact directory");
-        // %APPDATA% always exists on Windows; the Kavrix subdirectory does not.
+        // %APPDATA% always exists on Windows; the Trvaru subdirectory does not.
         std::fs::create_dir_all(&appdata).expect("create appdata directory");
-        let data_file = artifact_dir.join("kavrix.vault");
-        let key_file = artifact_dir.join("kavrix.key");
-        let recovery_file = artifact_dir.join("kavrix.recovery");
+        let data_file = artifact_dir.join("trvaru.vault");
+        let key_file = artifact_dir.join("trvaru.key");
+        let recovery_file = artifact_dir.join("trvaru.recovery");
         let master = "blackbox-appdata-master-passphrase";
         let recovery = "blackbox-appdata-recovery-passphrase";
 
-        let mut child = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
             .args([
                 "init",
                 "--json",
@@ -4732,7 +4732,7 @@ fn windows_configuration_falls_back_to_appdata_when_home_is_absent() {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn kavrix");
+            .expect("spawn trvaru");
         child
             .stdin
             .as_mut()
@@ -4740,14 +4740,14 @@ fn windows_configuration_falls_back_to_appdata_when_home_is_absent() {
             .write_all(framed_input(master, recovery).as_bytes())
             .expect("write frames");
         drop(child.stdin.take());
-        let output = child.wait_with_output().expect("wait for kavrix");
+        let output = child.wait_with_output().expect("wait for trvaru");
         assert!(
             output.status.success(),
             "stdout:\n{}\nstderr:\n{}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        let registry = appdata.join("Kavrix").join("profiles.json");
+        let registry = appdata.join("Trvaru").join("profiles.json");
         assert!(
             registry.is_file(),
             "profile registry must live beside the default artifacts, not in a cwd-relative directory: {}",
@@ -4768,7 +4768,7 @@ fn run_init_with_paths(
     master: &str,
     recovery: &str,
 ) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_kavrix"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args([
             "init",
             "--json",
@@ -4812,8 +4812,8 @@ fn initialization_rejects_overlong_final_components_before_creating_artifacts() 
     let long_name = "x".repeat(256);
     let output = run_init_with_paths(
         &case.join(&long_name),
-        &case.join("kavrix.key"),
-        &case.join("kavrix.recovery"),
+        &case.join("trvaru.key"),
+        &case.join("trvaru.recovery"),
         &dir.path().join("config-overlong"),
         "blackbox-overlong-master",
         "blackbox-overlong-recovery",
@@ -4836,9 +4836,9 @@ fn windows_initialization_rejects_hostile_final_components_before_creating_artif
     for (index, name) in [
         "NUL",
         "CON",
-        "kavrix.",
-        "kavrix ",
-        "kavrix:stream",
+        "trvaru.",
+        "trvaru ",
+        "trvaru:stream",
         "bad\u{1}name",
     ]
     .iter()
@@ -4848,8 +4848,8 @@ fn windows_initialization_rejects_hostile_final_components_before_creating_artif
         std::fs::create_dir(&case).expect("create case directory");
         let output = run_init_with_paths(
             &case.join(name),
-            &case.join("kavrix.key"),
-            &case.join("kavrix.recovery"),
+            &case.join("trvaru.key"),
+            &case.join("trvaru.recovery"),
             &dir.path().join(format!("config-{index}")),
             "blackbox-invalid-master",
             "blackbox-invalid-recovery",
@@ -4874,9 +4874,9 @@ fn initialization_creates_exactly_one_missing_artifact_directory_owner_only() {
     let artifact_dir = parent.join("new-artifact-directory");
     assert!(!artifact_dir.exists());
     let output = run_init_with_paths(
-        &artifact_dir.join("kavrix.vault"),
-        &artifact_dir.join("kavrix.key"),
-        &artifact_dir.join("kavrix.recovery"),
+        &artifact_dir.join("trvaru.vault"),
+        &artifact_dir.join("trvaru.key"),
+        &artifact_dir.join("trvaru.recovery"),
         &dir.path().join("fresh-config"),
         "blackbox-fresh-master",
         "blackbox-fresh-recovery",
@@ -4889,11 +4889,11 @@ fn initialization_creates_exactly_one_missing_artifact_directory_owner_only() {
     );
     assert_compact_stdout_json(&output);
     for name in [
-        "kavrix.vault",
-        "kavrix.key",
-        "kavrix.recovery",
-        "kavrix.key.database-anchor",
-        "kavrix.recovery.database-anchor",
+        "trvaru.vault",
+        "trvaru.key",
+        "trvaru.recovery",
+        "trvaru.key.database-anchor",
+        "trvaru.recovery.database-anchor",
     ] {
         assert!(
             artifact_dir.join(name).is_file(),

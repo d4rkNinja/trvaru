@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix note remove`.
+//! Execution adapter for `trvaru note remove`.
 
 use clap::ArgMatches;
 

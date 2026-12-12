@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix field list`.
+//! Argument shape for `trvaru field list`.
 
 use clap::Command;
 

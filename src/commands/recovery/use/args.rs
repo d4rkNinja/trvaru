@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix recovery use`.
+//! Argument shape for `trvaru recovery use`.
 
 use clap::Command;
 

@@ -1,6 +1,6 @@
 # Command lifecycle
 
-1. `src/main.rs` calls `kavrix::run()`.
+1. `src/main.rs` calls `trvaru::run()`.
 2. `src/lib.rs` builds an invocation-scoped context through `bootstrap()` and
    passes process arguments to `cli::run`.
 3. Bare non-interactive invocation renders root help. Bare interactive invocation

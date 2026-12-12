@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix env/variable remove`.
+//! Argument shape for `trvaru env/variable remove`.
 
 use clap::Command;
 

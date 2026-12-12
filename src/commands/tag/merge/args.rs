@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix tag merge`.
+//! Argument shape for `trvaru tag merge`.
 
 use clap::Command;
 

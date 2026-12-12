@@ -1,4 +1,4 @@
-//! `kavrix migrate apply` leaf command.
+//! `trvaru migrate apply` leaf command.
 
 pub(crate) mod args;
 pub(crate) mod command;

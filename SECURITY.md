@@ -28,7 +28,7 @@ reproduction.
 - Sensitive memory uses explicit zeroizing types where possible, while Rust,
   operating-system, allocator, terminal, keychain, crash-artifact, swap, and
   child-process copies cannot be honestly guaranteed erased.
-- Kavrix does not claim protection against privileged or same-user host
+- Trvaru does not claim protection against privileged or same-user host
   compromise, keyloggers, memory inspection, screen/clipboard capture, or a
   malicious authorized child process.
 

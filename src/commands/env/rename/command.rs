@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix env rename`.
+//! Execution adapter for `trvaru env rename`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

@@ -4,11 +4,11 @@
 
 ## Context
 
-Kavrix requires one Cargo package and one user-facing `kavrix` executable. Standard Tauri v2 projects normally use a separate `src-tauri` Cargo package. The product vision permits React frontend dependency management while requiring one Rust engine. ADR 0007 permits TypeScript only in the approved `desktop/frontend/` presentation workspace; this decision governs the Tauri runtime/build integration.
+Trvaru requires one Cargo package and one user-facing `trvaru` executable. Standard Tauri v2 projects normally use a separate `src-tauri` Cargo package. The product vision permits React frontend dependency management while requiring one Rust engine. ADR 0007 permits TypeScript only in the approved `desktop/frontend/` presentation workspace; this decision governs the Tauri runtime/build integration.
 
 ## Decision
 
-Use Tauri v2 inside the existing single Cargo package without creating `src-tauri`, a workspace, another package, or another application engine. The original single-executable constraint in this section is amended by ADR 0010, which approves exactly two thin entry-point executables (`kavrix` and `kavrix-desktop`) over the same engine.
+Use Tauri v2 inside the existing single Cargo package without creating `src-tauri`, a workspace, another package, or another application engine. The original single-executable constraint in this section is amended by ADR 0010, which approves exactly two thin entry-point executables (`trvaru` and `trvaru-desktop`) over the same engine.
 
 The approved layout is:
 
@@ -19,7 +19,7 @@ The approved layout is:
 - React/Vite presentation assets live in `desktop/frontend/`;
 - `build.rs` runs `tauri-build` against `desktop/tauri.conf.json` and `desktop/capabilities/**/*`, generates the compile-time context and ACL manifests, and declares the exact onboarding command set;
 - the runtime includes that context with `tauri::tauri_build_context!()` rather than duplicating context generation or registering capabilities dynamically;
-- the desktop runtime is exposed through the same `kavrix` executable behind an explicit desktop launch route rather than replacing CLI parsing/dispatch.
+- the desktop runtime is exposed through the same `trvaru` executable behind an explicit desktop launch route rather than replacing CLI parsing/dispatch.
 
 Tauri commands are thin adapters over shared Rust application services. They do not spawn the CLI, create a REST server, expose a generic executor, or move business validation into TypeScript.
 
@@ -49,7 +49,7 @@ Before cross-platform release claims are made, native evidence is still required
 - GUI shutdown/cancellation behavior and interaction with non-interactive CLI use;
 - update/signing/notarization behavior for the native release channel.
 
-The CLI remains the default behavior of `kavrix` CLI invocations. Desktop launch must be explicit and must not break non-interactive use, help/version behavior, exit-code mapping, or scripts running without a display. The build exposes `custom-protocol` as an explicit root Cargo feature for production embedded-frontend builds; ordinary debug builds remain dev-url builds.
+The CLI remains the default behavior of `trvaru` CLI invocations. Desktop launch must be explicit and must not break non-interactive use, help/version behavior, exit-code mapping, or scripts running without a display. The build exposes `custom-protocol` as an explicit root Cargo feature for production embedded-frontend builds; ordinary debug builds remain dev-url builds.
 
 ## Consequences
 

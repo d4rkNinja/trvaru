@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix policy check`.
+//! Execution adapter for `trvaru policy check`.
 
 use clap::ArgMatches;
 

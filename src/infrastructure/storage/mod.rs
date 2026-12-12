@@ -51,7 +51,7 @@ impl<'a> FileDatabaseStore<'a> {
         ProtectedPathBuf::new(std::path::PathBuf::from(name)).map_err(|_| StoreError::Invalid)
     }
 
-    /// Serializes the read/check/publish sequence across cooperating Kavrix
+    /// Serializes the read/check/publish sequence across cooperating Trvaru
     /// processes. The lock is held by the returned guard for the entire
     /// mutation; without it two processes could both pass the revision check
     /// and silently overwrite each other's encrypted container.
@@ -837,7 +837,7 @@ fn write_free_transaction_probe(client: &mongodb::sync::Client) -> bool {
         .default_database()
         .unwrap_or_else(|| client.database("admin"));
     let probe_read = probe_database
-        .collection::<mongodb::bson::Document>("kavrix_transaction_capability_probe")
+        .collection::<mongodb::bson::Document>("trvaru_transaction_capability_probe")
         .find_one(doc! { "_id": "write-free-transaction-probe" })
         .session(&mut session)
         .run();
@@ -1082,19 +1082,19 @@ mod tests {
 
     #[test]
     fn transport_policy_accepts_loopback_and_tls_but_rejects_remote_plaintext() {
-        assert!(validate_transport_uri("mongodb://127.0.0.1:27017/kavrix", false).is_ok());
-        assert!(validate_transport_uri("mongodb://localhost:27017/kavrix", false).is_ok());
-        assert!(validate_transport_uri("mongodb://example.com/kavrix?tls=true", false).is_ok());
-        assert!(validate_transport_uri("mongodb://203.0.113.10:27017/kavrix", false).is_err());
-        assert!(validate_transport_uri("mongodb://203.0.113.10:27017/kavrix", true).is_ok());
+        assert!(validate_transport_uri("mongodb://127.0.0.1:27017/trvaru", false).is_ok());
+        assert!(validate_transport_uri("mongodb://localhost:27017/trvaru", false).is_ok());
+        assert!(validate_transport_uri("mongodb://example.com/trvaru?tls=true", false).is_ok());
+        assert!(validate_transport_uri("mongodb://203.0.113.10:27017/trvaru", false).is_err());
+        assert!(validate_transport_uri("mongodb://203.0.113.10:27017/trvaru", true).is_ok());
     }
 
     #[test]
     fn transport_policy_rejects_tls_validation_bypasses() {
         for uri in [
-            "mongodb://example.com/kavrix?tls=true&tlsAllowInvalidCertificates=true",
-            "mongodb://example.com/kavrix?tls=true&tlsInsecure=true",
-            "mongodb://example.com/kavrix?tls=true&tlsAllowInvalidHostnames=true",
+            "mongodb://example.com/trvaru?tls=true&tlsAllowInvalidCertificates=true",
+            "mongodb://example.com/trvaru?tls=true&tlsInsecure=true",
+            "mongodb://example.com/trvaru?tls=true&tlsAllowInvalidHostnames=true",
         ] {
             assert!(
                 validate_transport_uri(uri, true).is_err(),
@@ -1320,7 +1320,7 @@ mod tests {
 
         let directory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(format!(
                 "storage-identity-{}-{}",
                 std::process::id(),
@@ -1329,7 +1329,7 @@ mod tests {
                     .map_or(0, |duration| duration.as_nanos())
             ));
         std::fs::create_dir_all(&directory).expect("create test directory");
-        let path = ProtectedPathBuf::new(directory.join("kavrix.vault")).expect("protected path");
+        let path = ProtectedPathBuf::new(directory.join("trvaru.vault")).expect("protected path");
         let fs = LocalProtectedFileSystem;
         let mut store = FileDatabaseStore::new(&fs, path);
 

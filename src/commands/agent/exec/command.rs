@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix agent exec`.
+//! Execution adapter for `trvaru agent exec`.
 
 use clap::ArgMatches;
 

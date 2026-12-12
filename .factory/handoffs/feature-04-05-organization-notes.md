@@ -165,7 +165,7 @@ specialist agents plus orchestrator integration. Detailed per-area handoffs:
 `.factory/handoffs/feature-04-05-documentation.md`.
 
 ### 1. Legacy migration tooling — IMPLEMENTED
-`src/modules/migration/` + `kavrix migrate preview`/`migrate apply` (own
+`src/modules/migration/` + `trvaru migrate preview`/`migrate apply` (own
 command folder). Context→root folder, service/group→child folder, items keep
 identity and gain folder assignment, freeform tags→managed definitions,
 legacy embedded item notes→credential-attached secure notes, group notes→

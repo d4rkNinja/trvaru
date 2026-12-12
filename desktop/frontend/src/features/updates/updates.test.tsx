@@ -23,7 +23,7 @@ function updateMetadata(overrides: Partial<UpdateMetadata> = {}): UpdateMetadata
     date: "2026-12-11T00:00:00Z",
     notes: "Security and reliability improvements.",
     target: "windows-x86_64",
-    downloadUrl: "https://github.com/d4rkNinja/trvaru/releases/download/v0.2.0/Trvaru_0.2.0_x64-setup.exe",
+    downloadUrl: "https://github.com/d4rkNinja/kavrix/releases/download/v0.2.0/Trvaru_0.2.0_x64-setup.exe",
     downloadSize: 10_000_000,
     ...overrides,
   }
@@ -72,7 +72,7 @@ function ManualCheckControl() {
 }
 
 async function renderOpenedUpdateDialog(status: UpdaterStatus) {
-  window.localStorage.setItem("kavrix.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+  window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
   mockUpdaterIpc(status)
   const user = userEvent.setup()
   render(
@@ -104,7 +104,7 @@ describe("UpdatesProvider installer restart behavior", () => {
 
     expect(await screen.findByText(/close when installation starts and reopen automatically/i)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /install update/i })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /restart trvaru/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /restart kavrix/i })).not.toBeInTheDocument()
   })
 
   it("keeps an explicit restart action on platforms whose install operation returns", async () => {
@@ -116,7 +116,7 @@ describe("UpdatesProvider installer restart behavior", () => {
       update: updateMetadata({ target: "linux-x86_64" }),
     }))
 
-    const restart = await screen.findByRole("button", { name: /restart trvaru/i })
+    const restart = await screen.findByRole("button", { name: /restart kavrix/i })
     await user.click(restart)
     expect(invokeMock).toHaveBeenCalledWith("updater_restart")
   })
@@ -124,7 +124,7 @@ describe("UpdatesProvider installer restart behavior", () => {
 
 describe("UpdatesProvider update presentation", () => {
   it("opens release metadata after a manual check without exposing transport details", async () => {
-    window.localStorage.setItem("kavrix.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
     const available = updaterStatus({
       phase: "available",
       update: updateMetadata(),
@@ -144,7 +144,7 @@ describe("UpdatesProvider update presentation", () => {
     expect(screen.getByText("0.2.0")).toBeInTheDocument()
     expect(screen.getByText(/9\.5 MB/)).toBeInTheDocument()
     expect(screen.getByText(/Security and reliability improvements/)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: /full changelog/i })).toHaveAttribute("href", "https://github.com/d4rkNinja/trvaru/releases")
+    expect(screen.getByRole("link", { name: /full changelog/i })).toHaveAttribute("href", "https://github.com/d4rkNinja/kavrix/releases")
   })
 
   it("disables installation while desktop-managed executions are active", async () => {
@@ -159,7 +159,7 @@ describe("UpdatesProvider update presentation", () => {
   })
 
   it("shows pending What's New once and persists acknowledgement", async () => {
-    window.localStorage.setItem("kavrix.updates.v1", JSON.stringify({
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({
       automaticallyCheck: false,
       showReleaseNotes: true,
       pendingWhatsNew: {
@@ -178,7 +178,7 @@ describe("UpdatesProvider update presentation", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
 
     await waitFor(() => {
-      const stored = JSON.parse(window.localStorage.getItem("kavrix.updates.v1") ?? "{}") as {
+      const stored = JSON.parse(window.localStorage.getItem("trvaru.updates.v1") ?? "{}") as {
         acknowledgedWhatsNewVersion?: string
         pendingWhatsNew?: unknown
       }
@@ -188,7 +188,7 @@ describe("UpdatesProvider update presentation", () => {
   })
 
   it("renders About while the initial updater status request is still pending", async () => {
-    window.localStorage.setItem("kavrix.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
     let resolveStatus: (status: UpdaterStatus) => void = () => {}
     const pendingStatus = new Promise<UpdaterStatus>((resolve) => { resolveStatus = resolve })
     invokeMock.mockImplementation((command: string) => {
@@ -206,7 +206,7 @@ describe("UpdatesProvider update presentation", () => {
   })
 
   it("recovers missing or malformed persisted preference fields to secure defaults", () => {
-    window.localStorage.setItem("kavrix.updates.v1", JSON.stringify({
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({
       automaticallyCheck: "yes",
       automaticallyDownload: true,
       showReleaseNotes: 1,
@@ -224,7 +224,7 @@ describe("UpdatesProvider update presentation", () => {
   })
 
   it("keeps a preference toggle usable and reports a storage failure instead of claiming it was saved", async () => {
-    window.localStorage.setItem("kavrix.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
     mockUpdaterIpc(updaterStatus())
     const user = userEvent.setup()
     render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)

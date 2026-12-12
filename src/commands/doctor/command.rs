@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix doctor`.
+//! Execution adapter for `trvaru doctor`.
 
 use clap::ArgMatches;
 

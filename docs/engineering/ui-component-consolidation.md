@@ -243,7 +243,7 @@ Update 2026-12-12 (shared empty state):
 
 - New `src/components/ui/empty-state.tsx` (+ CSS module): the morphing
   empty/unavailable surface, adapted from the uiarc EmptyState registry
-  component to Kavrix tokens and `lib/motion-tokens`. It renders a labelled
+  component to Trvaru tokens and `lib/motion-tokens`. It renders a labelled
   section with a decorative icon chip, an h3 title, a balanced description,
   and an optional action; copy and icon swap in place and the height frame
   follows content. `features/dashboard/shared/EmptyAnalytics.tsx` is the
@@ -358,7 +358,7 @@ surface under decision 2; do not import it for new work.
 
 - **Stepper:** the onboarding card list was replaced by a shared `Stepper`
   in `components/ui/stepper.tsx`, adapted from the uiarc registry component
-  with Kavrix theme tokens and `motion` (the only new runtime dependency).
+  with Trvaru theme tokens and `motion` (the only new runtime dependency).
   Position (`aria-current`) and outcome status stay separate, so an invalid
   or in-progress step is never shown as finished. `OnboardingStepper` is a
   thin adapter; new steppers must reuse the shared component.
@@ -446,7 +446,7 @@ Implemented in `desktop/frontend/src/features/onboarding/`:
   reduced motion.
 - `components/OnboardingStepper.tsx` - reuses the shared `Stepper`; vertical
   on desktop and descriptions limited to the active step.
-- `KavrixMark` (`src/components/kavrix-mark.tsx`) - the supplied shield-vault
+- `TrvaruMark` (`src/components/trvaru-mark.tsx`) - the supplied shield-vault
   PNG painted as a mask over `currentColor`, so one asset is dark on light and
   white on dark.
 - Steps (`WelcomeStep`, `StorageStep`, `SecurityStep`, `VaultStep`,

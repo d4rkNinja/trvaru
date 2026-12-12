@@ -8,7 +8,7 @@ TUI, desktop frontend, and storage read paths. It follows the rules in
 
 Measured outcome: CLI medians fell from 5.05–6.30 ms to 4.9–5.1 ms; after
 subtracting the measured 1.3–1.6 ms process-spawn floor that is roughly
-0.3–0.5 ms (about 10%) less Kavrix work per invocation. The desktop startup
+0.3–0.5 ms (about 10%) less Trvaru work per invocation. The desktop startup
 JavaScript chunk fell from 989.52 kB to 458.23 kB raw (286.28 kB to
 144.96 kB gzip), the release binary shrank by 295,184 bytes (1.5%), and
 per-operation storage container reads fell to one for unlock and
@@ -61,7 +61,7 @@ ambiguous references.
 
 ## 3. Lazy CLI bootstrap
 
-**Problem.** `kavrix::run` composed the complete `AppContext` before clap
+**Problem.** `trvaru::run` composed the complete `AppContext` before clap
 parsed the command line, so `--help`, `--version`, and parse errors built the
 whole service registry and dispatched nothing.
 
@@ -151,7 +151,7 @@ it is claimed as verified.
   duplicating command routing or restructuring the generated registration.
 - **React row memoization.** Needs stable callbacks across the credentials
   screen and list before `memo` can help.
-- **Execution lifecycle batching.** One `kavrix run` still performs several
+- **Execution lifecycle batching.** One `trvaru run` still performs several
   reads and six separate mutations (record upsert/status plus event appends).
   Batching them into one transaction per lifecycle transition changes the
   activity and execution service contracts and must keep the child process

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix migrate preview`.
+//! Execution adapter for `trvaru migrate preview`.
 
 use clap::ArgMatches;
 

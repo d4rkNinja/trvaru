@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix service remove`.
+//! Argument shape for `trvaru service remove`.
 
 use clap::Command;
 

@@ -36,7 +36,7 @@ desktop connect to the one shared Rust engine.
   such as execution `confirmed` are inputs the Rust policy check consumes,
   not decisions it trusts.
 - **INT-009** Cross-interface workflows are tested against real persisted
-  data in isolated synthetic stores (`target/kavrix-test-tmp/`).
+  data in isolated synthetic stores (`target/trvaru-test-tmp/`).
 - **INT-010** Native IPC is verified independently of React: raw
   mock-runtime probes (`src/infrastructure/ipc/probe_tests.rs`), typed
   transport tests, and registration parity across all four layers.

@@ -66,8 +66,8 @@ The first source-faithful launch attempt failed before window creation because `
 
 ### Probe method
 
-- Real `target/debug/kavrix desktop` process on macOS.
-- `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_DATA_HOME` redirected under `target/kavrix-test-tmp/desktop-closure-probe`.
+- Real `target/debug/trvaru desktop` process on macOS.
+- `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_DATA_HOME` redirected under `target/trvaru-test-tmp/desktop-closure-probe`.
 - A temporary localhost probe page loaded through the actual webview dev URL and used raw `window.__TAURI_INTERNALS__.invoke` plus the real event plugin IPC.
 - Synthetic sentinel passphrases only; no real secrets were used or printed.
 - Initialization destinations were explicitly confined to the probe directory.
@@ -88,11 +88,11 @@ The first source-faithful launch attempt failed before window creation because `
 - The second initialization returned `status: "completed"`, `recoveryReady: true`, and all verification booleans true: `keyFileAuthenticated`, `datastoreReadbackAuthenticated`, `recoveryKitAuthenticated`, and `profileSelected`.
 - `onboarding_inspect_incomplete` failed closed as designed with `category: "backend-unavailable"` and `code: "INCOMPLETE_INSPECTION_UNAVAILABLE"`.
 - Initialization artifacts created in the probe directory had owner-only modes and plausible sizes:
-  - `home/kavrix.key` mode `0600`, 536 bytes
-  - `home/kavrix.key.database-anchor` mode `0600`, 407 bytes
-  - `home/kavrix.recovery` mode `0600`, 466 bytes
-  - `home/kavrix.recovery.database-anchor` mode `0600`, 407 bytes
-  - `home/kavrix.vault` mode `0600`, 5337 bytes
+  - `home/trvaru.key` mode `0600`, 536 bytes
+  - `home/trvaru.key.database-anchor` mode `0600`, 407 bytes
+  - `home/trvaru.recovery` mode `0600`, 466 bytes
+  - `home/trvaru.recovery.database-anchor` mode `0600`, 407 bytes
+  - `home/trvaru.vault` mode `0600`, 5337 bytes
   - `config/profiles.json` mode `0600`, 479 bytes
 - A sentinel scan of `home/` and `config/` found neither synthetic passphrase sentinel in persisted initialization artifacts.
 - `statusAfter` still reported `not-configured` because the probe invoked status with an empty status request; that command does not know the per-initialization `configDir` override. This is not evidence that registry publication failed—`config/profiles.json` existed and initialization returned completed—but it is a desktop API ergonomics limitation worth recording.
@@ -101,8 +101,8 @@ The first source-faithful launch attempt failed before window creation because `
 
 After removing the temporary ACL fixture and rebuilding:
 
-- `target/debug/kavrix` SHA-256 at closure: `ec476ef3dcc20241d12725e8ba87e610849257c10fb2b8b0d7d215b6cf9491d9`
-- `target/debug/kavrix desktop` exits with code **101** before serving the UI:
+- `target/debug/trvaru` SHA-256 at closure: `ec476ef3dcc20241d12725e8ba87e610849257c10fb2b8b0d7d215b6cf9491d9`
+- `target/debug/trvaru desktop` exits with code **101** before serving the UI:
 
 ```text
 thread 'main' panicked at .../tauri-2.13.0/src/ipc/authority.rs:180:6:
@@ -111,7 +111,7 @@ called `Result::unwrap()` on an `Err` value: UnknownManifest { key: "core:event"
 
 Supporting checks:
 
-- `cargo check --locked --features custom-protocol` fails with exit 101: `the package 'kavrix' does not contain this feature: custom-protocol`.
+- `cargo check --locked --features custom-protocol` fails with exit 101: `the package 'trvaru' does not contain this feature: custom-protocol`.
 - `Cargo.toml` has no root `custom-protocol` feature and no direct `tauri-build` build dependency.
 - `build.rs` is exactly `fn main() {}`.
 
@@ -202,9 +202,9 @@ and `desktop/capabilities/default.json` must add the generated unprefixed permis
 
 ## Cleanup evidence
 
-- Temporary probe directory `target/kavrix-test-tmp/desktop-closure-probe` was deleted. Other pre-existing directories under `target/kavrix-test-tmp` belong to concurrent work and were not touched.
+- Temporary probe directory `target/trvaru-test-tmp/desktop-closure-probe` was deleted. Other pre-existing directories under `target/trvaru-test-tmp` belong to concurrent work and were not touched.
 - Temporary `acl-manifests.json` fixtures were removed from all `target/debug/build/kavrix/*/out` candidates.
-- No `kavrix desktop` or `target/debug/kavrix` process remained.
+- No `trvaru desktop` or `target/debug/trvaru` process remained.
 - No listener remained on TCP port 1420.
 - The probe server and desktop process were terminated; desktop stdout/stderr were empty during the successful probe.
 

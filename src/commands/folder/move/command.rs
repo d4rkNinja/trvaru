@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix folder move`.
+//! Execution adapter for `trvaru folder move`.
 
 use clap::ArgMatches;
 

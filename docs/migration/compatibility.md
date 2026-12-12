@@ -2,7 +2,7 @@
 
 > **Status: historical working document.** This page pins the byte-level and
 > behavioral contracts of the removed Node.js/TypeScript implementation at
-> legacy commit `b98c9fc` (`kavrix@0.3.4`) that the native Rust implementation
+> legacy commit `b98c9fc` (`trvaru@0.3.4`) that the native Rust implementation
 > must satisfy to interoperate with existing user data. It is migration
 > evidence. Compatibility here means: *a vault/key-file/archive written by the
 > legacy CLI must be readable (and where stated, writable) by the native CLI,
@@ -156,8 +156,8 @@ structural, not yet a grammar.
   content and the keychain-held wrapping key.
 - **MongoDB document shapes**: canonical schemas in
   `packages/schemas/src/database-container` and vault-record modules; default
-  collections `kavrix_databases`/`kavrix_vaults` plus collaborative families
-  (`kavrix_collaborative_vaults`, device registries, operation
+  collections `trvaru_databases`/`trvaru_vaults` plus collaborative families
+  (`trvaru_collaborative_vaults`, device registries, operation
   outcomes/tombstones, destruction tombstones, finalized mutation links,
   authorization checkpoints). Document `_id` schemes, field names, and index
   expectations are wire format — re-derive from schema sources.

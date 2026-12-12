@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/tooltip"
 import { PanelLeftIcon } from "lucide-react"
 
-const SIDEBAR_STORAGE_KEY = "kavrix.sidebar.v1"
+const SIDEBAR_STORAGE_KEY = "trvaru.sidebar.v1"
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3.375rem"

@@ -75,7 +75,7 @@ export type UpdatePreferences = {
   pendingWhatsNew: { version: string; notes: string | null; date: string | null } | null
 }
 
-const PREFERENCES_KEY = "kavrix.updates.v1"
+const PREFERENCES_KEY = "trvaru.updates.v1"
 const DEFAULT_PREFERENCES: UpdatePreferences = {
   automaticallyCheck: true,
   automaticallyDownload: false,
@@ -315,7 +315,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isTauri()) return undefined
     let dispose: (() => void) | undefined
-    void listen<ProgressEvent>("kavrix://updater-progress", (event) => {
+    void listen<ProgressEvent>("trvaru://updater-progress", (event) => {
       setProgress(event.payload)
       if (event.payload.state === "error") setError(event.payload.error ?? "The update operation failed.")
     }).then((unlisten) => {
@@ -392,7 +392,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
               if (update) updatePreferences({ dismissedVersion: update.version })
               setUpdateOpen(false)
             }}>Remind me later</Button>
-            <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/trvaru/releases" target="_blank" rel="noreferrer" />}>
+            <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/kavrix/releases" target="_blank" rel="noreferrer" />}>
               Full changelog <ArrowUpRight aria-hidden="true" />
             </Button>
             {manualRestartRequired ? (
@@ -418,7 +418,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
           </DialogHeader>
           <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-control bg-muted p-3 text-sm">{preferences.pendingWhatsNew?.notes ?? "Release notes are available in the full changelog."}</pre>
           <DialogFooter>
-            <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/trvaru/releases" target="_blank" rel="noreferrer" />}>Complete changelog <ArrowUpRight aria-hidden="true" /></Button>
+            <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/kavrix/releases" target="_blank" rel="noreferrer" />}>Complete changelog <ArrowUpRight aria-hidden="true" /></Button>
             <Button type="button" onClick={() => {
               if (preferences.pendingWhatsNew) updatePreferences({ acknowledgedWhatsNewVersion: preferences.pendingWhatsNew.version, pendingWhatsNew: null })
               setWhatsNewOpen(false)
@@ -487,9 +487,9 @@ export function AboutTrvaruScreen() {
     ["Website", "https://trvaru.com/"],
     ["GitHub", "https://github.com/d4rkNinja/trvaru"],
     ["Documentation", "https://trvaru.com/docs"],
-    ["Changelog", "https://github.com/d4rkNinja/trvaru/releases"],
-    ["Report an issue", "https://github.com/d4rkNinja/trvaru/issues"],
-    ["Security disclosure", "https://github.com/d4rkNinja/trvaru/security"],
+    ["Changelog", "https://github.com/d4rkNinja/kavrix/releases"],
+    ["Report an issue", "https://github.com/d4rkNinja/kavrix/issues"],
+    ["Security disclosure", "https://github.com/d4rkNinja/kavrix/security"],
   ]
   const copySystemInformation = async () => {
     const lines = [

@@ -155,7 +155,7 @@ Tauri command names match the operation names above. Transport DTOs use camelCas
 
 ## CLI contract additions
 
-Interactive `kavrix init` implements the same seven-step workflow. Non-interactive `--json --non-interactive` (or legacy `--json` non-TTY) reads exact newline stdin frames. For the database-container flow frames are:
+Interactive `trvaru init` implements the same seven-step workflow. Non-interactive `--json --non-interactive` (or legacy `--json` non-TTY) reads exact newline stdin frames. For the database-container flow frames are:
 
 ```text
 passphrase

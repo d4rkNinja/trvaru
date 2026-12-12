@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db recovery verify`.
+//! Argument shape for `trvaru db recovery verify`.
 
 use clap::Command;
 

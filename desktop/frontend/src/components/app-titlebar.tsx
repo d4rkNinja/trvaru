@@ -108,11 +108,11 @@ function WindowCaptionButton({
  * Tauri capability file. Documentation and issue pages open in the system
  * browser; nothing here invents an in-app page. */
 const EXTERNAL_LINKS = {
-  gettingStarted: "https://kavrix.infynon.com/",
+  gettingStarted: "https://trvaru.infynon.com/",
   documentation: "https://github.com/d4rkNinja/kavrix/tree/main-rust/docs",
   cliReference: "https://github.com/d4rkNinja/kavrix/tree/main-rust/docs",
   reportIssue: "https://github.com/d4rkNinja/kavrix/issues",
-  repository: "https://github.com/d4rkNinja/kavrix",
+  repository: "https://github.com/d4rkNinja/trvaru",
 } as const
 
 type LifecycleAction = "reload" | "relaunch" | "quit"

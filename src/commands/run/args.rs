@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix run`.
+//! Argument shape for `trvaru run`.
 
 use clap::Command;
 

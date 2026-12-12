@@ -240,7 +240,7 @@ Credential creation using a template follows the vault transaction rules in [cre
 
 | Interface | Target availability | Current factual state |
 | --- | --- | --- |
-| CLI | list/show/validate built-in templates as machine-safe inspection and draft validation | Implemented: `kavrix template list`, `template show <id>`, and `template validate --definition-stdin` dispatch to the service; `template create|edit|duplicate|remove` return the typed unsupported outcome. Evidence is compile/unit-level; no interactive PTY evidence. |
+| CLI | list/show/validate built-in templates as machine-safe inspection and draft validation | Implemented: `trvaru template list`, `template show <id>`, and `template validate --definition-stdin` dispatch to the service; `template create|edit|duplicate|remove` return the typed unsupported outcome. Evidence is compile/unit-level; no interactive PTY evidence. |
 | TUI | guided template picker/forms using the same registry | Implemented subset: the Ratatui create flow renders a template picker and required-field prompts from `list_templates`/`template_details`; macOS unit evidence only. |
 | Desktop | typed IPC template list/show/validate for guided forms | Implemented: `template_list`/`template_get`/`template_validate` typed IPC feed the React `TemplatePicker`/dynamic field renderer; `template_create`/`template_update`/`template_remove` return typed unsupported. jsdom evidence only. |
 

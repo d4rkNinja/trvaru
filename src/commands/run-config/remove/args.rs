@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix run-config remove`.
+//! Argument shape for `trvaru run-config remove`.
 
 use clap::Command;
 

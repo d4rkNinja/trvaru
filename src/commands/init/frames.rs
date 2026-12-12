@@ -1,4 +1,4 @@
-//! Bounded protected stdin-frame reading for `kavrix init`.
+//! Bounded protected stdin-frame reading for `trvaru init`.
 //!
 //! This parser implements only the documented interface frame shape: strict
 //! UTF-8 lines, CRLF normalization, exact frame count, and explicit byte/count

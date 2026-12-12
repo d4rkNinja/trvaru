@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix key share`.
+//! Execution adapter for `trvaru key share`.
 
 use clap::ArgMatches;
 

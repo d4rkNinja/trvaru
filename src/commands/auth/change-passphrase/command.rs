@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix auth change-passphrase`.
+//! Execution adapter for `trvaru auth change-passphrase`.
 
 use clap::ArgMatches;
 

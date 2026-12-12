@@ -51,7 +51,7 @@ Bounds: ≤100 fields per credential, ≤1MiB per text value, ≤1000 recovery c
 
 ## CLI, TUI, and desktop interactions
 
-- **CLI** — `kavrix credential field add|list|get|edit|remove` plus the legacy `field *` structured adapters.
+- **CLI** — `trvaru credential field add|list|get|edit|remove` plus the legacy `field *` structured adapters.
 - **TUI** — add/edit/remove/reorder inside the details pane and create flow.
 - **Desktop** — `CustomFieldBuilder` + `CredentialFieldRenderer` render from shared schema; IPC `credential_field_*` calls carry secrets only as `SecretString` transports.
 

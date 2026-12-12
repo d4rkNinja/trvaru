@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix project rename`.
+//! Execution adapter for `trvaru project rename`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

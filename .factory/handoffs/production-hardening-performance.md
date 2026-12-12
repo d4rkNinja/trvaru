@@ -23,12 +23,12 @@ features. Nothing was committed or pushed.
   context/group lookups.
 - `list_credentials` normalizes the query once, precomputes tag and group
   indexes, and now honors `case_sensitive` (the documented `--case-sensitive`
-  flag on `kavrix ls` previously was silently ignored).
+  flag on `trvaru ls` previously was silently ignored).
 - Environment mutations no longer clone the whole decrypted payload; they
   receive borrowed slices of the records they may inspect.
 - `append_event` inserts usage events at their sorted position instead of
   re-sorting the bounded vector, with a repair sort for legacy unordered data.
-- `kavrix run` no longer keeps a second copy of every secret when output is not
+- `trvaru run` no longer keeps a second copy of every secret when output is not
   captured.
 - Managed execution spawns children through the `ProcessRunner` port owned by
   `modules/execution/process.rs`, implemented by
@@ -50,7 +50,7 @@ features. Nothing was committed or pushed.
   only when the freshly read page shows a new id or revision.
 - Search typing is debounced (150 ms) in the event loop instead of performing
   a full vault read per keystroke.
-- `kavrix item history list|show|restore` now call the existing authenticated
+- `trvaru item history list|show|restore` now call the existing authenticated
   history service instead of the deferred wrapper; restore requires
   `--yes` or an interactive confirmation.
 
@@ -105,7 +105,7 @@ Performance items deliberately deferred:
   and zeroization).
 - Projecting list rows only for the requested page (changes which malformed
   item fails a list call; needs a fail-closed decision).
-- Execution lifecycle batching (one `kavrix run` still does several reads and
+- Execution lifecycle batching (one `trvaru run` still does several reads and
   six mutations).
 - Command adapters that read details before mutating (two decrypts).
 - Tauri invoke message clone, React row memoization, and 10 ms supervision

@@ -1,11 +1,11 @@
-//! Argument shape for `kavrix update`.
+//! Argument shape for `trvaru update`.
 
 use clap::Command;
 
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "update",
-        about: "Upgrade a supported global install of kavrix.",
+        about: "Upgrade a supported global install of trvaru.",
         hidden: false,
         positionals: &[],
         templates: &[],

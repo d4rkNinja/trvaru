@@ -271,7 +271,7 @@ impl LocalProtectedFileSystem {
     /// every protected file is created with its own owner-only DACL (Windows)
     /// or mode 0600 (POSIX), is published through a create-new staging object,
     /// and is revalidated after publication. A parent directory that is not
-    /// itself owner-only (for example `D:\kavrix`, a home folder, or a shared
+    /// itself owner-only (for example `D:\trvaru`, a home folder, or a shared
     /// workspace) therefore still produces owner-only protected files.
     ///
     /// The only hard requirements here are that the directory is real
@@ -399,7 +399,7 @@ impl LocalProtectedFileSystem {
                 ));
             }
             let suffix = crate::shared::serialization::encode_base64url(&random_suffix);
-            let candidate = directory.join(format!(".kavrix-publish-{suffix}.tmp"));
+            let candidate = directory.join(format!(".trvaru-publish-{suffix}.tmp"));
             let mut options = fs::OpenOptions::new();
             options.write(true).create_new(true);
             #[cfg(unix)]
@@ -834,7 +834,7 @@ impl ProtectedFileSystemPort for LocalProtectedFileSystem {
                     }
                 }
                 // A pre-existing directory may be shared or broadly readable
-                // (for example `D:\kavrix`, a home folder, or a workspace).
+                // (for example `D:\trvaru`, a home folder, or a workspace).
                 // It is accepted: the protected files it receives are created
                 // with their own owner-only DACL/mode and are validated after
                 // publication, so directory ACLs never decide file secrecy.
@@ -966,7 +966,7 @@ mod tests {
         );
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(unique);
         std::fs::create_dir_all(&dir).expect("create test dir");
         crate::infrastructure::windows_acl::harden_test_dir_for_windows(&dir);
@@ -1014,7 +1014,7 @@ mod tests {
     fn creatable_parent_validation_models_exactly_one_missing_directory() {
         let dir = test_dir("creatable-parent");
         let fs = LocalProtectedFileSystem::new();
-        let target = ProtectedPathBuf::new(dir.join("missing").join("kavrix.vault")).expect("path");
+        let target = ProtectedPathBuf::new(dir.join("missing").join("trvaru.vault")).expect("path");
         fs.validate_new_file_destination_with_creatable_parent(&target)
             .expect("one missing artifact directory is valid for initialization");
         assert_eq!(
@@ -1024,7 +1024,7 @@ mod tests {
             ProtectionErrorKind::InvalidPath,
             "ordinary creation validation must not silently imply directory creation"
         );
-        let deeper = ProtectedPathBuf::new(dir.join("missing").join("deeper").join("kavrix.vault"))
+        let deeper = ProtectedPathBuf::new(dir.join("missing").join("deeper").join("trvaru.vault"))
             .expect("path");
         assert_eq!(
             fs.validate_new_file_destination_with_creatable_parent(&deeper)
@@ -1120,7 +1120,7 @@ mod tests {
         #[cfg(windows)]
         {
             // Grant Everyone full control and enable inheritance so the DACL
-            // is deliberately broad (the everyday `D:\kavrix` case).
+            // is deliberately broad (the everyday `D:\trvaru` case).
             let status = std::process::Command::new("icacls")
                 .arg(&dir)
                 .args(["/grant", "*S-1-1-0:(OI)(CI)F", "/inheritance:e"])
@@ -1183,10 +1183,10 @@ mod tests {
         let dir = test_dir("casefold");
         let fs = LocalProtectedFileSystem::new();
         let upper = fs
-            .canonicalize_for_comparison(&dir.join("KAVRIX.KEY"))
+            .canonicalize_for_comparison(&dir.join("TRVARU.KEY"))
             .expect("upper comparison");
         let lower = fs
-            .canonicalize_for_comparison(&dir.join("kavrix.key"))
+            .canonicalize_for_comparison(&dir.join("trvaru.key"))
             .expect("lower comparison");
         assert_eq!(upper, lower);
         std::fs::remove_dir_all(&dir).expect("cleanup");
@@ -1286,7 +1286,7 @@ mod tests {
             );
             let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("target")
-                .join("kavrix-test-tmp")
+                .join("trvaru-test-tmp")
                 .join(unique);
             std::fs::create_dir_all(&dir).expect("create test dir");
             dir

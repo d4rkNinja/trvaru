@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix project root clear`.
+//! Argument shape for `trvaru project root clear`.
 
 use clap::Command;
 

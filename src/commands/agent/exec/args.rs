@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix agent exec`.
+//! Argument shape for `trvaru agent exec`.
 
 use clap::Command;
 

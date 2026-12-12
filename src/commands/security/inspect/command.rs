@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix security inspect`.
+//! Execution adapter for `trvaru security inspect`.
 
 use clap::ArgMatches;
 

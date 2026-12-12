@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix item remove`.
+//! Argument shape for `trvaru item remove`.
 
 use clap::Command;
 

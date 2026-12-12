@@ -531,15 +531,15 @@ async fn onboarding_defaults(
         let get = |key: &str, fallback: &str| value.get(key).and_then(serde_json::Value::as_str).unwrap_or(fallback).to_owned();
         Ok(DefaultsResult {
             profile_id: get("profileId", "default"),
-            storage: serde_json::json!({"type":"local","dataFile":get("dataFile","./kavrix.vault")}),
+            storage: serde_json::json!({"type":"local","dataFile":get("dataFile","./trvaru.vault")}),
             mongodb: serde_json::json!({
-                "database": get("database", "kavrix"),
-                "databaseCollection": get("databaseCollection", "kavrix_databases"),
-                "vaultCollection": get("vaultCollection", "kavrix_vaults"),
+                "database": get("database", "trvaru"),
+                "databaseCollection": get("databaseCollection", "trvaru_databases"),
+                "vaultCollection": get("vaultCollection", "trvaru_vaults"),
                 "allowInsecureTransport": false,
             }),
-            key_file: get("keyFile", "./kavrix.key"),
-            recovery_file: get("recoveryFile", "./kavrix.recovery"),
+            key_file: get("keyFile", "./trvaru.key"),
+            recovery_file: get("recoveryFile", "./trvaru.recovery"),
             vault: VaultMetadataOut { name: get("vaultName", "Personal") },
         })
     })
@@ -1604,7 +1604,7 @@ fn run(
         .invoke_handler(desktop_invoke_handler())
         .on_window_event(|_window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
-                eprintln!("[kavrix-desktop] window destroyed");
+                eprintln!("[trvaru-desktop] window destroyed");
             }
         })
         .build(context)
@@ -1618,10 +1618,10 @@ fn run(
             use tauri::Manager as _;
             let state = app_handle.state::<DesktopCloseState>();
             if state.allow_close() {
-                eprintln!("[kavrix-desktop] close confirmed for window {label}; exiting");
+                eprintln!("[trvaru-desktop] close confirmed for window {label}; exiting");
             } else {
                 eprintln!(
-                    "[kavrix-desktop] implicit close of window {label} prevented; app stays open"
+                    "[trvaru-desktop] implicit close of window {label} prevented; app stays open"
                 );
                 api.prevent_close();
             }
@@ -1630,16 +1630,16 @@ fn run(
             use tauri::Manager as _;
             let state = app_handle.state::<DesktopCloseState>();
             if state.allow_close() {
-                eprintln!("[kavrix-desktop] exit requested (code={code:?}); allowed");
+                eprintln!("[trvaru-desktop] exit requested (code={code:?}); allowed");
             } else {
                 eprintln!(
-                    "[kavrix-desktop] implicit exit requested (code={code:?}); prevented, app stays open"
+                    "[trvaru-desktop] implicit exit requested (code={code:?}); prevented, app stays open"
                 );
                 api.prevent_exit();
             }
         }
         tauri::RunEvent::Exit => {
-            eprintln!("[kavrix-desktop] event loop exited");
+            eprintln!("[trvaru-desktop] event loop exited");
         }
         _ => {}
     });
@@ -1766,14 +1766,14 @@ mod tests {
             r#"{
                 "operationId":"01234567-89ab-cdef-0123-456789abcdef",
                 "profileId":"default",
-                "storage":{"type":"mongodb","database":"kavrix","databaseCollection":"databases","vaultCollection":"vaults","allowInsecureTransport":true},
+                "storage":{"type":"mongodb","database":"trvaru","databaseCollection":"databases","vaultCollection":"vaults","allowInsecureTransport":true},
                 "keyFile":"/safe/key","recoveryFile":"/safe/recovery",
                 "vault":{"name":"Personal"},
                 "masterPassphrase":"master-passphrase-16+",
                 "masterPassphraseConfirmation":"master-passphrase-16+",
                 "recoveryPassphrase":"recovery-passphrase-16+",
                 "recoveryPassphraseConfirmation":"recovery-passphrase-16+",
-                "mongoUri":"mongodb://user:pass@127.0.0.1/kavrix",
+                "mongoUri":"mongodb://user:pass@127.0.0.1/trvaru",
                 "configDir":"/safe/config"
             }"#,
         )
@@ -1790,7 +1790,7 @@ mod tests {
         );
         assert_eq!(
             request.mongo_uri.as_ref().map(SecretString::expose_secret),
-            Some("mongodb://user:pass@127.0.0.1/kavrix")
+            Some("mongodb://user:pass@127.0.0.1/trvaru")
         );
         match request.storage {
             StorageSelection::MongoDb {
@@ -1799,7 +1799,7 @@ mod tests {
                 vault_collection,
                 allow_insecure_transport,
             } => {
-                assert_eq!(database, "kavrix");
+                assert_eq!(database, "trvaru");
                 assert_eq!(database_collection, "databases");
                 assert_eq!(vault_collection, "vaults");
                 assert!(allow_insecure_transport);
@@ -1813,7 +1813,7 @@ mod tests {
         let transport: InspectIncompleteTransport = serde_json::from_str(
             r#"{
                 "profileId":"default",
-                "mongoUri":"mongodb://user:pass@127.0.0.1/kavrix"
+                "mongoUri":"mongodb://user:pass@127.0.0.1/trvaru"
             }"#,
         )
         .expect("inspection transport must parse");
@@ -1822,7 +1822,7 @@ mod tests {
                 .mongo_uri
                 .as_ref()
                 .map(SecretString::expose_secret),
-            Some("mongodb://user:pass@127.0.0.1/kavrix")
+            Some("mongodb://user:pass@127.0.0.1/trvaru")
         );
         let debug = format!("{transport:?}");
         assert!(!debug.contains("mongodb://user:pass"));
@@ -1939,9 +1939,9 @@ mod tests {
             profile_id: "default".into(),
             storage: serde_json::json!({"type":"local","dataFile":"/safe/data.vault"}),
             mongodb: serde_json::json!({
-                "database":"kavrix",
-                "databaseCollection":"kavrix_databases",
-                "vaultCollection":"kavrix_vaults",
+                "database":"trvaru",
+                "databaseCollection":"trvaru_databases",
+                "vaultCollection":"trvaru_vaults",
                 "allowInsecureTransport":false,
             }),
             key_file: "/safe/key".into(),
@@ -1961,7 +1961,7 @@ mod tests {
             value
                 .pointer("/mongodb/database")
                 .and_then(serde_json::Value::as_str),
-            Some("kavrix")
+            Some("trvaru")
         );
         assert_eq!(
             value

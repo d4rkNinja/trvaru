@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix recovery status`.
+//! Execution adapter for `trvaru recovery status`.
 
 use clap::ArgMatches;
 

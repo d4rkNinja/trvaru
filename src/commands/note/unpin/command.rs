@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix note unpin`.
+//! Execution adapter for `trvaru note unpin`.
 
 use clap::ArgMatches;
 

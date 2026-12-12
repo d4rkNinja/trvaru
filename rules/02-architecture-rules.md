@@ -2,10 +2,10 @@
 
 ## Single-package modular monolith
 
-- Exactly one Cargo package for Kavrix's Rust implementation.
+- Exactly one Cargo package for Trvaru's Rust implementation.
 - Exactly one committed lockfile for that package.
-- Exactly two user-facing executable targets approved by ADR 0010: the console CLI/TUI `kavrix` and the windowed desktop `kavrix-desktop`, both thin entry points over the same engine.
-- No internal Cargo workspace and no internal Kavrix crates.
+- Exactly two user-facing executable targets approved by ADR 0010: the console CLI/TUI `trvaru` and the windowed desktop `trvaru-desktop`, both thin entry points over the same engine.
+- No internal Cargo workspace and no internal Trvaru crates.
 - No separate CLI backend, desktop backend, engine executable, daemon executable, or duplicated security engine.
 - A library target inside the same package is allowed for testability and Tauri integration.
 - React `package.json` files are frontend dependency manifests only, never a second application engine.
@@ -49,7 +49,7 @@ CLI, TUI, desktop IPC, backup, recovery, agent, and future interfaces call the s
 
 A process-local `Arc`, `Mutex`, or Tauri state object does not coordinate separate CLI/TUI/desktop operating-system processes. Persistence is authoritative. Use cross-process locking, exact revisions/transactions, fresh authorization evaluation, bounded authenticated caching, invalidation, and reconciliation after incomplete operations.
 
-If a broker is required, launch it through the same `kavrix` executable using an internal execution mode. Do not introduce a permanent daemon to compensate for incorrect storage design.
+If a broker is required, launch it through the same `trvaru` executable using an internal execution mode. Do not introduce a permanent daemon to compensate for incorrect storage design.
 
 ## No speculative structure
 

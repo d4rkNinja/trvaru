@@ -42,7 +42,7 @@ Implemented for the Tauri desktop shell:
 
 - the official `tauri-plugin-updater` performs semantic-version comparison,
   signed artifact verification, platform artifact selection, download, and
-  install handoff; Kavrix does not implement package cryptography itself;
+  install handoff; Trvaru does not implement package cryptography itself;
 - typed IPC exposes status, manual check, download, install, and restart
   operations. Duplicate concurrent operations, duplicate downloads of the
   same checked artifact, missing checks, and stale artifact mismatches fail
@@ -62,7 +62,7 @@ Implemented for the Tauri desktop shell:
   state, active-execution blocking, changelog link, and platform-appropriate
   install/restart actions. The one-time What's New dialog is keyed by the
   acknowledged installed version;
-- Settings → About shows the Kavrix mark, product description, version,
+- Settings → About shows the Trvaru mark, product description, version,
   release channel, build profile, platform, update state, verified public
   maintainer information, MIT/license acknowledgement, resource links, and a
   sanitized Copy System Information action. The copy contains no credentials,

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix project duplicate`.
+//! Argument shape for `trvaru project duplicate`.
 
 use clap::Command;
 

@@ -1,4 +1,4 @@
-//! Output mapping for `kavrix init`.
+//! Output mapping for `trvaru init`.
 //!
 //! Dynamic values are sanitized at this interface boundary even though the
 //! onboarding service is also required to return redacted output.
@@ -132,9 +132,9 @@ mod tests {
             database_id: "db\u{1b}".to_owned(),
             vault_id: "vault".to_owned(),
             storage_type: StorageKind::Local,
-            storage_location: "target/kavrix-test-tmp/store.vault".to_owned(),
-            key_file: "target/kavrix-test-tmp/key".to_owned(),
-            recovery_file: "target/kavrix-test-tmp/recovery".to_owned(),
+            storage_location: "target/trvaru-test-tmp/store.vault".to_owned(),
+            key_file: "target/trvaru-test-tmp/key".to_owned(),
+            recovery_file: "target/trvaru-test-tmp/recovery".to_owned(),
             recovery_ready: true,
             verification: InitializationVerification {
                 key_file_authenticated: true,

@@ -44,7 +44,7 @@ Validate vault IDs/names, counts, metadata bounds, key slots, revision anchors, 
 
 ## CLI, TUI, and desktop interactions
 
-- **CLI** — CLI: expose compatible vault/database operations plus simplified vault workflows with exact destructive confirmation and machine-readable metadata options. Hidden `kavrix destroy` is implemented only for authenticated file-backed entire-database destruction; it requires `DESTROY <databaseId>` and `DELETE REVISION <revision>` exact confirmations, validates repeatable `--artifact` key/recovery files, and reports deleted/remaining artifacts truthfully.
+- **CLI** — CLI: expose compatible vault/database operations plus simplified vault workflows with exact destructive confirmation and machine-readable metadata options. Hidden `trvaru destroy` is implemented only for authenticated file-backed entire-database destruction; it requires `DESTROY <databaseId>` and `DELETE REVISION <revision>` exact confirmations, validates repeatable `--artifact` key/recovery files, and reports deleted/remaining artifacts truthfully.
 - **TUI** — TUI: expose vault picker, safe metadata/counts, lock/unlock state, integrity results, and protected destructive confirmation; closing the TUI is not locking.
 - **Desktop** — Desktop: expose vault picker/detail/status, guided create/rename/remove, explicit lock/unlock, and integration warnings; closing a window is not locking.
 ## Service dependencies

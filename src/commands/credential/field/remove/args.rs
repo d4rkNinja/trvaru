@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix credential field remove`.
+//! Argument shape for `trvaru credential field remove`.
 
 use clap::Command;
 

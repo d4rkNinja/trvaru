@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix usage stats`.
+//! Argument shape for `trvaru usage stats`.
 
 use clap::Command;
 

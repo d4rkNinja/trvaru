@@ -1436,7 +1436,7 @@ describe("credentials screens", () => {
     expect(onConsume).toHaveBeenCalledTimes(1)
     // Layout preference key exists but holds no credential data; verify the
     // persisted shape stays presentation-only when written by density change.
-    expect(CREDENTIALS_LAYOUT_STORAGE_KEY).toBe("kavrix.credentials-workspace.v1")
+    expect(CREDENTIALS_LAYOUT_STORAGE_KEY).toBe("trvaru.credentials-workspace.v1")
   })
 
   it("CredentialsScreen tag filter uses the managed tag id, not the name", async () => {

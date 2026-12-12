@@ -98,7 +98,7 @@ export function CredentialListItem({
         onClick={onSelect}
         draggable
         onDragStart={(event) => {
-          event.dataTransfer.setData("application/x-kavrix-credential-id", item.id)
+          event.dataTransfer.setData("application/x-trvaru-credential-id", item.id)
           event.dataTransfer.effectAllowed = "move"
         }}
         aria-current={selected ? "true" : undefined}

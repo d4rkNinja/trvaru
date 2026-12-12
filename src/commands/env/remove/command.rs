@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix env remove`.
+//! Execution adapter for `trvaru env remove`.
 
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};

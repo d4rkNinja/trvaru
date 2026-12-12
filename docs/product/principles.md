@@ -2,7 +2,7 @@
 
 ## 1. Controlled use is the differentiator
 
-Kavrix exists to control how applications, processes, and AI agents use credentials. Vault storage is necessary infrastructure, not the whole product.
+Trvaru exists to control how applications, processes, and AI agents use credentials. Vault storage is necessary infrastructure, not the whole product.
 
 ## 2. Progressive disclosure
 

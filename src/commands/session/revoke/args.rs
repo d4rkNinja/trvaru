@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix session revoke`.
+//! Argument shape for `trvaru session revoke`.
 
 use clap::Command;
 

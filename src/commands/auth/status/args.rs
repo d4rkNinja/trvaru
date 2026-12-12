@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix auth status`.
+//! Argument shape for `trvaru auth status`.
 
 use clap::Command;
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix key rewrap`.
+//! Argument shape for `trvaru key rewrap`.
 
 use clap::Command;
 

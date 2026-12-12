@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix auth recover`.
+//! Argument shape for `trvaru auth recover`.
 
 use clap::Command;
 

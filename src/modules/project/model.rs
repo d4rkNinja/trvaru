@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn segment_normalization_rejects_absolute_and_traversal() {
         for rejected in [
-            "/etc/kavrix",
+            "/etc/trvaru",
             "\\server\\share",
             "C:\\work\\app",
             "C:/work/app",

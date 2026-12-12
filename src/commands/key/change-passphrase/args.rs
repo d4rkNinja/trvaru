@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix key change_passphrase`.
+//! Argument shape for `trvaru key change_passphrase`.
 
 use clap::Command;
 

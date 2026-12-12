@@ -50,7 +50,7 @@ No user interface owns crypto. Feature services request operations through crypt
 
 ## Edge cases and failure scenarios
 
-Wrong passphrase/key, tag mismatch, domain confusion, legacy `credvault` versus `kavrix` strings, null bytes in checksum domains, armor exact line counts, truncation, canonical-JSON collation differences, allocator copies, keychain provider differences, migration failure after key unwrap, and ciphertext copied/rolled back at storage level.
+Wrong passphrase/key, tag mismatch, domain confusion, legacy `credvault` versus `trvaru` strings, null bytes in checksum domains, armor exact line counts, truncation, canonical-JSON collation differences, allocator copies, keychain provider differences, migration failure after key unwrap, and ciphertext copied/rolled back at storage level.
 
 ## Compatibility considerations
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix audit`.
+//! Argument shape for `trvaru audit`.
 
 use clap::Command;
 

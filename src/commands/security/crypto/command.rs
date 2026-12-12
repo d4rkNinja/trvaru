@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix security crypto`.
+//! Execution adapter for `trvaru security crypto`.
 
 use clap::ArgMatches;
 

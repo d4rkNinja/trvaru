@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix tag remove`.
+//! Execution adapter for `trvaru tag remove`.
 
 use clap::ArgMatches;
 

@@ -2,7 +2,7 @@
 
 > **Status: historical working document / active planning artifact.** This is
 > the phased plan for replacing the removed Node.js/TypeScript implementation
-> (legacy commit `b98c9fc`, published as `kavrix@0.3.4` on npm) with the native
+> (legacy commit `b98c9fc`, published as `trvaru@0.3.4` on npm) with the native
 > Rust implementation in this repository. Until the final phase gates pass,
 > **the published npm package remains the authoritative production release**
 > and the Rust implementation remains a development preview. Nothing in this
@@ -12,7 +12,7 @@
 
 1. **Legacy main stays authoritative until Phase 6 validation completes.**
    Users' existing vaults, key files, recovery kits, and automation were
-   written by `kavrix@0.3.4`. The native binary is not a replacement for any
+   written by `trvaru@0.3.4`. The native binary is not a replacement for any
    user until it provably reads — and where required writes — those artifacts.
 2. **Read compatibility is non-negotiable; write compatibility is scoped.**
    The native CLI must *read* every legacy format (key files, v2 flat vaults,
@@ -175,7 +175,7 @@ evidence of what was migrated.
   workflows in 0.3.4; not part of replacement validation. Revisit as new
   feature work after Phase 6.
 - npm/pnpm/Node tooling of any kind in the product or its build.
-- Hosted-service or `apps/api` work — Kavrix remains local-first.
+- Hosted-service or `apps/api` work — Trvaru remains local-first.
 - Biometric unlock — was never in legacy; not a parity item.
 
 ## Open decision register (must be empty before Phase 6)

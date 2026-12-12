@@ -1,6 +1,6 @@
 //! End-to-end credential-engine tests over the concrete protected file store.
 //! Test secrets are synthetic and all artifacts stay under
-//! `target/kavrix-test-tmp/` and are removed at test end.
+//! `target/trvaru-test-tmp/` and are removed at test end.
 
 #[cfg(test)]
 mod tests {
@@ -49,7 +49,7 @@ mod tests {
         );
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join("kavrix-test-tmp")
+            .join("trvaru-test-tmp")
             .join(unique);
         std::fs::create_dir_all(&dir).expect("create test dir");
         crate::infrastructure::windows_acl::harden_test_dir_for_windows(&dir);
@@ -79,10 +79,10 @@ mod tests {
             let request = InitializationRequest {
                 profile_id: None,
                 storage: StorageSelection::File {
-                    data_file: dir.join("kavrix.vault").to_string_lossy().into_owned(),
+                    data_file: dir.join("trvaru.vault").to_string_lossy().into_owned(),
                 },
-                key_file: dir.join("kavrix.key").to_string_lossy().into_owned(),
-                recovery_file: dir.join("kavrix.recovery").to_string_lossy().into_owned(),
+                key_file: dir.join("trvaru.key").to_string_lossy().into_owned(),
+                recovery_file: dir.join("trvaru.recovery").to_string_lossy().into_owned(),
                 vault_name: "Personal".into(),
                 master_passphrase: SecretString::new("owner-passphrase-16+".to_string()),
                 master_passphrase_confirmation: SecretString::new(
@@ -402,7 +402,7 @@ mod tests {
     fn payload_mutations_observe_revision_transition_lock() {
         let fixture = Fixture::new();
         let lock_path = crate::shared::paths::ProtectedPathBuf::new(
-            fixture.dir.join("kavrix.vault.transition.lock"),
+            fixture.dir.join("trvaru.vault.transition.lock"),
         )
         .expect("transition lock path");
         let held_lock = crate::infrastructure::locking::LocalLocking::new()
@@ -929,7 +929,7 @@ mod tests {
         // Corrupt the protected container after unlocking. Every subsequent
         // operation must fail closed; no error may carry plaintext and no
         // partial credential projection may be returned.
-        let data_file = fixture.dir.join("kavrix.vault");
+        let data_file = fixture.dir.join("trvaru.vault");
         let mut bytes = std::fs::read(&data_file).expect("read container");
         let midpoint = bytes.len() / 2;
         bytes[midpoint] ^= 0x01;
@@ -2314,7 +2314,7 @@ mod tests {
         let status = fixture.service.status().expect("status");
         let database_id = status.database_id.expect("database id");
         let vault_id = status.vault_id.expect("vault id");
-        let path = ProtectedPathBuf::new(fixture.dir.join("kavrix.vault")).expect("protected path");
+        let path = ProtectedPathBuf::new(fixture.dir.join("trvaru.vault")).expect("protected path");
         let fs = CountingFileSystem::new();
 
         {
@@ -2380,7 +2380,7 @@ mod tests {
 
         // Owner key removed first: unlock must identify the missing artifact
         // instead of blaming the (correct) passphrase.
-        let key_file = fixture.dir.join("kavrix.key");
+        let key_file = fixture.dir.join("trvaru.key");
         std::fs::remove_file(&key_file).expect("remove owner key fixture");
         assert!(
             matches!(
@@ -2396,7 +2396,7 @@ mod tests {
         let fixture = Fixture::new();
         fixture.service.lock().expect("lock second fixture");
         let config_dir = fixture.dir.join("config").to_string_lossy().into_owned();
-        std::fs::remove_file(fixture.dir.join("kavrix.vault")).expect("remove vault fixture");
+        std::fs::remove_file(fixture.dir.join("trvaru.vault")).expect("remove vault fixture");
         let error = fixture
             .service
             .unlock(&UnlockRequest {

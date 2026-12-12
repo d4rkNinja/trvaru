@@ -1,6 +1,6 @@
 # Dependency policy
 
-Kavrix has one package manifest. Internal Kavrix modules never have independent
+Trvaru has one package manifest. Internal Trvaru modules never have independent
 dependency configuration or path dependencies.
 
 Direct dependencies are exact pins only in the root `Cargo.toml`. Features must

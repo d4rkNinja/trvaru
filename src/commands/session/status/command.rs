@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix session status`.
+//! Execution adapter for `trvaru session status`.
 
 use clap::ArgMatches;
 

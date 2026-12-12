@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix migrate apply`.
+//! Execution adapter for `trvaru migrate apply`.
 
 use clap::ArgMatches;
 

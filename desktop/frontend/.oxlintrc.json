@@ -4,7 +4,7 @@
   "jsPlugins": ["@shadcn/lint"],
   "settings": {
     "shadcn": {
-      "note": "Kavrix design system: see docs/design/ and docs/engineering/ui-anti-slop-rules.md."
+      "note": "Trvaru design system: see docs/design/ and docs/engineering/ui-anti-slop-rules.md."
     }
   },
   "rules": {

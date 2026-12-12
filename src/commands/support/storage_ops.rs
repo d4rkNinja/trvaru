@@ -139,7 +139,7 @@ fn profile_text(profile: &ProfileSummary) -> String {
     )
 }
 
-/// `kavrix db profile list`.
+/// `trvaru db profile list`.
 pub(crate) fn run_profile_list(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -166,7 +166,7 @@ pub(crate) fn run_profile_list(
     }
 }
 
-/// `kavrix db profile status`.
+/// `trvaru db profile status`.
 pub(crate) fn run_profile_status(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -185,7 +185,7 @@ pub(crate) fn run_profile_status(
     }
 }
 
-/// `kavrix db profile use`.
+/// `trvaru db profile use`.
 pub(crate) fn run_profile_use(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -210,7 +210,7 @@ pub(crate) fn run_profile_use(
     }
 }
 
-/// `kavrix db profile remove`. This removes routing only and never deletes the
+/// `trvaru db profile remove`. This removes routing only and never deletes the
 /// encrypted database, key file, recovery kit, revision anchors, or vaults.
 pub(crate) fn run_profile_remove(
     matches: &ArgMatches,
@@ -240,11 +240,11 @@ fn profile_storage_input(matches: &ArgMatches) -> Result<ProfileStorageInput, Ap
                 .ok_or_else(|| usage("--data-file is required for file datastore profiles"))?,
         }),
         Some("mongodb" | "mongo") => Ok(ProfileStorageInput::MongoDb {
-            database: explicit(matches, "database").unwrap_or_else(|| "kavrix".into()),
+            database: explicit(matches, "database").unwrap_or_else(|| "trvaru".into()),
             database_collection: explicit(matches, "database-collection")
-                .unwrap_or_else(|| "kavrix_databases".into()),
+                .unwrap_or_else(|| "trvaru_databases".into()),
             vault_collection: explicit(matches, "vault-collection")
-                .unwrap_or_else(|| "kavrix_vaults".into()),
+                .unwrap_or_else(|| "trvaru_vaults".into()),
             allow_insecure_transport: flag(matches, "allow-insecure-transport"),
         }),
         Some(_) => Err(usage("datastore must be file or mongodb")),
@@ -252,7 +252,7 @@ fn profile_storage_input(matches: &ArgMatches) -> Result<ProfileStorageInput, Ap
     }
 }
 
-/// `kavrix db profile add`. By default this registers an already initialized
+/// `trvaru db profile add`. By default this registers an already initialized
 /// database after proving the key-file/database binding. With `--initialize`
 /// it invokes the complete shared onboarding initialization as an additional
 /// profile; no initialization logic is duplicated in the CLI.
@@ -419,7 +419,7 @@ fn database_status_json(status: &DatabaseStatus) -> Value {
     })
 }
 
-/// `kavrix db status`.
+/// `trvaru db status`.
 pub(crate) fn run_database_status(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -451,7 +451,7 @@ pub(crate) fn run_database_status(
     }
 }
 
-/// `kavrix db ping`.
+/// `trvaru db ping`.
 pub(crate) fn run_database_ping(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -538,7 +538,7 @@ fn unlock_and_vault(
     vault_service(context)
 }
 
-/// `kavrix db vault list` and `kavrix vault list`.
+/// `trvaru db vault list` and `trvaru vault list`.
 pub(crate) fn run_vault_list(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -564,7 +564,7 @@ pub(crate) fn run_vault_list(
     }
 }
 
-/// `kavrix db vault status` / `kavrix vault status`.
+/// `trvaru db vault status` / `trvaru vault status`.
 pub(crate) fn run_vault_status(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -586,7 +586,7 @@ pub(crate) fn run_vault_status(
     }
 }
 
-/// `kavrix db vault create`.
+/// `trvaru db vault create`.
 pub(crate) fn run_vault_create(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -611,7 +611,7 @@ pub(crate) fn run_vault_create(
     }
 }
 
-/// `kavrix db vault rename`.
+/// `trvaru db vault rename`.
 pub(crate) fn run_vault_rename(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -638,7 +638,7 @@ pub(crate) fn run_vault_rename(
     }
 }
 
-/// `kavrix db vault use`.
+/// `trvaru db vault use`.
 pub(crate) fn run_vault_use(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -662,7 +662,7 @@ pub(crate) fn run_vault_use(
     }
 }
 
-/// `kavrix db vault remove`.
+/// `trvaru db vault remove`.
 pub(crate) fn run_vault_remove(
     matches: &ArgMatches,
     invocation: &CommandInvocation,

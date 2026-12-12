@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix note pin`.
+//! Execution adapter for `trvaru note pin`.
 
 use clap::ArgMatches;
 

@@ -533,7 +533,7 @@ type UnlockedShellProps = {
   onShortcutsOpenChange: (open: boolean) => void
 }
 
-const SIDEBAR_WIDTH_STORAGE_KEY = "kavrix.sidebar-width.v1"
+const SIDEBAR_WIDTH_STORAGE_KEY = "trvaru.sidebar-width.v1"
 const SIDEBAR_WIDTH_MIN_REM = 13
 const SIDEBAR_WIDTH_MAX_REM = 26
 const SIDEBAR_WIDTH_DEFAULT_REM = 16

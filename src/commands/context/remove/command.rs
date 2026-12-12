@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix context remove`.
+//! Execution adapter for `trvaru context remove`.
 
 use clap::ArgMatches;
 

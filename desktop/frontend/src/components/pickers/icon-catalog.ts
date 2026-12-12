@@ -319,7 +319,7 @@ export function iconsByCategory(
 // ---------------------------------------------------------------------------
 
 /** Presentation-only preference key; never touches vault data or secrets. */
-export const ICON_RECENTS_STORAGE_KEY = "kavrix.icon-recents.v1"
+export const ICON_RECENTS_STORAGE_KEY = "trvaru.icon-recents.v1"
 
 /** Maximum remembered recent icons (most-recent-first). */
 export const ICON_RECENTS_LIMIT = 8

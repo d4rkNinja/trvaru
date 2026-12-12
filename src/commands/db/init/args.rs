@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix db init`.
+//! Argument shape for `trvaru db init`.
 
 use clap::Command;
 

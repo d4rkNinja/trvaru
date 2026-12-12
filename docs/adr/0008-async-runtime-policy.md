@@ -4,7 +4,7 @@
 
 ## Context
 
-Kavrix is intentionally synchronous-first to minimize startup work, hidden concurrency, dependency surface, and interface divergence. Two concrete integrations have runtime pressure in opposite directions:
+Trvaru is intentionally synchronous-first to minimize startup work, hidden concurrency, dependency surface, and interface divergence. Two concrete integrations have runtime pressure in opposite directions:
 
 - the official MongoDB Rust driver is async-first but also exposes a supported synchronous facade;
 - Tauri v2 owns a Tokio-based application runtime internally for GUI/IPC operation.
@@ -13,7 +13,7 @@ The unresolved decision register therefore asked whether Tokio or another async 
 
 ## Decision
 
-Kavrix does not adopt a general application-wide async/await architecture. Business services, feature modules, CLI orchestration, filesystem operations, cryptography, and profile-registry logic remain synchronous.
+Trvaru does not adopt a general application-wide async/await architecture. Business services, feature modules, CLI orchestration, filesystem operations, cryptography, and profile-registry logic remain synchronous.
 
 The official MongoDB dependency may use its supported `sync` facade inside the MongoDB storage adapter. Any executor internal to that officially supported facade is an implementation detail of the storage boundary and must not leak into business service signatures.
 

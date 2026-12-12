@@ -1253,13 +1253,13 @@ impl OnboardingEngine<'_> {
         let join = |name: &str| directory.join(name).to_string_lossy().into_owned();
         json!({
             "profileId": "default",
-            "dataFile": join("kavrix.vault"),
-            "keyFile": join("kavrix.key"),
-            "recoveryFile": join("kavrix.recovery"),
+            "dataFile": join("trvaru.vault"),
+            "keyFile": join("trvaru.key"),
+            "recoveryFile": join("trvaru.recovery"),
             "vaultName": "Personal",
-            "database": "kavrix",
-            "databaseCollection": "kavrix_databases",
-            "vaultCollection": "kavrix_vaults",
+            "database": "trvaru",
+            "databaseCollection": "trvaru_databases",
+            "vaultCollection": "trvaru_vaults",
             "allowInsecureTransport": false,
         })
     }
@@ -1976,7 +1976,7 @@ impl OnboardingEngine<'_> {
         if !additional_profile && !initial_registry.profiles.is_empty() {
             return Err(onb_error(
                 FailureCategory::ExistingInstallation,
-                "Kavrix is already configured; initialization will not overwrite it",
+                "Trvaru is already configured; initialization will not overwrite it",
             ));
         }
         let data_file = match &request.storage {
@@ -2715,7 +2715,7 @@ fn default_data_dir() -> PathBuf {
             return PathBuf::from(home)
                 .join("Library")
                 .join("Application Support")
-                .join("Kavrix");
+                .join("Trvaru");
         }
     }
     #[cfg(target_os = "windows")]
@@ -2723,7 +2723,7 @@ fn default_data_dir() -> PathBuf {
         if let Ok(appdata) = std::env::var("APPDATA")
             && !appdata.is_empty()
         {
-            return PathBuf::from(appdata).join("Kavrix");
+            return PathBuf::from(appdata).join("Trvaru");
         }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -2731,7 +2731,7 @@ fn default_data_dir() -> PathBuf {
         if let Ok(xdg) = std::env::var("XDG_DATA_HOME")
             && !xdg.is_empty()
         {
-            return PathBuf::from(xdg).join("kavrix");
+            return PathBuf::from(xdg).join("trvaru");
         }
         if let Ok(home) = std::env::var("HOME")
             && !home.is_empty()
@@ -2739,10 +2739,10 @@ fn default_data_dir() -> PathBuf {
             return PathBuf::from(home)
                 .join(".local")
                 .join("share")
-                .join("kavrix");
+                .join("trvaru");
         }
     }
-    PathBuf::from(".kavrix-data")
+    PathBuf::from(".trvaru-data")
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix audit`.
+//! Execution adapter for `trvaru audit`.
 
 use clap::ArgMatches;
 

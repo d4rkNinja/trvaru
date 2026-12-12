@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix context create`.
+//! Execution adapter for `trvaru context create`.
 
 use clap::ArgMatches;
 

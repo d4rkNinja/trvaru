@@ -1,4 +1,4 @@
-> **Architecture-status correction:** Kavrix is now a single-package modular monolith. Crate/workspace names elsewhere in this document are historical ownership shorthand; use the module boundaries in ADR 0005. Current implementation is a development-preview foundation, not a production implementation.
+> **Architecture-status correction:** Trvaru is now a single-package modular monolith. Crate/workspace names elsewhere in this document are historical ownership shorthand; use the module boundaries in ADR 0005. Current implementation is a development-preview foundation, not a production implementation.
 
 # Threat model
 
@@ -38,7 +38,7 @@ Onboarding-scope assets (passphrases, owner/recovery keys, protected initializat
 
 ### Operator
 
-The operator is the person or automation legitimately unlocking Kavrix. Operators
+The operator is the person or automation legitimately unlocking Trvaru. Operators
 can make mistakes, be phished, choose weak passphrases, or run commands in a
 compromised environment. The design should reduce accidental exposure but cannot
 make unsafe use safe.
@@ -62,7 +62,7 @@ adapter or TLS behavior.
 
 A child process authorized to receive a secret can read its own environment and
 may print, transform, store, or exfiltrate it. It may also spawn descendants,
-use the network, consume resources, or emit terminal control sequences. Kavrix
+use the network, consume resources, or emit terminal control sequences. Trvaru
 execution controls are process hygiene and authorization, not sandboxing.
 
 ### Malicious agent
@@ -77,7 +77,7 @@ of the agent, but no broker exists yet.
 A process running as the same user, an administrator, a debugger, or a kernel-
 level attacker may inspect memory, files, key input, terminal output, clipboard,
 process state, swap, crash dumps, or child environments subject to OS semantics.
-This adversary is largely outside Kavrix's protection claims, especially after
+This adversary is largely outside Trvaru's protection claims, especially after
 unlock. File permissions and encryption at rest do not protect against an
 attacker who controls the unlocked execution context.
 
@@ -151,13 +151,13 @@ rollback path, no reproducible artifact evidence, and no platform matrix.
 
 ### 2. No protection against a privileged or compromised unlocked host
 
-Kavrix cannot protect secrets from administrators, same-user malware,
+Trvaru cannot protect secrets from administrators, same-user malware,
 keyloggers, memory inspection, debugger attachment, screen/terminal capture,
 clipboard capture, swap, crash dumps, or malicious kernel/system components.
 Encryption at rest does not protect plaintext while it is intentionally unlocked
 and used.
 
-Rust `zeroize` can clear memory owned by Kavrix on a best-effort basis. It cannot
+Rust `zeroize` can clear memory owned by Trvaru on a best-effort basis. It cannot
 erase copies already propagated to allocator reuse, OS buffers, terminal
 scrollback, child processes, crash reports, swap, or language/runtime internals.
 Do not claim guaranteed memory erasure.
@@ -233,7 +233,7 @@ cannot reconstruct deleted ciphertext.
 
 ### 10. No vendor recovery or escrow
 
-The target design has no Kavrix-operated key escrow or account reset. Losing
+The target design has no Trvaru-operated key escrow or account reset. Losing
 all required owner/recovery material may make data permanently unavailable.
 Any future recovery feature must be precise about what it does not recover and
 must not silently resurrect temporary authority.

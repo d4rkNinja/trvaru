@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix note pin`.
+//! Argument shape for `trvaru note pin`.
 
 use clap::Command;
 

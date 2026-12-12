@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix status`.
+//! Execution adapter for `trvaru status`.
 
 use clap::ArgMatches;
 

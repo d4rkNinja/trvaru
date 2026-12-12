@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix folder remove`.
+//! Execution adapter for `trvaru folder remove`.
 
 use clap::ArgMatches;
 

@@ -59,11 +59,11 @@ use crate::core::errors::AppError;
 
 /// Builds the centralized CLI parser command tree.
 pub(crate) fn root_command() -> clap::Command {
-    clap::Command::new("kavrix")
+    clap::Command::new("trvaru")
         .version(env!("CARGO_PKG_VERSION"))
         .about("Local-first secrets firewall for developers, applications, and AI agents.")
         .disable_help_subcommand(true)
-        .before_help("New here? Run `kavrix init` to set up your first vault, then `kavrix add <name>` to store a secret.\n")
+        .before_help("New here? Run `trvaru init` to set up your first vault, then `trvaru add <name>` to store a secret.\n")
 
         .subcommand(init::command())
         .subcommand(auth::command())
@@ -118,399 +118,399 @@ pub(crate) fn root_command() -> clap::Command {
 /// Typed executable command route. Non-executing groups are intentionally absent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum CommandRoute {
-    /// `kavrix init`.
+    /// `trvaru init`.
     Init,
-    /// `kavrix auth status`.
+    /// `trvaru auth status`.
     AuthStatus,
-    /// `kavrix auth verify`.
+    /// `trvaru auth verify`.
     AuthVerify,
-    /// `kavrix auth change-passphrase`.
+    /// `trvaru auth change-passphrase`.
     AuthChangePassphrase,
-    /// `kavrix auth recover`.
+    /// `trvaru auth recover`.
     AuthRecover,
-    /// `kavrix destroy`.
+    /// `trvaru destroy`.
     Destroy,
-    /// `kavrix add`.
+    /// `trvaru add`.
     Add,
-    /// `kavrix get`.
+    /// `trvaru get`.
     Get,
-    /// `kavrix ls`.
+    /// `trvaru ls`.
     Ls,
-    /// `kavrix view`.
+    /// `trvaru view`.
     View,
-    /// `kavrix stats`.
+    /// `trvaru stats`.
     Stats,
-    /// `kavrix rm`.
+    /// `trvaru rm`.
     Rm,
-    /// `kavrix has`.
+    /// `trvaru has`.
     Has,
-    /// `kavrix mv`.
+    /// `trvaru mv`.
     Mv,
-    /// `kavrix list`.
+    /// `trvaru list`.
     List,
-    /// `kavrix edit`.
+    /// `trvaru edit`.
     Edit,
-    /// `kavrix remove`.
+    /// `trvaru remove`.
     Remove,
-    /// `kavrix credential create`.
+    /// `trvaru credential create`.
     CredentialCreate,
-    /// `kavrix credential list`.
+    /// `trvaru credential list`.
     CredentialList,
-    /// `kavrix credential show`.
+    /// `trvaru credential show`.
     CredentialShow,
-    /// `kavrix credential edit`.
+    /// `trvaru credential edit`.
     CredentialEdit,
-    /// `kavrix credential rename`.
+    /// `trvaru credential rename`.
     CredentialRename,
-    /// `kavrix credential duplicate`.
+    /// `trvaru credential duplicate`.
     CredentialDuplicate,
-    /// `kavrix credential remove`.
+    /// `trvaru credential remove`.
     CredentialRemove,
-    /// `kavrix credential field add`.
+    /// `trvaru credential field add`.
     CredentialFieldAdd,
-    /// `kavrix credential field list`.
+    /// `trvaru credential field list`.
     CredentialFieldList,
-    /// `kavrix credential field get`.
+    /// `trvaru credential field get`.
     CredentialFieldGet,
-    /// `kavrix credential field edit`.
+    /// `trvaru credential field edit`.
     CredentialFieldEdit,
-    /// `kavrix credential field remove`.
+    /// `trvaru credential field remove`.
     CredentialFieldRemove,
-    /// `kavrix recovery create`.
+    /// `trvaru recovery create`.
     RecoveryCreate,
-    /// `kavrix recovery verify`.
+    /// `trvaru recovery verify`.
     RecoveryVerify,
-    /// `kavrix recovery revoke`.
+    /// `trvaru recovery revoke`.
     RecoveryRevoke,
-    /// `kavrix recovery status`.
+    /// `trvaru recovery status`.
     RecoveryStatus,
-    /// `kavrix recovery use`.
+    /// `trvaru recovery use`.
     RecoveryUse,
-    /// `kavrix vault list`.
+    /// `trvaru vault list`.
     VaultList,
-    /// `kavrix vault status`.
+    /// `trvaru vault status`.
     VaultStatus,
-    /// `kavrix key status`.
+    /// `trvaru key status`.
     KeyStatus,
-    /// `kavrix key verify`.
+    /// `trvaru key verify`.
     KeyVerify,
-    /// `kavrix key copy`.
+    /// `trvaru key copy`.
     KeyCopy,
-    /// `kavrix key rewrap`.
+    /// `trvaru key rewrap`.
     KeyRewrap,
-    /// `kavrix key change-passphrase`.
+    /// `trvaru key change-passphrase`.
     KeyChangePassphrase,
-    /// `kavrix key share`.
+    /// `trvaru key share`.
     KeyShare,
-    /// `kavrix security status`.
+    /// `trvaru security status`.
     SecurityStatus,
-    /// `kavrix security inspect`.
+    /// `trvaru security inspect`.
     SecurityInspect,
-    /// `kavrix security verify`.
+    /// `trvaru security verify`.
     SecurityVerify,
-    /// `kavrix security crypto`.
+    /// `trvaru security crypto`.
     SecurityCrypto,
-    /// `kavrix security integrity`.
+    /// `trvaru security integrity`.
     SecurityIntegrity,
-    /// `kavrix generate`.
+    /// `trvaru generate`.
     Generate,
-    /// `kavrix import env`.
+    /// `trvaru import env`.
     ImportEnv,
-    /// `kavrix import archive`.
+    /// `trvaru import archive`.
     ImportArchive,
-    /// `kavrix export`.
+    /// `trvaru export`.
     Export,
-    /// `kavrix backup create`.
+    /// `trvaru backup create`.
     BackupCreate,
-    /// `kavrix backup verify`.
+    /// `trvaru backup verify`.
     BackupVerify,
-    /// `kavrix backup restore`.
+    /// `trvaru backup restore`.
     BackupRestore,
-    /// `kavrix backup restore-firewall`.
+    /// `trvaru backup restore-firewall`.
     BackupRestoreFirewall,
-    /// `kavrix context create`.
+    /// `trvaru context create`.
     ContextCreate,
-    /// `kavrix context list`.
+    /// `trvaru context list`.
     ContextList,
-    /// `kavrix context rename`.
+    /// `trvaru context rename`.
     ContextRename,
-    /// `kavrix context remove`.
+    /// `trvaru context remove`.
     ContextRemove,
-    /// `kavrix service create`.
+    /// `trvaru service create`.
     ServiceCreate,
-    /// `kavrix service list`.
+    /// `trvaru service list`.
     ServiceList,
-    /// `kavrix service rename`.
+    /// `trvaru service rename`.
     ServiceRename,
-    /// `kavrix service remove`.
+    /// `trvaru service remove`.
     ServiceRemove,
-    /// `kavrix item create`.
+    /// `trvaru item create`.
     ItemCreate,
-    /// `kavrix item list`.
+    /// `trvaru item list`.
     ItemList,
-    /// `kavrix item show`.
+    /// `trvaru item show`.
     ItemShow,
-    /// `kavrix item rename`.
+    /// `trvaru item rename`.
     ItemRename,
-    /// `kavrix item remove`.
+    /// `trvaru item remove`.
     ItemRemove,
-    /// `kavrix item history restore`.
+    /// `trvaru item history restore`.
     ItemHistoryRestore,
-    /// `kavrix item history list`.
+    /// `trvaru item history list`.
     ItemHistoryList,
-    /// `kavrix item history show`.
+    /// `trvaru item history show`.
     ItemHistoryShow,
-    /// `kavrix field set`.
+    /// `trvaru field set`.
     FieldSet,
-    /// `kavrix field list`.
+    /// `trvaru field list`.
     FieldList,
-    /// `kavrix field get`.
+    /// `trvaru field get`.
     FieldGet,
-    /// `kavrix field remove`.
+    /// `trvaru field remove`.
     FieldRemove,
-    /// `kavrix folder create`.
+    /// `trvaru folder create`.
     FolderCreate,
-    /// `kavrix folder list`.
+    /// `trvaru folder list`.
     FolderList,
-    /// `kavrix folder tree`.
+    /// `trvaru folder tree`.
     FolderTree,
-    /// `kavrix folder show`.
+    /// `trvaru folder show`.
     FolderShow,
-    /// `kavrix folder rename`.
+    /// `trvaru folder rename`.
     FolderRename,
-    /// `kavrix folder edit`.
+    /// `trvaru folder edit`.
     FolderEdit,
-    /// `kavrix folder move`.
+    /// `trvaru folder move`.
     FolderMove,
-    /// `kavrix folder remove`.
+    /// `trvaru folder remove`.
     FolderRemove,
-    /// `kavrix tag create`.
+    /// `trvaru tag create`.
     TagCreate,
-    /// `kavrix tag list`.
+    /// `trvaru tag list`.
     TagList,
-    /// `kavrix tag show`.
+    /// `trvaru tag show`.
     TagShow,
-    /// `kavrix tag rename`.
+    /// `trvaru tag rename`.
     TagRename,
-    /// `kavrix tag edit`.
+    /// `trvaru tag edit`.
     TagEdit,
-    /// `kavrix tag assign`.
+    /// `trvaru tag assign`.
     TagAssign,
-    /// `kavrix tag unassign`.
+    /// `trvaru tag unassign`.
     TagUnassign,
-    /// `kavrix tag merge`.
+    /// `trvaru tag merge`.
     TagMerge,
-    /// `kavrix tag remove`.
+    /// `trvaru tag remove`.
     TagRemove,
-    /// `kavrix credential move`.
+    /// `trvaru credential move`.
     CredentialMove,
-    /// `kavrix note create`.
+    /// `trvaru note create`.
     NoteCreate,
-    /// `kavrix note edit`.
+    /// `trvaru note edit`.
     NoteEdit,
-    /// `kavrix note rename`.
+    /// `trvaru note rename`.
     NoteRename,
-    /// `kavrix note pin`.
+    /// `trvaru note pin`.
     NotePin,
-    /// `kavrix note copy`.
+    /// `trvaru note copy`.
     NoteCopy,
-    /// `kavrix note unpin`.
+    /// `trvaru note unpin`.
     NoteUnpin,
-    /// `kavrix note list`.
+    /// `trvaru note list`.
     NoteList,
-    /// `kavrix note add`.
+    /// `trvaru note add`.
     NoteAdd,
-    /// `kavrix note show`.
+    /// `trvaru note show`.
     NoteShow,
-    /// `kavrix note remove`.
+    /// `trvaru note remove`.
     NoteRemove,
-    /// `kavrix note duplicate`.
+    /// `trvaru note duplicate`.
     NoteDuplicate,
-    /// `kavrix note restore`.
+    /// `trvaru note restore`.
     NoteRestore,
-    /// `kavrix note history list`.
+    /// `trvaru note history list`.
     NoteHistoryList,
-    /// `kavrix note history show`.
+    /// `trvaru note history show`.
     NoteHistoryShow,
-    /// `kavrix note history restore`.
+    /// `trvaru note history restore`.
     NoteHistoryRestore,
-    /// `kavrix project create`.
+    /// `trvaru project create`.
     ProjectCreate,
-    /// `kavrix project init`.
+    /// `trvaru project init`.
     ProjectInit,
-    /// `kavrix project list`.
+    /// `trvaru project list`.
     ProjectList,
-    /// `kavrix project show`.
+    /// `trvaru project show`.
     ProjectShow,
-    /// `kavrix project edit`.
+    /// `trvaru project edit`.
     ProjectEdit,
-    /// `kavrix project rename`.
+    /// `trvaru project rename`.
     ProjectRename,
-    /// `kavrix project remove`.
+    /// `trvaru project remove`.
     ProjectRemove,
-    /// `kavrix project duplicate`.
+    /// `trvaru project duplicate`.
     ProjectDuplicate,
-    /// `kavrix project default-env`.
+    /// `trvaru project default-env`.
     ProjectDefaultEnv,
-    /// `kavrix project root show`.
+    /// `trvaru project root show`.
     ProjectRootShow,
-    /// `kavrix project root set`.
+    /// `trvaru project root set`.
     ProjectRootSet,
-    /// `kavrix project root clear`.
+    /// `trvaru project root clear`.
     ProjectRootClear,
-    /// `kavrix run-config list`.
+    /// `trvaru run-config list`.
     RunConfigList,
-    /// `kavrix run-config create`.
+    /// `trvaru run-config create`.
     RunConfigCreate,
-    /// `kavrix run-config edit`.
+    /// `trvaru run-config edit`.
     RunConfigEdit,
-    /// `kavrix run-config duplicate`.
+    /// `trvaru run-config duplicate`.
     RunConfigDuplicate,
-    /// `kavrix run-config remove`.
+    /// `trvaru run-config remove`.
     RunConfigRemove,
-    /// `kavrix env create`.
+    /// `trvaru env create`.
     EnvCreate,
-    /// `kavrix env list`.
+    /// `trvaru env list`.
     EnvList,
-    /// `kavrix env show`.
+    /// `trvaru env show`.
     EnvShow,
-    /// `kavrix env edit`.
+    /// `trvaru env edit`.
     EnvEdit,
-    /// `kavrix env rename`.
+    /// `trvaru env rename`.
     EnvRename,
-    /// `kavrix env remove`.
+    /// `trvaru env remove`.
     EnvRemove,
-    /// `kavrix env clone`.
+    /// `trvaru env clone`.
     EnvClone,
-    /// `kavrix env validate`.
+    /// `trvaru env validate`.
     EnvValidate,
-    /// `kavrix env compare`.
+    /// `trvaru env compare`.
     EnvCompare,
-    /// `kavrix env import`.
+    /// `trvaru env import`.
     EnvImport,
-    /// `kavrix env variable add`.
+    /// `trvaru env variable add`.
     EnvVariableAdd,
-    /// `kavrix env variable update`.
+    /// `trvaru env variable update`.
     EnvVariableUpdate,
-    /// `kavrix env variable remove`.
+    /// `trvaru env variable remove`.
     EnvVariableRemove,
-    /// `kavrix usage list`.
+    /// `trvaru usage list`.
     UsageList,
-    /// `kavrix usage stats`.
+    /// `trvaru usage stats`.
     UsageStats,
-    /// `kavrix usage show`.
+    /// `trvaru usage show`.
     UsageShow,
-    /// `kavrix run`.
+    /// `trvaru run`.
     Run,
-    /// `kavrix policy mode`.
+    /// `trvaru policy mode`.
     PolicyMode,
-    /// `kavrix policy candidates`.
+    /// `trvaru policy candidates`.
     PolicyCandidates,
-    /// `kavrix policy import`.
+    /// `trvaru policy import`.
     PolicyImport,
-    /// `kavrix policy snapshot`.
+    /// `trvaru policy snapshot`.
     PolicySnapshot,
-    /// `kavrix policy create`.
+    /// `trvaru policy create`.
     PolicyCreate,
-    /// `kavrix policy check`.
+    /// `trvaru policy check`.
     PolicyCheck,
-    /// `kavrix policy explain`.
+    /// `trvaru policy explain`.
     PolicyExplain,
-    /// `kavrix policy lint`.
+    /// `trvaru policy lint`.
     PolicyLint,
-    /// `kavrix policy diff`.
+    /// `trvaru policy diff`.
     PolicyDiff,
-    /// `kavrix policy suggest`.
+    /// `trvaru policy suggest`.
     PolicySuggest,
-    /// `kavrix policy list`.
+    /// `trvaru policy list`.
     PolicyList,
-    /// `kavrix policy show`.
+    /// `trvaru policy show`.
     PolicyShow,
-    /// `kavrix policy remove`.
+    /// `trvaru policy remove`.
     PolicyRemove,
-    /// `kavrix grant create`.
+    /// `trvaru grant create`.
     GrantCreate,
-    /// `kavrix grant list`.
+    /// `trvaru grant list`.
     GrantList,
-    /// `kavrix grant show`.
+    /// `trvaru grant show`.
     GrantShow,
-    /// `kavrix grant revoke`.
+    /// `trvaru grant revoke`.
     GrantRevoke,
-    /// `kavrix audit`.
+    /// `trvaru audit`.
     Audit,
-    /// `kavrix agent run`.
+    /// `trvaru agent run`.
     AgentRun,
-    /// `kavrix agent exec`.
+    /// `trvaru agent exec`.
     AgentExec,
-    /// `kavrix session enable`.
+    /// `trvaru session enable`.
     SessionEnable,
-    /// `kavrix session status`.
+    /// `trvaru session status`.
     SessionStatus,
-    /// `kavrix session revoke`.
+    /// `trvaru session revoke`.
     SessionRevoke,
-    /// `kavrix tui`.
+    /// `trvaru tui`.
     Tui,
-    /// `kavrix desktop`.
+    /// `trvaru desktop`.
     Desktop,
-    /// `kavrix status`.
+    /// `trvaru status`.
     Status,
-    /// `kavrix doctor`.
+    /// `trvaru doctor`.
     Doctor,
-    /// `kavrix doctor health`.
+    /// `trvaru doctor health`.
     DoctorHealth,
-    /// `kavrix update`.
+    /// `trvaru update`.
     Update,
-    /// `kavrix frames`.
+    /// `trvaru frames`.
     Frames,
-    /// `kavrix migrate preview`.
+    /// `trvaru migrate preview`.
     MigratePreview,
-    /// `kavrix migrate apply`.
+    /// `trvaru migrate apply`.
     MigrateApply,
-    /// `kavrix db init`.
+    /// `trvaru db init`.
     DbInit,
-    /// `kavrix db status`.
+    /// `trvaru db status`.
     DbStatus,
-    /// `kavrix db key status`.
+    /// `trvaru db key status`.
     DbKeyStatus,
-    /// `kavrix db key create`.
+    /// `trvaru db key create`.
     DbKeyCreate,
-    /// `kavrix db doctor health`.
+    /// `trvaru db doctor health`.
     DbDoctorHealth,
-    /// `kavrix db recovery create`.
+    /// `trvaru db recovery create`.
     DbRecoveryCreate,
-    /// `kavrix db recovery verify`.
+    /// `trvaru db recovery verify`.
     DbRecoveryVerify,
-    /// `kavrix db recovery status`.
+    /// `trvaru db recovery status`.
     DbRecoveryStatus,
-    /// `kavrix db recovery revoke`.
+    /// `trvaru db recovery revoke`.
     DbRecoveryRevoke,
-    /// `kavrix db recovery use`.
+    /// `trvaru db recovery use`.
     DbRecoveryUse,
-    /// `kavrix db vault create`.
+    /// `trvaru db vault create`.
     DbVaultCreate,
-    /// `kavrix db vault list`.
+    /// `trvaru db vault list`.
     DbVaultList,
-    /// `kavrix db vault status`.
+    /// `trvaru db vault status`.
     DbVaultStatus,
-    /// `kavrix db vault rename`.
+    /// `trvaru db vault rename`.
     DbVaultRename,
-    /// `kavrix db vault use`.
+    /// `trvaru db vault use`.
     DbVaultUse,
-    /// `kavrix db vault remove`.
+    /// `trvaru db vault remove`.
     DbVaultRemove,
-    /// `kavrix db profile add`.
+    /// `trvaru db profile add`.
     DbProfileAdd,
-    /// `kavrix db profile list`.
+    /// `trvaru db profile list`.
     DbProfileList,
-    /// `kavrix db profile use`.
+    /// `trvaru db profile use`.
     DbProfileUse,
-    /// `kavrix db profile status`.
+    /// `trvaru db profile status`.
     DbProfileStatus,
-    /// `kavrix db profile remove`.
+    /// `trvaru db profile remove`.
     DbProfileRemove,
-    /// `kavrix db ping`.
+    /// `trvaru db ping`.
     DbPing,
-    /// `kavrix db migrate`.
+    /// `trvaru db migrate`.
     DbMigrate,
 }
 

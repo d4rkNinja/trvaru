@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix env show`.
+//! Argument shape for `trvaru env show`.
 
 use clap::Command;
 

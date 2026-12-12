@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix status`.
+//! Argument shape for `trvaru status`.
 
 use clap::Command;
 

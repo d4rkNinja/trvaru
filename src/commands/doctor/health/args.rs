@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix doctor health`.
+//! Argument shape for `trvaru doctor health`.
 
 use clap::Command;
 

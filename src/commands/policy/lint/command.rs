@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix policy lint`.
+//! Execution adapter for `trvaru policy lint`.
 
 use clap::ArgMatches;
 

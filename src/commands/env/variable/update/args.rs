@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix env/variable update`.
+//! Argument shape for `trvaru env/variable update`.
 
 use clap::Command;
 

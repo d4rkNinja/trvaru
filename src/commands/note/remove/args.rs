@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix note remove`.
+//! Argument shape for `trvaru note remove`.
 
 use clap::Command;
 

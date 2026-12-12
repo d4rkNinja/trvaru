@@ -14,7 +14,7 @@ paths were modified (`modules/credential`, `modules/database`, `infrastructure`,
   stdin/stdout/stderr; color permitted only on terminal stdout, disabled by
   presence of `NO_COLOR` or `TERM=dumb` via `ColorPolicy::detect`), wired once
   into the composition root.
-- `src/cli/mod.rs` — bare interactive `kavrix` now routes into the same `tui`
+- `src/cli/mod.rs` — bare interactive `trvaru` now routes into the same `tui`
   command path instead of failing with `unimplemented`; non-interactive bare
   invocation still renders root help with exit 0. TTY detection now uses the
   wired `RuntimeEnvironment` snapshot.
@@ -112,7 +112,7 @@ of existing CLI/TUI adapter surfaces.
 
 ## Limitations and unresolved decisions (hand back to orchestrator)
 
-1. **Bare interactive onboarding gap**: legacy bare `kavrix` probed the profile
+1. **Bare interactive onboarding gap**: legacy bare `trvaru` probed the profile
    registry and routed never-onboarded machines into the init wizard. The Rust
    adapters have no profile-registry service boundary exposed for that probe,
    and no interactive onboarding wizard exists in the Rust TUI, so bare

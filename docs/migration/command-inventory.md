@@ -1,7 +1,7 @@
 # Legacy command inventory (historical working document)
 
 > **Status: historical working document.** This page inventories the removed
-> Node.js/TypeScript CLI at legacy commit `b98c9fc` (npm `kavrix@0.3.4`) as
+> Node.js/TypeScript CLI at legacy commit `b98c9fc` (npm `trvaru@0.3.4`) as
 > implemented — not as aspirational documentation. It exists to drive and verify
 > the native Rust migration. It does **not** describe the current product, and no
 > command listed here is necessarily implemented in the native executable. When
@@ -18,10 +18,10 @@
 
 ## 1. Global surface facts
 
-- Executable name: `kavrix` (single bin). `--version` prints the bare version
+- Executable name: `trvaru` (single bin). `--version` prints the bare version
   string (read from the installed `package.json`, fail-closed if missing) and
   nothing else. Legacy version at the pinned commit: **0.3.4**.
-- Root help is customized: a `New here? Run \`kavrix init\`…` hint line precedes
+- Root help is customized: a `New here? Run \`trvaru init\`…` hint line precedes
   the listing. `-h, --help` exists on commands; the root `help` command is
   disabled (`.helpCommand(false)`).
 - **Zero command aliases exist anywhere in the CLI.** The public-help contract
@@ -32,7 +32,7 @@
   `destroy`, `view`, `stats`, `has`, `recovery` (with subcommands), `vault`
   (with subcommands), `key` (with subcommands), `frames`. `destroy --help` still
   renders when explicitly requested.
-- Bare `kavrix` with no arguments: on an interactive TTY (stdin **and** stdout
+- Bare `trvaru` with no arguments: on an interactive TTY (stdin **and** stdout
   TTY) it runs the interactive default (init onboarding on a fresh machine, else
   the TUI). Non-interactive or piped invocations fall through to Commander
   behavior (root help, exit 0 — the coverage test expects bare root help to
@@ -44,8 +44,8 @@
   unclassified, `2` usage, `10` authentication, `11` credential missing, `12`
   authorization denied, `13` grant invalid/expired/exhausted, `14` invalid
   configuration, `15` datastore failure, `16` security-integrity failure, `17`
-  confirmation required/declined, `18` execution/spawn failure. `kavrix run` and
-  `kavrix agent run` additionally propagate the child's own exit code, and a
+  confirmation required/declined, `18` execution/spawn failure. `trvaru run` and
+  `trvaru agent run` additionally propagate the child's own exit code, and a
   child's signal death maps to conventional `128+n`.
 - `--json`: machine-readable envelopes go to **stdout** as exactly one JSON
   document per line (compact `JSON.stringify`, no pretty printing), with the
@@ -64,7 +64,7 @@
   secret in a command, or masked prompts for all.
 - Stdin frames: one secret per line, LF-separated (`\r\n` normalized), strict
   UTF-8, at most 7 frames per command, each frame bounded to 1 MiB; the input
-  is read in a single pass and wiped after use. `kavrix frames` prints the
+  is read in a single pass and wiped after use. `trvaru frames` prints the
   per-command contract. Base64 frame variants exist for multiline/empty values.
 - Repeated (collectable) flags use Commander option processors and accumulate
   in order: `--secret`, `--policy`, `--grant`, `--operation`, `--command`,
@@ -81,9 +81,9 @@
 - MongoDB commands read the URI only by masked prompt or `--database-url-stdin`
   (or `--secrets-stdin` on `db` owner commands). The URI is never stored.
 - Environment variables with behavioral effect: `NO_COLOR`, `TERM`,
-  `XDG_CONFIG_HOME` (empty treated as unset), `KAVRIX_TUI_THEME`,
-  `KAVRIX_TUI_MOUSE=0`, `KAVRIX_TUI_REDUCED_MOTION` / `PREFERS_REDUCED_MOTION`,
-  `KAVRIX_TUI_NO_SPLASH=1`, `INK_SCREEN_READER`, `KAVRIX_DEBUG_CONNECT=1`
+  `XDG_CONFIG_HOME` (empty treated as unset), `TRVARU_TUI_THEME`,
+  `TRVARU_TUI_MOUSE=0`, `TRVARU_TUI_REDUCED_MOTION` / `PREFERS_REDUCED_MOTION`,
+  `TRVARU_TUI_NO_SPLASH=1`, `INK_SCREEN_READER`, `TRVARU_DEBUG_CONNECT=1`
   (writes error stack to stderr — debug only). No secret-bearing variable is
   ever consulted.
 
@@ -94,12 +94,12 @@ public help surface.
 
 **`addDatabaseOnlyOptions`** (legacy flat commands): `--datastore <type>`,
 `--data-file <path>`, `--allow-insecure-transport`, `--database-url-stdin`,
-`--database <name>`, `--collection <name>` (default `kavrix_vaults`).
+`--database <name>`, `--collection <name>` (default `trvaru_vaults`).
 
 **`addDatabaseOptions`** = the above + `--profile <id>`, `--config-dir <path>`,
 `--profile-config-dir <path>`, `--passphrase-stdin`, `--session`.
 
-**`addKeyOptions`**: `--key-file <path>` (default `./kavrix.key`; init without
+**`addKeyOptions`**: `--key-file <path>` (default `./trvaru.key`; init without
 `--data-file`/`--key-file` uses `~/.kavrix/`), `--vault <id>` (default
 `default`).
 
@@ -130,22 +130,22 @@ same-frames compatibility alias.
 
 ## 3. Root public commands
 
-### `kavrix init`
+### `trvaru init`
 Set up the first encrypted vault. No positionals.
 Flags: `--datastore <type>` (default `file`), `--data-file <path>`,
 `--allow-insecure-transport`, `--database-url-stdin`, `--database <name>`,
-`--collection <name>` (default `kavrix_vaults`), `--profile <id>`,
+`--collection <name>` (default `trvaru_vaults`), `--profile <id>`,
 `--config-dir`, `--profile-config-dir`, `--passphrase-stdin`,
 `--recovery-file <path>`, `--legacy`, `--no-tui`, `--json`, `--ascii`,
 `--color`, `--no-color`, `--no-splash`, `--no-mouse`, `--key-file <path>`
-(default `./kavrix.key`), `--vault <id>` (default `default`).
+(default `./trvaru.key`), `--vault <id>` (default `default`).
 
 Behavior split:
 - Bare interactive TTY with no routing flags: Ink TUI onboarding by default
   (four-step classic flow under `--no-tui`): welcome → storage choice
   (1=file default / 2=mongodb) → destinations → protected creation. Creates a
   database container, one default vault, and a recovery kit; verifies the kit
-  before selecting the profile; blank destinations resolve under `~/.kavrix`;
+  before selecting the profile; blank destinations resolve under `~/.trvaru`;
   writes the non-secret `config.toml` onboarding reference there.
 - `--json`: non-interactive scripted init, requires stdin frames; skips all
   prompts.
@@ -157,7 +157,7 @@ Behavior split:
 - Output: JSON object `kind: "legacy-v2"` or database-container metadata with
   vault id, store location, key-file path.
 
-### `kavrix add <name>`
+### `trvaru add <name>`
 Encrypt and store one secret. `--value-stdin` / `--value-stdin-base64`
 (mutually exclusive — passing both is an error), `--overwrite`, `--json`.
 Empty values stored via base64 frame are stored but cannot be injected by
@@ -166,47 +166,47 @@ Empty values stored via base64 frame are stored but cannot be injected by
 documented as "the default" for this command. Stdin frames:
 `[mongodb-url,] passphrase, value`.
 
-### `kavrix get <name>`
+### `trvaru get <name>`
 Show one credential, masked by default. `--reveal` prints plaintext to stdout;
 `--json` emits masked machine output (documented default). Output includes
 `name`, `value` (`[REDACTED]` unless revealed), `revision`. Reveal is
 policy-gated when stored policies cover the credential. Stdin frames:
 `[mongodb-url,] passphrase`.
 
-### `kavrix ls [pattern]`
+### `trvaru ls [pattern]`
 Optional positional glob/substring pattern (`*`, `?`). `--limit <count>`
 (string-valued, default `'50'`), `--json`, `--ignore-case` (boolean default
 `true`), `--case-sensitive` (override). No pattern → list all names; with
 pattern → search/filter. JSON emitted when `--json` or stdout is non-TTY:
 `{"revision","names":[…]}`. Stdin frames: `[mongodb-url,] passphrase`.
 
-### `kavrix rm <name>`
+### `trvaru rm <name>`
 Delete one credential. `--json` (default). Output
 `{"removed":true,"name","revision"}`. Stdin frames: `[mongodb-url,] passphrase`.
 
-### `kavrix mv <from> <to>`
+### `trvaru mv <from> <to>`
 Rename keeping the encrypted value. `--json` (default). Refuses an existing
 destination. Stdin frames: `[mongodb-url,] passphrase`.
 
-### `kavrix doctor`
+### `trvaru doctor`
 Decrypt and validate the local vault without revealing values. `--json`
 (default), plus `--heal`, `--dry-run`. Exit non-zero on findings per the
 health contract. Stdin frames: `[mongodb-url,] passphrase`.
 
-### `kavrix doctor health`
+### `trvaru doctor health`
 Fail-closed health checks. `--accept-current` (re-anchor rollback anchor only
 after manual verification), `--heal`, `--dry-run`, `--json`. Heal repairs:
 incomplete unbound profiles, dangling selection pointers, owner-only ACL/mode
-drift on key/data-file parents and the Kavrix artifact home. Never recovers
+drift on key/data-file parents and the Trvaru artifact home. Never recovers
 passphrases, never deletes data files. Stdin frames: `[mongodb-url,] passphrase`.
 
-### `kavrix status`
+### `trvaru status`
 Show CLI version, selected profile, routing mode. No key/db options beyond
 `--profile`, `--config-dir`, `--profile-config-dir`; `--json`. Missing
 registry reports `unconfigured`. Always prints the resolved profile-config
-directory (default `$XDG_CONFIG_HOME/kavrix`, `~/.config/kavrix`, or on Windows `%APPDATA%\Kavrix` when `HOME` is unset).
+directory (default `$XDG_CONFIG_HOME/trvaru`, `~/.config/trvaru`, or on Windows `%APPDATA%\Trvaru` when `HOME` is unset).
 
-### `kavrix session`
+### `trvaru session`
 Group: OS keychain-gated unlock sessions.
 - `session enable` — `--ttl-hours <hours>` (default 12; valid range 1–8760),
   `--passphrase-stdin`, `--json`, plus profile-selection flags. Seals unlock
@@ -216,7 +216,7 @@ Group: OS keychain-gated unlock sessions.
 - `session status` — `--json` (documented default).
 - `session revoke` — removes both halves; `--json` (documented default).
 
-### `kavrix run`
+### `trvaru run`
 `run [options] -- <executable> [args...]`. `allowUnknownOption` +
 `allowExcessArguments` are set. `--` is recommended but not required when the
 child has no option-like arguments; the child may be remaining arguments.
@@ -225,8 +225,8 @@ Flags: `--secret <mapping>` (repeatable, `VAR=NAME`), `--environment <name>`,
 (repeatable, grant id **or credential name**), `--json` + execution routing
 options. `--environment` requires a project file and conflicts with
 `--no-config`; both are recovered fail-closed even when Commander leaves them
-in excess arguments. Project file discovery: exactly one of `kavrix.yaml` /
-`kavrix.yml` / `kavrix.json` in cwd unless `--config` is explicit; multiple or
+in excess arguments. Project file discovery: exactly one of `trvaru.yaml` /
+`trvaru.yml` / `trvaru.json` in cwd unless `--config` is explicit; multiple or
 malformed defaults fail closed. Behavior: decrypts only named credentials,
 injects into exactly one child's environment, mirrors the child exit code,
 `128+n` on signal death. `--json` captures bounded child output (64 KiB per
@@ -236,7 +236,7 @@ own (the child owns the terminal). Empty credential values cannot be injected
 (exit 14). Windows `.cmd`/`.bat` command scripts are refused as targets. Stdin
 frames: `[mongodb-url,] passphrase`.
 
-### `kavrix policy`
+### `trvaru policy`
 Group for stored permission policies. All subcommands accept execution routing
 options and `--json` (except where noted).
 - `policy mode [mode]` — read or set the vault-encrypted execution policy mode
@@ -266,7 +266,7 @@ Policy definition flags (create/diff): `--secret <name>`,
 `--require-confirmation [spec]` (optional value: bare flag = always; comma
 list = first-argument tokens).
 
-### `kavrix grant`
+### `trvaru grant`
 Group for temporary consumable grants. **Creation flags live only on the
 parent** `grant` command: `--operation` (repeatable), `--json`, `--command`
 (repeatable), `--hash` (repeatable), `--env`, `--ttl`, `--max-uses`, plus
@@ -283,28 +283,28 @@ bag and are merged down the hierarchy. Subcommands:
 > **Bare `grant <secret>` uncertainty — see §9.1.** The bare form does **not**
 > create grants in the shipped CLI despite a source comment implying it does.
 
-### `kavrix audit`
+### `trvaru audit`
 `--limit <count>` (string, default `'100'`; implementation accepts 1–999 per
 the execution-side parser), `--json` + execution routing. Renders bounded
 sanitized metadata, never secret values.
 
-### `kavrix agent`
+### `trvaru agent`
 - `agent run` — required `--agent <name>`; `--config <path>`, `--dry-run`,
   `--json` + execution routing. `allowUnknownOption`/`allowExcessArguments`.
-  Starts the agent process with only `KAVRIX_AGENT_BROKER` /
-  `KAVRIX_AGENT_TOKEN` in its environment; propagates child exit code.
+  Starts the agent process with only `TRVARU_AGENT_BROKER` /
+  `TRVARU_AGENT_TOKEN` in its environment; propagates child exit code.
 - `agent exec <permission>` — `--dry-run`, `--config <path>`, `--json`;
   `allowUnknownOption`/`allowExcessArguments`; the operation follows `--`.
   No routing/unlock options on `exec` itself (it talks to the broker).
 
-### `kavrix tui`
+### `trvaru tui`
 Full-screen interactive app; requires TTY stdin+stdout (non-TTY errors
 non-zero). Flags: `--ascii`, `--color`, `--no-color`, `--no-splash`,
 `--no-mouse`, `--theme <id>` (`gold`, `ocean`, `magma`, `forest`, `violet` —
 see feature inventory), `--profile-config-dir`, `--config-dir`,
 `--allow-insecure-transport`.
 
-### `kavrix update`
+### `trvaru update`
 Self-update for global npm installs only. `--check`, `--json`, `--tag
 <dist-tag>` (default `latest`), `--registry <url>` (https only; http only for
 localhost; no embedded credentials). `--check` exits 0 even on query failure;
@@ -312,7 +312,7 @@ non-TTY stdout is always JSON `{installed, latest, updateAvailable, channel,
 action, error?}`; unsupported install layouts (Homebrew, pnpm, yarn, npx,
 dev checkouts) exit 14. Never reads vault secrets.
 
-### `kavrix backup`
+### `trvaru backup`
 - `backup create` — required `--file <path>`; `--include-firewall`,
   `--profile`, `--profile-config-dir`, `--config-dir`, `--passphrase-stdin`,
   `--overwrite`, `--json`. File-datastore profiles only; 128 MiB plaintext
@@ -326,7 +326,7 @@ dev checkouts) exit 14. Never reads vault secrets.
   execution routing options. Restores policies and bounded audit; discards all
   archived grants. Frames: `[mongodb-url,] passphrase, archive-passphrase`.
 
-### `kavrix import`
+### `trvaru import`
 - `import env` — required `--file <path>`; `--prefix <prefix>`,
   `--delete-source`, `--overwrite`, `--json` + database-vault routing
   (including `--session`). Strict `.env` parsing (`KEY=value`, optional
@@ -338,14 +338,14 @@ dev checkouts) exit 14. Never reads vault secrets.
   requires an empty vault unless `--overwrite`. Frames: `[mongodb-url,]
   passphrase, archive-passphrase`.
 
-### `kavrix export`
+### `trvaru export`
 Required `--file <path>`; `--structured`, `--include-policies` (only with
 `--structured`), `--prefix`, `--overwrite`, `--json` + database-vault routing.
 Empty prefix selection exits 11. Archive ceiling: 10,000 entries / 64 MiB.
 Frames: `[mongodb-url,] passphrase, archive-passphrase,
 archive-passphrase-confirm`.
 
-### `kavrix generate [name]`
+### `trvaru generate [name]`
 Optional positional name. `--length <count>` (string, default `'32'`, range
 8–1024), `--format <format>` (default `password`; also `hex`, `base64url`),
 `--no-lowercase`, `--no-uppercase`, `--no-digits`, `--no-symbols`,
@@ -358,21 +358,21 @@ database-container profile. Frames: `[mongodb-url,] passphrase` when storing.
 
 All take the structured-family routing block; all take `--json`.
 
-**`kavrix context`** — `create <name>` (`--environment <name>`), `list`
+**`trvaru context`** — `create <name>` (`--environment <name>`), `list`
 (`--tree` for the bounded hierarchy snapshot: 20 contexts / 20 services per
 context / 30 items per service, `truncated: true` marker), `rename <from>
 <to>`, `remove <name>` (empty contexts only).
 
-**`kavrix service`** — `create <name>`, `list`, `rename <from> <to>`,
+**`trvaru service`** — `create <name>`, `list`, `rename <from> <to>`,
 `remove <name>`; every subcommand requires `--context <name>`.
 
-**`kavrix item`** — `create <title>`, `list`, `show <title>`, `rename <from>
+**`trvaru item`** — `create <title>`, `list`, `show <title>`, `rename <from>
 <to>`, `remove <title>`; all require `--context` and `--service`.
-**`kavrix item history`** — `list <title>` (`--limit` default `'50'`, max
+**`trvaru item history`** — `list <title>` (`--limit` default `'50'`, max
 500), `show <title> <version>`, `restore <title> <version>`; all require
 `--context` and `--service`. Metadata only; restore writes a fresh revision.
 
-**`kavrix field`** — all require `--context`, `--service`, `--item`.
+**`trvaru field`** — all require `--context`, `--service`, `--item`.
 `set <name>` requires `--type <type>` (canonical types `username`, `password`,
 `api-key`, `url`, `certificate`, `totp-secret`, `recovery-code-list`, `json`,
 `environment-map`; accepted aliases include `totp-seed`, `recovery-code`);
@@ -381,13 +381,13 @@ context / 30 items per service, `truncated: true` marker), `rename <from>
 rather than discards; the default context/service/`value` field anchors are
 not removable).
 
-**`kavrix note`** — all require `--context` and `--service`; positionals carry
+**`trvaru note`** — all require `--context` and `--service`; positionals carry
 `<item>` first: `list <item>`, `add <item> <title>` (`--content-stdin` /
 `--content-stdin-base64`, `--sensitive`, `--pin` / `--no-pin` default
 unpinned), `show <item> <noteId>` (`--reveal`), `remove <item> <noteId>`
 (archives inside the item aggregate).
 
-## 5. `kavrix db` advanced group (public)
+## 5. `trvaru db` advanced group (public)
 
 **`db profile`** — `add <id>` requires `--datastore <type>` and `--key-file
 <path>`; optional `--database-id`, `--database`, `--database-collection`,
@@ -421,7 +421,7 @@ the previous owner key stops working.
 `REMOVE <vaultId>` (frame or interactive prompt); wrong/missing confirmation
 cancels; a failed removal never advances the anchor.
 **`db ping`** — requires `--datastore mongodb`; `--data-file`, `--database`,
-`--collection` (default `kavrix_vaults`), `--database-url-stdin`,
+`--collection` (default `trvaru_vaults`), `--database-url-stdin`,
 `--allow-insecure-transport` + profile selection. Output `{"connected":true,…}`.
 **`db migrate`** — required `--source-profile`, `--destination-profile`,
 `--source-vault`; `--profile-config-dir`/`--config-dir`, `--initialize`,
@@ -434,7 +434,7 @@ vault-label`.
 
 ## 6. Hidden legacy commands
 
-**`kavrix destroy`** — hidden; owns `--help`. Database+key options,
+**`trvaru destroy`** — hidden; owns `--help`. Database+key options,
 `--confirmation-stdin`, `--artifact <path>` (repeatable, default `[]`).
 Two exact typed confirmations: `DESTROY <vaultId>` then `DELETE REVISION
 <rev> <12-char uppercase hex challenge>`; the challenge is printed to stderr
@@ -443,17 +443,17 @@ validated same-vault artifacts (a portable-key artifact pulls in its adjacent
 `.anchor`). Applies to legacy v2 single-vaults only. See §9.2 for the
 frame-order discrepancy.
 
-**`kavrix view [name]`** — dashboard or one credential card. `--reveal`
+**`trvaru view [name]`** — dashboard or one credential card. `--reveal`
 (interactive terminal only), `--json`. Stdin frames: `[mongodb-url,] passphrase`.
-**`kavrix stats`** — `--json`. Health/record statistics, no values.
-**`kavrix has <name>`** — `--json`; existence check without value disclosure.
+**`trvaru stats`** — `--json`. Health/record statistics, no values.
+**`trvaru has <name>`** — `--json`; existence check without value disclosure.
 
-**`kavrix recovery`** (legacy v2 group — modern profiles are redirected to
+**`trvaru recovery`** (legacy v2 group — modern profiles are redirected to
 `db recovery` with a hard error):
 - `recovery create` — `--recovery-file`, `--json` (default), `--overwrite`,
   `--recovery-passphrase-stdin`, `--secrets-stdin` (documented as an alias
   reading the same frames). Frames: `key-passphrase, recovery-passphrase`.
-- `recovery verify` — `--key-file` (default `./kavrix.key`), `--recovery-file`,
+- `recovery verify` — `--key-file` (default `./trvaru.key`), `--recovery-file`,
   `--recovery-passphrase-stdin`, `--passphrase-stdin` (documented compatibility
   alias), `--json` + db-only/profile options. Frames: `recovery-passphrase`.
 - `recovery revoke <slotId>` — positional; database+key options.
@@ -466,16 +466,16 @@ frame-order discrepancy.
   `outputKeyFile ?? destination`), `--overwrite`. Frames:
   `recovery-passphrase, new-key-passphrase, new-key-passphrase-confirm`.
 
-**`kavrix vault`** — `list` (`--json` default; MongoDB legacy collections),
+**`trvaru vault`** — `list` (`--json` default; MongoDB legacy collections),
 `status` (+ `--vault`). Non-secret metadata only.
-**`kavrix key`** — `status`, `verify` (same handler), `copy`
+**`trvaru key`** — `status`, `verify` (same handler), `copy`
 (`--output-key-file`/`--destination`, `--overwrite`, `--new-passphrase-stdin`;
 frames `source-passphrase, new-passphrase, new-passphrase-confirm`), `rewrap`
 (`--new-passphrase-stdin`; same frames shape). Key-only options include
-`--key-file` (default `./kavrix.key`), `--source <path>`,
+`--key-file` (default `./trvaru.key`), `--source <path>`,
 `--passphrase-stdin`, `--json`.
 
-**`kavrix frames [command...]`** — variadic optional positional,
+**`trvaru frames [command...]`** — variadic optional positional,
 `allowUnknownOption`, hidden. Bare invocation prints every contract; a command
 path prints one; unknown input exits 2 with a control-sanitized message listing
 candidate matches. Contract keys may themselves contain `|` alternates and flag
@@ -555,7 +555,7 @@ flag:
 `execution/register.ts` (lines 302–304) comments: *"Creation flags live ONLY
 on the parent so the bare `grant <secret>` form and `grant create` share one
 option surface."* This comment is misleading. Verified empirically against
-commander 15.0.0 (the exact locked dependency): `kavrix grant mysecret` fails
+commander 15.0.0 (the exact locked dependency): `trvaru grant mysecret` fails
 with `error: unknown command 'mysecret'` because the parent `grant` command
 has no action handler and no positional. The only "bare" grant form that
 actually exists is **consumption**: `run --grant <credential-name>` resolving a
@@ -578,7 +578,7 @@ order `['database-url', 'passphrase']` for MongoDB — URL **first**, matching
 every other command's `[mongodb-url,]` prefix convention, and expects exactly
 `secretCount + 2` frames. So for MongoDB the real order is
 `mongodb-url, passphrase, DESTROY…, DELETE REVISION…` while the frames table
-(and therefore `kavrix frames destroy` output) implies the reverse. For the
+(and therefore `trvaru frames destroy` output) implies the reverse. For the
 file datastore there is only one secret so the contract coincidentally holds.
 The native implementation must pick the implementation order (URL first) for
 consistency, and the legacy frames entry should be treated as a documentation

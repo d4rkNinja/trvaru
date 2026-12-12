@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix service remove`.
+//! Execution adapter for `trvaru service remove`.
 
 use clap::ArgMatches;
 

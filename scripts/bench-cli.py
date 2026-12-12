@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure Kavrix CLI startup latency without touching vault state.
+"""Measure Trvaru CLI startup latency without touching vault state.
 
 Every measured invocation is read-only (help/version). The script reports
 median, p95 and min wall-clock milliseconds over a configurable number of
@@ -34,7 +34,7 @@ def measure(binary: str, args: list[str], iterations: int) -> tuple[float, float
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--binary", default="target/release/kavrix")
+    parser.add_argument("--binary", default="target/release/trvaru")
     parser.add_argument("--iterations", type=int, default=20)
     options = parser.parse_args()
     commands = [

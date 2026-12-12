@@ -14,7 +14,7 @@ CLI, TUI, desktop, brokers, and child processes may run concurrently. Process-lo
 
 ## Brokers
 
-A broker is a separate operating-system process launched through the same `kavrix` executable using an internal mode. It has bounded queues, request sizes, rate limits, timeouts, session authentication, cleanup, and child ownership. It is not a permanent daemon and does not compensate for missing storage transactions.
+A broker is a separate operating-system process launched through the same `trvaru` executable using an internal mode. It has bounded queues, request sizes, rate limits, timeouts, session authentication, cleanup, and child ownership. It is not a permanent daemon and does not compensate for missing storage transactions.
 
 ## Interface coordination
 

@@ -1,4 +1,4 @@
-//! Execution adapter for `kavrix db init`.
+//! Execution adapter for `trvaru db init`.
 
 use clap::ArgMatches;
 

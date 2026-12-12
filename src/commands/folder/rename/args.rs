@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix folder rename`.
+//! Argument shape for `trvaru folder rename`.
 
 use clap::Command;
 

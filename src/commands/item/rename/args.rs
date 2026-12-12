@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix item rename`.
+//! Argument shape for `trvaru item rename`.
 
 use clap::Command;
 

@@ -1,4 +1,4 @@
-//! Argument shape for `kavrix security integrity`.
+//! Argument shape for `trvaru security integrity`.
 
 use clap::Command;
 

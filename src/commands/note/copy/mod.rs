@@ -1,4 +1,4 @@
-//! `kavrix note copy` command folder.
+//! `trvaru note copy` command folder.
 
 pub(crate) mod args;
 pub(crate) mod command;

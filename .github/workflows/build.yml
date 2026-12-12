@@ -46,22 +46,22 @@ jobs:
             os: windows-2025
             target: ""
             bundles: "nsis"
-            artifact-name: kavrix-windows-x86_64
+            artifact-name: trvaru-windows-x86_64
           - label: macos-aarch64
             os: macos-15
             target: aarch64-apple-darwin
             bundles: "app,dmg"
-            artifact-name: kavrix-macos-aarch64
+            artifact-name: trvaru-macos-aarch64
           - label: macos-x86_64
             os: macos-15
             target: x86_64-apple-darwin
             bundles: "app,dmg"
-            artifact-name: kavrix-macos-x86_64
+            artifact-name: trvaru-macos-x86_64
           - label: linux-x86_64
             os: ubuntu-24.04
             target: ""
             bundles: "appimage,deb"
-            artifact-name: kavrix-linux-x86_64
+            artifact-name: trvaru-linux-x86_64
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -149,7 +149,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ github.ref_name }}
-          name: Kavrix ${{ github.ref_name }}
+          name: Trvaru ${{ github.ref_name }}
           draft: true
           prerelease: false
           generate_release_notes: true

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate Kavrix single-package modular-monolith boundaries.
+"""Validate Trvaru single-package modular-monolith boundaries.
 
 The checker uses only the Python standard library. It intentionally validates
 source-level architectural references instead of merely trusting documentation.
@@ -90,21 +90,21 @@ def validate_manifest(errors: list[str]) -> None:
     if "workspace" in data:
         errors.append("Cargo.toml must not define an internal workspace")
     package = data.get("package")
-    if not isinstance(package, dict) or package.get("name") != "kavrix":
-        errors.append("Cargo.toml must define exactly one package named 'kavrix'")
+    if not isinstance(package, dict) or package.get("name") != "trvaru":
+        errors.append("Cargo.toml must define exactly one package named 'trvaru'")
     bins = data.get("bin", [])
     # ADR 0010 approves exactly two effective executable targets over the same
-    # engine. `kavrix` is Cargo's automatic package binary at src/main.rs; it is
+    # engine. `trvaru` is Cargo's automatic package binary at src/main.rs; it is
     # intentionally not repeated in [[bin]] because Tauri treats an explicit
     # package-named bin as a desktop artifact candidate even when default-run
     # selects the windowed executable. The only explicit target is the narrow
     # GUI-subsystem launcher at src/desktop-main.rs. No other executables are
     # permitted.
-    if package.get("default-run") != "kavrix-desktop":
-        errors.append("Cargo.toml must set default-run to 'kavrix-desktop' for Tauri binary selection")
+    if package.get("default-run") != "trvaru-desktop":
+        errors.append("Cargo.toml must set default-run to 'trvaru-desktop' for Tauri binary selection")
     if not (ROOT / "src/main.rs").is_file():
         errors.append("the automatic console executable source src/main.rs is missing")
-    allowed_explicit_bins = {"kavrix-desktop": "src/desktop-main.rs"}
+    allowed_explicit_bins = {"trvaru-desktop": "src/desktop-main.rs"}
     if not isinstance(bins, list) or len(bins) != len(allowed_explicit_bins):
         errors.append("Cargo.toml must define exactly the approved explicit [[bin]] target")
     else:

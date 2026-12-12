@@ -1,4 +1,4 @@
-# Kavrix documentation index
+# Trvaru documentation index
 
 This directory is the permanent product and engineering documentation system. It is normative only when consistent with the source-of-truth hierarchy in `rules/00-source-of-truth.md`.
 
