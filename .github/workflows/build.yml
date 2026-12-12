@@ -1,0 +1,156 @@
+name: Build desktop app
+
+# Builds installable Tauri bundles on all three desktop OSes and uploads
+# them as downloadable workflow artifacts. Unsigned on purpose: this
+# workflow needs no secrets, so forks and public contributors get real
+# installers. Tagged signed publishing stays in release.yml.
+#
+# Triggers:
+# - pull requests and pushes to main / main-rust: artifact builds
+# - version tags (v*): artifacts plus a draft GitHub release with the
+#   installers attached
+# - manual runs from the Actions tab
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, main-rust]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: never
+  TAURI_CLI_VERSION: "2.13.0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x86_64
+            os: windows-2025
+            target: ""
+            bundles: "nsis"
+            artifact-name: kavrix-windows-x86_64
+          - label: macos-aarch64
+            os: macos-15
+            target: aarch64-apple-darwin
+            bundles: "app,dmg"
+            artifact-name: kavrix-macos-aarch64
+          - label: macos-x86_64
+            os: macos-15
+            target: x86_64-apple-darwin
+            bundles: "app,dmg"
+            artifact-name: kavrix-macos-x86_64
+          - label: linux-x86_64
+            os: ubuntu-24.04
+            target: ""
+            bundles: "appimage,deb"
+            artifact-name: kavrix-linux-x86_64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          if [[ -n "${{ matrix.target }}" ]]; then rustup target add "${{ matrix.target }}"; fi
+          rustc --version --verbose
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      # The package lives at the repo root, but Tauri expects the config
+      # directory to own Cargo.toml. Bridge the root manifest into
+      # desktop/ and point the target dir back at the root target/ so
+      # compiled outputs land in one known place.
+      - name: Create desktop Cargo bridge
+        run: |
+          node -e 'const fs=require("fs");fs.mkdirSync("target",{recursive:true});fs.copyFileSync("Cargo.toml","desktop/Cargo.toml");fs.rmSync("desktop/target",{recursive:true,force:true});fs.symlinkSync(fs.resolve("target"),"desktop/target","junction")'
+
+      # Installer builds here are unsigned and must not embed updater
+      # artifacts: createUpdaterArtifacts requires a signing key this
+      # workflow intentionally does not have. The committed config keeps
+      # updater artifacts on for signed releases (release.yml).
+      - name: Disable updater artifacts for unsigned build
+        run: |
+          node -e 'const fs=require("fs");const p="desktop/tauri.conf.json";const j=JSON.parse(fs.readFileSync(p,"utf8"));j.bundle.createUpdaterArtifacts=false;fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")'
+
+      - name: Install frontend dependencies
+        run: npm --prefix desktop/frontend ci
+
+      # Tauri CLI pinned to the tauri crate version in Cargo.lock so the
+      # bundler matches the runtime. `cargo tauri` needs the binary on
+      # PATH; install it under the workspace target dir.
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --locked --version "$TAURI_CLI_VERSION" --root "$PWD/target/tauri-cli"
+
+      - name: Build desktop bundles
+        working-directory: desktop
+        run: |
+          export PATH="$PWD/../target/tauri-cli/bin:$PATH"
+          ARGS=(--ci --features custom-protocol --bundles "${{ matrix.bundles }}")
+          if [[ -n "${{ matrix.target }}" ]]; then ARGS+=(--target "${{ matrix.target }}"); fi
+          cargo tauri build "${ARGS[@]}"
+
+      - name: Collect bundle outputs
+        run: |
+          mkdir -p dist-installers
+          find target/release/bundle -type f \( -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) -exec cp -v {} dist-installers/ \;
+          if [[ -n "${{ matrix.target }}" ]]; then
+            find "target/${{ matrix.target }}/release/bundle" -type f \( -name '*.dmg' -o -name '*.app.tar.gz' \) -exec cp -v {} dist-installers/ \;
+          fi
+          ls -lh dist-installers
+          if [[ -z "$(ls -A dist-installers)" ]]; then
+            echo "error: no bundle outputs were produced" >&2
+            exit 1
+          fi
+
+      - name: Upload installers as workflow artifacts
+        uses: actions/upload-artifact@330a01c490a1dd0d2a67a0b8e0a5eac1d54b9d # v7.0.0
+        with:
+          name: ${{ matrix.artifact-name }}
+          path: dist-installers/
+          if-no-files-found: error
+          retention-days: 30
+
+      # On version tags, also attach the installers to a draft release so
+      # they can be reviewed and published from the Releases page. The
+      # signed updater flow (latest.json) remains release.yml's job.
+      - name: Attach installers to draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@de2c0eb0536de341b2809fe36b26ecee76c9e0f # v2.1.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Kavrix ${{ github.ref_name }}
+          draft: true
+          prerelease: false
+          generate_release_notes: true
+          files: dist-installers/*
