@@ -2743,7 +2743,10 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
         .expect("canonical /bin/sh")
         .to_string_lossy()
         .into_owned();
-    assert_eq!(dry["resolvedExecutable"].as_str(), Some(canonical_sh.as_str()));
+    assert_eq!(
+        dry["resolvedExecutable"].as_str(),
+        Some(canonical_sh.as_str())
+    );
     assert_output_has_no_canaries(&dry_output, &[direct_canary, reference_canary]);
 
     // The human dry-run projection covers the `-v`, `--env` alias, and text path.
