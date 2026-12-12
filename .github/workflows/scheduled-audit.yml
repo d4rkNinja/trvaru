@@ -121,7 +121,8 @@ jobs:
     if: >-
       github.event.schedule == '17 4 * * 1' ||
       (github.event_name == 'workflow_dispatch' && inputs.mode == 'weekly')
-    needs: [weekly-test, weekly-security]
+    # No needs: long fuzz runs in parallel with the weekly gates instead of
+    # extending the critical path by its full duration.
     uses: ./.github/workflows/fuzz.yml
     with:
       mode: long

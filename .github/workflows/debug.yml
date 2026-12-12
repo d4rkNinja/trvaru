@@ -1,0 +1,174 @@
+name: Debug pipeline
+
+# Manual, selective execution for development iteration and failure triage.
+# Pick one stage, one OS, one build target, and optionally another ref;
+# only that slice runs. Use it to re-check a single fix in minutes instead
+# of restarting the full ~25-minute pipeline.
+#
+# DEVELOPMENT ONLY. Results here never count toward release readiness:
+# branch protection and release.yml require the full ci.yml gates and the
+# complete release pipeline against the exact release commit. Debug runs
+# may skip stages, OSes, and coverage by design — that is the point — so
+# they must never be cited as release evidence. For a transient runner
+# failure on an unchanged commit, prefer "Re-run failed jobs" on the
+# original run instead of a fresh debug dispatch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "Pipeline stage to run"
+        type: choice
+        required: true
+        default: test
+        options:
+          - test
+          - security
+          - fuzz
+          - build
+          - all
+      os:
+        description: "Runner OS for the test stage matrix"
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - ubuntu-24.04
+          - macos-15
+          - windows-2025
+      build-target:
+        description: "Build matrix leg for the build stage"
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - windows-x86_64
+          - macos-aarch64
+          - macos-x86_64
+          - linux-x86_64
+      ref:
+        description: "Git ref to check out (empty = the branch/tag you dispatched from)"
+        type: string
+        required: false
+        default: ""
+      fuzz-mode:
+        description: "Fuzz mode for the fuzz stage"
+        type: choice
+        required: false
+        default: short
+        options:
+          - short
+          - long
+      fuzz-seconds:
+        description: "Per-target fuzz seconds (long mode only)"
+        type: string
+        required: false
+        default: "120"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debug-${{ inputs.stage }}-${{ inputs.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  # Translates choice inputs into the JSON matrices the reusable workflows
+  # consume. Pure logic, no checkout, runs in seconds.
+  resolve:
+    name: Resolve selection
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      os-matrix-json: ${{ steps.resolve.outputs.os-matrix-json }}
+      build-matrix-json: ${{ steps.resolve.outputs.build-matrix-json }}
+    steps:
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Resolve matrices
+        id: resolve
+        env:
+          OS_CHOICE: ${{ inputs.os }}
+          BUILD_CHOICE: ${{ inputs.build-target }}
+        run: |
+          case "$OS_CHOICE" in
+            ubuntu-24.04) os_json='["ubuntu-24.04"]' ;;
+            macos-15)     os_json='["macos-15"]' ;;
+            windows-2025) os_json='["windows-2025"]' ;;
+            *)            os_json='["ubuntu-24.04","macos-15","windows-2025"]' ;;
+          esac
+          case "$BUILD_CHOICE" in
+            windows-x86_64) build_json='[{"label":"windows-x86_64","os":"windows-2025","platform":"windows-x86_64","target":"","bundles":"nsis","artifact-name":"trvaru-windows-x86_64"}]' ;;
+            macos-aarch64)  build_json='[{"label":"macos-aarch64","os":"macos-15","platform":"macos-aarch64","target":"aarch64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-aarch64"}]' ;;
+            macos-x86_64)   build_json='[{"label":"macos-x86_64","os":"macos-15","platform":"macos-x86_64","target":"x86_64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-x86_64"}]' ;;
+            linux-x86_64)   build_json='[{"label":"linux-x86_64","os":"ubuntu-24.04","platform":"linux-x86_64","target":"","bundles":"appimage,deb","artifact-name":"trvaru-linux-x86_64"}]' ;;
+            *)              build_json='[{"label":"windows-x86_64","os":"windows-2025","platform":"windows-x86_64","target":"","bundles":"nsis","artifact-name":"trvaru-windows-x86_64"},{"label":"macos-aarch64","os":"macos-15","platform":"macos-aarch64","target":"aarch64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-aarch64"},{"label":"macos-x86_64","os":"macos-15","platform":"macos-x86_64","target":"x86_64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-x86_64"},{"label":"linux-x86_64","os":"ubuntu-24.04","platform":"linux-x86_64","target":"","bundles":"appimage,deb","artifact-name":"trvaru-linux-x86_64"}]' ;;
+          esac
+          echo "os-matrix-json=$os_json" >> "$GITHUB_OUTPUT"
+          echo "build-matrix-json=$build_json" >> "$GITHUB_OUTPUT"
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Debug selection"
+            echo ""
+            echo "| Input | Value |"
+            echo "| --- | --- |"
+            echo "| Stage | ${{ inputs.stage }} |"
+            echo "| OS | ${{ inputs.os }} |"
+            echo "| Build target | ${{ inputs.build-target }} |"
+            echo "| Ref | ${{ inputs.ref || github.ref_name }} |"
+            echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    name: Debug test gate
+    if: ${{ inputs.stage == 'test' || inputs.stage == 'all' }}
+    needs: resolve
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ inputs.ref }}
+      os-matrix-json: ${{ needs.resolve.outputs.os-matrix-json }}
+
+  # Permissions for reusable workflows are granted by the caller, never
+  # declared on inner jobs (mirrors ci.yml).
+  security:
+    name: Debug security gate
+    if: ${{ inputs.stage == 'security' || inputs.stage == 'all' }}
+    needs: resolve
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
+    uses: ./.github/workflows/security.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  fuzz:
+    name: Debug fuzz
+    if: ${{ inputs.stage == 'fuzz' || inputs.stage == 'all' }}
+    needs: resolve
+    permissions:
+      contents: read
+    uses: ./.github/workflows/fuzz.yml
+    with:
+      mode: ${{ inputs.fuzz-mode }}
+      duration-seconds: ${{ inputs.fuzz-seconds }}
+      ref: ${{ inputs.ref }}
+
+  build:
+    name: Debug build
+    if: ${{ inputs.stage == 'build' || inputs.stage == 'all' }}
+    needs: resolve
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ inputs.ref }}
+      build-matrix-json: ${{ needs.resolve.outputs.build-matrix-json }}

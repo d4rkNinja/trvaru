@@ -217,6 +217,18 @@ fn owners_inheritance_bits_only(flags: &str) -> bool {
         .all(|pair| pair == b"CI" || pair == b"OI")
 }
 
+/// Whether an ACE SID denotes the owner. SDDL renderings differ by source:
+/// `whoami /user` always returns the numeric SID, while `icacls /save`
+/// renders the built-in Administrator account (RID 500) as the alias `LA`.
+/// The two forms name the same account, so `LA` matches exactly a numeric
+/// owner SID ending in `-500` — and nothing else. (Observed on GitHub
+/// Windows runners: DACL `D:PAI(A;;FA;;;LA)` for user `S-1-5-21-...-500`.)
+fn sid_matches_owner(ace_sid: &str, owner_sid: &str) -> bool {
+    ace_sid.eq_ignore_ascii_case(owner_sid)
+        || (ace_sid.eq_ignore_ascii_case("LA") && owner_sid.ends_with("-500"))
+        || (owner_sid.eq_ignore_ascii_case("LA") && ace_sid.ends_with("-500"))
+}
+
 /// Whether the DACL grants full control to exactly `sid` and nobody else:
 /// `D:` with the protected flag (`P`), one ACE, allow-only (`A`), full
 /// access (`FA`), naming `sid` case-insensitively. Any deny ACE, any second
@@ -255,7 +267,7 @@ pub(crate) fn is_owner_only_dacl(dacl: &str, sid: &str) -> bool {
         && fields[2].eq_ignore_ascii_case("FA")
         && fields[3].is_empty()
         && fields[4].is_empty()
-        && fields[5].eq_ignore_ascii_case(sid)
+        && sid_matches_owner(fields[5].trim(), sid)
 }
 
 /// Whether `path` is owner-only protected right now. Any I/O, parse, or
@@ -327,7 +339,7 @@ fn remove_residual_aces(path_str: &str, residuals: &[String]) {
 /// verbatim as `icacls /remove` targets.
 fn residual_sids(dacl: &str, owner: &str) -> Vec<String> {
     const KNOWN_ALIASES: &[&str] = &[
-        "SY", "BA", "AU", "BU", "IU", "NU", "SU", "ED", "AN", "WD", "RC", "OW", "PS", "CO", "SY",
+        "SY", "BA", "AU", "BU", "IU", "NU", "SU", "ED", "AN", "WD", "RC", "OW", "PS", "CO", "LA",
     ];
     let mut out = Vec::new();
     let Ok(aces) = split_aces(dacl) else {
@@ -340,7 +352,7 @@ fn residual_sids(dacl: &str, owner: &str) -> Vec<String> {
             continue;
         }
         let sid = fields[5].trim();
-        if sid.eq_ignore_ascii_case(owner) || sid.is_empty() {
+        if sid_matches_owner(sid, owner) || sid.is_empty() {
             continue;
         }
         let known = sid.starts_with("S-") || KNOWN_ALIASES.contains(&sid);
@@ -408,15 +420,7 @@ pub(crate) fn pid_is_alive(pid: u32) -> bool {
 pub(crate) fn harden_test_dir_for_windows(dir: &Path) {
     #[cfg(windows)]
     {
-        if let Err(error) = harden_owner_only(dir) {
-            // Diagnostic (test-only, synthetic dirs): surface the observed
-            // DACL shape so cross-environment ACL mismatches are debuggable
-            // from CI logs. Contains only SIDs/flags of a throwaway dir.
-            eprintln!("harden failed: {error}");
-            eprintln!("current_user_sid: {:?}", current_user_sid());
-            eprintln!("observed dacl: {:?}", read_dacl_sddl(dir));
-            panic!("harden test dir: {error}");
-        }
+        harden_owner_only(dir).expect("harden test dir");
     }
     #[cfg(not(windows))]
     {
@@ -476,6 +480,26 @@ mod tests {
         ));
         // Malformed.
         assert!(!is_owner_only_dacl("not-a-dacl", "S-1-5-21-1-2-3-1001"));
+        // `icacls /save` renders the built-in Administrator (RID 500) as the
+        // alias `LA`; it must match the numeric whoami SID (GitHub runners).
+        assert!(is_owner_only_dacl(
+            "D:PAI(A;;FA;;;LA)",
+            "S-1-5-21-305700462-3032579219-2959144209-500"
+        ));
+        assert!(!is_owner_only_dacl(
+            "D:PAI(A;;FA;;;LA)",
+            "S-1-5-21-1-2-3-1001"
+        ));
+        // Directory ACE with propagation bits.
+        assert!(is_owner_only_dacl(
+            "D:P(A;OICI;FA;;;S-1-5-21-1-2-3-1001)",
+            "S-1-5-21-1-2-3-1001"
+        ));
+        // Inherited bit is never owner-only.
+        assert!(!is_owner_only_dacl(
+            "D:PAI(A;ID;FA;;;S-1-5-21-1-2-3-1001)",
+            "S-1-5-21-1-2-3-1001"
+        ));
     }
 
     #[test]

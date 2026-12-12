@@ -18,6 +18,11 @@ on:
         type: string
         default: "300"
         required: false
+      ref:
+        description: "Git ref to check out (empty = caller ref). Development debugging only; release callers must leave empty."
+        type: string
+        default: ""
+        required: false
 
 permissions:
   contents: read
@@ -38,12 +43,17 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: cache
         with:
           workspaces: fuzz
           prefix-key: fuzz
-          save-if: ${{ github.ref_name == 'main' }}
+          cache-on-failure: true
 
       - name: Install Rust toolchain
         run: |
@@ -105,4 +115,6 @@ jobs:
             echo "| Build fuzz targets | ${{ job.status }} |"
             echo "| Corpus replay (canonical_json, base64url_decode, redaction, project_config) | ${{ job.status }} |"
             echo "| Timed run (${{ inputs.duration-seconds }}s/target, long mode only) | ${{ inputs.mode == 'long' && job.status || 'skipped (short mode)' }} |"
+            echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
+            echo "| Rust cache hit | ${{ steps.cache.outputs.cache-hit }} |"
           } >> "$GITHUB_STEP_SUMMARY"

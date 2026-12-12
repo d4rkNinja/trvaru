@@ -1,6 +1,6 @@
 //! OS clipboard adapter.
 //!
-//! Implements the credential module's [`ClipboardPort`] using `arboard`. The
+//! Implements the credential module's clipboard port using `arboard`. The
 //! clipboard handle is process-lifetime so X11/Wayland-style owner-selection
 //! clipboards keep serving the value after the call returns. Cleanup is
 //! best-effort: an optional delayed clear only erases the clipboard when it

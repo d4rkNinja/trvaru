@@ -12,10 +12,29 @@ name: Build desktop app
 # - manual runs from the Actions tab
 
 on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to check out (empty = caller ref). Development debugging only."
+        type: string
+        default: ""
+        required: false
+      build-matrix-json:
+        description: "JSON array of build matrix legs (label/os/platform/target/bundles/artifact-name). Production triggers use the full default matrix."
+        type: string
+        default: >-
+          [{"label":"windows-x86_64","os":"windows-2025","platform":"windows-x86_64","target":"","bundles":"nsis","artifact-name":"trvaru-windows-x86_64"},{"label":"macos-aarch64","os":"macos-15","platform":"macos-aarch64","target":"aarch64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-aarch64"},{"label":"macos-x86_64","os":"macos-15","platform":"macos-x86_64","target":"x86_64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-x86_64"},{"label":"linux-x86_64","os":"ubuntu-24.04","platform":"linux-x86_64","target":"","bundles":"appimage,deb","artifact-name":"trvaru-linux-x86_64"}]
+        required: false
   workflow_dispatch:
   pull_request:
   push:
     branches: [main, main-rust]
+    # Docs-only branch pushes cannot change a bundle; skip the expensive
+    # matrix. Tag pushes are unaffected (paths-ignore applies per-branch-push
+    # semantics here in practice because tags carry version bumps in code).
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
     tags: ["v*"]
 
 permissions:
@@ -40,35 +59,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: windows-x86_64
-            os: windows-2025
-            platform: windows-x86_64
-            target: ""
-            bundles: "nsis"
-            artifact-name: trvaru-windows-x86_64
-          - label: macos-aarch64
-            os: macos-15
-            platform: macos-aarch64
-            target: aarch64-apple-darwin
-            bundles: "app,dmg"
-            artifact-name: trvaru-macos-aarch64
-          - label: macos-x86_64
-            os: macos-15
-            platform: macos-x86_64
-            target: x86_64-apple-darwin
-            bundles: "app,dmg"
-            artifact-name: trvaru-macos-x86_64
-          - label: linux-x86_64
-            os: ubuntu-24.04
-            platform: linux-x86_64
-            target: ""
-            bundles: "appimage,deb"
-            artifact-name: trvaru-linux-x86_64
+        include: ${{ fromJSON(inputs.build-matrix-json) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -81,6 +80,9 @@ jobs:
           python-version: "3.12"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: cache
+        with:
+          cache-on-failure: true
 
       - name: Install Rust toolchain
         run: |
@@ -163,4 +165,6 @@ jobs:
             echo "| Tauri bundles + CLI archive (unsigned, no updater artifacts) | ${{ job.status }} |"
             echo "| Artifact verification | ${{ job.status }} |"
             echo "| CLI smoke test | ${{ job.status }} |"
+            echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
+            echo "| Rust cache hit | ${{ steps.cache.outputs.cache-hit }} |"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,4 +1,4 @@
-//! Protected filesystem adapter implementing [`security::protection`].
+//! Protected filesystem adapter implementing the security protection contracts.
 //!
 //! POSIX platforms enforce owner-only modes (0600 files, 0700 created
 //! directories, no group/other write on write-directories), symlink rejection,
