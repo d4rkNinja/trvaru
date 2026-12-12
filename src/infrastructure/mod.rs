@@ -20,6 +20,16 @@ pub mod storage;
 #[cfg(windows)]
 pub(crate) mod windows_acl;
 
+/// Non-Windows test shim: cross-platform integration tests call
+/// `harden_test_dir_for_windows` unconditionally to tighten ACLs on
+/// repository-controlled temp dirs. Off Windows there is no ACL to apply
+/// (owner-only permissions are handled by the filesystem adapter), so this
+/// is a deliberate no-op rather than a cfg maze at every call site.
+#[cfg(not(windows))]
+pub(crate) mod windows_acl {
+    pub(crate) fn harden_test_dir_for_windows(_path: &std::path::Path) {}
+}
+
 #[cfg(test)]
 mod credential_integration_test;
 mod database_format_tests;

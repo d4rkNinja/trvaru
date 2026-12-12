@@ -133,8 +133,9 @@ jobs:
 
       - name: Smoke-test built CLI
         run: |
-          cli_dir="$(find dist-artifacts -name 'trvaru-*-cli.tar.gz' -print -quit | xargs -r dirname)"
-          test -n "$cli_dir"
+          cli_archive="$(find dist-artifacts -name 'trvaru-*-cli.tar.gz' -print -quit)"
+          test -n "$cli_archive"
+          cli_dir="$(dirname "$cli_archive")"
           mkdir -p "$RUNNER_TEMP/trvaru-cli"
           tar -xzf "$cli_dir"/trvaru-*-cli.tar.gz -C "$RUNNER_TEMP/trvaru-cli"
           cli_bin="$(find "$RUNNER_TEMP/trvaru-cli" -maxdepth 1 \( -name 'trvaru' -o -name 'trvaru.exe' \) -print -quit)"

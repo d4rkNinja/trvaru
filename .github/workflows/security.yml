@@ -103,19 +103,23 @@ jobs:
 
       # Run the pinned OSV-Scanner image directly: the action wrapper passes
       # scan-args as a single quoted argument, which osv-scanner rejects.
-      # Separate docker invocations per lockfile keep arguments unambiguous
-      # and fail closed on findings.
+      # Separate docker invocations per lockfile keep arguments unambiguous.
+      # Known advisories without fixes in the pinned majors are ignored via
+      # .github/osv-scanner.toml (each with a recorded justification); any
+      # NEW advisory still fails the gate.
       - name: Scan Cargo.lock with OSV-Scanner
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
             ghcr.io/google/osv-scanner-action:v2.7.1 \
-            scan --no-call-analysis=cargo --lockfile Cargo.lock
+            scan --config .github/osv-scanner.toml \
+                 --no-call-analysis=cargo --lockfile Cargo.lock
 
       - name: Scan frontend lockfile with OSV-Scanner
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
             ghcr.io/google/osv-scanner-action:v2.7.1 \
-            scan --lockfile desktop/frontend/package-lock.json
+            scan --config .github/osv-scanner.toml \
+                 --lockfile desktop/frontend/package-lock.json
 
       - name: Write job summary
         if: always()
