@@ -43,7 +43,7 @@ getrandom = "=0.2.17"
 hkdf = "=0.12.4"
 hmac = "=0.12.1"
 mongodb = { version = "=3.10.2", features = ["sync"] }
-sha2 = "=0.10.9"
+sha2 = "=0.11.3"
 time = { version = "=0.3.55", features = ["formatting", "parsing"] }
 tauri = { version = "=2.13.0", features = [] }
 rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
