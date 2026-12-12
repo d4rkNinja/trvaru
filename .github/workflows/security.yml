@@ -92,3 +92,59 @@ jobs:
             echo "| \`cargo deny --locked check all\` (deny.toml) | ${{ job.status }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  osv-scanner:
+    name: OSV scanner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Scan lockfiles with OSV-Scanner
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: >-
+            --no-call-analysis=cargo
+            --skip-dir=target
+            --skip-dir=node_modules
+            Cargo.lock
+            desktop/frontend/package-lock.json
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### OSV scanner"
+            echo ""
+            echo "| Gate | Result |"
+            echo "| --- | --- |"
+            echo "| OSV-Scanner over Cargo.lock and package-lock.json | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Scan for leaked secrets
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Gitleaks"
+            echo ""
+            echo "| Gate | Result |"
+            echo "| --- | --- |"
+            echo "| Full-history secret scan | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
