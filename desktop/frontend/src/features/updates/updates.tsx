@@ -535,13 +535,13 @@ export function AboutKavrixScreen() {
       <section>
         <h4 className="text-sm font-medium">Resources</h4>
         <div className="mt-2 grid gap-1 @min-[44rem]:grid-cols-2">
-          {links.map(([label, href]) => <a key={href} className="flex items-center justify-between rounded-control px-2 py-2 text-sm hover:bg-hover" href={href} target="_blank" rel="noreferrer"><span>{label}</span><ArrowUpRight className="size-4 text-muted-foreground" aria-hidden="true" /></a>)}
+          {links.map(([label, href]) => <a key={href} className="flex items-center justify-between rounded-control px-2 py-2 text-sm outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50" href={href} target="_blank" rel="noreferrer"><span>{label}</span><ArrowUpRight className="size-4 text-muted-foreground" aria-hidden="true" /></a>)}
         </div>
       </section>
       <section className="space-y-2 text-sm">
         <h4 className="font-medium">Developer</h4>
         <p className="text-muted-foreground">
-          Developed and maintained by <a className="text-foreground underline underline-offset-2" href="https://github.com/d4rkNinja" target="_blank" rel="noreferrer">d4rkNinja</a> and the Kavrix contributors.
+          Developed and maintained by <a className="rounded-control text-foreground underline underline-offset-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50" href="https://github.com/d4rkNinja" target="_blank" rel="noreferrer">d4rkNinja</a> and the Kavrix contributors.
         </p>
         <p className="text-muted-foreground">
           Public maintainer bio: building security-first AI dev tools.

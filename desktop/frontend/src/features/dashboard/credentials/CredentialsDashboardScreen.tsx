@@ -355,7 +355,7 @@ export function CredentialsDashboardScreen({
                           <button
                             type="button"
                             aria-pressed={!hidden}
-                            className="flex items-center gap-1.5 text-xs text-muted-foreground transition-opacity hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[hidden=true]:opacity-50"
+                            className="flex items-center gap-2 text-xs text-muted-foreground transition-opacity hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[hidden=true]:opacity-50"
                             data-hidden={hidden}
                             onClick={() => toggleSeries(entry.id)}
                           >
@@ -433,7 +433,7 @@ export function CredentialsDashboardScreen({
                   <HealthMatrix cells={healthMatrix.cells} columns={16} label={healthMatrix.label} />
                 ) : null}
                 {dashboard.healthDistribution.length > 0 ? (
-                  <ul className="flex flex-wrap gap-1.5">
+                  <ul className="flex flex-wrap gap-2">
                     {dashboard.healthDistribution.map((row) => (
                       <li key={row.id}>
                         <Badge variant="outline" className="capitalize">
@@ -726,7 +726,7 @@ export function CredentialsDashboardScreen({
         title="Customize credentials dashboard"
       />
 
-      <PageBody className="gap-3">
+      <PageBody>
         {resource.error ? (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />

@@ -41,7 +41,7 @@ export function ProjectOverviewSection({
   )
 
   return (
-    <div className="grid gap-4 p-4">
+    <div className="grid gap-3 p-4">
       <DetailList columns={3} className="text-xs">
         <DetailItem mono label="Environments" value={project.environmentCount} />
         <DetailItem mono label="Variables across environments" value={project.variableCount} />
@@ -55,15 +55,15 @@ export function ProjectOverviewSection({
       </DetailList>
 
       <div className="grid gap-1.5">
-        <h2 className="text-sm font-medium">Environments</h2>
+        <h2 className="text-section-title font-semibold">Environments</h2>
         {environments.length === 0 ? (
           <p className="text-sm text-muted-foreground">No environments yet.</p>
         ) : (
-          <ul className="grid gap-1">
+          <ul className="border-t">
             {environments.map((environment) => (
               <li
                 key={environment.id}
-                className="flex flex-wrap items-center gap-2 rounded-surface border px-3 py-2 text-sm"
+                className="flex flex-wrap items-center gap-2 border-b py-3 text-sm"
               >
                 <span className="font-medium">{environment.name}</span>
                 {environment.isDefault ? (
@@ -89,7 +89,7 @@ export function ProjectOverviewSection({
 
       {environmentDetails ? (
         <div className="grid gap-1.5">
-          <h2 className="text-sm font-medium">
+          <h2 className="text-section-title font-semibold">
             Dependencies in {environmentDetails.environment.name}
           </h2>
           {referencedCredentials.count === 0 ? (
@@ -108,7 +108,7 @@ export function ProjectOverviewSection({
                     {onOpenCredential ? (
                       <button
                         type="button"
-                        className="underline-offset-2 hover:underline"
+                        className="rounded-control underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
                         aria-label={`Open credential ${entry.name}`}
                         onClick={() => onOpenCredential(entry.id)}
                       >

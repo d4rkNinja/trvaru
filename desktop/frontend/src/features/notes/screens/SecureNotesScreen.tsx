@@ -503,7 +503,7 @@ export function SecureNotesScreen({
         aria-current={selected?.id === note.id ? "true" : undefined}
         className={cn(
           "h-auto w-full justify-start gap-2 rounded-control px-2 py-2 text-left font-normal",
-          selected?.id === note.id && "bg-accent",
+          selected?.id === note.id && "bg-selected text-selected-foreground hover:bg-selected",
         )}
       >
         <span className="min-w-0 flex-1">
@@ -632,13 +632,13 @@ export function SecureNotesScreen({
         <div className="grid gap-1 p-2">
           {pinnedNotes.length > 0 ? (
             <>
-              <p className="px-2 pt-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">Pinned</p>
+              <p className="px-2 pt-1 text-xs font-medium text-muted-foreground">Pinned</p>
               {pinnedNotes.map(renderNoteRow)}
             </>
           ) : null}
           {unpinnedNotes.length > 0 ? (
             <>
-              <p className="px-2 pt-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">All notes</p>
+              <p className="px-2 pt-2 text-xs font-medium text-muted-foreground">All notes</p>
               {unpinnedNotes.map(renderNoteRow)}
             </>
           ) : null}

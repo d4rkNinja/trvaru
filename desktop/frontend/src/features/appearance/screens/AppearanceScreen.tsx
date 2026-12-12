@@ -143,7 +143,7 @@ const MOTIONS: Array<{ value: MotionPreference; title: string; hint: string }> =
 function SelectedMark({ selected }: { selected: boolean }) {
   if (!selected) return null
   return (
-    <span className="absolute top-2 right-2 inline-flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+    <span className="absolute top-2 right-2 inline-flex size-4 items-center justify-center rounded-full bg-foreground text-background">
       <Check className="size-3" aria-hidden="true" />
       <span className="sr-only">Selected</span>
     </span>
@@ -170,8 +170,8 @@ function ChoiceCard({
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        "relative grid min-w-0 gap-2 rounded-surface border p-3 text-left transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none",
-        selected ? "border-primary bg-primary/5" : "border-border bg-card",
+        "relative grid min-w-0 gap-2 rounded-surface border p-3 text-left transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+        selected ? "border-ring bg-selected text-selected-foreground" : "border-border bg-card",
         className,
       )}
     >
@@ -529,11 +529,11 @@ export function AppearanceScreen() {
                     aria-label={`${option.title} accent`}
                     aria-pressed={selected}
                     onClick={() => set("accent", option.value)}
-                    className="group grid justify-items-center gap-1.5 rounded-control px-1 py-1 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
+                    className="group grid justify-items-center gap-1.5 rounded-control px-1 py-1 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                   >
                     <span
                       className={cn(
-                        "size-7 rounded-full transition-shadow group-hover:ring-2 group-hover:ring-ring/40 group-focus-visible:ring-2 group-focus-visible:ring-ring/60",
+                        "size-7 rounded-full transition-shadow group-focus-visible:ring-2 group-focus-visible:ring-ring/50",
                         option.swatch,
                         selected && cn("ring-2 ring-offset-2 ring-offset-background", option.ring),
                       )}

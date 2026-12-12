@@ -10,12 +10,18 @@ the mode switcher segments.
 | --- | --- |
 | Inline icon gap | 8px |
 | Field internal padding | 8-12px |
-| Form field vertical gap | 12px |
+| Form field vertical gap | `--density-form-gap` (6/10/12px by density) |
 | Related control group | 8px |
 | Section padding | 12px (`--spacing-panel`) |
 | Screen gutter | 16px via `--spacing-page-x` / `--spacing-page-x-lg` (single owner: layout primitives) |
 | Dialog padding | 16px |
-| Table row height | 40px comfortable / 36px compact via `--density-row` |
+| Table row height | 40px comfortable / 36px compact via `--density-row`; table cell inline padding is `--density-pad` on both axes |
+
+Half-steps (2/6/10px) are a sanctioned **control-internal sub-scale** for
+dense primitives (menu item gaps, badge internals, table metadata) — never
+for layout separation, which stays on the 4px scale above. The unified
+menu item recipe is `min-h-9 gap-2 px-3 py-2` with group labels at
+`px-3 py-2` and menu content `min-w-36`.
 
 Every layout boundary has exactly one spacing owner. The effective
 sidebar-to-content distance is the 12px shell gap plus the 16px page inset

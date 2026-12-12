@@ -142,7 +142,7 @@ export function ProjectSettingsSection({
   }
 
   return (
-    <div className="grid max-w-2xl gap-5 p-4">
+    <div className="grid max-w-2xl gap-3 p-4">
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -163,7 +163,7 @@ export function ProjectSettingsSection({
 
       <section className="grid gap-2 border-t pt-4">
         <h2 className="text-sm font-medium">Default environment</h2>
-        <div className="grid gap-1.5">
+        <div className="grid gap-2">
           <Label htmlFor="project-settings-default-environment">Preselected when this project opens</Label>
           <Select
             value={defaultEnvironmentId ?? "none"}
@@ -195,7 +195,7 @@ export function ProjectSettingsSection({
           its own process directory.
         </p>
         <div className="flex flex-wrap items-end gap-2">
-          <div className="grid min-w-56 flex-1 gap-1.5">
+          <div className="grid min-w-56 flex-1 gap-2">
             <Label htmlFor="project-settings-segment">Project segment</Label>
             <Input
               id="project-settings-segment"
@@ -229,7 +229,7 @@ export function ProjectSettingsSection({
           {rootPath ? sanitizeDisplayText(rootPath, 512) : "Not mapped — runs with a directory segment will ask for one."}
         </p>
         <div className="flex flex-wrap items-end gap-2">
-          <div className="grid min-w-56 flex-1 gap-1.5">
+          <div className="grid min-w-56 flex-1 gap-2">
             <Label htmlFor="project-settings-root">Absolute path</Label>
             <Input
               id="project-settings-root"

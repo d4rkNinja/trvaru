@@ -22,7 +22,7 @@ export function TagBadge({
   return (
     <Badge
       variant={surfaceColor ? "tag" : selected ? "default" : "outline"}
-      className={cn(selected ? "ring-2 ring-ring" : null, className)}
+      className={cn(selected ? "ring-2 ring-ring/50" : null, className)}
       style={
         surfaceColor
           ? ({

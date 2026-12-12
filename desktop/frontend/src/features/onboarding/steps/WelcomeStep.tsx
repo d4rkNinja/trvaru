@@ -60,7 +60,7 @@ export function WelcomeStep({
         <label
           className={cn(
             OPTION_CLASS,
-            draft.mode === "create" && "border-primary/50 bg-primary/5",
+            draft.mode === "create" && "border-ring bg-selected",
           )}
         >
           <RadioGroupItem value="create" aria-label="Create a new vault" className="mt-1" />
@@ -83,7 +83,7 @@ export function WelcomeStep({
         <label
           className={cn(
             OPTION_CLASS,
-            draft.mode === "existing" && "border-primary/50 bg-primary/5",
+            draft.mode === "existing" && "border-ring bg-selected",
           )}
         >
           <RadioGroupItem value="existing" aria-label="Use an existing vault" className="mt-1" />

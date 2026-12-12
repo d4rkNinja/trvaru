@@ -43,7 +43,13 @@ import {
 } from "@/components/ui/select"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useSidebarCollapsed } from "@/components/ui/sidebar"
+import {
+  SidebarGroupLabel,
+  SidebarTreeCount,
+  SidebarTreeDisclosure,
+  SidebarTreeRow,
+  useSidebarCollapsed,
+} from "@/components/ui/sidebar"
 import { IconColorPicker, EntityIcon, safeCssColor } from "@/components/pickers"
 import { cn } from "@/lib/utils"
 import type { CredentialSummary } from "@/features/credentials/contracts"
@@ -365,13 +371,10 @@ export function OrganizationSidebar({
     // folder this credential belongs to" never read as the same state.
     const associated = Boolean(highlightFolderId) && highlightFolderId === folder.id && !selected
     const row = (
-      <div
-        className={cn(
-          "group flex h-(--shell-nav-height) items-center gap-1 rounded-control pl-(--folder-indent) pr-1 text-sm transition-colors hover:bg-hover motion-reduce:transition-none",
-          selected && "bg-accent text-accent-foreground",
-          associated && "ring-1 ring-primary/60 ring-inset",
-        )}
-        style={{ "--folder-indent": `${depth * 16 + 4}px` } as CSSProperties}
+      <SidebarTreeRow
+        depth={depth}
+        selected={selected}
+        associated={associated}
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => void dropCredential(event, folder)}
         draggable
@@ -380,13 +383,10 @@ export function OrganizationSidebar({
           event.dataTransfer.effectAllowed = "move"
         }}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="size-5"
+        <SidebarTreeDisclosure
+          expanded={isExpanded}
+          hasChildren={node.children.length > 0}
           aria-label={isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`}
-          aria-expanded={isExpanded}
           onClick={() =>
             setExpanded((current) => {
               const next = new Set(current)
@@ -396,13 +396,13 @@ export function OrganizationSidebar({
             })
           }
         >
-          {node.children.length > 0 ? (isExpanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />) : <span className="size-3" />}
-        </Button>
+          {isExpanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+        </SidebarTreeDisclosure>
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          className="h-auto min-w-0 flex-1 justify-start gap-1.5 px-1 py-0 text-left"
+          className="h-auto min-w-0 flex-1 justify-start gap-1.5 px-1 py-0 text-left hover:bg-transparent focus-visible:ring-0"
           aria-current={selected ? true : undefined}
           aria-label={associated ? `${folder.name} (folder of the selected credential)` : undefined}
           title={associated ? `${folder.name} — folder of the selected credential` : undefined}
@@ -414,7 +414,7 @@ export function OrganizationSidebar({
         >
           <EntityIcon icon={folder.icon} color={folder.color} className="size-4" />
           <span className="truncate" title={folder.name}>{folder.name}</span>
-          <span className="ml-auto shrink-0 pr-1 text-xs text-muted-foreground tabular-nums">{folder.credentialCount}</span>
+          <SidebarTreeCount value={folder.credentialCount} />
         </Button>
         <div className="flex items-center">
           {selectedCredential ? (
@@ -424,7 +424,7 @@ export function OrganizationSidebar({
             </Tooltip>
           ) : null}
         </div>
-      </div>
+      </SidebarTreeRow>
     )
     return (
       <div key={folder.id}>
@@ -524,7 +524,7 @@ export function OrganizationSidebar({
   const railButtonClass = (active: boolean) =>
     cn(
       "flex size-(--shell-nav-icon-size) items-center justify-center rounded-control outline-hidden transition-colors hover:bg-hover hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-      active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground",
+      active ? "bg-selected text-selected-foreground" : "text-sidebar-foreground",
     )
 
   if (collapsed) {
@@ -612,8 +612,8 @@ export function OrganizationSidebar({
             >
               <Folder className="size-4" aria-hidden="true" />
             </PopoverTrigger>
-            <PopoverContent side="right" align="start" sideOffset={8} className="w-72 p-1.5">
-              <div className="flex items-center justify-between px-2 py-1.5">
+            <PopoverContent side="right" align="start" sideOffset={8} className="w-72 p-1">
+              <div className="flex items-center justify-between px-2 py-1">
                 <span className="text-control font-medium">Folders</span>
                 <Tooltip>
                   <TooltipTrigger
@@ -641,7 +641,7 @@ export function OrganizationSidebar({
                 </Alert>
               ) : null}
               {tree.length === 0 ? (
-                <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                <p className="px-2 py-1 text-xs text-muted-foreground">
                   No folders yet. Create one only when it helps organize credentials.
                 </p>
               ) : (
@@ -669,8 +669,8 @@ export function OrganizationSidebar({
             >
               <TagIcon className="size-4" aria-hidden="true" />
             </PopoverTrigger>
-            <PopoverContent side="right" align="start" sideOffset={8} className="w-64 p-1.5">
-              <div className="flex items-center justify-between px-2 py-1.5">
+            <PopoverContent side="right" align="start" sideOffset={8} className="w-64 p-1">
+              <div className="flex items-center justify-between px-2 py-1">
                 <span className="text-control font-medium">Tags</span>
                 <span className="flex">
                   <Tooltip>
@@ -721,7 +721,7 @@ export function OrganizationSidebar({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-auto rounded-control p-0 hover:bg-transparent"
+                      className="h-auto rounded-control p-0"
                       onClick={() => {
                         setRailFlyout(null)
                         onSelect({ kind: "tag", tag })
@@ -812,18 +812,18 @@ export function OrganizationSidebar({
           void dropCredential(event, undefined)
         }}
       >
-        <span className="mb-1 block px-2 text-xs font-medium text-muted-foreground">Workspace</span>
+        <SidebarGroupLabel className="mb-1 px-2 py-0">Workspace</SidebarGroupLabel>
         <div className="grid gap-0.5">
-          <Button type="button" variant={!routeSuppressed && section === "dashboard" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2.5" aria-current={!routeSuppressed && section === "dashboard" ? "page" : undefined} title="Dashboard" onClick={() => onSectionChange("dashboard")}>
+          <Button type="button" variant={!routeSuppressed && section === "dashboard" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2" aria-current={!routeSuppressed && section === "dashboard" ? "page" : undefined} title="Dashboard" onClick={() => onSectionChange("dashboard")}>
             <LayoutDashboard className="size-4" aria-hidden="true" /> <span className="truncate">Dashboard</span>
           </Button>
-          <Button type="button" variant={!routeSuppressed && selection.kind === "all" && section === "credentials" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2.5" aria-current={!routeSuppressed && selection.kind === "all" && section === "credentials" ? "page" : undefined} title="All Credentials" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "all" }) }}>
+          <Button type="button" variant={!routeSuppressed && selection.kind === "all" && section === "credentials" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2" aria-current={!routeSuppressed && selection.kind === "all" && section === "credentials" ? "page" : undefined} title="All Credentials" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "all" }) }}>
             <KeyRound className="size-4" aria-hidden="true" /> <span className="truncate">All Credentials</span>
           </Button>
-          <Button type="button" variant={!routeSuppressed && selection.kind === "unfiled" && section === "credentials" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2.5" aria-current={!routeSuppressed && selection.kind === "unfiled" && section === "credentials" ? "page" : undefined} title="Unfiled" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "unfiled" }) }}>
+          <Button type="button" variant={!routeSuppressed && selection.kind === "unfiled" && section === "credentials" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2" aria-current={!routeSuppressed && selection.kind === "unfiled" && section === "credentials" ? "page" : undefined} title="Unfiled" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "unfiled" }) }}>
             <Inbox className="size-4" aria-hidden="true" /> <span className="truncate">Unfiled</span>
           </Button>
-          <Button type="button" variant={!routeSuppressed && section === "notes" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2.5" aria-current={!routeSuppressed && section === "notes" ? "page" : undefined} title="Secure Notes" onClick={() => onSectionChange("notes")}>
+          <Button type="button" variant={!routeSuppressed && section === "notes" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start gap-2" aria-current={!routeSuppressed && section === "notes" ? "page" : undefined} title="Secure Notes" onClick={() => onSectionChange("notes")}>
             <NotebookText className="size-4" aria-hidden="true" /> <span className="truncate">Secure Notes</span>
           </Button>
         </div>
@@ -839,27 +839,34 @@ export function OrganizationSidebar({
           for the whole sidebar; this region just flows inside it. */}
       <div className="min-h-0 flex-1">
         <div className="p-1 pb-3">
-          <div className="flex items-center justify-between px-1 py-1">
-            <span className="text-xs font-medium text-muted-foreground">Folders</span>
-            <Tooltip>
-              <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Create folder" onClick={() => openEditor({ mode: "create-folder" })}><FolderPlus className="size-4" /></Button>} />
-              <TooltipContent>Create a folder. Folders are optional organization, not separate encryption boundaries.</TooltipContent>
-            </Tooltip>
-          </div>
+          <SidebarGroupLabel
+            action={
+              <Tooltip>
+                <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Create folder" onClick={() => openEditor({ mode: "create-folder" })}><FolderPlus className="size-4" /></Button>} />
+                <TooltipContent>Create a folder. Folders are optional organization, not separate encryption boundaries.</TooltipContent>
+              </Tooltip>
+            }
+          >
+            Folders
+          </SidebarGroupLabel>
           {tree.length === 0 ? <p className="px-2 py-2 text-xs text-muted-foreground">No folders yet. Create one only when it helps organize credentials.</p> : tree.map((node) => renderNode(node, 0))}
-          <div className="mt-2 flex items-center justify-between px-1 py-1">
-            <span className="text-xs font-medium text-muted-foreground">Tags</span>
-            <div className="flex">
-              <Tooltip>
-                <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Create tag" onClick={() => openEditor({ mode: "create-tag" })}><TagIcon className="size-4" /></Button>} />
-                <TooltipContent>Create a reusable tag for flexible categorization across folders.</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Manage tags" onClick={() => openTagManager()}><Settings2 className="size-4" /></Button>} />
-                <TooltipContent>Rename, merge, color, or remove tags. Merging retags every credential transactionally.</TooltipContent>
-              </Tooltip>
-            </div>
-          </div>
+          <SidebarGroupLabel
+            className="mt-2"
+            action={
+              <span className="flex">
+                <Tooltip>
+                  <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Create tag" onClick={() => openEditor({ mode: "create-tag" })}><TagIcon className="size-4" /></Button>} />
+                  <TooltipContent>Create a reusable tag for flexible categorization across folders.</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Manage tags" onClick={() => openTagManager()}><Settings2 className="size-4" /></Button>} />
+                  <TooltipContent>Rename, merge, color, or remove tags. Merging retags every credential transactionally.</TooltipContent>
+                </Tooltip>
+              </span>
+            }
+          >
+            Tags
+          </SidebarGroupLabel>
           <div className="flex flex-wrap gap-1 px-1 pb-2">
             {tags.map((tag) => {
               const tagSelected = selection.kind === "tag" && selection.tag.id === tag.id
@@ -868,7 +875,7 @@ export function OrganizationSidebar({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-auto rounded-control p-0 hover:bg-transparent"
+                  className="h-auto rounded-control p-0"
                   onClick={() => onSelect({ kind: "tag", tag })}
                   onDoubleClick={() => openEditor({ mode: "rename-tag", tag })}
                 >

@@ -39,7 +39,7 @@ function CollapsibleTrigger({
       data-variant={variant}
       className={cn(
         variantClass,
-        "cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none [&_svg]:shrink-0",
+        "cursor-pointer transition-colors duration-(--motion-instant) ease-(--ease-enter) outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none [&_svg]:shrink-0",
         className
       )}
       {...props}

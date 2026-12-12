@@ -72,7 +72,7 @@ function CommandInput({
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
     <div data-slot="command-input-wrapper" className="p-1 pb-0">
-      <InputGroup className="rounded-surface! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-3!">
+      <InputGroup className="rounded-surface! border-input/30 bg-input-surface shadow-none! hover:bg-input-surface-hover *:data-[slot=input-group-addon]:pl-3!">
         <CommandPrimitive.Input
           data-slot="command-input"
           className={cn(
@@ -162,7 +162,7 @@ function CommandItem({
         // keyboard selection the primary highlight with hover as fallback.
         // `data-checked="true"` marks the selected entry; a
         // `CommandShortcut` replaces the check slot when present.
-        "group/command-item relative flex min-h-9 cursor-default items-center gap-2 px-3 py-2 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-surface! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 hover:bg-hover data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
+        "group/command-item relative flex min-h-9 cursor-default items-center gap-2 px-3 py-2 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-surface! data-[disabled=true]:pointer-events-none data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50 transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover hover:text-accent-foreground active:bg-pressed data-selected:bg-selected data-selected:text-selected-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-selected-foreground",
         className
       )}
       {...props}
@@ -186,7 +186,7 @@ function CommandShortcut({
     <span
       data-slot="command-shortcut"
       className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
+        "ml-auto text-xs tracking-widest text-muted-foreground group-data-selected/command-item:text-selected-foreground",
         className
       )}
       {...props}

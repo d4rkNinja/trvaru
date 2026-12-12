@@ -6,11 +6,10 @@ import {
   MoreHorizontal,
   Plus,
   RefreshCw,
-  Search,
   Rows3,
 } from "lucide-react"
 
-import { Toolbar } from "@/components/layout/section"
+import { PageHeader } from "@/components/layout/page"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -19,7 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
+import { SearchInput } from "@/components/ui/search-input"
 import type {
   CredentialSortDirection,
   CredentialSortKey,
@@ -73,27 +72,20 @@ export function CredentialToolbar({
   onDensityChange?: (density: CredentialListDensity) => void
 }) {
   return (
-    <Toolbar>
-      <h2 className="mr-1 truncate text-sm font-semibold">{title}</h2>
-      <div className="relative min-w-0 flex-1 basis-48 sm:max-w-64">
-        <Search
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          placeholder="Search credentials"
-          aria-label="Search credentials"
-          className="pl-8 text-sm"
-        />
-      </div>
+    <PageHeader title={title}>
+      <SearchInput
+        ariaLabel="Search credentials"
+        placeholder="Search credentials"
+        value={query}
+        onValueChange={onQueryChange}
+        className="basis-48 sm:max-w-64"
+      />
       <div className="flex items-center gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button type="button" variant="outline" size="sm" aria-label="Sort credentials" />}
+            render={<Button type="button" variant="outline" aria-label="Sort credentials" />}
           >
-            <ArrowUpDown className="size-4" aria-hidden="true" />
+            <ArrowUpDown aria-hidden="true" />
             <span className="hidden sm:inline">Sort</span>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
@@ -105,7 +97,7 @@ export function CredentialToolbar({
                   onClick={() => onSortChange(option.sort, option.direction)}
                 >
                   {option.label}
-                  {active ? <Check className="ml-auto size-4" aria-hidden="true" /> : null}
+                  {active ? <Check className="ml-auto" aria-hidden="true" /> : null}
                 </DropdownMenuItem>
               )
             })}
@@ -113,7 +105,7 @@ export function CredentialToolbar({
         </DropdownMenu>
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button type="button" variant="outline" size="icon-sm" aria-label="More credential actions" />}
+            render={<Button type="button" variant="outline" size="icon" aria-label="More credential actions" />}
           >
             <MoreHorizontal aria-hidden="true" />
           </DropdownMenuTrigger>
@@ -149,11 +141,11 @@ export function CredentialToolbar({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button type="button" size="sm" onClick={onCreate}>
-          <Plus className="size-4" aria-hidden="true" />
+        <Button type="button" onClick={onCreate}>
+          <Plus aria-hidden="true" />
           New credential
         </Button>
       </div>
-    </Toolbar>
+    </PageHeader>
   )
 }

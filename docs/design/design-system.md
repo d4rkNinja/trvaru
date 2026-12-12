@@ -35,6 +35,12 @@ consumed through Tailwind v4 `@theme inline`. Use semantic utilities only:
 | Focus | `ring-ring`, `focus-visible:ring-2` | border+ring stacked frames; removing focus outlines |
 | Structure | `border-border` | shadows as the only separation |
 | Hover | `bg-hover` | `bg-muted` on elevated surfaces where it disappears |
+| Pressed | `bg-pressed` / `active:bg-pressed` | hover fill reused as the press state |
+| Highlight | `bg-highlight` | `bg-accent`/`bg-muted` forks per component |
+| Selected | `bg-selected text-selected-foreground` | per-screen accent/sidebar/secondary fills |
+| Input rest/hover | `bg-input-surface` / `bg-input-surface-hover` | `dark:bg-input/30` forks per component |
+| Primary hover/press | `bg-primary-hover` / `bg-primary-pressed` | retyped `/80` `/70` opacities |
+| Destructive hover/press | `bg-destructive-hover` / `bg-destructive-pressed` | focus-only red with neutral hover |
 
 The base palette has two appearances: **Paper** (light) and **Carbon** (dark),
 selected by `data-theme` plus the `dark` class. Accent is orthogonal to meaning:
@@ -45,6 +51,81 @@ overlay rather than another solid surface: it remains visible on cards,
 popovers, sidebar rows, and menu items in both Paper and Carbon. Interactive
 rows and controls must expose this hover affordance together with focus-visible
 styling; pointer cursor alone is not sufficient.
+
+### Interaction states (centralized, 2026-12-12)
+
+One ramp serves every interactive element in both appearances. Hover is the
+pointer-affordance step, highlight the keyboard-position/open step, pressed
+the `:active` step, and selected the chosen-row step. All four are
+surface-relative overlays (except selected, a solid accent step) defined in
+`index.css` as `--hover`, `--highlight`, `--pressed`, `--selected` with
+`--selected-foreground`. Components consume the utilities (`bg-hover`,
+`bg-highlight`, `bg-pressed`, `bg-selected`); they never retype opacities
+or fork `dark:` variants. Input-bearing controls read `--input-surface`
+(transparent in Paper, 30% `--input` mix in Carbon) and
+`--input-surface-hover` (hover overlay / 50% mix) instead of per-file dark
+forks. Primary and destructive buttons use `--primary-hover/-pressed`
+(80%/70% mixes, accent-following) and `--destructive-hover/-pressed`
+(20%/30%, 25%/35% in Carbon). Transitions are tokenised
+(`duration-(--motion-instant) ease-(--ease-enter)`); hover/press never
+change geometry (no scale outside `Button`, no radius change, no border
+appearance) so adjacent controls cannot shift or flicker.
+
+Focus is one recipe: `outline-none focus-visible:ring-2
+focus-visible:ring-ring/50` (sidebar rows keep the documented
+`ring-sidebar-ring` exception). Red is reserved for destructive actions,
+validation errors (`aria-invalid` on input-bearing primitives only —
+never on Button/Badge bases), and security warnings; it must never
+appear as a resting border, ring, or focus indicator on a normal control.
+The signal-red accent therefore does not redefine `--ring`/`--sidebar-ring`
+(its hues are destructive-identical): focus stays neutral gray under every
+accent, and only primary fills take the accent hue. A colorless `ring-*`
+utility inherits `--default-ring-color: var(--ring)`, never
+`currentColor`. Menu/select/combobox items carry no bare `focus:` fills —
+pointer state is `hover:`, keyboard position is `data-highlighted:` — so
+mouse clicks never leave a persistent highlighted fill or ring; rings
+appear under `:focus-visible` (keyboard modality) only. Flush-edge controls whose outer ring would
+clip at the window boundary (window captions) use `focus-visible:ring-inset`
+on a `relative` element so the ring paints above neighbouring captions.
+List rows own their fill at the row element: the row carries hover/selected
+and a `has-focus-visible:` ring while inner ghost buttons suppress their
+own fill (`hover:bg-transparent focus-visible:ring-0`) — exactly one
+element paints each state, so hover never washes out the selected fill.
+
+### Sidebar sections and tree rows (one recipe, both modes)
+
+Credential Mode and Project Mode are one application: the Folders section
+is the reference, and the Projects section, sidebar tree rows, search
+fields, and section headings reuse its exact recipes rather than parallel
+implementations. Section headings are sentence-case 12px medium muted
+labels (`SidebarGroupLabel` in `components/ui/sidebar.tsx`) with the
+create/more actions in flow at the trailing edge — never uppercase,
+tracked-out, or absolutely positioned. Tree rows (folders, projects,
+environments) share `SidebarTreeRow`: 36px (`--shell-nav-height`) at every
+depth, 16px indent step with no rail line, row-owns-fill hover/selected/
+focus, `SidebarTreeDisclosure` (`size-5` hit area, `size-3` chevron, leaf
+placeholder keeps labels aligned), and `SidebarTreeCount` right-aligned at
+the shared `pr-1` inset — counts never sit directly after a name. Search
+fields share `SearchInput` (`components/ui/search-input.tsx`): one recipe
+(density-control height, `size-4` icon, inline-end clear, Escape clears)
+for sidebar and toolbar search alike. Page titles come from `PageHeader`
+(one `h1` per screen, including the credentials list); editors compose
+`FieldGroup`/`Field` so form rhythm follows `--density-form-gap` in every
+dialog, and framed dialogs pin header/footer with a scrolling body
+(`DialogScroll`) uniformly.
+
+Window captions (minimize/maximize/restore/close) are flush native-caption
+geometry from the shared `WindowCaptionButton` in `app-titlebar.tsx`: full
+`--shell-titlebar-height`, `--shell-caption-width` wide, square corners, no
+border, reaching the top/right/bottom window edges. Minimize and maximize
+share the neutral hover with a pressed step; close alone takes solid
+`bg-destructive` with white foreground (Windows convention). Restore is a
+two-rectangle glyph, never the maximize square rotated (rotation of a
+square outline is invisible). Evidence: `app-titlebar.test.tsx` pins the
+caption classes and glyph; geometry in the native WebView2 surface still
+needs a native probe per INT-010 (screen capture on the development machine
+was blocked by a cross-application surface conflict, recorded honestly
+rather than claimed).
 
 One appearance configuration drives the document through `data-*` attributes;
 no screen owns its own theme logic:
@@ -128,6 +209,7 @@ the workspace panel in `App.tsx` owns the float:
 | `--shell-nav-height` | 36px | Navigation row height (all densities) |
 | `--density-control` | 36px (comfortable) | Standard control height; the single density truth that shell and controls share |
 | `--shell-titlebar-height` | 36px | Custom window title bar height |
+| `--shell-caption-width` | 44px | Window caption button width (full bar height, flush to window edges) |
 | `--sidebar-width` | 16rem default, drag-resizable 13-26rem | Expanded integrated sidebar width (inline style from persisted drag state) |
 | `--sidebar-width-icon` | 64px | Collapsed rail width |
 

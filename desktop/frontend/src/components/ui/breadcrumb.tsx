@@ -47,7 +47,10 @@ function BreadcrumbLink({
     defaultTagName: "a",
     props: mergeProps<"a">(
       {
-        className: cn("transition-colors hover:text-foreground", className),
+        className: cn(
+          "rounded-control transition-colors duration-(--motion-instant) ease-(--ease-enter) outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+          className
+        ),
       },
       props
     ),

@@ -118,7 +118,7 @@ export function EnvironmentTabs({
                 className={cn(
                   "flex shrink-0 items-center rounded-control border text-sm transition-colors motion-reduce:transition-none",
                   active
-                    ? "border-border bg-secondary text-secondary-foreground"
+                    ? "border-border bg-selected text-selected-foreground"
                     : "border-transparent text-muted-foreground",
                 )}
               >
@@ -126,7 +126,8 @@ export function EnvironmentTabs({
                   value={environment.id}
                   aria-controls={active ? "environment-panel" : undefined}
                   id={`environment-tab-${environment.id}`}
-                  className="flex-none gap-1.5 rounded-l-control py-1.5 pr-1 pl-2.5"
+                  // Wrapper owns the active fill (bg-selected); trigger must not double-paint data-active:bg-background over it.
+                  className="flex-none gap-1.5 rounded-l-control py-1.5 pr-1 pl-2.5 data-active:bg-transparent dark:data-active:bg-transparent"
                 >
                   {environment.isDefault ? (
                     <Star
@@ -180,7 +181,7 @@ export function EnvironmentTabs({
           </PopoverContent>
         </Popover>
       ) : null}
-      <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={actions.onCreate}>
+      <Button type="button" size="sm" disabled={disabled} onClick={actions.onCreate}>
         <Plus /> Environment
       </Button>
     </Toolbar>

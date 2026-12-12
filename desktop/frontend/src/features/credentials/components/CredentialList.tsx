@@ -77,9 +77,9 @@ export function CredentialListItem({
   const row = (
     <div
       className={cn(
-        "flex w-full items-center gap-2 rounded-control px-2 transition-colors hover:bg-hover active:bg-hover motion-reduce:transition-none",
+        "flex w-full items-center gap-2 rounded-control px-2 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring/50 motion-reduce:transition-none",
         compact ? "py-1" : "py-1.5",
-        selected && "bg-accent",
+        selected ? "bg-selected text-selected-foreground" : "hover:bg-hover active:bg-pressed",
       )}
     >
       {selectionMode && onToggleChecked ? (
@@ -102,38 +102,42 @@ export function CredentialListItem({
           event.dataTransfer.effectAllowed = "move"
         }}
         aria-current={selected ? "true" : undefined}
-        className="h-auto min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-xs px-1 py-1 text-left font-normal"
+        // Row owns the hover/selected fill; the inner ghost button must not double-paint it.
+        // No own padding: the row's px-2/py rhythm is the single spacing owner.
+        className="h-auto min-w-0 flex-1 items-start justify-start gap-2 overflow-hidden rounded-control px-0 py-0 text-left font-normal hover:bg-transparent focus-visible:ring-0 active:bg-transparent"
       >
-        <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm" title={item.name}>{item.name}</span>
-          {!compact ? (
-            <span className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-muted-foreground">
-              <span className="flex min-w-0 items-center gap-1" title={folderLabel}>
-                <Folder className="size-3 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 truncate">{folderLabel}</span>
-              </span>
-              {managedTags.length > 0 || legacyTags.length > 0 ? (
-                <span className="flex min-w-0 items-center gap-1 overflow-hidden">
-                  {managedTags.slice(0, 3).map((tag) => (
-                    <TagBadge key={tag.id} tag={tag} className="max-w-20 shrink-0">
-                      <span className="truncate" title={tag.name}>{tag.name}</span>
-                    </TagBadge>
-                  ))}
-                  {legacyTags.slice(0, 2).map((name) => (
-                    <Badge key={name} variant="outline" className="max-w-20 shrink-0">
-                      <span className="truncate" title={name}>{name}</span>
-                    </Badge>
-                  ))}
-                  {managedTags.length + legacyTags.length > 5 ? (
-                    <span className="shrink-0">+{managedTags.length + legacyTags.length - 5}</span>
-                  ) : null}
-                </span>
-              ) : null}
-            </span>
-          ) : null}
+        {/* Icon box matches the title line height so the icon aligns with the
+            credential name, not the two-line block's midpoint. */}
+        <span className="flex h-5 shrink-0 items-center">
+          <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
         </span>
-        <span className="flex shrink-0 items-center gap-1.5">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm leading-5" title={item.name}>{item.name}</span>
+          <span className="mt-1 flex h-5 min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground">
+            <span className="flex min-w-0 items-center gap-1" title={folderLabel}>
+              <Folder className="size-3 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 truncate">{folderLabel}</span>
+            </span>
+            {!compact && (managedTags.length > 0 || legacyTags.length > 0) ? (
+              <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+                {managedTags.slice(0, 3).map((tag) => (
+                  <TagBadge key={tag.id} tag={tag} className="max-w-20 shrink-0">
+                    <span className="truncate" title={tag.name}>{tag.name}</span>
+                  </TagBadge>
+                ))}
+                {legacyTags.slice(0, 2).map((name) => (
+                  <Badge key={name} variant="outline" className="max-w-20 shrink-0">
+                    <span className="truncate" title={name}>{name}</span>
+                  </Badge>
+                ))}
+                {managedTags.length + legacyTags.length > 5 ? (
+                  <span className="shrink-0">+{managedTags.length + legacyTags.length - 5}</span>
+                ) : null}
+              </span>
+            ) : null}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
           {expired ? (
             <Badge variant="destructive" title={`Expired ${item.expiresAt}`}>
               <CalendarClock className="size-3" aria-hidden="true" /> expired
@@ -190,9 +194,12 @@ export function CredentialList({
   const rowRefs = useRef(new Map<string, HTMLButtonElement>())
   if (loading && items === null) {
     return (
-      <div className="grid gap-2 p-2" aria-busy="true" aria-label="Loading credentials">
+      <div className="grid gap-1 p-2" aria-busy="true" aria-label="Loading credentials">
         {Array.from({ length: 6 }, (_, index) => (
-          <Skeleton key={index} className="h-12 w-full" />
+          <Skeleton
+            key={index}
+            className={cn("w-full rounded-control", density === "compact" ? "h-13" : "h-14")}
+          />
         ))}
       </div>
     )
@@ -252,7 +259,7 @@ export function CredentialList({
 
   return (
     <ul
-      className="grid gap-0.5 p-2"
+      className="grid gap-1 p-2"
       aria-label="Credentials"
       onKeyDown={(event) => {
         if (event.key === "ArrowDown") {

@@ -140,14 +140,16 @@ describe("ProjectNavigation states", () => {
     cleanup()
 
     renderNavigation({ projects: [] })
-    expect(screen.getByText("No projects yet")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /Create project/i })).toBeInTheDocument()
+    // Empty state is the shared muted line; the heading + button remains the
+    // create affordance (no separate create button in the empty line).
+    expect(screen.getByText(/No projects yet\./)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /New project/i })).toBeInTheDocument()
   })
 
   it("renders the inventory error honestly instead of the empty state", () => {
     renderNavigation({ projects: [], error: "Projects could not be loaded." })
     expect(screen.getByText("Projects could not be loaded.")).toBeInTheDocument()
-    expect(screen.queryByText("No projects yet")).not.toBeInTheDocument()
+    expect(screen.queryByText(/No projects yet\./)).not.toBeInTheDocument()
   })
 })
 
@@ -233,10 +235,14 @@ describe("ProjectNavigation explorer", () => {
     expect(onLoadEnvironments).toHaveBeenCalledWith(web.id)
     expect(screen.getByText("staging")).toBeInTheDocument()
 
-    // Associated-but-not-active: ring highlight, distinct from aria-current.
+    // Associated-but-not-active: neutral ring highlight, distinct from aria-current.
+    // The ring lives on the shared tree row that owns the row fill; the label
+    // button itself stays paint-free.
     const projectRow = rowButton("Web console (current project)")
     expect(projectRow).toHaveAttribute("aria-label", "Web console (current project)")
-    expect(projectRow.className).toContain("ring-primary")
+    const treeRow = projectRow.closest("[data-sidebar=tree-row]")
+    expect(treeRow?.className).toContain("ring-ring/60")
+    expect(treeRow?.className).not.toContain("ring-primary")
     expect(projectRow).not.toHaveAttribute("aria-current")
   })
 

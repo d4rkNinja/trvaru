@@ -18,10 +18,11 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogScroll,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import {
   Select,
   SelectContent,
@@ -197,7 +198,7 @@ export function ProjectDialog({
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose() }}>
-      <DialogContent size="md">
+      <DialogContent size="md" framed>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -206,9 +207,10 @@ export function ProjectDialog({
               : "Projects are peer vault workspaces, not credential folders. Names are normalized for uniqueness by the backend."}
           </DialogDescription>
         </DialogHeader>
+        <DialogScroll>
         {request.kind === "default-environment" ? (
-          <div className="grid gap-1.5">
-            <Label htmlFor="project-default-environment">Default environment</Label>
+          <Field>
+            <FieldLabel htmlFor="project-default-environment">Default environment</FieldLabel>
             <Select
               value={defaultEnvironment || "none"}
               onValueChange={(value) => setDefaultEnvironment(!value || value === "none" ? "" : value)}
@@ -225,11 +227,11 @@ export function ProjectDialog({
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </Field>
         ) : (
-          <div className="grid gap-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="project-name">Name</Label>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="project-name">Name</FieldLabel>
               <Input
                 id="project-name"
                 value={name}
@@ -246,11 +248,11 @@ export function ProjectDialog({
               {nameError ? (
                 <p id="project-name-error" className="text-xs text-destructive">{nameError}</p>
               ) : null}
-            </div>
+            </Field>
             {request.kind !== "duplicate" ? (
               <>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="project-description">Description (optional)</Label>
+                <Field>
+                  <FieldLabel htmlFor="project-description">Description (optional)</FieldLabel>
                   <Textarea
                     id="project-description"
                     rows={2}
@@ -258,7 +260,7 @@ export function ProjectDialog({
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
                   />
-                </div>
+                </Field>
                 <IconColorPicker
                   icon={icon}
                   color={color}
@@ -271,13 +273,14 @@ export function ProjectDialog({
                 />
               </>
             ) : null}
-          </div>
+          </FieldGroup>
         )}
         {error ? (
-          <Alert variant="destructive">
+          <Alert variant="destructive" className="mt-3">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}
+        </DialogScroll>
         <DialogFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Cancel

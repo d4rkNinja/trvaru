@@ -231,7 +231,7 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
       <button
         type="button"
         aria-label={`Remove filter ${label}`}
-        className="rounded-control p-0.5 hover:bg-background"
+        className="rounded-control p-0.5 outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
         onClick={onRemove}
       >
         <X className="size-3" aria-hidden="true" />
@@ -719,22 +719,24 @@ export function UsageScreen({
   function sortHeader(label: string, key: ExecSortKey) {
     const active = sortKey === key
     return (
-      <button
+      <Button
         type="button"
-        className="inline-flex items-center gap-1 font-medium hover:text-foreground"
+        variant="ghost"
+        size="xs"
+        className="-ml-1 gap-1 font-medium"
         onClick={() => toggleSort(key)}
       >
         {label}
         {active ? (
           sortDir === "asc" ? (
-            <ArrowUp className="size-3.5" aria-hidden="true" />
+            <ArrowUp aria-hidden="true" />
           ) : (
-            <ArrowDown className="size-3.5" aria-hidden="true" />
+            <ArrowDown aria-hidden="true" />
           )
         ) : (
-          <ArrowUpDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          <ArrowUpDown className="text-muted-foreground" aria-hidden="true" />
         )}
-      </button>
+      </Button>
     )
   }
 

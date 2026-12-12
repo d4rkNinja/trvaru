@@ -640,35 +640,37 @@ export function CredentialDetailsPane({
   return (
     <div className="grid w-full gap-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="break-words text-panel-title leading-6 font-semibold">
-            {credential.name}
-          </h2>
-          <CredentialBreadcrumb
-            vaultLabel={vaultLabel}
-            folders={folders}
-            folderId={credential.folderId ?? null}
-            credentialName={credential.name}
-            onOpenFolder={(folder) => onOpenFolder?.(folder)}
-          />
+        <div className="grid min-w-0 gap-1">
+          <div className="min-w-0">
+            <h2 className="break-words text-panel-title font-semibold">
+              {credential.name}
+            </h2>
+            <CredentialBreadcrumb
+              vaultLabel={vaultLabel}
+              folders={folders}
+              folderId={credential.folderId ?? null}
+              credentialName={credential.name}
+              onOpenFolder={(folder) => onOpenFolder?.(folder)}
+            />
+          </div>
           {credential.description ? (
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
+            <p className="text-sm leading-5 text-muted-foreground">
               {credential.description}
             </p>
           ) : null}
-          <p className="mt-1 text-xs text-muted-foreground">
-            Updated <span className="font-technical">{formatTimestamp(credential.updatedAt)}</span>
+          <p className="text-xs text-muted-foreground">
+            Updated <span className="font-technical tabular-nums">{formatTimestamp(credential.updatedAt)}</span>
           </p>
           {credential.tags.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-1" aria-label="Tags on this credential">
+            <div className="flex flex-wrap gap-1" aria-label="Tags on this credential">
               {credential.tags.map((tagName) => {
                 const managed =
                   tagsById.get(tagName) ??
                   tagByNormalized.get(tagName.normalize("NFKC").trim().toLowerCase())
                 if (!managed) {
                   return (
-                    <Badge key={tagName} variant="outline">
-                      {tagName}
+                    <Badge key={tagName} variant="outline" className="max-w-48">
+                      <span className="truncate" title={tagName}>{tagName}</span>
                     </Badge>
                   )
                 }
@@ -687,7 +689,7 @@ export function CredentialDetailsPane({
                     onClick={() => onSelectTag(managed)}
                     aria-label={`Filter by tag ${managed.name}`}
                     title={`Filter by tag ${managed.name}`}
-                    className="rounded-control transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    className="rounded-control outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
                   >
                     {chip}
                   </button>
@@ -761,7 +763,7 @@ export function CredentialDetailsPane({
           <CredentialUsageSection credentialId={credential.id} reader={usageReader} />
         </TabsContent>
         <TabsContent value="details" className="grid gap-3">
-          <DetailList columns={3} className="border-t pt-4 text-xs">
+          <DetailList columns={3} className="border-t pt-3 text-xs">
             <DetailItem label="Template" value={credential.templateId} />
             <DetailItem label="Folder" value={credential.folderId ? (folders.find((folder) => folder.id === credential.folderId)?.path ?? "Vault folder") : "Vault root"} />
             <DetailItem label="Tags" value={credential.tags.length > 0 ? credential.tags.join(", ") : "none"} />

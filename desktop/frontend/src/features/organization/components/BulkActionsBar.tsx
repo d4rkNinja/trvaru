@@ -24,23 +24,23 @@ export function BulkActionsBar({
   if (selected.length === 0) return null
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-sm">
+    <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm">
       <span className="font-medium">{selected.length} selected</span>
       <Button type="button" variant="outline" size="sm" onClick={() => onOrganize("move", selected)}>
-        <FolderInput className="size-4" /> Move to folder
+        <FolderInput aria-hidden="true" /> Move to folder
       </Button>
       <Button type="button" variant="outline" size="sm" onClick={() => onMoveToRoot(selected)}>
         Move to root
       </Button>
       <Button type="button" variant="outline" size="sm" onClick={() => onOrganize("add-tags", selected)}>
-        <Tag className="size-4" /> Add tags
+        <Tag aria-hidden="true" /> Add tags
       </Button>
       <Button type="button" variant="outline" size="sm" onClick={() => onOrganize("remove-tags", selected)}>
         Remove tags
       </Button>
       <div className="flex-1" />
       <Button type="button" variant="ghost" size="sm" onClick={onClear}>
-        <X className="size-4" /> Clear selection
+        <X aria-hidden="true" /> Clear selection
       </Button>
     </div>
   )

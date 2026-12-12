@@ -17,11 +17,9 @@ import {
   Pencil,
   Play,
   Plus,
-  Search,
   Settings2,
   Star,
   Trash2,
-  X,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -32,8 +30,8 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
-import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { SearchInput } from "@/components/ui/search-input"
 import {
   Popover,
   PopoverContent,
@@ -41,18 +39,19 @@ import {
 } from "@/components/ui/popover"
 import {
   SidebarGroup,
-  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarTreeCount,
+  SidebarTreeDisclosure,
+  SidebarTreeRow,
   useSidebarCollapsed,
 } from "@/components/ui/sidebar"
 import { EntityIcon } from "@/components/pickers"
 import type { EnvironmentSummary, ProjectSummary } from "@/features/projects/service"
 import type { ProjectEnvironmentsEntry } from "./use-project-environments"
-import { cn } from "@/lib/utils"
 
 /**
  * Contextual project navigation for the application sidebar.
@@ -344,16 +343,18 @@ export function ProjectNavigation({
           </SidebarGroupContent>
         </SidebarGroup>
         <SidebarGroup className="min-h-0 flex-1 pt-1">
-          <SidebarGroupAction aria-label="New project" onClick={onCreate}>
-            <Plus />
-          </SidebarGroupAction>
+          <div className="flex justify-center pb-1">
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="New project" onClick={onCreate}>
+              <Plus className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
           <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
             <div className="no-scrollbar min-h-0 flex-1 overflow-x-clip overflow-y-auto">
               <SidebarMenu>
                 {loading ? (
                   <SidebarMenuItem aria-busy="true">
                     <div className="flex justify-center px-2 py-1">
-                      <Skeleton className="size-9 rounded-control" />
+                      <Skeleton className="size-(--shell-nav-icon-size) rounded-control" />
                     </div>
                   </SidebarMenuItem>
                 ) : error && projects.length === 0 ? null : projects.length === 0 ? (
@@ -402,8 +403,8 @@ export function ProjectNavigation({
                               </SidebarMenuButton>
                             }
                           />
-                          <PopoverContent side="right" align="start" sideOffset={8} className="w-64 p-1.5">
-                            <div className="flex items-center gap-2 px-2 py-1.5">
+                          <PopoverContent side="right" align="start" sideOffset={8} className="w-64 p-1">
+                            <div className="flex items-center gap-2 px-2 py-1">
                               <EntityIcon icon={project.icon} color={project.color?.trim()} className="size-4 shrink-0" />
                               <span className="min-w-0 truncate text-control font-medium">{project.name}</span>
                               {associated ? (
@@ -470,68 +471,43 @@ export function ProjectNavigation({
         </SidebarGroupContent>
       </SidebarGroup>
 
-      <div className="px-3 pb-2">
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="Search projects and environments"
-            placeholder="Search projects…"
-            className="pr-8 pl-8 text-sm"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") clearSearch()
-            }}
-          />
-          {searching ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Clear search"
-              className="absolute top-1/2 right-1.5 -translate-y-1/2"
-              onClick={clearSearch}
-            >
-              <X aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
+      <div className="px-1 pb-2">
+        <SearchInput
+          ariaLabel="Search projects and environments"
+          placeholder="Search projects…"
+          value={query}
+          onValueChange={setQuery}
+          onClear={clearSearch}
+        />
       </div>
 
-      <SidebarGroup className="min-h-0 flex-1 pt-0">
-        <SidebarGroupLabel>Projects</SidebarGroupLabel>
-        <SidebarGroupAction aria-label="New project" onClick={onCreate}>
-          <Plus />
-        </SidebarGroupAction>
+      <SidebarGroup className="min-h-0 flex-1 p-1 pt-0">
+        <SidebarGroupLabel
+          action={
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="New project" onClick={onCreate}>
+              <Plus className="size-4" aria-hidden="true" />
+            </Button>
+          }
+        >
+          Projects
+        </SidebarGroupLabel>
         <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
           <div className="no-scrollbar min-h-0 flex-1 overflow-x-clip overflow-y-auto">
             <div onKeyDown={onListKeyDown}>
-              <SidebarMenu>
+              <div>
                 {loading ? (
-                  <SidebarMenuItem aria-busy="true">
-                    <Skeleton className="h-8 w-full" />
-                  </SidebarMenuItem>
+                  <div aria-busy="true" className="px-1 py-0.5">
+                    <Skeleton className="h-(--shell-nav-height) w-full rounded-control" />
+                  </div>
                 ) : error && projects.length === 0 ? (
-                  <li className="px-2 py-3 text-sm text-muted-foreground">
-                    {error}
-                  </li>
+                  <p className="px-2 py-2 text-xs text-muted-foreground">{error}</p>
                 ) : projects.length === 0 ? (
-                  <li className="mx-1 my-2 grid justify-items-start gap-2 rounded-control border border-dashed px-3 py-3">
-                    <FolderGit2 className="size-4 text-muted-foreground" aria-hidden="true" />
-                    <div className="grid gap-0.5">
-                      <p className="text-sm font-medium">No projects yet</p>
-                      <p className="text-xs text-muted-foreground">Group environments and runtime secret configuration by project.</p>
-                    </div>
-                    <Button type="button" size="sm" variant="outline" onClick={onCreate}>
-                      <Plus aria-hidden="true" /> Create project
-                    </Button>
-                  </li>
+                  <p className="px-2 py-2 text-xs text-muted-foreground">
+                    No projects yet. Create one to group environments and runtime secret configuration.
+                  </p>
                 ) : showEmptyFilter ? (
-                  <li className="px-2 py-3 text-sm text-muted-foreground">
-                    No project or environment matches the search.
+                  <p className="px-2 py-2 text-xs text-muted-foreground">
+                    No project or environment matches the search.{" "}
                     <Button
                       type="button"
                       variant="link"
@@ -541,7 +517,7 @@ export function ProjectNavigation({
                     >
                       Clear search
                     </Button>
-                  </li>
+                  </p>
                 ) : (
                   visibleProjects.map(({ project, envs }) => (
                     <ProjectRow
@@ -586,7 +562,7 @@ export function ProjectNavigation({
                     />
                   ))
                 )}
-              </SidebarMenu>
+              </div>
             </div>
           </div>
         </SidebarGroupContent>
@@ -638,102 +614,82 @@ function ProjectRow({
   const entryError = envEntry?.status === "error" ? envEntry.message : null
 
   const row = (
-    <div className="relative flex items-center">
-      <SidebarMenuButton
+    <SidebarTreeRow depth={0} selected={projectActive} associated={associated}>
+      {project.environmentCount > 0 ? (
+        <SidebarTreeDisclosure
+          expanded={isExpanded}
+          aria-label={isExpanded ? `Collapse ${project.name}` : `Expand ${project.name}`}
+          onClick={onToggleExpand}
+        >
+          {isExpanded ? (
+            <ChevronDown className="size-3" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-3" aria-hidden="true" />
+          )}
+        </SidebarTreeDisclosure>
+      ) : (
+        <SidebarTreeDisclosure hasChildren={false} />
+      )}
+      {/* Row owns the hover/focus fill (see SidebarTreeRow); suppress inner ghost double-paint. */}
+      <Button
         ref={(element) => registerRef(rowId, element)}
-        isActive={projectActive}
-        activeMark={false}
+        type="button"
+        variant="ghost"
+        size="sm"
         aria-current={projectActive ? "page" : undefined}
-        aria-label={
-          associated ? `${project.name} (current project)` : undefined
-        }
-        title={associated ? `${project.name} — current project` : undefined}
-        tooltip={project.name}
-        className={cn(
-          "min-w-0 flex-1 gap-1.5 pr-8 pl-8",
-          associated && "ring-1 ring-primary/60 ring-inset",
-        )}
+        aria-label={associated ? `${project.name} (current project)` : undefined}
+        title={associated ? `${project.name} — current project` : project.name}
+        className="h-auto min-w-0 flex-1 justify-start gap-1.5 px-1 py-0 text-left hover:bg-transparent focus-visible:ring-0"
         data-focused={focusId === rowId || undefined}
         onFocus={() => onFocusRow(rowId)}
         onClick={onSelectProject}
       >
         <EntityIcon icon={project.icon} color={color} className="size-4 shrink-0" />
-        <span>{project.name}</span>
-        <span
-          aria-hidden="true"
-          className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums"
-        >
-          {project.environmentCount}
-        </span>
-      </SidebarMenuButton>
-      {project.environmentCount === 0 ? (
-        <span
-          aria-hidden="true"
-          className="absolute top-1/2 left-2 flex size-4 -translate-y-1/2 items-center justify-center"
-        >
-          <span className="size-1 rounded-full bg-muted-foreground/50" />
-        </span>
-      ) : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="absolute top-1/2 left-1.5 z-10 size-5 shrink-0 -translate-y-1/2 text-muted-foreground"
-          aria-label={isExpanded ? `Collapse ${project.name}` : `Expand ${project.name}`}
-          aria-expanded={isExpanded}
-          onClick={onToggleExpand}
-        >
-          {isExpanded ? (
-            <ChevronDown className="size-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-          )}
-        </Button>
-      )}
-    </div>
+        <span className="truncate">{project.name}</span>
+        <SidebarTreeCount value={project.environmentCount} />
+      </Button>
+    </SidebarTreeRow>
   )
 
   return (
-    <>
-      <SidebarMenuItem>
-        <ContextMenu>
-          <ContextMenuTrigger render={row} />
-          <ContextMenuContent>
-            <ContextMenuItem onClick={onSelectProject}>
-              <FolderGit2 /> Open project
-            </ContextMenuItem>
-            <ContextMenuItem onClick={() => onAction({ kind: "create-environment", project })}>
-              <Plus /> New environment
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem onClick={() => onAction({ kind: "edit-project", project })}>
-              <Pencil /> Rename / edit project…
-            </ContextMenuItem>
-            <ContextMenuItem onClick={() => onAction({ kind: "duplicate-project", project })}>
-              <Copy /> Duplicate project…
-            </ContextMenuItem>
-            <ContextMenuItem onClick={() => onAction({ kind: "project-usage", project })}>
-              <Activity /> View project usage
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem variant="destructive" onClick={() => onAction({ kind: "remove-project", project })}>
-              <Trash2 /> Delete project…
-            </ContextMenuItem>
-          </ContextMenuContent>
-        </ContextMenu>
-      </SidebarMenuItem>
+    <div>
+      <ContextMenu>
+        <ContextMenuTrigger render={row} />
+        <ContextMenuContent>
+          <ContextMenuItem onClick={onSelectProject}>
+            <FolderGit2 /> Open project
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => onAction({ kind: "create-environment", project })}>
+            <Plus /> New environment
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onClick={() => onAction({ kind: "edit-project", project })}>
+            <Pencil /> Rename / edit project…
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => onAction({ kind: "duplicate-project", project })}>
+            <Copy /> Duplicate project…
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => onAction({ kind: "project-usage", project })}>
+            <Activity /> View project usage
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onClick={() => onAction({ kind: "remove-project", project })}>
+            <Trash2 /> Delete project…
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       {isExpanded ? (
-        <li className="ml-4 border-l border-sidebar-border pl-2.5">
+        <div>
           {entryLoading ? (
-            <div className="px-2 py-1.5" aria-busy="true">
-              <Skeleton className="h-6 w-full" />
+            <div className="py-0.5 pl-5" aria-busy="true">
+              <Skeleton className="h-(--shell-nav-height) w-full rounded-control" />
             </div>
           ) : entryError ? (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">{entryError}</p>
+            <p className="py-2 pl-6 text-xs text-muted-foreground">{entryError}</p>
           ) : project.environmentCount === 0 ? (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">No environments yet.</p>
+            <p className="py-2 pl-6 text-xs text-muted-foreground">No environments yet.</p>
           ) : (
-            <ul className="flex flex-col gap-0.5 py-0.5">
+            <div>
               {envs.map((environment) => (
                 <EnvironmentRow
                   key={environment.id}
@@ -747,11 +703,11 @@ function ProjectRow({
                   onAction={onAction}
                 />
               ))}
-            </ul>
+            </div>
           )}
-        </li>
+        </div>
       ) : null}
-    </>
+    </div>
   )
 }
 
@@ -784,17 +740,17 @@ function RailFlyoutEnvironmentList({
   if (entryLoading) {
     return (
       <div className="grid gap-1 px-1 py-1" aria-busy="true">
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
+        <Skeleton className="h-(--shell-nav-height) w-full rounded-control" />
+        <Skeleton className="h-(--shell-nav-height) w-full rounded-control" />
       </div>
     )
   }
   if (entryError) {
-    return <p className="px-2 py-1.5 text-xs text-muted-foreground">{entryError}</p>
+    return <p className="px-2 py-1 text-xs text-muted-foreground">{entryError}</p>
   }
   if (envs.length === 0) {
     return (
-      <div className="grid gap-1 px-2 py-1.5">
+      <div className="grid gap-1 px-2 py-1">
         <p className="text-xs text-muted-foreground">No environments yet.</p>
         <Button
           type="button"
@@ -820,30 +776,31 @@ function RailFlyoutEnvironmentList({
             <ContextMenu>
               <ContextMenuTrigger
                 render={
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => onSelectEnvironment(environment)}
-                    className={cn(
-                      "flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-control outline-hidden hover:bg-hover hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-                      active && "bg-accent text-accent-foreground",
-                    )}
-                  >
-                    <Settings2 aria-hidden="true" className="size-4 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{environment.name}</span>
-                    {environment.isDefault ? (
-                      <Star className="size-3 shrink-0 fill-current text-muted-foreground" aria-label="Default environment" />
-                    ) : null}
-                    {environment.variableCount > 0 ? (
-                      <span
-                        className="shrink-0 text-xs text-muted-foreground tabular-nums"
-                        title={`${environment.variableCount} variables${environment.sensitiveCount > 0 ? `, ${environment.sensitiveCount} sensitive` : ""}`}
-                      >
-                        {environment.variableCount}
-                      </span>
-                    ) : null}
-                  </button>
+                  <SidebarTreeRow depth={1} selected={active} className="w-full">
+                    <SidebarTreeDisclosure hasChildren={false} />
+                    <span
+                      role="menuitem"
+                      aria-current={active ? "page" : undefined}
+                      tabIndex={0}
+                      onClick={() => onSelectEnvironment(environment)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") onSelectEnvironment(environment)
+                      }}
+                      className="flex h-auto min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-control px-1 py-0 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                    >
+                      <Settings2 aria-hidden="true" className="size-4 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">{environment.name}</span>
+                      {environment.isDefault ? (
+                        <Star className="size-3.5 shrink-0 fill-current text-muted-foreground" aria-label="Default environment" />
+                      ) : null}
+                      {environment.variableCount > 0 ? (
+                        <SidebarTreeCount
+                          value={environment.variableCount}
+                          title={`${environment.variableCount} variables${environment.sensitiveCount > 0 ? `, ${environment.sensitiveCount} sensitive` : ""}`}
+                        />
+                      ) : null}
+                    </span>
+                  </SidebarTreeRow>
                 }
               />
               <ContextMenuContent>
@@ -942,38 +899,39 @@ function EnvironmentRow({
 }) {
   const rowId = ENVIRONMENT_ROW_ID(environment.id)
   const row = (
-    <div className="flex items-center">
-      <SidebarMenuButton
+    <SidebarTreeRow depth={1} selected={active}>
+      <SidebarTreeDisclosure hasChildren={false} />
+      {/* Row owns the hover/focus fill (see SidebarTreeRow); suppress inner ghost double-paint. */}
+      <Button
         ref={(element) => registerRef(rowId, element)}
+        type="button"
+        variant="ghost"
         size="sm"
-        isActive={active}
         aria-current={active ? "page" : undefined}
-        tooltip={`${project.name} / ${environment.name}`}
-        className="min-w-0 flex-1 gap-1.5 px-2"
+        title={`${project.name} / ${environment.name}`}
+        className="h-auto min-w-0 flex-1 justify-start gap-1.5 px-1 py-0 text-left hover:bg-transparent focus-visible:ring-0"
         data-focused={focusId === rowId || undefined}
         onFocus={() => onFocusRow(rowId)}
         onClick={onSelect}
       >
         <Settings2 aria-hidden="true" className="size-4 shrink-0" />
-        <span>{environment.name}</span>
+        <span className="truncate">{environment.name}</span>
         {environment.isDefault ? (
           <Star
-            className="size-3 shrink-0 fill-current text-muted-foreground"
+            className="size-3.5 shrink-0 fill-current text-muted-foreground"
             aria-label="Default environment"
           />
         ) : null}
-        <span
-          className="ml-auto shrink-0 pr-1 text-xs text-muted-foreground tabular-nums"
+        <SidebarTreeCount
+          value={environment.variableCount > 0 ? environment.variableCount : null}
           title={`${environment.variableCount} variables${environment.sensitiveCount > 0 ? `, ${environment.sensitiveCount} sensitive` : ""}`}
-        >
-          {environment.variableCount > 0 ? environment.variableCount : null}
-        </span>
-      </SidebarMenuButton>
-    </div>
+        />
+      </Button>
+    </SidebarTreeRow>
   )
 
   return (
-    <li>
+    <div>
       <ContextMenu>
         <ContextMenuTrigger render={row} />
         <ContextMenuContent>
@@ -1008,6 +966,6 @@ function EnvironmentRow({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-    </li>
+    </div>
   )
 }

@@ -2,6 +2,23 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+const windowMocks = vi.hoisted(() => ({
+  tauri: false,
+  minimize: vi.fn(),
+  toggleMaximize: vi.fn(),
+  close: vi.fn(),
+  isMaximized: vi.fn(async () => false),
+  onResized: vi.fn(async () => () => {}),
+}))
+
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => windowMocks,
+}))
+vi.mock("@tauri-apps/api/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tauri-apps/api/core")>()
+  return { ...actual, isTauri: () => windowMocks.tauri }
+})
+
 import { APPEARANCE_STORAGE_KEY } from "@/features/appearance/config"
 import { THEME_QUERY } from "@/features/appearance/context"
 import { AppearanceProvider } from "@/features/appearance/provider"
@@ -37,6 +54,8 @@ function mockSystemTheme(theme: "light" | "dark") {
 }
 
 afterEach(() => {
+  windowMocks.tauri = false
+  windowMocks.isMaximized.mockResolvedValue(false)
   vi.restoreAllMocks()
 })
 
@@ -81,6 +100,61 @@ describe("AppTitleBar", () => {
     expect(document.documentElement.dataset.theme).toBe("light")
     expect(document.documentElement.classList.contains("dark")).toBe(false)
     expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}").theme).toBe("light")
+  })
+
+  it("renders flush window captions with shared state classes under Tauri", async () => {
+    windowMocks.tauri = true
+    windowMocks.minimize.mockClear()
+    windowMocks.toggleMaximize.mockClear()
+    const user = userEvent.setup()
+    renderTitleBar()
+
+    const minimize = screen.getByRole("button", { name: "Minimize window" })
+    const maximize = await screen.findByRole("button", { name: "Maximize window" })
+    const close = screen.getByRole("button", { name: "Close window" })
+
+    for (const caption of [minimize, maximize, close]) {
+      // Full bar height, one token width, no border/radius chrome: the
+      // hover fill must reach the window edges (regression: px-2 inset +
+      // items-center auto height left floating inset rectangles).
+      expect(caption.className).toContain("h-full")
+      expect(caption.className).toContain("w-(--shell-caption-width)")
+      expect(caption.className).toContain("border-0")
+      expect(caption.className).not.toContain("rounded-")
+      // Inset focus ring on a positioned element: an outer ring clips at
+      // the window edge and under the next caption (regression: missing
+      // `relative` made z-10 a no-op).
+      expect(caption.className).toContain("relative")
+      expect(caption.className).toContain("focus-visible:ring-inset")
+      expect(caption.className).toContain("[&_svg]:pointer-events-none")
+      expect(caption.className).toContain("cursor-pointer")
+      expect(caption.className).toContain("outline-none")
+    }
+    expect(minimize.className).toContain("hover:bg-hover")
+    expect(minimize.className).toContain("active:bg-pressed")
+    expect(maximize.className).toContain("hover:bg-hover")
+    expect(close.className).toContain("hover:bg-destructive")
+    expect(close.className).toContain("hover:text-destructive-foreground")
+    expect(close.className).not.toContain("hover:bg-hover")
+
+    await user.click(minimize)
+    expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
+    await user.click(maximize)
+    expect(windowMocks.toggleMaximize).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows a distinct two-rectangle restore glyph when maximized", async () => {
+    windowMocks.tauri = true
+    windowMocks.isMaximized.mockResolvedValue(true)
+    renderTitleBar()
+
+    const restore = await screen.findByRole("button", { name: "Restore window" })
+    // Two offset squares, never the single rotated square (rotation of a
+    // square outline is invisible, so restore read as maximize).
+    expect(restore.querySelectorAll("svg")).toHaveLength(2)
+    for (const glyph of restore.querySelectorAll("svg")) {
+      expect(glyph.getAttribute("class") ?? "").not.toContain("rotate-")
+    }
   })
 
   it("centers one command trigger in the bar and opens the palette from it", async () => {

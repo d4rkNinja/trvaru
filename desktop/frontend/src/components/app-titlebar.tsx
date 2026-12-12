@@ -67,9 +67,42 @@ import {
 import { modifierShortcut } from "@/features/workspace/KeyboardShortcutsDialog"
 import { cn } from "@/lib/utils"
 
-const CONTROL_CLASS =
-  "inline-flex w-11 items-center justify-center text-muted-foreground transition-colors focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
-const CONTROL_HOVER_CLASS = "hover:bg-hover hover:text-foreground"
+/**
+ * Window caption button (minimize / maximize / restore / close). Flush
+ * native-caption geometry: full bar height, square corners, no border, and
+ * edge-to-edge with the window so the hover fill reaches the top, right,
+ * and bottom edges. The focus ring is inset because an outer ring would
+ * clip at the window boundary; `relative` makes the ring paint above the
+ * neighbouring captions instead of under them. Minimize/maximize share the
+ * subtle neutral hover; close alone takes the solid destructive fill.
+ */
+function WindowCaptionButton({
+  label,
+  destructive = false,
+  onClick,
+  children,
+}: {
+  label: string
+  destructive?: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        "relative inline-flex h-full w-(--shell-caption-width) shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent text-muted-foreground transition-colors duration-(--motion-instant) ease-(--ease-enter) outline-none select-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none motion-reduce:transition-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        destructive
+          ? "hover:bg-destructive hover:text-destructive-foreground active:bg-destructive/85"
+          : "hover:bg-hover hover:text-foreground active:bg-pressed active:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  )
+}
 
 /** External destinations, matching the allowlisted opener URLs in the
  * Tauri capability file. Documentation and issue pages open in the system
@@ -232,7 +265,7 @@ export function AppTitleBar({
         data-tauri-drag-region
         onDoubleClick={() => act("toggle")}
         className={cn(
-          "relative flex h-(--shell-titlebar-height) shrink-0 items-center gap-2 bg-background px-2 select-none",
+          "relative flex h-(--shell-titlebar-height) shrink-0 items-center gap-2 bg-background pr-0 pl-2 select-none",
           className,
         )}
       >
@@ -392,7 +425,10 @@ export function AppTitleBar({
           </Button>
         </div>
 
-        {/* Right: notifications, theme, and window controls. */}
+        {/* Right: notifications, theme, and window controls. The cluster
+            stretches to the full bar height and the captions own the
+            window's right edge (the header carries no right inset), so
+            hover fills reach the edges with no dead gap. */}
         <div className="flex flex-1 items-center justify-end gap-1">
           <NotificationsButton />
           <TooltipProvider delay={150}>
@@ -423,34 +459,32 @@ export function AppTitleBar({
               className="flex h-full items-stretch"
               onDoubleClick={(event) => event.stopPropagation()}
             >
-              <button
-                type="button"
-                aria-label="Minimize window"
-                className={cn(CONTROL_CLASS, CONTROL_HOVER_CLASS)}
+              <WindowCaptionButton
+                label="Minimize window"
                 onClick={() => act("minimize")}
               >
                 <Minus className="size-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label={maximized ? "Restore window" : "Maximize window"}
-                className={cn(CONTROL_CLASS, CONTROL_HOVER_CLASS)}
+              </WindowCaptionButton>
+              <WindowCaptionButton
+                label={maximized ? "Restore window" : "Maximize window"}
                 onClick={() => act("toggle")}
               >
                 {maximized ? (
-                  <Square aria-hidden="true" className="size-3 rotate-90" />
+                  <>
+                    <Square aria-hidden="true" className="absolute size-3 translate-x-1 -translate-y-1" />
+                    <Square aria-hidden="true" className="absolute size-3 -translate-x-1 translate-y-1" />
+                  </>
                 ) : (
-                  <Square className="size-3" aria-hidden="true" />
+                  <Square className="size-3.5" aria-hidden="true" />
                 )}
-              </button>
-              <button
-                type="button"
-                aria-label="Close window"
-                className={cn(CONTROL_CLASS, "hover:bg-destructive hover:text-destructive-foreground")}
+              </WindowCaptionButton>
+              <WindowCaptionButton
+                label="Close window"
+                destructive
                 onClick={() => act("close")}
               >
                 <X className="size-3.5" aria-hidden="true" />
-              </button>
+              </WindowCaptionButton>
             </div>
           ) : null}
         </div>

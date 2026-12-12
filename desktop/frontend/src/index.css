@@ -42,6 +42,10 @@
     --shell-workspace-radius: var(--radius-surface);
     --shell-nav-height: 2.25rem;
     --shell-titlebar-height: 2.25rem;
+    /* Window caption buttons (minimize/maximize/restore/close): one width,
+       full bar height, flush to the window edges. Native captions are
+       44-46px; the bar itself is 36px, so the hit area is the full height. */
+    --shell-caption-width: 2.75rem;
     --shell-sidebar-width: 16rem;
     /* Collapsed rail: 54px. One 36px icon button centered per row, so the
        rail is a dedicated icon layout (flyouts + tooltips), never the
@@ -86,6 +90,23 @@
     --color-muted-foreground: var(--muted-foreground);
     --color-muted: var(--muted);
     --color-hover: var(--hover);
+    /* Interaction-state fills (see "Interaction states" below): pressed is
+       the :active step, highlight the keyboard/open step, selected the
+       chosen-row step. All three are surface-relative overlays like
+       --hover so they stay visible on cards, popovers, and the sidebar
+       field in both Paper and Carbon. */
+    --color-pressed: var(--pressed);
+    --color-highlight: var(--highlight);
+    --color-selected: var(--selected);
+    --color-selected-foreground: var(--selected-foreground);
+    /* Input-bearing controls own their rest/hover surfaces here so no
+       component retypes a dark-mode fork (dark:bg-input/30 etc.). */
+    --color-input-surface: var(--input-surface);
+    --color-input-surface-hover: var(--input-surface-hover);
+    --color-primary-hover: var(--primary-hover);
+    --color-primary-pressed: var(--primary-pressed);
+    --color-destructive-hover: var(--destructive-hover);
+    --color-destructive-pressed: var(--destructive-pressed);
     --color-secondary-foreground: var(--secondary-foreground);
     --color-secondary: var(--secondary);
     --color-primary-foreground: var(--primary-foreground);
@@ -203,6 +224,22 @@
     --secondary-foreground: #171717;
     --muted: #E8EAED;
     --hover: rgb(23 23 23 / 0.06);
+    /* Interaction-state ramp (Paper): hover 6% -> highlight 9% -> pressed
+       12% over the underlying surface. Selected stays a solid accent step
+       (the sidebar-accent value) so a chosen row reads stronger than a
+       hovered one on every surface. Input surfaces are transparent at
+       rest on the white workspace and take the hover overlay on hover;
+       the dark fork retired into these tokens. */
+    --pressed: rgb(23 23 23 / 0.12);
+    --highlight: rgb(23 23 23 / 0.09);
+    --selected: #E2E5E9;
+    --selected-foreground: #171717;
+    --input-surface: transparent;
+    --input-surface-hover: var(--hover);
+    --primary-hover: color-mix(in oklab, var(--primary) 80%, transparent);
+    --primary-pressed: color-mix(in oklab, var(--primary) 70%, transparent);
+    --destructive-hover: color-mix(in oklab, var(--destructive) 20%, transparent);
+    --destructive-pressed: color-mix(in oklab, var(--destructive) 30%, transparent);
     --muted-foreground: #575757;
     --accent: #E8EAED;
     --accent-foreground: #171717;
@@ -248,6 +285,20 @@
     --secondary-foreground: #F0F0F0;
     --muted: #1B1D21;
     --hover: rgb(240 240 240 / 0.08);
+    /* Interaction-state ramp (Carbon): hover 8% -> highlight 11% ->
+       pressed 14%. Selected is the stepped-up accent surface. Input
+       surfaces mix the --input token at 30%/50% — the values the retired
+       dark: forks used — so dark inputs keep their tint without forking. */
+    --pressed: rgb(240 240 240 / 0.14);
+    --highlight: rgb(240 240 240 / 0.11);
+    --selected: #26292F;
+    --selected-foreground: #F0F0F0;
+    --input-surface: color-mix(in oklab, var(--input) 30%, transparent);
+    --input-surface-hover: color-mix(in oklab, var(--input) 50%, transparent);
+    --primary-hover: color-mix(in oklab, var(--primary) 80%, transparent);
+    --primary-pressed: color-mix(in oklab, var(--primary) 70%, transparent);
+    --destructive-hover: color-mix(in oklab, var(--destructive) 25%, transparent);
+    --destructive-pressed: color-mix(in oklab, var(--destructive) 35%, transparent);
     --muted-foreground: #A3A3A3;
     --accent: #26292F;
     --accent-foreground: #F0F0F0;
@@ -279,21 +330,25 @@
  * only — never semantic security statuses (allowed/denied/warning/error/
  * locked/expired/active keep their own tokens below).
  */
+/*
+ * Signal Red deliberately does NOT redefine --ring/--sidebar-ring: its
+ * hues (#C81E1E / #E5484D) are destructive-identical (byte-identical in
+ * Carbon), so a red focus ring would read as a validation error on every
+ * focused control. Focus stays neutral gray under this accent; only
+ * primary actions (buttons, checked fills) take the red. Red borders and
+ * rings elsewhere mean destructive/error/security only.
+ */
 :root[data-accent="signal-red"] {
     --primary: #C81E1E;
     --primary-foreground: #FFFFFF;
-    --ring: #C81E1E;
     --sidebar-primary: #C81E1E;
     --sidebar-primary-foreground: #FFFFFF;
-    --sidebar-ring: #C81E1E;
 }
 .dark[data-accent="signal-red"] {
     --primary: #E5484D;
     --primary-foreground: #090909;
-    --ring: #E5484D;
     --sidebar-primary: #E5484D;
     --sidebar-primary-foreground: #090909;
-    --sidebar-ring: #E5484D;
 }
 :root[data-accent="phosphor-green"] {
     --primary: #1A7F37;
@@ -651,6 +706,11 @@
 }
 
 @layer base {
+  /* A colorless ring-* utility must inherit the neutral focus token, never
+     currentColor (which could be destructive text/error color). */
+  :root {
+    --default-ring-color: var(--ring);
+    }
   * {
     @apply border-border;
     }

@@ -132,7 +132,7 @@ export function IconPicker({
         onKeyDown={(event) => onCellKeyDown(event, flatIndex)}
         className={cn(
           "relative rounded-control",
-          active && "bg-accent text-accent-foreground ring-1 ring-ring",
+          active && "bg-selected text-selected-foreground",
         )}
       >
         <Glyph className="size-4" aria-hidden="true" />

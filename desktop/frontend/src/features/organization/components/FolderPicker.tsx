@@ -73,8 +73,8 @@ function FolderRow({
       aria-selected={selected}
       onClick={() => onPick(folderId)}
       className={cn(
-        "flex w-full items-center gap-1.5 rounded-control py-1.5 pl-(--folder-indent) pr-2 text-left text-sm transition-colors hover:bg-hover motion-reduce:transition-none",
-        selected && "bg-accent text-accent-foreground",
+        "flex w-full items-center gap-1.5 rounded-control py-1.5 pl-(--folder-indent) pr-2 text-left text-sm transition-colors outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 active:bg-pressed motion-reduce:transition-none",
+        selected && "bg-selected text-selected-foreground",
       )}
       style={{ "--folder-indent": `${depth * 16 + 8}px` } as CSSProperties}
     >

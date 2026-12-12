@@ -319,8 +319,8 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
                 onClick={() => jumpToSection(section.id)}
                 className={
                   active
-                    ? "flex items-center gap-2 rounded-control bg-accent px-2.5 py-1.5 text-left text-control font-medium text-accent-foreground"
-                    : "flex items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-control text-muted-foreground hover:bg-hover hover:text-foreground"
+                    ? "flex items-center gap-2 rounded-control bg-selected px-3 py-2 text-left text-control font-medium text-selected-foreground outline-hidden transition-colors duration-(--motion-instant) focus-visible:ring-2 focus-visible:ring-ring/50"
+                    : "flex items-center gap-2 rounded-control px-3 py-2 text-left text-control text-muted-foreground transition-colors duration-(--motion-instant) outline-hidden hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:bg-pressed"
                 }
               >
                 <Icon aria-hidden="true" className="size-4 shrink-0" />

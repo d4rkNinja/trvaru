@@ -59,7 +59,7 @@ function MenubarTrigger({
     <DropdownMenuTrigger
       data-slot="menubar-trigger"
       className={cn(
-        "flex items-center rounded-xs px-2 py-1 text-sm font-medium outline-hidden select-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-muted",
+        "flex items-center rounded-control px-2 py-1 text-sm font-medium outline-hidden select-none transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 active:bg-pressed aria-expanded:bg-highlight aria-expanded:text-foreground",
         className
       )}
       {...props}
@@ -80,7 +80,7 @@ function MenubarContent({
       align={align}
       alignOffset={alignOffset}
       sideOffset={sideOffset}
-      className={cn("min-w-36 rounded-surface bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-(--motion-instant) data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95", className )}
+      className={cn("min-w-36 rounded-surface bg-popover p-1 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95", className )}
       {...props}
     />
   )
@@ -98,7 +98,7 @@ function MenubarItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "group/menubar-item min-h-8 gap-1.5 rounded-control px-2 py-1.5 text-sm hover:bg-hover hover:text-accent-foreground focus:bg-hover focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive!",
+        "group/menubar-item min-h-8 gap-1.5 rounded-control px-2 py-1.5 text-sm outline-hidden select-none transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover hover:text-accent-foreground data-highlighted:bg-highlight data-highlighted:text-accent-foreground active:bg-pressed not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:hover:bg-destructive-hover data-[variant=destructive]:hover:text-destructive data-[variant=destructive]:data-highlighted:bg-destructive-hover data-[variant=destructive]:data-highlighted:text-destructive data-[variant=destructive]:active:bg-destructive-pressed data-[variant=destructive]:active:text-destructive data-disabled:cursor-not-allowed data-disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive!",
         className
       )}
       {...props}
@@ -120,7 +120,7 @@ function MenubarCheckboxItem({
       data-slot="menubar-checkbox-item"
       data-inset={inset}
       className={cn(
-        "relative flex min-h-8 cursor-default items-center gap-1.5 rounded-control py-1.5 pr-1.5 pl-7 text-sm outline-hidden select-none hover:bg-hover hover:text-accent-foreground focus:bg-hover focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "relative flex min-h-8 cursor-default items-center gap-1.5 rounded-control py-1.5 pr-1.5 pl-7 text-sm outline-hidden select-none transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover hover:text-accent-foreground data-highlighted:bg-highlight data-highlighted:text-accent-foreground active:bg-pressed data-highlighted:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className
       )}
       checked={checked}
@@ -156,7 +156,7 @@ function MenubarRadioItem({
       data-slot="menubar-radio-item"
       data-inset={inset}
       className={cn(
-        "relative flex min-h-8 cursor-default items-center gap-1.5 rounded-control py-1.5 pr-1.5 pl-7 text-sm outline-hidden select-none hover:bg-hover hover:text-accent-foreground focus:bg-hover focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex min-h-8 cursor-default items-center gap-1.5 rounded-control py-1.5 pr-1.5 pl-7 text-sm outline-hidden select-none transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover hover:text-accent-foreground data-highlighted:bg-highlight data-highlighted:text-accent-foreground active:bg-pressed data-highlighted:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -239,7 +239,7 @@ function MenubarSubTrigger({
       data-slot="menubar-sub-trigger"
       data-inset={inset}
       className={cn(
-        "min-h-8 gap-1.5 rounded-control px-2 py-1.5 text-sm hover:bg-hover hover:text-accent-foreground focus:bg-hover focus:text-accent-foreground data-inset:pl-7 data-open:bg-accent data-open:text-accent-foreground [&_svg:not([class*='size-'])]:size-4",
+        "min-h-8 gap-1.5 rounded-control px-2 py-1.5 text-sm outline-hidden select-none transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover hover:text-accent-foreground data-highlighted:bg-highlight data-highlighted:text-accent-foreground active:bg-pressed data-inset:pl-7 data-popup-open:bg-highlight data-popup-open:text-accent-foreground data-open:bg-highlight data-open:text-accent-foreground [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -254,7 +254,7 @@ function MenubarSubContent({
   return (
     <DropdownMenuSubContent
       data-slot="menubar-sub-content"
-      className={cn("min-w-32 rounded-surface bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-(--motion-instant) data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", className )}
+      className={cn("min-w-32 rounded-surface bg-popover p-1 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", className )}
       {...props}
     />
   )

@@ -86,7 +86,7 @@ function CopyLinkButton({ url }: { url: string }) {
   return (
     <button
       type="button"
-      className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-xs px-1 text-xs text-muted-foreground hover:text-foreground"
+      className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-control px-1 text-xs text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       aria-label={`Copy link ${url}`}
       onClick={copy}
     >

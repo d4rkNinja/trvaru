@@ -706,7 +706,7 @@ export function ProjectsScreen({
                   <p className="mt-1 truncate text-sm text-muted-foreground">
                     {activeProject.description ?? `${activeProject.environmentCount} environments · ${activeProject.variableCount} variables`}
                   </p>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  <p className="mt-1 truncate text-xs text-muted-foreground">
                     {activeProject.environmentCount} environment{activeProject.environmentCount === 1 ? "" : "s"}
                     {" · "}
                     {activeProject.variableCount} variable{activeProject.variableCount === 1 ? "" : "s"}
@@ -834,7 +834,7 @@ export function ProjectsScreen({
                     <Toolbar className="border-b-0">
                       <div className="min-w-0 w-full sm:w-auto sm:flex-1">
                         <div className="flex items-center gap-1.5">
-                          <h2 className="truncate text-sm font-semibold">{activeEnvironment.name}</h2>
+                          <h2 className="truncate text-panel-title font-semibold">{activeEnvironment.name}</h2>
                           {activeEnvironment.isDefault ? (
                             <Tooltip>
                               <TooltipTrigger render={<Star className="size-3.5 shrink-0 fill-current text-muted-foreground" aria-label="Default environment" />} />

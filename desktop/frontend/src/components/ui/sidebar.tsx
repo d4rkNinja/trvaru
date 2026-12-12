@@ -357,7 +357,7 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
     <main
       data-slot="sidebar-inset"
       className={cn(
-        "relative flex w-full flex-1 flex-col bg-background min-[48rem]:peer-data-[variant=inset]:m-2 min-[48rem]:peer-data-[variant=inset]:ml-0 min-[48rem]:peer-data-[variant=inset]:rounded-overlay min-[48rem]:peer-data-[variant=inset]:shadow-sm min-[48rem]:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
+        "relative flex w-full flex-1 flex-col bg-background min-[48rem]:peer-data-[variant=inset]:m-2 min-[48rem]:peer-data-[variant=inset]:ml-0 min-[48rem]:peer-data-[variant=inset]:rounded-overlay min-[48rem]:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
         className
       )}
       {...props}
@@ -440,52 +440,149 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/**
+ * The one sidebar section-header recipe, shared by every mode: sentence-case
+ * 12px medium label at the muted level, with the trailing action cluster the
+ * caller renders as children (create/more buttons at `icon-sm`). There is no
+ * separate action component — the header row owns the geometry so the label
+ * and its actions can never drift apart. Folders set the reference: muted
+ * sentence case, never the oversized uppercase treatment.
+ */
 function SidebarGroupLabel({
   className,
-  render,
+  children,
+  action,
   ...props
-}: useRender.ComponentProps<"div"> & React.ComponentProps<"div">) {
-  return useRender({
-    defaultTagName: "div",
-    props: mergeProps<"div">(
-      {
-        className: cn(
-          "flex h-6 shrink-0 items-center rounded-control px-3 text-micro font-medium tracking-wide text-sidebar-foreground/60 uppercase ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-(--motion-normal) ease-(--ease-standard) group-data-[collapsible=icon]:-mt-6 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
-          className
-        ),
-      },
-      props
-    ),
-    render,
-    state: {
-      slot: "sidebar-group-label",
-      sidebar: "group-label",
-    },
-  })
+}: useRender.ComponentProps<"div"> &
+  React.ComponentProps<"div"> & { action?: React.ReactNode }) {
+  return (
+    <div
+      data-slot="sidebar-group-label"
+      data-sidebar="group-label"
+      className={cn(
+        "flex items-center justify-between gap-1 px-1 py-1",
+        className,
+      )}
+      {...props}
+    >
+      <span className="text-xs font-medium text-muted-foreground">{children}</span>
+      {action ? <div className="flex shrink-0">{action}</div> : null}
+    </div>
+  )
 }
 
-function SidebarGroupAction({
+const SIDEBAR_TREE_INDENT = 16
+
+/**
+ * Shared tree row for sidebar hierarchies (folders, projects, environments).
+ *
+ * One row owns hover/selected/focus so nested disclosure and label buttons
+ * never double-paint, and the row height, indent step, disclosure size, and
+ * count placement are defined here once. A row is a `div` because a tree row
+ * legitimately holds sibling buttons (disclosure, select, hover action);
+ * selection and roving keyboard focus live on the label button the caller
+ * renders via `labelProps`. `depth` indents by `SIDEBAR_TREE_INDENT` per level.
+ */
+function SidebarTreeRow({
+  depth = 0,
+  selected = false,
+  associated = false,
   className,
-  render,
+  style,
+  children,
   ...props
-}: useRender.ComponentProps<"button"> & React.ComponentProps<"button">) {
-  return useRender({
-    defaultTagName: "button",
-    props: mergeProps<"button">(
-      {
-        className: cn(
-          "absolute top-2 right-3 flex aspect-square w-5 items-center justify-center rounded-control p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-colors motion-reduce:transition-none group-data-[collapsible=icon]:hidden after:absolute after:-inset-2 hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
-          className
-        ),
-      },
-      props
-    ),
-    render,
-    state: {
-      slot: "sidebar-group-action",
-      sidebar: "group-action",
-    },
-  })
+}: React.ComponentProps<"div"> & {
+  depth?: number
+  selected?: boolean
+  associated?: boolean
+}) {
+  return (
+    <div
+      data-slot="sidebar-tree-row"
+      data-sidebar="tree-row"
+      className={cn(
+        "flex h-(--shell-nav-height) items-center gap-1 rounded-control pl-(--tree-indent) pr-1 text-sm transition-colors outline-hidden has-focus-visible:ring-2 has-focus-visible:ring-sidebar-ring motion-reduce:transition-none",
+        selected ? "bg-selected text-selected-foreground" : "hover:bg-hover",
+        associated && "ring-1 ring-ring/60 ring-inset",
+        className,
+      )}
+      style={
+        {
+          "--tree-indent": `${depth * SIDEBAR_TREE_INDENT + 4}px`,
+          ...style,
+        } as React.CSSProperties
+      }
+      {...props}
+    >
+      {children}
+    </div>
+  )
+}
+
+/**
+ * Disclosure button for a tree row: fixed `size-5` hit area, `size-3` chevron
+ * swapped (not rotated) between expanded/collapsed, and a same-size
+ * placeholder for leaf rows so labels align across depths. The row owns the
+ * hover/focus fills — this button never paints its own.
+ */
+function SidebarTreeDisclosure({
+  expanded,
+  hasChildren = true,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"button"> & {
+  expanded?: boolean
+  hasChildren?: boolean
+}) {
+  if (!hasChildren) {
+    return (
+      <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">
+        <span className="size-3" />
+      </span>
+    )
+  }
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-expanded={expanded}
+      className={cn("size-5 shrink-0 hover:bg-transparent focus-visible:ring-0", className)}
+      {...props}
+    >
+      {children}
+    </Button>
+  )
+}
+
+/**
+ * Count shown at a tree row's trailing edge. Always right-aligned on the
+ * shared inset (`ml-auto pr-1`), muted tabular numerals — never directly
+ * after the name. Renders empty when there is nothing to count so the
+ * trailing edge stays put.
+ */
+function SidebarTreeCount({
+  value,
+  title,
+  className,
+}: {
+  value?: React.ReactNode
+  title?: string
+  className?: string
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      title={title}
+      className={cn(
+        "ml-auto shrink-0 pr-1 text-xs text-muted-foreground tabular-nums",
+        className,
+      )}
+    >
+      {value ?? null}
+    </span>
+  )
 }
 
 function SidebarGroupContent({
@@ -525,13 +622,13 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button relative flex w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-control px-3 py-0 text-left text-control ring-sidebar-ring outline-hidden transition-[background-color,color] duration-(--motion-instant) motion-reduce:transition-none group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-(--shell-nav-icon-size)! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:ring-sidebar-ring active:bg-hover active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-hover data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate [&>span:last-child]:flex-1 [&>span:last-child]:text-left",
+  "peer/menu-button group/menu-button relative flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-control px-3 py-0 text-left text-control ring-sidebar-ring outline-hidden transition-[background-color,color] duration-(--motion-instant) motion-reduce:transition-none group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-(--shell-nav-icon-size)! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! hover:bg-hover hover:text-selected-foreground focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:ring-sidebar-ring active:bg-pressed active:text-selected-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-hover data-open:hover:text-selected-foreground data-active:bg-selected data-active:text-selected-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate [&>span:last-child]:flex-1 [&>span:last-child]:text-left",
   {
     variants: {
       variant: {
-        default: "hover:bg-hover hover:text-sidebar-accent-foreground",
+        default: "hover:bg-hover hover:text-selected-foreground",
         outline:
-          "bg-background ring-1 ring-sidebar-border hover:bg-hover hover:text-sidebar-accent-foreground hover:ring-sidebar-accent",
+          "bg-background ring-1 ring-sidebar-border hover:bg-hover hover:text-selected-foreground hover:ring-selected",
       },
       size: {
         default: "h-(--shell-nav-height) text-control",
@@ -650,9 +747,9 @@ function SidebarMenuAction({
     props: mergeProps<"button">(
       {
         className: cn(
-          "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-control p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-colors motion-reduce:transition-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+          "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-control p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-colors motion-reduce:transition-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-selected-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-hover hover:text-selected-foreground focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
           showOnHover &&
-            "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 md:opacity-0",
+            "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-selected-foreground aria-expanded:opacity-100 md:opacity-0",
           className
         ),
       },
@@ -675,7 +772,7 @@ function SidebarMenuBadge({
       data-slot="sidebar-menu-badge"
       data-sidebar="menu-badge"
       className={cn(
-        "pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-control px-1 text-xs font-medium text-sidebar-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2 peer-data-[size=sm]/menu-button:top-1 peer-data-active/menu-button:text-sidebar-accent-foreground",
+        "pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-control px-1 text-xs font-medium text-sidebar-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-selected-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2 peer-data-[size=sm]/menu-button:top-1 peer-data-active/menu-button:text-selected-foreground",
         className
       )}
       {...props}
@@ -765,7 +862,7 @@ function SidebarMenuSubButton({
     props: mergeProps<"a">(
       {
         className: cn(
-          "flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-control px-2 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-colors motion-reduce:transition-none group-data-[collapsible=icon]:hidden hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-hover active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-control data-[size=sm]:text-xs data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
+          "flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-control px-2 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-colors motion-reduce:transition-none group-data-[collapsible=icon]:hidden hover:bg-hover hover:text-selected-foreground focus-visible:ring-2 active:bg-pressed active:text-selected-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-control data-[size=sm]:text-xs data-active:bg-selected data-active:text-selected-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-selected-foreground",
           className
         ),
       },
@@ -786,9 +883,11 @@ export {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
+  SidebarTreeCount,
+  SidebarTreeDisclosure,
+  SidebarTreeRow,
   SidebarHeader,
   SidebarInput,
   SidebarInset,

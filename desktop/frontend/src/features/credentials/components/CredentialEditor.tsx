@@ -29,7 +29,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import type { CredentialDetails, FieldValueInput } from "../contracts"
 import { FIELD_TYPE_LABELS } from "../contracts"
 import type { CredentialService } from "../service"
@@ -546,9 +546,9 @@ export function CredentialEditor({
             </DialogDescription>
           </DialogHeader>
           <DialogScroll >
-            <div className="grid gap-3">
-              <div className="grid gap-2">
-                <Label htmlFor="cred-name">Name</Label>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="cred-name">Name</FieldLabel>
                 <Input
                   id="cred-name"
                   value={name}
@@ -557,9 +557,9 @@ export function CredentialEditor({
                     setName(event.target.value)
                   }}
                 />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="cred-description">Description (optional)</Label>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="cred-description">Description (optional)</FieldLabel>
                 <Input
                   id="cred-description"
                   value={description}
@@ -568,9 +568,9 @@ export function CredentialEditor({
                     setDescription(event.target.value)
                   }}
                 />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="cred-folder">Folder</Label>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="cred-folder">Folder</FieldLabel>
                 <FolderPicker
                   id="cred-folder"
                   service={organizationService}
@@ -581,9 +581,9 @@ export function CredentialEditor({
                     setFolder(next)
                   }}
                 />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="cred-tags">Tags (optional)</Label>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="cred-tags">Tags (optional)</FieldLabel>
                 <TagPicker
                   id="cred-tags"
                   service={organizationService}
@@ -593,10 +593,10 @@ export function CredentialEditor({
                     setTags(next)
                   }}
                 />
-                <p className="text-xs text-muted-foreground">
+                <FieldDescription>
                   Tags organize credentials across folders; they never create separate encryption boundaries.
-                </p>
-              </div>
+                </FieldDescription>
+              </Field>
               <CredentialFieldRepeater
                 fields={fields}
                 heading={editing ? "Fields" : "Credential fields"}
@@ -611,9 +611,9 @@ export function CredentialEditor({
                   <ChevronDown className="size-4" />
                 </CollapsibleTrigger>
                 <CollapsibleContent>
-                  <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
-                    <div className="grid gap-2">
-                      <Label htmlFor="cred-expires-at">Expires at (optional)</Label>
+                  <div className="grid grid-cols-1 gap-(--density-form-gap) pt-2 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="cred-expires-at">Expires at (optional)</FieldLabel>
                       <DateTimePicker
                         id="cred-expires-at"
                         value={expiresAt}
@@ -625,18 +625,18 @@ export function CredentialEditor({
                           setExpiresAt(next)
                         }}
                       />
-                      <p id="cred-expires-at-help" className="text-xs text-muted-foreground">
+                      <FieldDescription id="cred-expires-at-help">
                         Pick the date and local time it expires; empty means no
                         expiration.
                         {editing && existing.expiresAt
                           ? " Clearing a previously set value removes the expiration."
                           : ""}
-                      </p>
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="cred-rotation-days">
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="cred-rotation-days">
                         Rotation interval in days (optional)
-                      </Label>
+                      </FieldLabel>
                       <Input
                         id="cred-rotation-days"
                         type="number"
@@ -652,13 +652,13 @@ export function CredentialEditor({
                         autoComplete="off"
                         aria-describedby="cred-rotation-days-help"
                       />
-                      <p id="cred-rotation-days-help" className="text-xs text-muted-foreground">
+                      <FieldDescription id="cred-rotation-days-help">
                         How often this credential should be rotated, in whole days
                         (1–36500). This records a rotation reminder/policy only —
                         Kavrix does not rotate the secret automatically. Empty
                         means no rotation interval.
-                      </p>
-                    </div>
+                      </FieldDescription>
+                    </Field>
                   </div>
                 </CollapsibleContent>
               </Collapsible>
@@ -667,7 +667,7 @@ export function CredentialEditor({
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
               ) : null}
-            </div>
+            </FieldGroup>
           </DialogScroll>
           <DialogFooter>
             <Button

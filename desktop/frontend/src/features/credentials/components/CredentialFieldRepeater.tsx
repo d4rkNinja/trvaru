@@ -137,9 +137,9 @@ export function CredentialFieldRepeater({
         const isExisting = field.fieldId !== undefined
         const templateFixed = field.origin === "template"
         return (
-          <div key={field.draftId} className="grid gap-2">
+          <div key={field.draftId} className="grid gap-(--density-form-gap)">
             <div className="flex flex-wrap items-end gap-2">
-              <div className="grid min-w-44 flex-1 gap-1">
+              <div className="grid min-w-44 flex-1 gap-2">
                 <Label htmlFor={`cf-label-${field.draftId}`}>Field name</Label>
                 <Input
                   id={`cf-label-${field.draftId}`}
@@ -149,7 +149,7 @@ export function CredentialFieldRepeater({
                   placeholder={FIELD_TYPE_LABELS[field.fieldType]}
                 />
               </div>
-              <div className="grid w-44 gap-1">
+              <div className="grid w-44 gap-2">
                 <Label htmlFor={`cf-type-${field.draftId}`}>Type</Label>
                 <Select
                   value={field.fieldType}
@@ -182,7 +182,7 @@ export function CredentialFieldRepeater({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex gap-1 pb-0.5">
+              <div className="flex gap-1 pb-1">
                 <Button
                   type="button"
                   variant="ghost"
@@ -268,9 +268,9 @@ export function CredentialFieldRepeater({
                 Field settings <ChevronDown className="size-3.5" />
               </CollapsibleTrigger>
               <CollapsibleContent>
-                <div className="grid gap-2 pt-2 pl-1">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                    <span className="flex items-center gap-1.5">
+                <div className="grid gap-(--density-form-gap) pt-2 pl-1">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <span className="flex items-center gap-2">
                       <Checkbox
                         id={`cf-required-${field.draftId}`}
                         checked={field.required}
@@ -281,7 +281,7 @@ export function CredentialFieldRepeater({
                       />
                       <Label htmlFor={`cf-required-${field.draftId}`}>Required</Label>
                     </span>
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex items-center gap-2">
                       <Checkbox
                         id={`cf-repeatable-${field.draftId}`}
                         checked={field.repeatable}
@@ -292,7 +292,7 @@ export function CredentialFieldRepeater({
                       />
                       <Label htmlFor={`cf-repeatable-${field.draftId}`}>Repeatable</Label>
                     </span>
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex items-center gap-2">
                       <Checkbox
                         id={`cf-sensitive-${field.draftId}`}
                         checked={sensitive}

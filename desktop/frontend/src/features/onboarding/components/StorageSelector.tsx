@@ -44,7 +44,7 @@ export function StorageSelector({
         <label
           className={cn(
             OPTION_CLASS,
-            value === "local" && "border-primary/50 bg-primary/5",
+            value === "local" && "border-ring bg-selected",
           )}
         >
           <RadioGroupItem
@@ -92,7 +92,7 @@ export function StorageSelector({
             <label
               className={cn(
                 OPTION_CLASS,
-                value === "mongodb" && "border-primary/50 bg-primary/5",
+                value === "mongodb" && "border-ring bg-selected",
               )}
             >
               <RadioGroupItem

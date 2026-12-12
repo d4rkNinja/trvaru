@@ -238,7 +238,7 @@ export function RunConfigurationDialog({
                 return (
                   <label
                     key={environment.id}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-xs hover:bg-hover"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-xs outline-none hover:bg-hover has-focus-visible:ring-2 has-focus-visible:ring-ring/50"
                   >
                     <Checkbox
                       checked={checked}
@@ -321,7 +321,7 @@ export function RunConfigurationDialog({
               Applies when two selected environments define the same variable name. The run summary always reports how many were overridden; values are never compared.
             </p>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <label className="flex cursor-pointer items-center gap-2 rounded-control text-sm outline-none has-focus-visible:ring-2 has-focus-visible:ring-ring/50">
             <Checkbox checked={isDefault} onCheckedChange={(next) => setIsDefault(next === true)} />
             Default configuration for this project
           </label>

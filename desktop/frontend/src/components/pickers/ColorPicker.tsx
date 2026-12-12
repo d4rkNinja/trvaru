@@ -122,7 +122,7 @@ export function ColorPicker({
           onKeyDown={(event) => onSwatchKeyDown(event, 0)}
           className={cn(
             "rounded-full",
-            value === "" && "ring-2 ring-ring ring-offset-2 ring-offset-popover",
+            value === "" && "ring-2 ring-ring/50 ring-offset-2 ring-offset-popover",
           )}
         >
           <Ban className="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -150,7 +150,7 @@ export function ColorPicker({
               onKeyDown={(event) => onSwatchKeyDown(event, index + 1)}
               className={cn(
                 "rounded-full",
-                active && "ring-2 ring-ring ring-offset-2 ring-offset-popover",
+                active && "ring-2 ring-ring/50 ring-offset-2 ring-offset-popover",
               )}
             >
               <span

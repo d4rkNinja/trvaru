@@ -13,15 +13,16 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
-  Search,
   Trash2,
   TriangleAlert,
 } from "lucide-react"
 
 import { Toolbar } from "@/components/layout/section"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { SearchInput } from "@/components/ui/search-input"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,7 +30,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
@@ -287,19 +287,13 @@ export function VariableTable({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Toolbar className="border-b-0">
-        <div className="relative min-w-0 flex-1 basis-48 sm:max-w-72">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="Search variables"
-            placeholder="Search variables…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="pl-7 text-xs"
-          />
-        </div>
+        <SearchInput
+          ariaLabel="Search variables"
+          placeholder="Search variables…"
+          value={query}
+          onValueChange={setQuery}
+          className="basis-48 sm:max-w-72"
+        />
         <Select
           value={sourceFilter}
           onValueChange={(value) => setSourceFilter((value as SourceFilter | undefined) ?? "all")}
@@ -361,14 +355,17 @@ export function VariableTable({
       </Toolbar>
       <div className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
         {variables.length === 0 ? (
-          <Empty className="mx-3 my-3 lg:mx-4">
+          <Empty className="m-3">
+            <EmptyMedia variant="icon">
+              <KeyRound aria-hidden="true" />
+            </EmptyMedia>
             <EmptyHeader>
               <EmptyTitle>No variables in this environment</EmptyTitle>
               <EmptyDescription>
                 Add a direct encrypted value or a reference to an existing credential field.
               </EmptyDescription>
             </EmptyHeader>
-            <div className="flex flex-wrap justify-center gap-2">
+            <EmptyContent className="flex-row justify-center">
               <Button type="button" size="sm" onClick={onAdd}>
                 <Plus /> Add the first variable
               </Button>
@@ -377,24 +374,26 @@ export function VariableTable({
                   Import .env
                 </Button>
               ) : null}
-            </div>
+            </EmptyContent>
           </Empty>
         ) : filtered.length === 0 ? (
-          <Empty className="mx-3 my-3 lg:mx-4">
+          <Empty className="m-3">
             <EmptyHeader>
               <EmptyTitle>No variables match the current filters</EmptyTitle>
               <EmptyDescription>
                 Clear the search and filters to see all {variables.length} variables again.
               </EmptyDescription>
             </EmptyHeader>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={clearFilters}
-            >
-              Clear search and filters
-            </Button>
+            <EmptyContent>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={clearFilters}
+              >
+                Clear search and filters
+              </Button>
+            </EmptyContent>
           </Empty>
         ) : (
           <Table stickyHeader>
@@ -526,7 +525,7 @@ export function VariableTable({
                             {onOpenCredential && variable.credentialId ? (
                               <button
                                 type="button"
-                                className="font-medium text-foreground underline-offset-2 hover:underline"
+                                className="rounded-control font-medium text-foreground underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
                                 aria-label={`Open credential ${credentialName ?? "referenced credential"}`}
                                 onClick={() => onOpenCredential(variable.credentialId as string)}
                               >
@@ -548,14 +547,10 @@ export function VariableTable({
                     <TableCell>
                       <span className="flex flex-wrap gap-1">
                         {variable.sensitive ? (
-                          <span className="rounded-xs border px-1 py-px text-xs text-muted-foreground">
-                            Sensitive
-                          </span>
+                          <Badge variant="outline">Sensitive</Badge>
                         ) : null}
                         {variable.required ? (
-                          <span className="rounded-xs border px-1 py-px text-xs text-muted-foreground">
-                            Required
-                          </span>
+                          <Badge variant="outline">Required</Badge>
                         ) : null}
                         {!variable.sensitive && !variable.required ? (
                           <span className="text-xs text-muted-foreground">—</span>

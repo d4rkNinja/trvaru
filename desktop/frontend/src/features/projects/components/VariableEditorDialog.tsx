@@ -13,8 +13,8 @@ import {
   DialogScroll,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Textarea } from "@/components/ui/textarea"
@@ -109,7 +109,7 @@ function SecretValueEditor({
         type="button"
         variant="ghost"
         size="icon-xs"
-        className="absolute top-1.5 right-1"
+        className="absolute top-2 right-2"
         aria-label={visible ? hideLabel : showLabel}
         aria-pressed={visible}
         disabled={disabled}
@@ -541,9 +541,10 @@ export function VariableEditorDialog({
           </ToggleGroup>
         ) : null}
         {editing || mode === "single" ? (
-          <DialogScroll className="grid gap-4">
-            <div className="grid gap-1.5">
-              <Label htmlFor="variable-name">Name</Label>
+          <DialogScroll>
+            <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="variable-name">Name</FieldLabel>
               <Input
                 id="variable-name"
                 className="font-mono"
@@ -562,7 +563,7 @@ export function VariableEditorDialog({
               {nameError ? (
                 <p id="variable-name-error" className="text-xs text-destructive">{nameError}</p>
               ) : null}
-            </div>
+            </Field>
             <ToggleGroup
               value={[sourceKind]}
               onValueChange={(value) => {
@@ -577,10 +578,10 @@ export function VariableEditorDialog({
               <ToggleGroupItem value="reference" className="flex-1">Credential reference</ToggleGroupItem>
             </ToggleGroup>
             {sourceKind === "direct" ? (
-              <div className="grid gap-1.5">
-                <Label htmlFor="variable-value">
+              <Field>
+                <FieldLabel htmlFor="variable-value">
                   {editing ? "New direct value (leave blank to keep the current value)" : "Direct value"}
-                </Label>
+                </FieldLabel>
                 <SecretValueEditor
                   id="variable-value"
                   value={directValue}
@@ -604,12 +605,14 @@ export function VariableEditorDialog({
                     Clear the stored direct value
                   </label>
                 ) : null}
-                <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <LockKeyhole className="size-3" aria-hidden="true" />
-                  The value is encrypted in the vault and never returned to this window. Multiline
-                  values are supported; show the newly typed value to review exact line breaks.
-                </p>
-              </div>
+                <FieldDescription className="flex items-center gap-1">
+                  <LockKeyhole className="size-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    The value is encrypted in the vault and never returned to this window. Multiline
+                    values are supported; show the newly typed value to review exact line breaks.
+                  </span>
+                </FieldDescription>
+              </Field>
             ) : (
               <CredentialReferencePicker
                 service={credentialService}
@@ -619,8 +622,8 @@ export function VariableEditorDialog({
                 disabled={busy}
               />
             )}
-            <div className="grid gap-1.5">
-              <Label htmlFor="variable-description">Description (optional)</Label>
+            <Field>
+              <FieldLabel htmlFor="variable-description">Description (optional)</FieldLabel>
               <Textarea
                 id="variable-description"
                 rows={2}
@@ -629,7 +632,7 @@ export function VariableEditorDialog({
                 onChange={(event) => setDescription(event.target.value)}
                 placeholder="What this variable is for"
               />
-            </div>
+            </Field>
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-sm">
                 <Switch checked={sensitive} onCheckedChange={setSensitive} /> Sensitive
@@ -640,9 +643,10 @@ export function VariableEditorDialog({
             </div>
             {discardAlert}
             {errorAlert}
+            </FieldGroup>
           </DialogScroll>
         ) : (
-          <DialogScroll className="grid gap-4">
+          <DialogScroll className="grid gap-(--density-form-gap)">
             {rows.map((row, index) => (
               <div key={row.id} className="grid gap-2 border-t pt-3 first:border-t-0 first:pt-0">
                 <div className="flex items-center gap-2">
@@ -682,10 +686,10 @@ export function VariableEditorDialog({
                   </Button>
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="grid gap-1.5">
-                    <Label htmlFor={`variable-row-${row.id}-name`} className="sr-only">
+                  <Field>
+                    <FieldLabel htmlFor={`variable-row-${row.id}-name`} className="sr-only">
                       Variable {index + 1} name
-                    </Label>
+                    </FieldLabel>
                     <Input
                       id={`variable-row-${row.id}-name`}
                       aria-label={`Variable ${index + 1} name`}
@@ -697,12 +701,12 @@ export function VariableEditorDialog({
                       autoComplete="off"
                       spellCheck={false}
                     />
-                  </div>
+                  </Field>
                   {row.sourceKind === "direct" ? (
-                    <div>
-                      <Label htmlFor={`variable-row-${row.id}-value`} className="sr-only">
+                    <Field>
+                      <FieldLabel htmlFor={`variable-row-${row.id}-value`} className="sr-only">
                         Variable {index + 1} value
-                      </Label>
+                      </FieldLabel>
                       <SecretValueEditor
                         id={`variable-row-${row.id}-value`}
                         ariaLabel={`Variable ${index + 1} value`}
@@ -716,7 +720,7 @@ export function VariableEditorDialog({
                         onValueChange={(next) => patchRow(index, { value: next })}
                         placeholder="Value"
                       />
-                    </div>
+                    </Field>
                   ) : (
                     <CredentialReferencePicker
                       service={credentialService}
@@ -791,10 +795,10 @@ export function VariableEditorDialog({
               >
                 <Plus /> Add another variable
               </Button>
-              <p className="mt-1.5 text-xs text-muted-foreground">
+              <FieldDescription className="mt-2">
                 Up to {MAX_BATCH_ROWS} variables per batch. For credential references, each row
                 can switch to a reference instead of a direct value.
-              </p>
+              </FieldDescription>
             </div>
             {discardAlert}
             {errorAlert}

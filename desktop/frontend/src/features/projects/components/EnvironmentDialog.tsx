@@ -18,10 +18,11 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogScroll,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import type { EnvironmentSummary, ProjectsService } from "../service"
 
@@ -173,7 +174,7 @@ export function EnvironmentDialog({
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose() }}>
-      <DialogContent size="md">
+      <DialogContent size="md" framed>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -181,9 +182,10 @@ export function EnvironmentDialog({
             values or credential references.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor="environment-name">Name</Label>
+        <DialogScroll>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="environment-name">Name</FieldLabel>
             <Input
               id="environment-name"
               value={name}
@@ -200,10 +202,10 @@ export function EnvironmentDialog({
             {nameError ? (
               <p id="environment-name-error" className="text-xs text-destructive">{nameError}</p>
             ) : null}
-          </div>
+          </Field>
           {request.kind !== "clone" ? (
-            <div className="grid gap-1.5">
-              <Label htmlFor="environment-description">Description (optional)</Label>
+            <Field>
+              <FieldLabel htmlFor="environment-description">Description (optional)</FieldLabel>
               <Textarea
                 id="environment-description"
                 rows={2}
@@ -211,11 +213,11 @@ export function EnvironmentDialog({
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
-            </div>
+            </Field>
           ) : null}
           {request.kind !== "clone" ? (
-            <div className="grid gap-1.5">
-              <Label htmlFor="environment-working-directory">Working directory segment (optional)</Label>
+            <Field>
+              <FieldLabel htmlFor="environment-working-directory">Working directory segment (optional)</FieldLabel>
               <Input
                 id="environment-working-directory"
                 value={workingDirectory}
@@ -226,21 +228,22 @@ export function EnvironmentDialog({
                 spellCheck={false}
                 maxLength={1024}
               />
-              <p className="text-xs text-muted-foreground">
+              <FieldDescription>
                 Relative to the project directory on this machine. Runs use the first selected environment that sets one.
-              </p>
-            </div>
+              </FieldDescription>
+            </Field>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <FieldDescription>
               Cloning copies variables, including references, never resolved secret values.
-            </p>
+            </FieldDescription>
           )}
-        </div>
+        </FieldGroup>
         {error ? (
-          <Alert variant="destructive">
+          <Alert variant="destructive" className="mt-3">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}
+        </DialogScroll>
         <DialogFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Cancel

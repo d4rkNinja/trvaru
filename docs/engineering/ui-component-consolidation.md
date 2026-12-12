@@ -2,6 +2,83 @@
 
 Audit date: 2026-12-05. Scope: `desktop/frontend/src` and `src/presentation/tui`.
 
+Update 2026-12-12 (spacing/alignment audit):
+
+- Credential list rows: the icon aligns with the title line (20px box),
+  the meta line keeps a constant 20px height in both densities (folder
+  always present; tags only in comfortable density), the inner button no
+  longer stacks its own padding on the row's (single spacing owner), list
+  row gaps are on-scale 4px, skeletons match the 52px/48px row heights,
+  and the tags cluster yields (`min-w-0`) instead of clipping at narrow
+  widths. Pressed state uses `active:bg-pressed`.
+- Primitives: menu item gap unified to `gap-2` (dropdown/context items
+  were `gap-2.5` against their own sub-triggers), menu labels unified to
+  `px-3 py-2`, dropdown content `min-w-36`; `SheetContent` no longer
+  double-counts section padding (32/48px effective gaps → padding-owned
+  16px) and its close button matches Dialog's anchor; `AlertDialogContent`
+  gap aligned to Dialog's `gap-3`; table head/cell inline padding consumes
+  `--density-pad`; `FieldSet` and nested `FieldGroup` consume
+  `--density-form-gap` instead of fixed 16px.
+- Screens: dashboards dropped their `PageBody gap-3` overrides (primitive
+  `gap-4` is the single owner); settings rail rows use the sidebar's
+  `px-3 py-2` recipe; rail flyouts unified to `p-1` + `py-1` headers;
+  legend rows `gap-2`; project settings rhythm `gap-3` (was 20px stack +
+  16px pt = 36px below dividers); editor advanced/batch grids consume
+  `--density-form-gap`; credential toolbar controls share one height
+  (search and buttons at `--density-control`, items-end raggedness gone);
+  bulk bar uses the page inset; breadcrumb segments use
+  `rounded-control-inset`.
+- Evidence: `tsc -b` clean, oxlint 0 errors, vitest 77 files / 611 tests
+  passed, `vite build` ok, design + anti-slop + docs gates ok. Release
+  binary rebuilt and launched; preview screenshots (light + dark,
+  collapsed-rail narrow width) show aligned rows with no clipping.
+  Native-window pixel capture remains blocked by the known surface
+  conflict (INT-010 probe still owed). Recorded but not executed:
+  per-template credential icons (AS-025 — generic key icon everywhere),
+  table body `text-xs` vs primitive `text-sm` decision, migrating the
+  remaining hand-rolled dialog stacks (RunConfigurationDialog,
+  RunEnvironmentSheet, SecurityDialogs) onto `Field`.
+
+Update 2026-12-12 (Credential/Project mode parity):
+
+- Sidebar sections now share one recipe in both modes. `SidebarGroupLabel`
+  (`components/ui/sidebar.tsx`) is the sentence-case 12px medium muted
+  label with in-flow trailing actions — the previous uppercase/tracking
+  treatment (the oversized "PROJECTS" look) is gone, and the dead
+  `SidebarGroupAction` absolute-positioned button was deleted. Folders,
+  Tags, Workspace, Projects, and Management all render through it.
+- New shared tree-row primitives: `SidebarTreeRow` (36px at every depth,
+  16px indent step, row-owns-fill states, associated ring),
+  `SidebarTreeDisclosure` (`size-5`, `size-3` chevron, leaf placeholder),
+  `SidebarTreeCount` (right-aligned `pr-1`). Folder rows and project/
+  environment rows sit on them; environment rows are 36px `text-sm` like
+  folder children (were 28px `text-xs` with a rail line). Counts are
+  right-aligned at the shared inset — the project count's mid-row float
+  (compensating `pr-8`) is gone. Roving keyboard focus still lives on the
+  label button; the associated ring moved to the row.
+- New `SearchInput` (`components/ui/search-input.tsx`, on `InputGroup`):
+  sidebar project search, credentials toolbar, and variable-table search
+  share it (icon `size-4`, control typography, inline-end clear,
+  Escape-to-clear). Variable-table search no longer overrides to
+  `text-xs`.
+- App-wide: the credentials list gained the missing page `h1`
+  (`CredentialToolbar` now composes `PageHeader`); Project/Environment
+  dialogs gained `framed` + `DialogScroll` chrome parity with the two
+  large editors; all four editors compose `FieldGroup`/`Field` so form
+  rhythm follows `--density-form-gap`; table row-selected uses
+  `bg-selected`; variable flags use `Badge variant="outline"`; overview
+  environment rows are flat `border-t` rows under a `Section` title;
+  environment-tab create is primary like its empty-state twin. Secure
+  Notes list headings dropped the uppercase recipe. Accepted parity
+  losses recorded by the audit: tree rows have no pressed step or 2x2
+  active dot-mark (Folders rows never had them either).
+- Evidence: `tsc -b` clean, oxlint 0 errors, vitest 77 files / 611 tests
+  passed, `vite build` ok, design + anti-slop + docs gates ok. Browser
+  preview screenshots (light + dark, both modes, expanded project) show
+  identical heading/row/search geometry; native WebView2 pixel capture
+  remains blocked by the known cross-application surface conflict
+  (INT-010 probe still owed) — the release binary rebuilds and launches.
+
 Update 2026-12-07 (Dot Matrix appearance system):
 
 - New `src/features/appearance/`: versioned appearance config
@@ -52,6 +129,73 @@ Update 2026-12-12 (long-form Settings page):
 - Theme tokens are Carbon/Paper hex values with accent variants and
   independent security-status tokens (`--status-*`); accent changes never
   recolor security statuses.
+
+Update 2026-12-12 (interaction-state centralization):
+
+- New tokens in `index.css`: `--pressed`, `--highlight`, `--selected`
+  (+foreground), `--input-surface`/`--input-surface-hover`,
+  `--primary-hover`/`--primary-pressed`, `--destructive-hover`/
+  `--destructive-pressed`, `--shell-caption-width`. Every primitive in
+  `components/ui/` (button, input, textarea, select, checkbox, radio,
+  switch, toggle, tabs, sidebar, accordion, collapsible, breadcrumb,
+  slider, resizable, attachment, badge, calendar, dropdown/context/
+  menubar, popover, hover-card, combobox, command, tooltip) consumes
+  them; raw `shadow-sm/md/lg`, `bg-accent` open fills, `bg-destructive/`
+  state fills, and `dark:bg-input/*` forks are retired from those files.
+  See `docs/design/design-system.md` "Interaction states".
+- Screen-level rows now use the one selected recipe
+  (`bg-selected text-selected-foreground`) and the row-owns-fill pattern
+  (`has-focus-visible:` ring on the row, inner ghost buttons transparent);
+  missing focus-visible rings were added to FolderPicker options, Settings
+  nav, UsageScreen chip/sort controls, and inline credential/copy links.
+  No `bg-accent` selected fills remain under `src/features/`.
+- Titlebar captions: shared `WindowCaptionButton` (full-height, flush to
+  the window edges, inset focus ring, pressed states, two-rectangle
+  restore glyph). Regression tests in `app-titlebar.test.tsx`.
+- Evidence: `tsc -b` clean, oxlint 0 errors (621 pre-existing warnings),
+  full vitest suite green in `desktop/frontend` (595+ tests; the
+  contrast suite must run from the frontend root), `vite build` ok,
+  `check-design-consistency.py` ok, `check-ui-anti-slop.py` ok.
+  Native WebView2 geometry (caption fill reaching the window edges)
+  is NOT yet probed — development-machine screen capture was blocked by
+  a cross-application surface conflict (INT-010 probe still owed).
+
+Update 2026-12-12 (red-outline removal):
+
+- Root cause was token coupling, not screens: the `signal-red` accent
+  redefined `--ring`/`--sidebar-ring` to destructive-identical reds
+  (`#C81E1E`/`#E5484D`), so every `focus-visible:ring-ring/50` and sidebar
+  ring painted red on normal controls for any profile with that accent
+  persisted. Fixed in `index.css`: signal-red blocks no longer override
+  the ring tokens (primary fills stay red; focus is neutral gray under
+  every accent), and `--default-ring-color: var(--ring)` guards colorless
+  ring utilities from falling back to `currentColor`.
+- Primitives: `aria-invalid` red removed from Button/Badge bases
+  (non-validatable; destructive variant and input-bearing primitives keep
+  legitimate error red); bare `focus:` fills removed from dropdown/
+  context/menubar/select/combobox items (keyboard position is
+  `data-highlighted:`; mouse interaction leaves no persistent fill);
+  calendar focused-day double ring removed (Button `focus-visible` covers
+  keyboard navigation); `sheet.tsx` gained the missing `outline-none`;
+  `field.tsx` invalid selector corrected to presence matching; FieldLabel/
+  Questionnaire double-frame (border+ring) reduced to the single ring;
+  native-select/questionnaire migrated to `--input-surface` tokens.
+- Screens: persistent `ring-primary/60` associated-row cues →
+  `ring-ring/60`; TagBadge/ColorPicker full-opacity `ring-ring` → `/50`;
+  AppearanceScreen hover ring → hover background, focus opacities
+  canonicalised; onboarding/import selected borders → `border-ring` +
+  `bg-selected`. Legitimate red untouched: destructive variants/items,
+  `aria-invalid` validation fields, security alerts, Denied chart series,
+  user tag colors, swatch previews.
+- Evidence: `tsc -b` clean, oxlint 0 errors, vitest 77 files / 611 tests
+  passed, `vite build` ok, design + anti-slop gates ok. Shipped bundle
+  verified: no red `--ring` value under any accent. Live preview
+  (dark + signal-red forced): `--ring` resolves `#A3A3A3` neutral while
+  `--primary`/`--destructive` stay `#E5484D`; mouse click leaves no ring,
+  keyboard Tab engages `:focus-visible`; screenshots show red only on
+  the destructive menu item and Denied data. Native-window capture on
+  the development machine remains blocked by overlapping application
+  surfaces (INT-010 probe still owed).
 
 Update 2026-12-12 (protected authentication surface):
 

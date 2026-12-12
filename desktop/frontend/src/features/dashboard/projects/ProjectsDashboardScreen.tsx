@@ -459,7 +459,7 @@ export function ProjectsDashboardScreen({
                         <button
                           type="button"
                           aria-pressed={!hidden}
-                          className="flex items-center gap-1.5 text-xs text-muted-foreground transition-opacity hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[hidden=true]:opacity-50"
+                          className="flex items-center gap-2 text-xs text-muted-foreground transition-opacity hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[hidden=true]:opacity-50"
                           data-hidden={hidden}
                           onClick={() => toggleOutcome(entry.id)}
                         >
@@ -991,7 +991,7 @@ export function ProjectsDashboardScreen({
             {timelineRows.length === 0 ? (
               <EmptyAnalytics title="No executions recorded" description="Recent executions will appear here once recorded." />
             ) : (
-              <div className="grid gap-1.5">
+              <div className="grid gap-2">
                 {timelineRows.map(({ row, left, width, unfinished, startMs, endMs }) => (
                   <button
                     key={row.executionId}
@@ -1268,7 +1268,7 @@ export function ProjectsDashboardScreen({
         title="Customize projects dashboard"
       />
 
-      <PageBody className="gap-3">
+      <PageBody>
         {resource.error ? (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />

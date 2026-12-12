@@ -292,7 +292,7 @@ export function ImportEnvironmentDialog({
               className={cn(
                 "flex items-center gap-1.5 rounded-control border px-2.5 py-1",
                 index === step
-                  ? "border-primary/30 bg-primary text-primary-foreground"
+                  ? "border-ring bg-selected text-selected-foreground"
                   : index < step
                     ? "border-border bg-secondary text-secondary-foreground"
                     : "text-muted-foreground",
@@ -308,7 +308,7 @@ export function ImportEnvironmentDialog({
 
         {step === 0 ? (
           <div
-            className={cn("grid gap-3", dragging && "rounded-surface outline-2 outline-dashed outline-primary/50 outline-offset-4")}
+            className={cn("grid gap-3", dragging && "rounded-surface outline-2 outline-dashed outline-ring/50 outline-offset-4")}
             onDragOver={(event) => {
               event.preventDefault()
               setDragging(true)
