@@ -10,7 +10,6 @@
   --text-muted: var(--muted-foreground);
   --text-secondary: var(--foreground);
   --danger: var(--destructive);
-  --radius-pill: 9999px;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -41,7 +40,7 @@
 .compact.vertical .item:not(:last-child) { padding-bottom: var(--space-6); }
 
 /* Buttons and spans share one head, so a chosen step keeps focus as it becomes the current one. */
-.head { display: grid; margin: 0; padding: 0; border: 0; border-radius: var(--space-2); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; cursor: default; -webkit-tap-highlight-color: transparent; }
+.head { display: grid; margin: 0; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; cursor: default; -webkit-tap-highlight-color: transparent; }
 .head[data-clickable] { cursor: pointer; }
 .horizontal .head { width: fit-content; max-width: 100%; justify-items: start; row-gap: var(--space-3); }
 .vertical .head { width: 100%; grid-template-columns: var(--marker) minmax(0, 1fr); column-gap: var(--space-3); align-items: start; }

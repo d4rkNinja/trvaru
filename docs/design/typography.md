@@ -15,7 +15,10 @@ CDN.
 Visual presets adjust emphasis, never layout: **Dot Matrix** keeps the chosen
 display face; **Minimal** resolves display type to the interface face and
 calms dot geometry; **Terminal** resolves display type to the technical face
-and squares the radius scale.
+and near-squares the radius scale. Presets retune the radius base only
+(dot-matrix 0.28125rem, minimal 0.3125rem, terminal 0.15625rem); Minimal never
+pushes radius above the 6px surface cap, and structural surfaces stay square
+in every preset (design-system.md Shape and elevation).
 
 | Role | Size / line | Weight | Layer |
 | --- | --- | --- | --- |

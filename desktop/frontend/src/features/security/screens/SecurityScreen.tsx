@@ -505,7 +505,7 @@ export function SecurityScreen({
         {status && key ? (
           <>
             <Section id="overview" title="Overview" description="Structural state from the latest inspection. This is not authenticated verification.">
-              <dl className="grid min-w-0 grid-cols-2 overflow-hidden rounded-lg border bg-card @min-[52rem]:grid-cols-3 @min-[75rem]:grid-cols-5">
+              <dl className="grid min-w-0 grid-cols-2 overflow-hidden rounded-surface border bg-card @min-[52rem]:grid-cols-3 @min-[75rem]:grid-cols-5">
                 <OverviewMetric
                   index={0}
                   icon={FileKey2Icon}
@@ -577,7 +577,7 @@ export function SecurityScreen({
                 title="Protection matrix"
                 description="Unauthenticated structural checks. Armor and header values are not cryptographic proof."
               >
-                <div className="grid min-w-0 gap-3 rounded-lg border p-3">
+                <div className="grid min-w-0 gap-3 rounded-surface border p-3">
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <span className="text-xs font-medium text-muted-foreground">Structural inspection</span>
                     <span className="font-technical text-micro text-muted-foreground tabular-nums">
@@ -604,7 +604,7 @@ export function SecurityScreen({
                 title="Actions"
                 description="Authenticated operations ask for the owner passphrase inside each flow."
               >
-                <ul className="divide-y rounded-lg border">
+                <ul className="divide-y rounded-surface border">
                   <ActionRow
                     icon={ShieldCheckIcon}
                     title="Verify integrity"
@@ -706,7 +706,7 @@ export function SecurityScreen({
               description="Authenticated results from this session only. The engine does not persist a verification timestamp."
             >
               {verification && verifiedAt ? (
-                <div className="grid min-w-0 gap-3 rounded-lg border p-3">
+                <div className="grid min-w-0 gap-3 rounded-surface border p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 truncate text-sm font-medium">
                       {verificationStatus.tone === "ok" ? "Authenticated verification completed" : "Authenticated verification incomplete"}

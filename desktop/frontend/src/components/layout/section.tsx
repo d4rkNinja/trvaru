@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 /**
  * Titled content region without a card wrapper.
  *
- * Hierarchy comes from the heading and spacing, not another rounded border.
+ * Hierarchy comes from the heading and spacing, not another boxed border.
  * Use `divided` between stacked sections and `surface` only when a genuine
  * bounded data region (a table, chart plot, or code block) needs an edge.
  */
@@ -60,7 +60,7 @@ export function Section({
       <div
         className={cn(
           "min-w-0",
-          surface && "overflow-hidden rounded-lg border bg-card",
+          surface && "overflow-hidden rounded-surface border bg-card",
         )}
       >
         {children}

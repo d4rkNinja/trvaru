@@ -116,7 +116,7 @@ export function EnvironmentTabs({
               <div
                 key={environment.id}
                 className={cn(
-                  "flex shrink-0 items-center rounded-md border text-sm transition-colors motion-reduce:transition-none",
+                  "flex shrink-0 items-center rounded-control border text-sm transition-colors motion-reduce:transition-none",
                   active
                     ? "border-border bg-secondary text-secondary-foreground"
                     : "border-transparent text-muted-foreground",
@@ -126,7 +126,7 @@ export function EnvironmentTabs({
                   value={environment.id}
                   aria-controls={active ? "environment-panel" : undefined}
                   id={`environment-tab-${environment.id}`}
-                  className="flex-none gap-1.5 rounded-l-lg py-1.5 pr-1 pl-2.5"
+                  className="flex-none gap-1.5 rounded-l-control py-1.5 pr-1 pl-2.5"
                 >
                   {environment.isDefault ? (
                     <Star

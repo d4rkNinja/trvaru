@@ -6,7 +6,7 @@ function Empty({ className, children, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="empty"
       className={cn(
-        "flex w-full min-h-0 min-w-0 flex-1 flex-col items-center overflow-x-clip rounded-xl border-dashed px-4 py-6 text-center text-balance",
+        "flex w-full min-h-0 min-w-0 flex-1 flex-col items-center overflow-x-clip rounded-overlay border-dashed px-4 py-6 text-center text-balance",
         className
       )}
       {...props}
@@ -37,7 +37,7 @@ const emptyMediaVariants = cva(
     variants: {
       variant: {
         default: "bg-transparent",
-        icon: "flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground [&_svg:not([class*='size-'])]:size-4",
+        icon: "flex size-8 shrink-0 items-center justify-center rounded-surface bg-muted text-foreground [&_svg:not([class*='size-'])]:size-4",
       },
     },
     defaultVariants: {

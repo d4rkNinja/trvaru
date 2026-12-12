@@ -361,7 +361,7 @@ export function OrganizationSidebar({
     const row = (
       <div
         className={cn(
-          "group flex h-(--shell-nav-height) items-center gap-1 rounded-md pl-(--folder-indent) pr-1 text-sm transition-colors hover:bg-hover motion-reduce:transition-none",
+          "group flex h-(--shell-nav-height) items-center gap-1 rounded-control pl-(--folder-indent) pr-1 text-sm transition-colors hover:bg-hover motion-reduce:transition-none",
           selected && "bg-accent text-accent-foreground",
           associated && "ring-1 ring-primary/60 ring-inset",
         )}
@@ -551,7 +551,7 @@ export function OrganizationSidebar({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-auto rounded-full p-0 hover:bg-transparent"
+                  className="h-auto rounded-control p-0 hover:bg-transparent"
                   onClick={() => onSelect({ kind: "tag", tag })}
                   onDoubleClick={() => openEditor({ mode: "rename-tag", tag })}
                 >

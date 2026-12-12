@@ -77,7 +77,7 @@ export function CredentialListItem({
   const row = (
     <div
       className={cn(
-        "flex w-full items-center gap-2 rounded-md px-2 transition-colors hover:bg-hover active:bg-hover motion-reduce:transition-none",
+        "flex w-full items-center gap-2 rounded-control px-2 transition-colors hover:bg-hover active:bg-hover motion-reduce:transition-none",
         compact ? "py-1" : "py-1.5",
         selected && "bg-accent",
       )}
@@ -102,7 +102,7 @@ export function CredentialListItem({
           event.dataTransfer.effectAllowed = "move"
         }}
         aria-current={selected ? "true" : undefined}
-        className="h-auto min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-sm px-1 py-1 text-left font-normal"
+        className="h-auto min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-xs px-1 py-1 text-left font-normal"
       >
         <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 flex-1">

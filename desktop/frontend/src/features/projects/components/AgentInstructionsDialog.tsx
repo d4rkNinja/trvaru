@@ -33,7 +33,7 @@ function inlinePromptText(text: string): ReactNode {
   return text.split(/(`[^`]+`)/g).map((part, index) => {
     if (part.length > 1 && part.startsWith("`") && part.endsWith("`")) {
       return (
-        <code key={index} className="rounded-sm bg-background px-1 py-px font-mono text-xs">
+        <code key={index} className="rounded-xs bg-background px-1 py-px font-mono text-xs">
           {part.slice(1, -1)}
         </code>
       )
@@ -89,7 +89,7 @@ function AgentPromptPreview({ markdown }: { markdown: string }) {
       aria-label="Agent instructions preview"
       role="document"
       tabIndex={0}
-      className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-sm leading-relaxed break-words outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      className="max-h-96 overflow-auto rounded-surface bg-muted p-3 text-sm leading-relaxed break-words outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     >
       <div className="grid gap-2">
         {blocks.map((block, index) => {
@@ -107,7 +107,7 @@ function AgentPromptPreview({ markdown }: { markdown: string }) {
             return (
               <pre
                 key={index}
-                className="overflow-x-auto rounded-md bg-background p-2 font-mono text-xs leading-relaxed whitespace-pre"
+                className="overflow-x-auto rounded-control-inset bg-background p-2 font-mono text-xs leading-relaxed whitespace-pre"
               >
                 {block.text}
               </pre>

@@ -73,11 +73,31 @@ stay consistent.
 
 ## Shape and elevation
 
-- Radius scale derives from `--radius` (0.375rem): sm ~4px, md ~5px, lg 6px,
-  xl ~8px, 2xl ~11px. Components consume the semantic aliases —
-  `--radius-control`, `--radius-surface`, `--radius-overlay` — not raw
-  steps. The Terminal preset squares the scale to 0.125rem; Minimal raises
-  it to 0.5rem.
+- Radius derives from one preset-owned base (`--radius`) through a single
+  factor scale. Components consume semantic tokens only — raw steps are a
+  gate error (`scripts/check-design-consistency.py`):
+  - `--radius-structural` (0px in every preset): shell frames, section
+    boundaries, dividers, architectural layout.
+  - `--radius-control` (buttons, inputs, dropdowns, nav items, badges,
+    menu items): 2–4px by preset — dot-matrix ~3.8px, minimal ~4.3px
+    (within the control band at the default font size), terminal ~2.1px.
+  - `--radius-surface` / `--radius-overlay` (cards, dialogs, popovers,
+    containers): 4–6px by preset — dot-matrix ~4.5/5.2px, minimal
+    ~5/5.8px, terminal ~2.5/2.9px. Overlay equals surface visually;
+    elevation comes from the shadow tokens, not radius.
+  - `--radius-pill` (9999px) is the sole exemption, reserved for genuinely
+    circular geometry: dots, avatars, switch/slider thumbs, tracks,
+    color swatches. Pill-shaped buttons and chips are banned.
+  - `--radius-control-inset` is the concentric child of `control`-radius
+    containers (input-group addons, nested code blocks); never retype it.
+  - The 2xl/3xl/4xl steps are capped at the overlay value so no step can
+    exceed the surface band. Presets retune the base only (control =
+    base × 0.85, surface = base, overlay = base × 1.15): dot-matrix
+    base 0.28125rem, minimal base 0.3125rem, terminal base 0.15625rem.
+    No preset exceeds the 6px surface cap at the default font size;
+    terminal stays near-square. Parent and child corners agree (children
+    use the surface/control token or `rounded-[inherit]`), and
+    hover/active/selected/focused/disabled states never change radius.
 - Elevation is expressed with borders and one subtle shadow on overlays,
   sized only by `--shadow-popover` / `--shadow-overlay`. No stacked
   shadows, glow, or gradient chrome.
@@ -103,7 +123,7 @@ the workspace panel in `App.tsx` owns the float:
 | --- | --- | --- |
 | `--shell-gap` | 12px | Gap between the integrated sidebar and the floating workspace; also the workspace's top/bottom inset |
 | `--shell-gutter` | 12px | Right-edge inset of the floating workspace |
-| `--shell-workspace-radius` | 12px | Floating workspace corner radius |
+| `--shell-workspace-radius` | `var(--radius-surface)` | Floating workspace corner radius (preset-shaped; folds into the surface token) |
 | `--shadow-workspace` | subtle 8-24px blur | Floating workspace elevation (the one shell shadow) |
 | `--shell-nav-height` | 36px | Navigation row height (all densities) |
 | `--density-control` | 36px (comfortable) | Standard control height; the single density truth that shell and controls share |

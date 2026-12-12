@@ -155,7 +155,7 @@ function EditFieldLabelDialog({
           <div className="grid gap-3">
             <div className="grid gap-1">
               <span className="text-xs font-medium text-muted-foreground">Stable key</span>
-              <code className="min-w-0 rounded border bg-muted px-2 py-1 font-mono text-xs break-all">
+              <code className="min-w-0 rounded-control border bg-muted px-2 py-1 font-mono text-xs break-all">
                 {field.key}
               </code>
             </div>
@@ -687,7 +687,7 @@ export function CredentialDetailsPane({
                     onClick={() => onSelectTag(managed)}
                     aria-label={`Filter by tag ${managed.name}`}
                     title={`Filter by tag ${managed.name}`}
-                    className="rounded-full transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    className="rounded-control transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                   >
                     {chip}
                   </button>

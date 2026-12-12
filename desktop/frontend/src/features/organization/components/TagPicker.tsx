@@ -154,7 +154,7 @@ export function TagPicker({
                   variant="ghost"
                   size="icon-xs"
                   aria-label={`Remove tag ${tag}`}
-                  className="-ml-1 rounded-full opacity-70 hover:bg-transparent hover:opacity-100"
+                  className="-ml-1 rounded-control opacity-70 hover:bg-transparent hover:opacity-100"
                   onClick={() => remove(tag)}
                 >
                   <X className="size-3" />

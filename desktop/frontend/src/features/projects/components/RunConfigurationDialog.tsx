@@ -238,7 +238,7 @@ export function RunConfigurationDialog({
                 return (
                   <label
                     key={environment.id}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs hover:bg-hover"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-xs hover:bg-hover"
                   >
                     <Checkbox
                       checked={checked}

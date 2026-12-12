@@ -162,7 +162,7 @@ export function NoteHistorySheet({
           ) : (
             <div className="grid gap-2 p-3">
               {(entries ?? []).map((entry) => (
-                <div key={entry.versionId} className="rounded-md border px-3 py-2">
+                <div key={entry.versionId} className="rounded-control border px-3 py-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium">{entry.changeSummary}</span>
                     {entry.sensitivity === "sensitive" ? <Badge variant="secondary">sensitive</Badge> : null}
@@ -174,7 +174,7 @@ export function NoteHistorySheet({
                     {entry.restoredFromVersion ? " · restored from history" : ""}
                   </p>
                   {revealedVersion?.versionId === entry.versionId ? (
-                    <div className="mt-2 rounded-md border p-3">
+                    <div className="mt-2 border-t p-3">
                       {note?.format === "markdown" ? (
                         <MarkdownPreview content={revealedVersion.content} />
                       ) : (

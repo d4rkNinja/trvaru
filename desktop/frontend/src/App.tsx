@@ -1267,7 +1267,7 @@ function UnlockedWorkspace({
       <SidebarInset className="min-h-0 bg-transparent">
         {/* The one floating workspace surface, owned by the shell (never by
             a page): the integrated flush sidebar shares the continuous
-            outer field, and this single rounded, ringed `bg-card` panel is
+            outer field, and this single ringed `bg-card` panel is
             the only floating surface every screen renders inside. Pages add
             their own internal inset only; they never paint a second outer
             panel. All page responsiveness keys off this panel's width

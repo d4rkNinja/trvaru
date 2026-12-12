@@ -231,7 +231,7 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
       <button
         type="button"
         aria-label={`Remove filter ${label}`}
-        className="rounded-full p-0.5 hover:bg-background"
+        className="rounded-control p-0.5 hover:bg-background"
         onClick={onRemove}
       >
         <X className="size-3" aria-hidden="true" />

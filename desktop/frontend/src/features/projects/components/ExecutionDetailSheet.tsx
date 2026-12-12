@@ -120,7 +120,7 @@ export function ExecutionDetailSheet({
                 {execution.terminationReason ? <Badge variant="outline">terminated: {execution.terminationReason}</Badge> : null}
                 {execution.cleanupOutcome ? <Badge variant="outline">cleanup: {execution.cleanupOutcome}</Badge> : null}
               </div>
-              <section className="grid gap-2 rounded-lg border p-3">
+              <section className="grid gap-2 rounded-surface border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-xs font-medium">Variable delivery</h4>
                   <span className="font-technical text-xs text-muted-foreground">
@@ -141,7 +141,7 @@ export function ExecutionDetailSheet({
                   </p>
                 )}
               </section>
-              <div className="rounded-lg border p-3">
+              <div className="rounded-surface border p-3">
                 <DetailList columns={3}>
                   <DetailItem
                     label="Project"
@@ -174,7 +174,7 @@ export function ExecutionDetailSheet({
               </div>
               <section className="grid gap-1">
                 <h4 className="text-xs font-medium">Execution context</h4>
-                <div className="rounded-lg border p-3">
+                <div className="rounded-surface border p-3">
                   <DetailList columns={2}>
                     <DetailItem label="Status" value={execution.status} />
                     <DetailItem label="Started" value={execution.startedAt ? formatTimestamp(execution.startedAt) : "—"} />
@@ -217,7 +217,7 @@ export function ExecutionDetailSheet({
               </section>
               <section className="grid gap-1">
                 <h4 className="text-xs font-medium">Arguments (exact argv)</h4>
-                <pre className="max-h-24 overflow-auto rounded-lg bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap">
+                <pre className="max-h-24 overflow-auto rounded-surface bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap">
                   {execution.arguments.length === 0 ? "(none)" : execution.arguments.join("\n")}
                 </pre>
                 <h4 className="text-xs font-medium">Working directory</h4>
@@ -227,7 +227,7 @@ export function ExecutionDetailSheet({
                 <h4 className="text-xs font-medium">Environment bindings</h4>
                 <ul className="grid gap-1 text-xs">
                   {execution.environmentIds.map((id, index) => (
-                    <li key={id} className="flex items-center gap-2 rounded border px-2 py-1">
+                    <li key={id} className="flex items-center gap-2 rounded-control border px-2 py-1">
                       <span title={id} className="truncate font-mono">{id}</span>
                       <Badge variant="outline" className="ml-auto">rev {execution.environmentRevisions[index] ?? "?"}</Badge>
                     </li>
@@ -243,7 +243,7 @@ export function ExecutionDetailSheet({
                 </p>
                 <ul className="grid gap-1 text-xs">
                   {execution.credentialReferences.map((reference) => (
-                    <li key={`${reference.credentialId}-${reference.fieldKey}`} className="flex min-w-0 items-center gap-2 rounded border px-2 py-1">
+                    <li key={`${reference.credentialId}-${reference.fieldKey}`} className="flex min-w-0 items-center gap-2 rounded-control border px-2 py-1">
                       <span title={reference.credentialId} className="truncate font-mono">{reference.credentialId}</span>
                       <span className="font-mono text-muted-foreground">{reference.fieldKey}</span>
                       <Badge variant="outline" className="ml-auto shrink-0">rev {reference.credentialRevision}</Badge>
@@ -254,7 +254,7 @@ export function ExecutionDetailSheet({
               </section>
               <section className="grid gap-1">
                 <h4 className="text-xs font-medium">Policy evaluation</h4>
-                <p className="rounded-lg border p-3 text-xs text-muted-foreground">
+                <p className="rounded-surface border p-3 text-xs text-muted-foreground">
                   Authorization ran inside the engine before this execution was permitted. A
                   per-decision policy trace is not stored on execution records — the recorded
                   status ({execution.status}) and failure classification are the evidence available.
@@ -270,11 +270,11 @@ export function ExecutionDetailSheet({
                   </Button>
                 </div>
                 {timeline.length === 0 ? (
-                  <p className="rounded border p-2 text-xs text-muted-foreground">No timeline events stored for this execution.</p>
+                  <p className="rounded-control border p-2 text-xs text-muted-foreground">No timeline events stored for this execution.</p>
                 ) : (
                   <ol className="grid gap-1.5">
                     {timeline.map((event) => (
-                      <li key={event.id} className="rounded-lg border p-2 text-xs">
+                      <li key={event.id} className="rounded-surface border p-2 text-xs">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="flex size-5 items-center justify-center rounded-full bg-muted font-mono text-xs">
                             {event.sequence}
@@ -292,7 +292,7 @@ export function ExecutionDetailSheet({
                           {event.agentId ? <span>agent: {event.agentId}</span> : null}
                         </div>
                         {event.metadata !== undefined ? (
-                          <pre className="mt-1 max-h-24 overflow-auto rounded bg-muted p-1.5 font-mono text-xs break-all whitespace-pre-wrap">
+                          <pre className="mt-1 max-h-24 overflow-auto rounded-control bg-muted p-1.5 font-mono text-xs break-all whitespace-pre-wrap">
                             {JSON.stringify(event.metadata, null, 2)}
                           </pre>
                         ) : null}

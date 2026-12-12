@@ -128,7 +128,7 @@ export function IncompleteInspectionAction({
   }
 
   return (
-    <div className="rounded-lg border border-dashed p-3">
+    <div className="border border-dashed p-3">
       <div className="flex flex-col gap-3">
         <div>
           <h4 className="text-sm font-medium">Incomplete setup inspection</h4>
@@ -179,7 +179,7 @@ export function IncompleteInspectionAction({
       ) : null}
 
       {inspection ? (
-        <div className="mt-3 rounded-lg bg-muted/50 p-3" role="status">
+        <div className="mt-3 rounded-control bg-muted/50 p-3" role="status">
           <p className="text-sm font-medium">
             Backend inspection: {INSPECTION_STATE_LABELS[inspection.state]}
           </p>
@@ -205,7 +205,7 @@ export function IncompleteInspectionAction({
       ) : null}
 
       {detectedVault && onUseDetected && onStartFresh ? (
-        <div className="mt-3 rounded-lg border bg-background p-3">
+        <div className="mt-3 rounded-control border bg-background p-3">
           <p className="text-sm font-medium">Detected vault artifacts</p>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
             These paths were found on disk. Using them only fills the form: the

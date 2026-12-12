@@ -146,7 +146,7 @@ export function StorageDatabaseSection({
           <Spinner /> Loading database status…
         </p>
       ) : databaseError && !database ? (
-        <div className="grid gap-2 rounded-lg border p-3" role="alert">
+        <div className="grid gap-2 rounded-surface border p-3" role="alert">
           <p className="flex items-center gap-2 text-sm font-medium">
             <ShieldAlert className="size-4 text-status-warning" aria-hidden="true" />
             Database status unavailable
@@ -160,7 +160,7 @@ export function StorageDatabaseSection({
         </div>
       ) : database && state ? (
         <div className="grid gap-3">
-          <div className="grid gap-1 rounded-lg border p-3">
+          <div className="grid gap-1 rounded-surface border p-3">
             <div className="flex flex-wrap items-center gap-2">
               <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="font-medium">{backendLabel(database.backend)}</span>
@@ -257,11 +257,11 @@ export function ProfilesSection({
       description="Each profile routes this installation to one encrypted database and owner key file. Switching profiles locks the workspace; you unlock again as the selected profile. Registering another profile asks for its passphrase, so it happens from the unlock screen's “Use an existing vault” flow rather than here."
     >
       {loading && profiles.length === 0 && !profilesError ? (
-        <p className="flex items-center gap-2 rounded-lg border p-3 text-sm text-muted-foreground" aria-busy="true">
+        <p className="flex items-center gap-2 rounded-surface border p-3 text-sm text-muted-foreground" aria-busy="true">
           <Spinner /> Loading profiles…
         </p>
       ) : profilesError && profiles.length === 0 ? (
-        <div className="grid gap-2 rounded-lg border p-3" role="alert">
+        <div className="grid gap-2 rounded-surface border p-3" role="alert">
           <p className="flex items-center gap-2 text-sm font-medium">
             <ShieldAlert className="size-4 text-status-warning" aria-hidden="true" />
             Profiles could not be loaded
@@ -283,7 +283,7 @@ export function ProfilesSection({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-surface border">
           {profiles.map((profile) => (
             <li key={profile.id} className="flex min-w-0 items-start gap-3 p-3">
               <UserRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -374,7 +374,7 @@ export function VaultsSection({
       }
     >
       {vaultsError ? (
-        <div className="grid gap-2 rounded-lg border p-3" role="alert">
+        <div className="grid gap-2 rounded-surface border p-3" role="alert">
           <p className="flex items-center gap-2 text-sm font-medium">
             <ShieldAlert className="size-4 text-status-warning" aria-hidden="true" />
             Vaults could not be loaded
@@ -387,7 +387,7 @@ export function VaultsSection({
           </div>
         </div>
       ) : loading && vaults.length === 0 ? (
-        <p className="flex items-center gap-2 rounded-lg border p-3 text-sm text-muted-foreground" aria-busy="true">
+        <p className="flex items-center gap-2 rounded-surface border p-3 text-sm text-muted-foreground" aria-busy="true">
           <Spinner /> Loading vaults…
         </p>
       ) : vaults.length === 0 ? (
@@ -400,7 +400,7 @@ export function VaultsSection({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-surface border">
           {vaults.map((vault) => (
             <li key={vault.id} className="flex min-w-0 items-start gap-3 p-3">
               <Folder className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

@@ -39,7 +39,7 @@ export function RevisionHistoryDialog({
         {history.length === 0 ? (
           <p className="text-sm text-muted-foreground">No revisions recorded yet.</p>
         ) : (
-          <ol className="max-h-72 overflow-y-auto overflow-x-clip rounded-lg border font-mono text-xs">
+          <ol className="max-h-72 overflow-y-auto overflow-x-clip rounded-surface border font-mono text-xs">
             {history.map((revision, index) => (
               <li key={`${index}-${revision}`} className="flex items-center gap-2 border-b px-2 py-1.5 last:border-0">
                 <span className="w-6 shrink-0 text-right text-muted-foreground">{index + 1}</span>
@@ -93,7 +93,7 @@ export function ValidationReportDialog({
               <span className="min-w-0 font-mono text-xs break-all text-muted-foreground">{report.environmentId}</span>
             </div>
             {report.issues.length === 0 ? (
-              <p className="rounded-lg border p-3 text-sm text-muted-foreground">
+              <p className="rounded-surface border p-3 text-sm text-muted-foreground">
                 No issues were reported for this environment.
               </p>
             ) : (
@@ -101,7 +101,7 @@ export function ValidationReportDialog({
                 {report.issues.map((issue, index) => (
                   <li
                     key={`${index}-${issue.code}-${issue.variableName ?? ""}`}
-                    className="flex items-start gap-2 rounded-lg border p-2 text-xs"
+                    className="flex items-start gap-2 rounded-surface border p-2 text-xs"
                   >
                     <TriangleAlert
                       className={issue.severity === "error" ? "mt-0.5 size-3.5 text-destructive" : "mt-0.5 size-3.5 text-muted-foreground"}

@@ -290,7 +290,7 @@ export function ImportEnvironmentDialog({
               key={label}
               aria-current={index === step ? "step" : undefined}
               className={cn(
-                "flex items-center gap-1.5 rounded-full border px-2.5 py-1",
+                "flex items-center gap-1.5 rounded-control border px-2.5 py-1",
                 index === step
                   ? "border-primary/30 bg-primary text-primary-foreground"
                   : index < step
@@ -308,7 +308,7 @@ export function ImportEnvironmentDialog({
 
         {step === 0 ? (
           <div
-            className={cn("grid gap-3", dragging && "rounded-lg outline-2 outline-dashed outline-primary/50 outline-offset-4")}
+            className={cn("grid gap-3", dragging && "rounded-surface outline-2 outline-dashed outline-primary/50 outline-offset-4")}
             onDragOver={(event) => {
               event.preventDefault()
               setDragging(true)
@@ -340,7 +340,7 @@ export function ImportEnvironmentDialog({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="import-content">.env content</Label>
-              <div className="flex overflow-hidden rounded-lg border bg-background focus-within:ring-2 focus-within:ring-ring/50">
+              <div className="flex overflow-hidden rounded-surface border bg-background focus-within:ring-2 focus-within:ring-ring/50">
                 <pre
                   ref={gutterRef}
                   aria-hidden="true"
@@ -404,7 +404,7 @@ export function ImportEnvironmentDialog({
               </span>
             </div>
             {preview.errors.length > 0 ? (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+              <div className="rounded-surface border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
                 <p className="mb-1 flex items-center gap-1 font-medium">
                   <TriangleAlert className="size-3.5" /> The file was rejected before any row was parsed
                 </p>
@@ -472,7 +472,7 @@ export function ImportEnvironmentDialog({
                 Clear selection
               </Button>
             </div>
-            <div className="max-h-64 overflow-y-auto overflow-x-clip rounded-lg border text-xs">
+            <div className="max-h-64 overflow-y-auto overflow-x-clip rounded-surface border text-xs">
               <Table>
                 <TableHeader className="sticky top-0 bg-muted">
                   <TableRow>
@@ -541,7 +541,7 @@ export function ImportEnvironmentDialog({
         ) : null}
 
         {step === 2 && receipt ? (
-          <div className="grid gap-2 rounded-lg border p-3 text-sm">
+          <div className="grid gap-2 rounded-surface border p-3 text-sm">
             <p className="font-medium">Import complete</p>
             <p className="text-muted-foreground">
               {receipt.added} added · {receipt.updated} updated · {receipt.skipped} skipped

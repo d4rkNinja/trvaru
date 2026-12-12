@@ -72,14 +72,14 @@ const PRESET_OPTIONS: Array<{
     value: "dot-matrix",
     title: "Dot Matrix",
     hint: "Signature Kavrix segments and display type",
-    radiusClass: "rounded-lg",
+    radiusClass: "rounded-surface",
     displayClass: "font-display",
   },
   {
     value: "minimal",
     title: "Minimal",
     hint: "Quieter type, plain segments",
-    radiusClass: "rounded-md",
+    radiusClass: "rounded-control",
     displayClass: "font-sans font-medium",
   },
   {
@@ -190,7 +190,7 @@ function ThemeMiniPreview({
   if (!option) return null
   if (value === "system") {
     return (
-      <div className={cn("grid overflow-hidden rounded-md border", option.frameClass)} aria-hidden="true">
+      <div className={cn("grid overflow-hidden rounded-control border", option.frameClass)} aria-hidden="true">
         <div className="grid grid-cols-2">
           <div className="grid gap-1 border-r border-paper-border bg-paper-bg p-2 text-paper-fg">
             <span className="h-1.5 w-8 rounded-xs bg-paper-fg" />
@@ -212,7 +212,7 @@ function ThemeMiniPreview({
     )
   }
   return (
-    <div className={cn("grid gap-1.5 overflow-hidden rounded-md border p-2", option.frameClass)} aria-hidden="true">
+    <div className={cn("grid gap-1.5 overflow-hidden rounded-control border p-2", option.frameClass)} aria-hidden="true">
       <div className="flex items-center gap-1.5">
         <span className={cn("h-2 w-2 rounded-xs", option.activeClass)} />
         <span className="h-1.5 w-10 rounded-xs bg-current opacity-40" />

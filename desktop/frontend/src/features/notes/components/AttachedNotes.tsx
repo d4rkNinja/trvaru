@@ -245,7 +245,7 @@ export function AttachedNotes({
       <div className="grid gap-1">
         {notes.map((note) => {
           const row = (
-            <div className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
+            <div className="flex items-center gap-2 rounded-control border px-2 py-1.5 text-sm">
               {note.pinned ? (
                 <>
                   <Pin className="size-3.5 shrink-0" aria-hidden="true" />
@@ -362,16 +362,16 @@ export function AttachedNotes({
                 {viewing.pinned ? <Badge variant="secondary">pinned</Badge> : null}
               </div>
               {shownContent === null ? (
-                <div className="rounded-lg border border-dashed p-6 text-center">
+                <div className="rounded-surface border border-dashed p-6 text-center">
                   <p className="mb-3 text-sm text-muted-foreground">
                     Note content is hidden. Reveal it only when needed.
                   </p>
                   <Button type="button" onClick={() => setPending({ kind: "reveal", note: viewing })}>Reveal content</Button>
                 </div>
               ) : viewing.format === "markdown" ? (
-                <div className="rounded-lg border p-3"><MarkdownPreview content={shownContent} /></div>
+                <div className="border p-3"><MarkdownPreview content={shownContent} /></div>
               ) : (
-                <pre className="whitespace-pre-wrap break-words rounded-lg border p-3 text-sm leading-6">{shownContent}</pre>
+                <pre className="whitespace-pre-wrap break-words rounded-surface border p-3 text-sm leading-6">{shownContent}</pre>
               )}
             </DialogScroll>
           ) : null}

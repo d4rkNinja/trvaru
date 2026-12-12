@@ -1,4 +1,4 @@
-﻿import { useMemo, useState, type CSSProperties } from "react"
+import { useMemo, useState, type CSSProperties } from "react"
 import { Settings2, TriangleAlert } from "lucide-react"
 
 import { PageBody } from "@/components/layout/page"
@@ -996,7 +996,7 @@ export function ProjectsDashboardScreen({
                   <button
                     key={row.executionId}
                     type="button"
-                    className="grid min-w-0 grid-cols-[minmax(0,10rem)_minmax(4rem,1fr)_auto] items-center gap-2 rounded-sm px-1 py-1 text-left text-xs transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
+                    className="grid min-w-0 grid-cols-[minmax(0,10rem)_minmax(4rem,1fr)_auto] items-center gap-2 rounded-xs px-1 py-1 text-left text-xs transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
                     onClick={() => onOpenExecution(row.executionId)}
                     title={`${row.projectName}: ${new Date(startMs).toLocaleString()} → ${unfinished ? "unfinished record" : new Date(endMs).toLocaleString()}`}
                   >
@@ -1151,7 +1151,7 @@ export function ProjectsDashboardScreen({
                       <span className="font-medium text-muted-foreground">{humanizeEnum(finding.kind)}</span>
                       <button
                         type="button"
-                        className="-ml-1 cursor-pointer rounded-sm px-1 font-medium underline-offset-3 transition-colors hover:bg-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:no-underline disabled:opacity-60 motion-reduce:transition-none"
+                        className="-ml-1 cursor-pointer rounded-xs px-1 font-medium underline-offset-3 transition-colors hover:bg-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:no-underline disabled:opacity-60 motion-reduce:transition-none"
                         disabled={!onOpenProject}
                         onClick={() => onOpenProject?.(finding.projectName)}
                       >

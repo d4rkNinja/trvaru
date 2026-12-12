@@ -168,15 +168,15 @@ export function CompareEnvironmentSheet({
                 </label>
               ) : null}
               {report.entries.length === 0 ? (
-                <p className="rounded-lg border p-3 text-xs text-muted-foreground">
+                <p className="rounded-surface border p-3 text-xs text-muted-foreground">
                   Neither environment has variables to compare.
                 </p>
               ) : visibleEntries.length === 0 ? (
-                <p className="rounded-lg border p-3 text-xs text-muted-foreground">
+                <p className="rounded-surface border p-3 text-xs text-muted-foreground">
                   Every compared variable is the same in both environments.
                 </p>
               ) : (
-              <div className="rounded-lg border text-xs">
+              <div className="rounded-surface border text-xs">
                 <Table>
                   <TableHeader className="sticky top-0 bg-muted">
                     <TableRow>

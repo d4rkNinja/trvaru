@@ -11,6 +11,12 @@ docs/design/spacing-and-sizing.md):
   ``rounded-[min(...)]`` radius caps are errors everywhere including
   components/ui (the tokens --text-xs/--text-micro, ring-2, and
   --radius-control exist precisely so these literals never reappear).
+- Radius follows the semantic token scale (structural 0px, control 2-4px,
+  surface/overlay 4-6px): raw Tailwind steps (rounded-sm/md/lg/xl/2xl+),
+  bare ``rounded``, and arbitrary ``rounded-[...]`` literals are errors in
+  production code; ``rounded-full`` is reserved for circular geometry
+  (avatars, thumbs, dots, tracks) and never pill-shaped controls. The only
+  arbitrary form allowed is ``rounded-[inherit]`` (concentric nesting).
 - ``transition-all`` and motion durations outside the --motion-* scale are
   errors in components/ui as well as features.
 - Every ``--motion-*``/``--ease-*``/``--layer-*`` custom property defined in
@@ -49,6 +55,29 @@ RING_LITERAL_RE = re.compile(r"ring-\[2px\]")
 # Radius caps invented per component; --radius-control/--radius-surface/
 # --radius-overlay are the semantic scale.
 RADIUS_CAP_RE = re.compile(r"rounded-\[min\(")
+
+# Raw Tailwind radius steps and bare `rounded` bypass the semantic tokens
+# (--radius-structural/control/surface/overlay/pill). Comment lines are
+# exempt at the call site (code comments mentioning former class names).
+RADIUS_RAW_STEP_RE = re.compile(
+    r"(?<![\w-])rounded-(?:[trbl]{1,2}-|s-|e-|ss-|se-|es-|ee-)?(?:sm|md|lg|xl|2xl|3xl|4xl)(?![\w-])"
+)
+RADIUS_BARE_RE = re.compile(r"(?<![\w-])rounded(?![\w-])")
+# Arbitrary radius values (calc/min/px literals); rounded-[inherit] is the
+# one sanctioned concentric-nesting form and is exempted at the call site.
+RADIUS_ARBITRARY_RE = re.compile(r"(?<![\w-])rounded-\[")
+# Pill-shaped buttons/chips are banned; rounded-full/xs/full utilities are
+# reserved for circular geometry (avatars, dots, thumbs, tracks, swatches).
+# Feature files (non-ui) may not use them on interactive controls: buttons,
+# toggle items, and label chips carrying rounded-full fail here; plain
+# decorative spans/icons/dots are allowed. ui primitives keep full for
+# switch/slider/radio/progress/avatar/scroll geometry.
+RADIUS_PILL_CONTROL_RE = re.compile(
+    r"<(?:button|Button|ToggleGroupItem|Toggle)\b[^>]*rounded-full"
+    r"|<label\b[^>]*rounded-full"
+    r"|<li\b[^>]*rounded-full"
+    r"|<(?:button|Button)\b[^>]*\n[^>]*rounded-full"
+)
 
 # transition-all animates layout properties; named property lists only.
 TRANSITION_ALL_RE = re.compile(r"transition-all")
@@ -94,6 +123,7 @@ ALL_RULES = [
     ("arbitrary type size; use the type scale tokens", ARBITRARY_TYPE_RE),
     ("retyped ring-[2px]; use ring-2", RING_LITERAL_RE),
     ("radius cap literal; use rounded-control/surface/overlay", RADIUS_CAP_RE),
+    ("bare `rounded` radius; use rounded-control/surface/overlay/structural", RADIUS_BARE_RE),
     ("transition-all; name the animated properties", TRANSITION_ALL_RE),
     ("font-bold figure; use font-medium", FONT_BOLD_RE),
 ]
@@ -248,6 +278,23 @@ def check_component_craft(path: str, relpath: str, lines: list[str]) -> list[str
                 f"{relpath}:{lineno}: bare `transition` animates all properties; "
                 "name the property list"
             )
+        if not vendored and not line.lstrip().startswith("//"):
+            if RADIUS_RAW_STEP_RE.search(line):
+                errors.append(
+                    f"{relpath}:{lineno}: raw radius step; consume the semantic "
+                    "tokens (rounded-control/surface/overlay/structural)"
+                )
+            if RADIUS_ARBITRARY_RE.search(line) and "rounded-[inherit]" not in line:
+                errors.append(
+                    f"{relpath}:{lineno}: arbitrary radius literal; use a radius "
+                    "token (rounded-[inherit] is the only sanctioned arbitrary form)"
+                )
+            if not is_ui(path) and RADIUS_PILL_CONTROL_RE.search(line):
+                errors.append(
+                    f"{relpath}:{lineno}: pill-shaped interactive control "
+                    "(rounded-full on a button/chip); use rounded-control — "
+                    "pill is reserved for circular geometry"
+                )
         if (
             not color_exempt
             and RAW_COLOR_RE.search(line)
@@ -284,6 +331,65 @@ def is_ui(path: str) -> bool:
 def read_lines(path: str) -> list[str]:
     with open(path, encoding="utf-8", errors="replace") as handle:
         return handle.read().splitlines()
+
+
+# Semantic radius tokens must be consumed outside their definitions, and
+# the shell radii must stay folded into the surface token so presets shape
+# the floating workspace consistently (16px/12px literals drifted before).
+RADIUS_TOKEN_CONSUMERS = {
+    "--radius-structural": "rounded-structural",
+    "--radius-pill": "rounded-full",
+}
+SHELL_RADIUS_TOKEN_RE = re.compile(
+    r"--shell-(?:workspace|sidebar)-radius:\s*var\(--radius-surface\)"
+)
+
+
+def check_radius_tokens() -> list[str]:
+    errors: list[str] = []
+    try:
+        css = "\n".join(read_lines(INDEX_CSS))
+    except OSError as exc:
+        return [f"index.css unreadable: {exc}"]
+    for token, utility in RADIUS_TOKEN_CONSUMERS.items():
+        if f"{token}:" not in css:
+            errors.append(f"radius token {token} is not defined in index.css")
+        needle = utility if token != "--radius-pill" else "radius-pill"
+        consumed = False
+        for path in walk(FRONTEND, FRONTEND_EXTS):
+            if is_test(path) or path == INDEX_CSS:
+                continue
+            if needle in "\n".join(read_lines(path)):
+                consumed = True
+                break
+        if not consumed:
+            errors.append(
+                f"radius token {token} defined but never consumed ({utility}); "
+                "dead radius tokens repeat the old scale drift"
+            )
+    if len(SHELL_RADIUS_TOKEN_RE.findall(css)) != 2:
+        errors.append(
+            "shell radii must fold into --radius-surface "
+            "(--shell-workspace-radius/--shell-sidebar-radius: var(--radius-surface))"
+        )
+    # CSS modules may only take radius from tokens (or inherit), never
+    # literals or spacing tokens.
+    for path in walk(FRONTEND, (".css",)):
+        if is_test(path) or path == INDEX_CSS:
+            continue
+        relpath = os.path.relpath(path, FRONTEND).replace(os.sep, "/")
+        for lineno, line in enumerate(read_lines(path), 1):
+            match = re.search(r"border-radius:\s*([^;]+);", line)
+            if not match:
+                continue
+            value = match.group(1).strip()
+            if value == "inherit" or value.startswith("var(--radius"):
+                continue
+            errors.append(
+                f"{relpath}:{lineno}: CSS-module radius must come from a "
+                f"--radius-* token (got {value!r})"
+            )
+    return errors
 
 
 def check_tokens() -> list[str]:
@@ -348,6 +454,8 @@ def main() -> int:
                     )
 
     for message in check_tokens():
+        errors.append(f"desktop/frontend/src/index.css: {message}")
+    for message in check_radius_tokens():
         errors.append(f"desktop/frontend/src/index.css: {message}")
 
     for warning in warnings:

@@ -454,7 +454,7 @@ export function RunEnvironmentSheet({
                   <ToggleGroupItem
                     key={environment.id}
                     value={environment.name}
-                    className="rounded-full text-xs"
+                    className="rounded-control text-xs"
                   >
                     {environment.name}
                     {order >= 0 && selected.length > 1 ? (

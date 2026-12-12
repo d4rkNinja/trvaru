@@ -23,7 +23,7 @@ function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 const inputGroupAddonVariants = cva(
-  "flex h-auto cursor-text items-center justify-center gap-2 py-1.5 text-control font-medium text-muted-foreground select-none group-data-[disabled=true]/input-group:opacity-50 [&>kbd]:rounded-[calc(var(--radius)-5px)] [&>svg:not([class*='size-'])]:size-4",
+  "flex h-auto cursor-text items-center justify-center gap-2 py-1.5 text-control font-medium text-muted-foreground select-none group-data-[disabled=true]/input-group:opacity-50 [&>kbd]:rounded-(--radius-control-inset) [&>svg:not([class*='size-'])]:size-4",
   {
     variants: {
       align: {
@@ -70,10 +70,10 @@ const inputGroupButtonVariants = cva(
   {
     variants: {
       size: {
-        xs: "h-7 gap-1 rounded-[calc(var(--radius)-3px)] px-2 [&>svg:not([class*='size-'])]:size-3.5",
+        xs: "h-7 gap-1 rounded-(--radius-control-inset) px-2 [&>svg:not([class*='size-'])]:size-3.5",
         sm: "h-8 gap-1.5 px-2.5 text-xs [&>svg:not([class*='size-'])]:size-3.5",
         "icon-xs":
-          "size-7 rounded-[calc(var(--radius)-3px)] p-0 has-[>svg]:p-0",
+          "size-7 rounded-(--radius-control-inset) p-0 has-[>svg]:p-0",
         "icon-sm": "size-8 p-0 has-[>svg]:p-0",
       },
     },

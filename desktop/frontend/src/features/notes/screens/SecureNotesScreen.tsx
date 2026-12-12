@@ -502,7 +502,7 @@ export function SecureNotesScreen({
         onClick={() => selectNote(note)}
         aria-current={selected?.id === note.id ? "true" : undefined}
         className={cn(
-          "h-auto w-full justify-start gap-2 rounded-md px-2 py-2 text-left font-normal",
+          "h-auto w-full justify-start gap-2 rounded-control px-2 py-2 text-left font-normal",
           selected?.id === note.id && "bg-accent",
         )}
       >
@@ -820,11 +820,11 @@ export function SecureNotesScreen({
               </EmptyContent>
             </Empty>
           ) : selected.format === "markdown" ? (
-            <div className="rounded-lg border p-3">
+            <div className="border p-3">
               <MarkdownPreview content={shownContent} />
             </div>
           ) : (
-            <pre className="whitespace-pre-wrap break-words rounded-lg border p-3 text-sm leading-6">{shownContent}</pre>
+            <pre className="whitespace-pre-wrap break-words rounded-surface border p-3 text-sm leading-6">{shownContent}</pre>
           )}
         </div>
       </ScrollArea>

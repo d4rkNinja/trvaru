@@ -548,12 +548,12 @@ export function VariableTable({
                     <TableCell>
                       <span className="flex flex-wrap gap-1">
                         {variable.sensitive ? (
-                          <span className="rounded-sm border px-1 py-px text-xs text-muted-foreground">
+                          <span className="rounded-xs border px-1 py-px text-xs text-muted-foreground">
                             Sensitive
                           </span>
                         ) : null}
                         {variable.required ? (
-                          <span className="rounded-sm border px-1 py-px text-xs text-muted-foreground">
+                          <span className="rounded-xs border px-1 py-px text-xs text-muted-foreground">
                             Required
                           </span>
                         ) : null}

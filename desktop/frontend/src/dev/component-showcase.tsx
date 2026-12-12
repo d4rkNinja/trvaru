@@ -139,7 +139,7 @@ import {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="grid gap-3 rounded-lg border bg-card p-4">
+    <section className="grid gap-3 rounded-surface border bg-card p-4">
       <h2 className="text-sm font-semibold">{title}</h2>
       {children}
     </section>
@@ -284,7 +284,7 @@ function Showcase() {
         </Section>
 
         <Section title="Accordion & Collapsible (edge-padding regression case)">
-          <Accordion defaultValue={["one"]} className="w-full max-w-xl rounded-lg border">
+          <Accordion defaultValue={["one"]} className="w-full max-w-xl rounded-surface border">
             <AccordionItem value="one">
               <AccordionTrigger>Advanced configuration</AccordionTrigger>
               <AccordionContent>
@@ -301,7 +301,7 @@ function Showcase() {
               </AccordionContent>
             </AccordionItem>
           </Accordion>
-          <Collapsible defaultOpen className="w-full max-w-xl rounded-lg border p-0">
+          <Collapsible defaultOpen className="w-full max-w-xl rounded-surface border p-0">
             <CollapsibleTrigger>
               Advanced profile or storage routing
               <ChevronDownIcon />

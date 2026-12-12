@@ -1,4 +1,4 @@
-﻿import { ChevronDown, Code2, FolderOpen, KeyRound, LifeBuoy, Sparkles } from "lucide-react"
+import { ChevronDown, Code2, FolderOpen, KeyRound, LifeBuoy, Sparkles } from "lucide-react"
 
 import {
   Collapsible,
@@ -108,7 +108,7 @@ export function WelcomeStep({
       <ul className="flex flex-col gap-4">
         {capabilities.map((item) => (
           <li key={item.title} className="flex items-start gap-3">
-            <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border bg-card text-muted-foreground">
+            <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-control border bg-card text-muted-foreground">
               <item.icon className="size-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">

@@ -384,7 +384,7 @@ export function ProjectNavigation({
                     {error}
                   </li>
                 ) : projects.length === 0 ? (
-                  <li className="mx-1 my-2 grid justify-items-start gap-2 rounded-md border border-dashed px-3 py-3 group-data-[collapsible=icon]:hidden">
+                  <li className="mx-1 my-2 grid justify-items-start gap-2 rounded-control border border-dashed px-3 py-3 group-data-[collapsible=icon]:hidden">
                     <FolderGit2 className="size-4 text-muted-foreground" aria-hidden="true" />
                     <div className="grid gap-0.5">
                       <p className="text-sm font-medium">No projects yet</p>

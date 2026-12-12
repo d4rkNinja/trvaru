@@ -181,7 +181,7 @@ export function CredentialHealthFindings({
                     {onOpen ? (
                       <button
                         type="button"
-                        className="-ml-1 cursor-pointer truncate rounded-sm px-1 font-medium underline-offset-3 transition-colors hover:bg-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
+                        className="-ml-1 cursor-pointer truncate rounded-xs px-1 font-medium underline-offset-3 transition-colors hover:bg-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
                         onClick={() => onOpen(finding.credentialId)}
                       >
                         {finding.name}

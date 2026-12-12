@@ -90,7 +90,7 @@ export function CredentialBreadcrumb({
                     : null,
                 )
               }
-              className="max-w-40 truncate rounded-sm px-1 py-0.5 transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
+              className="max-w-40 truncate rounded-xs px-1 py-0.5 transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
             >
               {item.label}
             </button>

@@ -221,7 +221,7 @@ export function TagManagerDialog({
                   visibleTags.map((tag) => (
                     <div
                       key={tag.id}
-                      className="flex items-center gap-2 rounded-md border px-2 py-1.5 transition-colors hover:bg-hover motion-reduce:transition-none"
+                      className="flex items-center gap-2 rounded-control border px-2 py-1.5 transition-colors hover:bg-hover motion-reduce:transition-none"
                     >
                       <TagBadge tag={tag} className="min-w-0 max-w-full">
                         <span className="truncate" title={tag.name}>{tag.name}</span>
@@ -325,7 +325,7 @@ export function TagManagerDialog({
                     aria-checked={active}
                     onClick={() => merge && setMerge({ ...merge, target: tag.id })}
                     className={cn(
-                      "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                      "flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                       active && "bg-accent text-accent-foreground",
                     )}
                   >

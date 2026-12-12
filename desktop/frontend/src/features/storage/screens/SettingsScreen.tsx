@@ -165,7 +165,7 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
         <PageBody>
           {data.error ? (
             <div
-              className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
+              className="flex flex-wrap items-center gap-2 rounded-surface border border-destructive/40 bg-destructive/5 p-3 text-sm"
               role="alert"
             >
               <ShieldAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />

@@ -131,7 +131,7 @@ export function IconPicker({
         onClick={() => pick(icon.id)}
         onKeyDown={(event) => onCellKeyDown(event, flatIndex)}
         className={cn(
-          "relative rounded-md",
+          "relative rounded-control",
           active && "bg-accent text-accent-foreground ring-1 ring-ring",
         )}
       >

@@ -33,7 +33,9 @@ characters.
   reviewed: hover, focus, disabled, loading, empty, error, long content,
   narrow width, dark/light, ASCII/no-color, Unicode width.
 - **AS-013 No arbitrary values.** Spacing on the 4px scale; radius from the
-  token scale; type from the type scale. No magic pixels.
+  semantic token scale only (structural 0px, control 2–4px, surface/overlay
+  4–6px; pill reserved for circular geometry — see design-system.md Shape);
+  type from the type scale. No magic pixels.
 - **AS-014 No inconsistent terms.** One term per concept ("environment",
   "variable", "credential reference", "execution") across UI, docs, and CLI.
 - **AS-015 No fake responsiveness.** Layouts collapse intentionally at

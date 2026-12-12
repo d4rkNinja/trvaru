@@ -354,7 +354,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
                 <div><div className="text-muted-foreground">Download size</div><div>{formatBytes(update.downloadSize ?? totalBytes)}</div></div>
               </div>
               {automaticInstallerRestart && !status?.restartRequired ? (
-                <div className="rounded-md bg-muted p-3 text-sm">
+                <div className="rounded-control bg-muted p-3 text-sm">
                   Kavrix will close when installation starts and reopen automatically when the verified installer finishes.
                 </div>
               ) : null}
@@ -370,9 +370,9 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
                   </div>
                 </div>
               ) : null}
-              {update.notes ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">{update.notes}</pre> : null}
-              {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
-              {status && status.activeExecutions > 0 ? <div className="rounded-md bg-muted p-3 text-sm">Installation is paused because {status.activeExecutions} managed execution{status.activeExecutions === 1 ? " is" : "s are"} active.</div> : null}
+              {update.notes ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-control bg-muted p-3 text-xs">{update.notes}</pre> : null}
+              {error ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+              {status && status.activeExecutions > 0 ? <div className="rounded-control bg-muted p-3 text-sm">Installation is paused because {status.activeExecutions} managed execution{status.activeExecutions === 1 ? " is" : "s are"} active.</div> : null}
             </div>
           ) : <div className="text-sm text-muted-foreground">No update metadata is available.</div>}
           <DialogFooter>
@@ -404,7 +404,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
             <DialogTitle>What’s new in Kavrix {preferences.pendingWhatsNew?.version ?? status?.currentVersion}</DialogTitle>
             <DialogDescription>This notice is shown once for this installed version.</DialogDescription>
           </DialogHeader>
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-sm">{preferences.pendingWhatsNew?.notes ?? "Release notes are available in the full changelog."}</pre>
+          <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-control bg-muted p-3 text-sm">{preferences.pendingWhatsNew?.notes ?? "Release notes are available in the full changelog."}</pre>
           <DialogFooter>
             <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/kavrix/releases" target="_blank" rel="noreferrer" />}>Complete changelog <ArrowUpRight aria-hidden="true" /></Button>
             <Button type="button" onClick={() => {
@@ -430,13 +430,13 @@ export function UpdatesSettingsSection() {
           ["automaticallyDownload", "Automatically download updates", "Download and verify signed updates in the background; installation still requires your confirmation."],
           ["showReleaseNotes", "Show release notes after updates", "Show the one-time What’s New dialog after an update is installed."],
         ].map(([key, label, description]) => (
-          <label key={key} className="flex items-start justify-between gap-4 rounded-md border border-border px-3 py-2">
+          <label key={key} className="flex items-start justify-between gap-4 rounded-control border border-border px-3 py-2">
             <span><span className="block text-sm font-medium">{label}</span><span className="block text-xs text-muted-foreground">{description}</span></span>
             <Switch checked={preferences[key as keyof UpdatePreferences] === true} onCheckedChange={(checked) => updatePreferences({ [key]: checked })} aria-label={label} />
           </label>
         ))}
         {preferencesError ? (
-          <div role="status" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          <div role="status" className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
             {preferencesError}
           </div>
         ) : null}
@@ -452,11 +452,11 @@ export function UpdatesSettingsSection() {
           </Button>
         </div>
         {status?.update ? (
-          <button type="button" className="flex w-full items-center gap-2 rounded-md border border-border px-3 py-2 text-left text-sm hover:bg-hover" onClick={openUpdateDialog}>
+          <button type="button" className="flex w-full items-center gap-2 rounded-control border border-border px-3 py-2 text-left text-sm hover:bg-hover" onClick={openUpdateDialog}>
             <CheckCircle2 className="size-4 text-primary" aria-hidden="true" /> Kavrix {status.update.version} is available
           </button>
         ) : <div className="text-sm text-muted-foreground">{status?.configured ? "No update is currently available." : "Signed update endpoints are not configured in this build."}</div>}
-        {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+        {error ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
       </section>
     </div>
   )
@@ -490,13 +490,13 @@ export function AboutKavrixScreen() {
   return (
     <div className="space-y-6">
       <section className="flex items-start gap-4">
-        <div className="flex size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground"><KavrixMark className="size-6" /></div>
+        <div className="flex size-12 items-center justify-center rounded-overlay bg-primary text-primary-foreground"><KavrixMark className="size-6" /></div>
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold">Kavrix</h3>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">A local-first secrets firewall and credential management system designed for developers, applications, and AI agents.</p>
         </div>
       </section>
-      <section className="grid gap-3 rounded-lg border border-border p-4 text-sm @min-[44rem]:grid-cols-2">
+      <section className="grid gap-3 rounded-surface border border-border p-4 text-sm @min-[44rem]:grid-cols-2">
         <div><div className="text-muted-foreground">Version</div><div className="font-medium">{status?.currentVersion ?? "Unavailable"}</div></div>
         <div><div className="text-muted-foreground">Build</div><div>{status?.buildProfile ?? "unknown"} · {status?.targetOs ?? "unknown"} {status?.targetArch ?? ""}</div></div>
         <div><div className="text-muted-foreground">Release channel</div><div>{status?.releaseChannel ?? "unknown"}</div></div>
@@ -507,11 +507,11 @@ export function AboutKavrixScreen() {
           <Button type="button" variant="outline" size="sm" onClick={() => void copySystemInformation()}><Copy aria-hidden="true" /> {copied ? "Copied" : "Copy system information"}</Button>
         </div>
       </section>
-      {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+      {error ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
       <section>
         <h4 className="text-sm font-medium">Resources</h4>
         <div className="mt-2 grid gap-1 @min-[44rem]:grid-cols-2">
-          {links.map(([label, href]) => <a key={href} className="flex items-center justify-between rounded-md px-2 py-2 text-sm hover:bg-hover" href={href} target="_blank" rel="noreferrer"><span>{label}</span><ArrowUpRight className="size-4 text-muted-foreground" aria-hidden="true" /></a>)}
+          {links.map(([label, href]) => <a key={href} className="flex items-center justify-between rounded-control px-2 py-2 text-sm hover:bg-hover" href={href} target="_blank" rel="noreferrer"><span>{label}</span><ArrowUpRight className="size-4 text-muted-foreground" aria-hidden="true" /></a>)}
         </div>
       </section>
       <section className="space-y-2 text-sm">
