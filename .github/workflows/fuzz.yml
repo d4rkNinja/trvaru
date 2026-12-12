@@ -77,7 +77,10 @@ jobs:
       - name: Build fuzz targets
         env:
           RUSTUP_TOOLCHAIN: nightly
-        run: cargo fuzz build
+        # --target pins the gnu triple: the cargo-binstall-delivered
+        # cargo-fuzz is a musl binary and defaults to a musl build target,
+        # which ASAN cannot link against statically.
+        run: cargo fuzz build --target x86_64-unknown-linux-gnu
 
       - name: Replay committed corpus
         env:
@@ -86,10 +89,10 @@ jobs:
           for target in canonical_json base64url_decode redaction project_config; do
             echo "Replaying corpus for $target"
             if [[ -d "fuzz/corpus/$target" ]]; then
-              cargo fuzz run "$target" "fuzz/corpus/$target"
+              cargo fuzz run "$target" --target x86_64-unknown-linux-gnu "fuzz/corpus/$target"
             else
               echo "No committed corpus for $target; generating a fresh seed corpus"
-              cargo fuzz run "$target" -- -runs=1
+              cargo fuzz run "$target" --target x86_64-unknown-linux-gnu -- -runs=1
             fi
           done
 
@@ -101,7 +104,7 @@ jobs:
         run: |
           for target in canonical_json base64url_decode redaction project_config; do
             echo "Fuzzing $target for ${FUZZ_DURATION}s"
-            cargo fuzz run "$target" -- -max_total_time="$FUZZ_DURATION"
+            cargo fuzz run "$target" --target x86_64-unknown-linux-gnu -- -max_total_time="$FUZZ_DURATION"
           done
 
       - name: Upload fuzz crash artifacts
