@@ -704,7 +704,8 @@ export function ProjectsDashboardScreen({
                   onChange={(event) => setProjectTableQuery(event.target.value)}
                   placeholder="Filter projects"
                   aria-label="Filter project overview"
-                  className="h-7 w-40 text-xs"
+                  compact
+                  className="h-7 w-40"
                 />
                 <Select value={projectTableSort} onValueChange={(value) => setProjectTableSort(value as ProjectTableSort)}>
                   <SelectTrigger size="sm" className="w-36" aria-label="Sort project overview">
@@ -745,18 +746,18 @@ export function ProjectsDashboardScreen({
                 <TableBody>
                   {sortedProjectRows.map((row) => (
                     <TableRow key={row.projectId}>
-                      <TableCell className="max-w-44 truncate text-xs" title={row.name}>
+                      <TableCell clip className="max-w-44" title={row.name}>
                         <span className="flex min-w-0 items-center gap-2">
                           <EntityIcon icon={row.icon} className="size-4" />
                           <span className="min-w-0 truncate">{row.name}</span>
                         </span>
                       </TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">{row.environments}</TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">{row.configuredVariables}</TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">{row.linkedCredentials}</TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">{row.recordedExecutions}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{formatTimestamp(row.lastRecordedAt)}</TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">
+                      <TableCell family="mono" numeric className="text-right">{row.environments}</TableCell>
+                      <TableCell family="mono" numeric className="text-right">{row.configuredVariables}</TableCell>
+                      <TableCell family="mono" numeric className="text-right">{row.linkedCredentials}</TableCell>
+                      <TableCell family="mono" numeric className="text-right">{row.recordedExecutions}</TableCell>
+                      <TableCell tone="muted">{formatTimestamp(row.lastRecordedAt)}</TableCell>
+                      <TableCell family="mono" numeric className="text-right">
                         {row.findings > 0 ? <Badge variant="outline">{row.findings}</Badge> : row.findings}
                       </TableCell>
                       <TableCell className="text-right">
@@ -794,15 +795,15 @@ export function ProjectsDashboardScreen({
                 <TableBody>
                   {dashboard.agents.map((row) => (
                     <TableRow key={row.agentId ?? "unknown"}>
-                      <TableCell className="max-w-40 truncate text-xs">
+                      <TableCell clip className="max-w-40">
                         {row.label}
                         <Badge variant="outline" className="ml-1">
                           {row.source}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">{row.executions}</TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">{row.denied}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{formatTimestamp(row.lastRecordedAt)}</TableCell>
+                      <TableCell family="mono" numeric className="text-right">{row.executions}</TableCell>
+                      <TableCell family="mono" numeric className="text-right">{row.denied}</TableCell>
+                      <TableCell tone="muted">{formatTimestamp(row.lastRecordedAt)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -895,7 +896,8 @@ export function ProjectsDashboardScreen({
                 type="search"
                 placeholder="Search credentials or projects"
                 aria-label="Search dependencies"
-                className="h-7 w-52 text-xs"
+                compact
+                className="h-7 w-52"
                 value={dependencyQuery}
                 onChange={(event) => setDependencyQuery(event.target.value)}
               />
@@ -1055,7 +1057,8 @@ export function ProjectsDashboardScreen({
                   inputMode="numeric"
                   placeholder="Threshold"
                   aria-label="Forecast threshold"
-                  className="h-7 w-24 text-xs"
+                  compact
+                  className="h-7 w-24"
                   value={thresholdDraft}
                   onChange={(event) => setThresholdDraft(event.target.value)}
                 />
@@ -1094,25 +1097,25 @@ export function ProjectsDashboardScreen({
                 <TableBody>
                   {dashboard.active.map((row) => (
                     <TableRow key={row.executionId}>
-                      <TableCell className="max-w-40 truncate text-xs">
+                      <TableCell clip className="max-w-40">
                         {row.projectName}
                         <span className="block text-xs text-muted-foreground">
                           {row.environmentNames.join(", ") || "No environment"}
                         </span>
                       </TableCell>
-                      <TableCell className="max-w-40 truncate font-mono text-xs">{row.executable}</TableCell>
+                      <TableCell family="mono" clip className="max-w-40">{row.executable}</TableCell>
                       <TableCell>
                         <div className="flex flex-wrap items-center gap-1">
                           <Badge variant={executionStatusVariant(row.status)}>{row.status}</Badge>
                           {row.stale ? (
-                            <Badge variant="outline" className="text-destructive">
+                            <Badge variant="warning">
                               Stale
                             </Badge>
                           ) : null}
                         </div>
                       </TableCell>
-                      <TableCell className="text-xs tabular-nums">{formatDuration(row.ageMs)}</TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
+                      <TableCell numeric>{formatDuration(row.ageMs)}</TableCell>
+                      <TableCell family="mono" tone="muted">
                         {row.processId ?? "None recorded"}
                       </TableCell>
                       <TableCell className="text-right">
@@ -1273,7 +1276,7 @@ export function ProjectsDashboardScreen({
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
             <AlertTitle>Dashboard unavailable</AlertTitle>
-            <AlertDescription className="flex flex-col items-start gap-2">
+            <AlertDescription row className="flex flex-col items-start">
               <span>{resource.error}</span>
               <Button type="button" size="sm" variant="outline" onClick={resource.reload}>
                 Retry

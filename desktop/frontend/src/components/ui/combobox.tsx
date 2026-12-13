@@ -216,14 +216,19 @@ function ComboboxSeparator({
 
 function ComboboxChips({
   className,
+  dimmed = false,
   ...props
 }: React.ComponentPropsWithRef<typeof ComboboxPrimitive.Chips> &
-  ComboboxPrimitive.Chips.Props) {
+  ComboboxPrimitive.Chips.Props & {
+    /** Half-opacity treatment while the owning field is disabled. */
+    dimmed?: boolean
+  }) {
   return (
     <ComboboxPrimitive.Chips
       data-slot="combobox-chips"
       className={cn(
         "flex min-h-8 flex-wrap items-center gap-1 rounded-surface border border-input bg-input-surface bg-clip-padding px-2.5 py-1 text-sm transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-input-surface-hover focus-within:ring-2 focus-within:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-disabled:cursor-not-allowed data-disabled:opacity-50 has-aria-invalid:border-destructive has-aria-invalid:ring-2 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40",
+        dimmed && "opacity-50",
         className
       )}
       {...props}
@@ -235,15 +240,19 @@ function ComboboxChip({
   className,
   children,
   showRemove = true,
+  tagged = false,
   ...props
 }: ComboboxPrimitive.Chip.Props & {
   showRemove?: boolean
+  /** Tag-surface colors from the `--tag-badge-*` custom properties. */
+  tagged?: boolean
 }) {
   return (
     <ComboboxPrimitive.Chip
       data-slot="combobox-chip"
       className={cn(
         "flex h-[calc(--spacing(5.25))] w-fit items-center justify-center gap-1 rounded-control bg-muted px-1.5 text-xs font-medium whitespace-nowrap text-foreground has-disabled:pointer-events-none has-disabled:cursor-not-allowed has-disabled:opacity-50 has-data-[slot=combobox-chip-remove]:pr-0",
+        tagged && "tag-badge-surface",
         className
       )}
       {...props}
@@ -264,12 +273,20 @@ function ComboboxChip({
 
 function ComboboxChipsInput({
   className,
+  bare = false,
   ...props
-}: ComboboxPrimitive.Input.Props) {
+}: ComboboxPrimitive.Input.Props & {
+  /** Borderless inline input inside the chips surface. */
+  bare?: boolean
+}) {
   return (
     <ComboboxPrimitive.Input
       data-slot="combobox-chip-input"
-      className={cn("min-w-16 flex-1 outline-none", className)}
+      className={cn(
+        "min-w-16 flex-1 outline-none",
+        bare && "border-0 bg-transparent px-1 shadow-none focus-visible:ring-0 dark:bg-transparent",
+        className
+      )}
       {...props}
     />
   )

@@ -292,6 +292,28 @@ export function ProjectsScreen({
     setProjectDialog({ kind: "create" })
   }, [createProjectSignal])
 
+  const loadAgentRunConfigurations = useCallback(
+    (projectName: string) => {
+      service
+        .listRunConfigurations?.(projectName)
+        .then((rows) => {
+          setAgentRunConfigurations(rows.map((row) => ({ name: row.name, isDefault: row.isDefault })))
+        })
+        .catch(() => undefined)
+    },
+    [service],
+  )
+
+  const openAgentInstructions = useCallback(
+    (project: ProjectSummary, environment: EnvironmentSummary) => {
+      setAgentInstructionsTarget({ project, environment })
+      setAgentRunConfigurations([])
+      setAgentInstructionsOpen(true)
+      loadAgentRunConfigurations(project.name)
+    },
+    [loadAgentRunConfigurations],
+  )
+
   // Sidebar context-menu requests: consumed exactly once, then cleared by
   // the caller so a remount never reopens a completed dialog.
   const dialogNonceRef = useRef(0)
@@ -309,7 +331,7 @@ export function ProjectsScreen({
       )
     }
     onConsumeDialogRequest?.()
-  }, [dialogRequestSignal, onConsumeDialogRequest])
+  }, [dialogRequestSignal, onConsumeDialogRequest, openAgentInstructions])
 
   // External environment selection (sidebar explorer): load it when it
   // names an environment of the currently open project. A selection that
@@ -495,22 +517,6 @@ export function ProjectsScreen({
 
   // Open agent instructions for one environment and refresh the saved
   // run-configuration names it may include. Names are metadata only.
-  function loadAgentRunConfigurations(projectName: string) {
-    service
-      .listRunConfigurations?.(projectName)
-      .then((rows) => {
-        setAgentRunConfigurations(rows.map((row) => ({ name: row.name, isDefault: row.isDefault })))
-      })
-      .catch(() => undefined)
-  }
-
-  function openAgentInstructions(project: ProjectSummary, environment: EnvironmentSummary) {
-    setAgentInstructionsTarget({ project, environment })
-    setAgentRunConfigurations([])
-    setAgentInstructionsOpen(true)
-    loadAgentRunConfigurations(project.name)
-  }
-
   function regenerateAgentInstructions() {
     if (!agentInstructionsTarget) return
     loadAgentRunConfigurations(agentInstructionsTarget.project.name)
@@ -644,7 +650,7 @@ export function ProjectsScreen({
           {error ? (
             <PageBody className="flex-none gap-2">
               <Alert variant="destructive">
-                <AlertDescription className="flex items-center justify-between gap-2">
+                <AlertDescription row className="flex items-center justify-between">
                   <span>{error}</span>
                   <span className="flex shrink-0 items-center gap-1">
                     {projectLoadFailed ? (
@@ -774,9 +780,10 @@ export function ProjectsScreen({
               <Tabs
                 value={section}
                 onValueChange={setSection}
-                className="flex min-h-0 flex-1 flex-col gap-0"
+                gap="none"
+                className="flex min-h-0 flex-1 flex-col"
               >
-                <TabsList variant="line" aria-label="Project sections" className="shrink-0 px-4">
+                <TabsList variant="line" inset="page" aria-label="Project sections" className="shrink-0">
                   <TabsTrigger value="overview">Overview</TabsTrigger>
                   <TabsTrigger value="environments">Environments</TabsTrigger>
                   <TabsTrigger value="run-configurations">Run configurations</TabsTrigger>
@@ -837,7 +844,10 @@ export function ProjectsScreen({
                           <h2 className="truncate text-panel-title font-semibold">{activeEnvironment.name}</h2>
                           {activeEnvironment.isDefault ? (
                             <Tooltip>
-                              <TooltipTrigger render={<Star className="size-3.5 shrink-0 fill-current text-muted-foreground" aria-label="Default environment" />} />
+                              {/* Color/fill live on an inert wrapper: the trigger owns its color. */}
+                              <span className="inline-flex text-muted-foreground fill-current">
+                                <TooltipTrigger render={<Star className="size-3.5 shrink-0" aria-label="Default environment" />} />
+                              </span>
                               <TooltipContent>Default environment for new executions</TooltipContent>
                             </Tooltip>
                           ) : null}
@@ -1135,7 +1145,7 @@ export function ProjectsScreen({
               </label>
               <Input
                 id="duplicate-variable-name"
-                className="font-mono"
+                mono
                 value={duplicateName}
                 disabled={duplicating}
                 onChange={(event) => {

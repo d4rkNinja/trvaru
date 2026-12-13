@@ -63,7 +63,7 @@ function ContextFields({
 }) {
   const [open, setOpen] = useState(false)
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="border-t pt-3">
+    <Collapsible open={open} onOpenChange={setOpen} ruled>
       <CollapsibleTrigger type="button">
         Advanced profile or storage routing
         <ChevronDownIcon
@@ -71,7 +71,7 @@ function ContextFields({
           aria-hidden="true"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="grid gap-3 pt-3">
+      <CollapsibleContent stack="3" inset="md">
         <p className="text-xs leading-5 text-muted-foreground">
           Only change these if Trvaru cannot find your installation
           automatically. Leave empty to use the active profile.
@@ -198,7 +198,7 @@ export function VerifySecurityDialog({
             Performs one authenticated end-to-end verification. Inspection alone is not proof of integrity.
           </DialogDescription>
         </DialogHeader>
-        <DialogScroll className="grid gap-4">
+        <DialogScroll gap="4">
           <SecretInput
             id="security-verify-passphrase"
             label="Owner key passphrase"
@@ -468,7 +468,7 @@ export function CopyProtectedKeyDialog({
             does not create independent access.
           </DialogDescription>
         </DialogHeader>
-        <DialogScroll className="grid gap-4">
+        <DialogScroll gap="4">
           <Alert variant="destructive">
             <AlertTitle>Same database authority</AlertTitle>
             <AlertDescription>
@@ -634,7 +634,7 @@ export function CreateShareKeyDialog({
           <DialogTitle>Create whole-database share key</DialogTitle>
           <DialogDescription>Creates a one-time bootstrap key protected by a recipient passphrase.</DialogDescription>
         </DialogHeader>
-        <DialogScroll className="grid gap-4">
+        <DialogScroll gap="4">
           <Alert variant="destructive">
             <AlertTitle>Broad access warning</AlertTitle>
             <AlertDescription>

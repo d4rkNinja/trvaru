@@ -22,7 +22,9 @@ export function normalizeTagName(name: string): string {
 
 export const TAG_NAME_MAX_BYTES = 64
 
-const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/
+// Unicode category Cc = C0 controls + DEL + C1, written without literal
+// control ranges so the pattern stays lint-clean (no-control-regex).
+const CONTROL_CHARS = /\p{Cc}/u
 
 export type TagNameIssue =
   | { kind: "empty" }

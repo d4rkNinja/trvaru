@@ -1,4 +1,5 @@
 import * as React from "react"
+import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 /**
@@ -47,11 +48,23 @@ function Table({
   )
 }
 
-function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
+function TableHeader({
+  className,
+  tone,
+  ...props
+}: React.ComponentProps<"thead"> & {
+  /** Header fill for tables that scroll under a pinned header. */
+  tone?: "muted" | "card"
+}) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("[&_tr]:border-b", className)}
+      className={cn(
+        "[&_tr]:border-b",
+        tone === "muted" && "bg-muted",
+        tone === "card" && "bg-card",
+        className
+      )}
       {...props}
     />
   )
@@ -106,14 +119,58 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   )
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<"td">) {
+const tableCellVariants = cva(
+  // Body cells are 12px by default (the dense technical-table treatment
+  // every dashboard table already applied per-cell); headers keep the
+  // table's `text-sm`. `size="control"` is the one larger body treatment.
+  "min-w-0 px-(--density-pad) py-(--density-pad) align-middle text-xs [&:has([role=checkbox])]:pr-0",
+  {
+    variants: {
+      size: {
+        xs: "",
+        control: "text-control",
+      },
+      tone: {
+        default: "",
+        muted: "text-muted-foreground",
+      },
+      family: {
+        default: "",
+        mono: "font-mono",
+        technical: "font-technical",
+      },
+      numeric: {
+        true: "tabular-nums",
+      },
+      strong: {
+        true: "font-medium",
+      },
+      clip: {
+        true: "truncate",
+      },
+    },
+    defaultVariants: {
+      size: "xs",
+      tone: "default",
+      family: "default",
+    },
+  }
+)
+
+function TableCell({
+  className,
+  size,
+  tone,
+  family,
+  numeric,
+  strong,
+  clip,
+  ...props
+}: React.ComponentProps<"td"> & VariantProps<typeof tableCellVariants>) {
   return (
     <td
       data-slot="table-cell"
-      className={cn(
-        "min-w-0 px-(--density-pad) py-(--density-pad) align-middle [&:has([role=checkbox])]:pr-0",
-        className
-      )}
+      className={cn(tableCellVariants({ size, tone, family, numeric, strong, clip }), className)}
       {...props}
     />
   )

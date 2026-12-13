@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
@@ -67,13 +67,18 @@ export function CredentialActionDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!action) return
-    setError(null)
-    if (action.kind === "rename") setName(action.target.name)
-    else if (action.kind === "duplicate") setName(`${action.target.name} copy`)
-    else setName("")
-  }, [action])
+  // Form resets adjust during render when the requested action changes
+  // (sentinel null: a dialog mounted already-open still seeds its fields).
+  const [prevAction, setPrevAction] = useState<CredentialActionRequest | null>(null)
+  if (prevAction !== action) {
+    setPrevAction(action)
+    if (action) {
+      setError(null)
+      if (action.kind === "rename") setName(action.target.name)
+      else if (action.kind === "duplicate") setName(`${action.target.name} copy`)
+      else setName("")
+    }
+  }
 
   async function run() {
     if (!action) return

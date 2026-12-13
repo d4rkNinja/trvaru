@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { rangeRequest } from "./DashboardFilters"
+import { rangeRequest } from "./dashboard-range"
 
 const NOW = new Date("2026-03-15T12:00:00.000Z").getTime()
 const DAY = 86_400_000

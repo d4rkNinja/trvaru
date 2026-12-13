@@ -95,7 +95,7 @@ export function ArtifactPathField({
           />
           Advanced: enter a custom path
         </CollapsibleTrigger>
-        <CollapsibleContent className="pt-2">
+        <CollapsibleContent inset="sm">
           <Input
             id={inputId}
             value={value}

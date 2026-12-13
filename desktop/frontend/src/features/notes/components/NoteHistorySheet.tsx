@@ -79,21 +79,50 @@ export function NoteHistorySheet({
     }
   }, [note, credential, archived, service])
 
-  useEffect(() => {
-    if (!note) {
-      request.current += 1
-      setEntries(null)
-      setRestorePending(null)
-      setLoading(false)
-      return
-    }
+  // Target changes reset the visible state during render; the fetch
+  // effect below owns request invalidation and the async-only refresh
+  // keeps its (event-context) synchronous loading reset in `refresh`.
+  const [prevNote, setPrevNote] = useState<NoteMetadata | null>(null)
+  if (prevNote !== note) {
+    setPrevNote(note)
     setEntries(null)
     setRestorePending(null)
-    void refresh()
-    return () => {
+    setLoading(note !== null)
+  }
+
+  useEffect(() => {
+    if (!note) {
+      // Closed: invalidate any in-flight load so a late response cannot
+      // publish into the next opening (the visible reset already happened
+      // during render).
       request.current += 1
+      return
     }
-  }, [note, refresh])
+    let cancelled = false
+    const requestId = ++request.current
+    void service
+      .historyList({
+        reference: note.id,
+        ...(credential ? { credential } : {}),
+        includeArchived: archived,
+        limit: 100,
+      })
+      .then((rows) => {
+        if (!cancelled && requestId === request.current) setEntries(rows)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled && requestId === request.current) {
+          setEntries(null)
+          setError(cause instanceof Error ? cause.message : "Note history could not be loaded.")
+        }
+      })
+      .finally(() => {
+        if (!cancelled && requestId === request.current) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [note, credential, archived, service])
 
   async function restore(entry: NoteHistoryEntry) {
     if (!note || restoring) return
@@ -127,7 +156,7 @@ export function NoteHistorySheet({
     >
       <SheetContent className="flex w-full flex-col sm:max-w-lg" aria-label="Note history">
         <SheetHeader>
-          <SheetTitle className="flex items-center gap-2">
+          <SheetTitle icon>
             <History className="size-4" aria-hidden="true" />
             History{note ? ` — ${note.title}` : ""}
           </SheetTitle>
@@ -139,7 +168,7 @@ export function NoteHistorySheet({
 
         {error ? (
           <Alert variant="destructive">
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <AlertDescription row className="flex flex-wrap items-center justify-between">
               <span>{error}</span>
               <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
                 Retry

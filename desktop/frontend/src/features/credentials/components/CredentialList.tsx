@@ -102,9 +102,13 @@ export function CredentialListItem({
           event.dataTransfer.effectAllowed = "move"
         }}
         aria-current={selected ? "true" : undefined}
+        size="bare"
+        plain
+        quiet
+        spaced
         // Row owns the hover/selected fill; the inner ghost button must not double-paint it.
         // No own padding: the row's px-2/py rhythm is the single spacing owner.
-        className="h-auto min-w-0 flex-1 items-start justify-start gap-2 overflow-hidden rounded-control px-0 py-0 text-left font-normal hover:bg-transparent focus-visible:ring-0 active:bg-transparent"
+        className="min-w-0 flex-1 items-start justify-start overflow-hidden text-left"
       >
         {/* Icon box matches the title line height so the icon aligns with the
             credential name, not the two-line block's midpoint. */}
@@ -198,7 +202,7 @@ export function CredentialList({
         {Array.from({ length: 6 }, (_, index) => (
           <Skeleton
             key={index}
-            className={cn("w-full rounded-control", density === "compact" ? "h-13" : "h-14")}
+            className={cn("w-full", density === "compact" ? "h-13" : "h-14")}
           />
         ))}
       </div>

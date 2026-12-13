@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -38,11 +38,16 @@ export function NoteRenameDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!note) return
-    setTitle(note.title)
-    setError(null)
-  }, [note])
+  // Form resets adjust during render when the target note changes
+  // (sentinel null: a dialog mounted already-open still seeds its field).
+  const [prevNote, setPrevNote] = useState<NoteMetadata | null>(null)
+  if (prevNote !== note) {
+    setPrevNote(note)
+    if (note) {
+      setTitle(note.title)
+      setError(null)
+    }
+  }
 
   async function save() {
     if (!note || busy) return

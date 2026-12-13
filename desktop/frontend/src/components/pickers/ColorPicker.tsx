@@ -120,10 +120,8 @@ export function ColorPicker({
           tabIndex={value === "" ? 0 : -1}
           onClick={() => onChange("")}
           onKeyDown={(event) => onSwatchKeyDown(event, 0)}
-          className={cn(
-            "rounded-full",
-            value === "" && "ring-2 ring-ring/50 ring-offset-2 ring-offset-popover",
-          )}
+          round
+          ringed={value === ""}
         >
           <Ban className="size-3.5 text-muted-foreground" aria-hidden="true" />
           {value === "" ? <Check className="sr-only" aria-hidden="true" /> : null}
@@ -148,10 +146,8 @@ export function ColorPicker({
               tabIndex={active ? 0 : -1}
               onClick={() => onChange(color)}
               onKeyDown={(event) => onSwatchKeyDown(event, index + 1)}
-              className={cn(
-                "rounded-full",
-                active && "ring-2 ring-ring/50 ring-offset-2 ring-offset-popover",
-              )}
+              round
+              ringed={active}
             >
               <span
                 className="size-3.5 rounded-full border bg-(--swatch-color)"
@@ -210,7 +206,8 @@ export function ColorPicker({
                 maxLength={7}
                 autoComplete="off"
                 spellCheck={false}
-                className="w-28 font-mono"
+                mono
+                className="w-28"
                 onChange={(event) => {
                   setCustomHex(event.target.value)
                   if (hexError && isHexColor(event.target.value)) setHexError(null)

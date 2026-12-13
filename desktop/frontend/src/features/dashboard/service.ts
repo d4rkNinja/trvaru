@@ -98,7 +98,10 @@ function rec(value: unknown, operation: string): Rec {
 }
 
 function text(value: unknown, operation: string, max = 4096): string {
-  if (typeof value !== "string" || value.length > max || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(value)) {
+  // Reject C0/C1 control characters except tab/newline/carriage-return,
+  // which legitimate text may carry; \p{Cc} covers the rest without literal
+  // control ranges in the pattern (no-control-regex).
+  if (typeof value !== "string" || value.length > max || /(?![\t\n\r])\p{Cc}/u.test(value)) {
     throw malformed(operation)
   }
   return value

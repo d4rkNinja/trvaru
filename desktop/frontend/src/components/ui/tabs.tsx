@@ -4,17 +4,25 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
+import { SIDEBAR_RAIL_GEOMETRY } from "@/components/ui/button"
+
 function Tabs({
   className,
   orientation = "horizontal",
+  gap,
   ...props
-}: TabsPrimitive.Root.Props) {
+}: TabsPrimitive.Root.Props & {
+  /** Stack gap below the list: default 8px, `none` flush, `lg` 12px (page sections). */
+  gap?: "none" | "lg"
+}) {
   return (
     <TabsPrimitive.Root
       data-slot="tabs"
       data-orientation={orientation}
       className={cn(
         "group/tabs flex gap-2 data-horizontal:flex-col",
+        gap === "none" && "gap-0",
+        gap === "lg" && "gap-3",
         className
       )}
       {...props}
@@ -30,6 +38,11 @@ const tabsListVariants = cva(
         default: "bg-muted",
         line: "gap-1 bg-transparent",
       },
+      inset: {
+        none: "p-0",
+        page: "px-4",
+        bar: "gap-1 px-1 pb-1 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:pb-0",
+      },
     },
     defaultVariants: {
       variant: "default",
@@ -40,19 +53,33 @@ const tabsListVariants = cva(
 function TabsList({
   className,
   variant = "default",
+  inset,
   ...props
 }: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
       data-variant={variant}
-      className={cn(tabsListVariants({ variant }), className)}
+      className={cn(tabsListVariants({ variant, inset }), className)}
       {...props}
     />
   )
 }
 
-function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
+function TabsTrigger({
+  className,
+  segment = false,
+  strip = false,
+  rail = false,
+  ...props
+}: TabsPrimitive.Tab.Props & {
+  /** Sidebar mode-switch segment: compact, sidebar-accent active fill. */
+  segment?: boolean
+  /** Edge tab in a tab strip: left-rounded, the wrapper owns the active fill. */
+  strip?: boolean
+  /** Collapsed-sidebar rail geometry (see `SIDEBAR_RAIL_GEOMETRY`). */
+  rail?: boolean
+}) {
   return (
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
@@ -61,6 +88,11 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
         "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
         "data-active:bg-selected data-active:text-selected-foreground",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
+        segment &&
+          "rounded-control px-2 py-0 text-control data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground dark:data-active:bg-sidebar-accent",
+        strip &&
+          "rounded-l-control py-1.5 pr-1 pl-2.5 data-active:bg-transparent dark:data-active:bg-transparent",
+        rail && SIDEBAR_RAIL_GEOMETRY,
         className
       )}
       {...props}
@@ -68,7 +100,17 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
   )
 }
 
-function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
+function TabsContent({
+  className,
+  stack = false,
+  muted = false,
+  ...props
+}: TabsPrimitive.Panel.Props & {
+  /** Grid stack with 12px gaps (tabbed detail panes). */
+  stack?: boolean
+  /** Secondary panel copy: top inset + muted text. */
+  muted?: boolean
+}) {
   return (
     <TabsPrimitive.Panel
       data-slot="tabs-content"
@@ -76,7 +118,12 @@ function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
       // authoritative even when a consumer sets a display utility (e.g.
       // `flex`) on the panel. min-h-0/min-w-0: a panel that owns scrolling
       // must be able to shrink inside a flex column, never push the shell.
-      className={cn("min-h-0 min-w-0 flex-1 text-sm outline-none [&[hidden]]:hidden", className)}
+      className={cn(
+        "min-h-0 min-w-0 flex-1 text-sm outline-none [&[hidden]]:hidden",
+        stack && "grid gap-3",
+        muted && "pt-3 text-muted-foreground",
+        className
+      )}
       {...props}
     />
   )

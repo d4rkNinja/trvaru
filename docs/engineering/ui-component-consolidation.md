@@ -2,6 +2,55 @@
 
 Audit date: 2026-12-05. Scope: `desktop/frontend/src` and `src/presentation/tui`.
 
+Update 2026-12-13 (oxlint no-restyle migration, 671 → 0 warnings):
+
+- The `shadcn/no-restyle` rule is now satisfied at every call site (the
+  rule remains `warn` with only `layout` allowed; no allowlist widening,
+  no suppressed warnings). The treatments that only existed as
+  per-screen class strings now live as named variants/props in
+  `src/components/ui/*`; call sites keep layout classes only. Visuals
+  are unchanged except the two recorded micro-deltas under TableCell.
+- TableCell (`components/ui/table.tsx`): body size is now `text-xs` in
+  the base (the 2026-12-12 audit's open "table body `text-xs` vs
+  primitive `text-sm`" decision is closed in favour of the 46 of ~59
+  call sites that already overrode to `text-xs`; `size="control"` keeps
+  the larger treatment). Axes: `tone` (muted), `family`
+  (mono/technical), `numeric` (tabular), `strong`, `clip`.
+- Button (`components/ui/button.tsx`): sizes `bare`, `bare-inline`,
+  `bare-text`, `row`, `mini`, `search`, `identity`; boolean treatments
+  `technical`, `selected`, `current`, `plain`, `muted`, `primary`,
+  `rail` (exports `SIDEBAR_RAIL_GEOMETRY`, shared with TabsTrigger),
+  `flush`, `quiet`, `spaced`, `faint`, `ringed`, `round`.
+- Input/Textarea (`components/ui/input.tsx`, `textarea.tsx`):
+  `technical`, `mono`, `compact`, `sm`, `iconStart` (Input);
+  `bare`, `relaxed`, `editor`, `masked` (Textarea). `technical` keeps
+  the 12px sizing; `mono` is family-only — secret multiline fields use
+  `mono` so they keep their previous size.
+- Structural primitives gained their spacing/shape axes: PopoverContent
+  `padding`, DialogScroll/DialogTitle `gap`/`icon`, Sheet
+  `ruled`/`icon`/`mono`/`clip`/`gap`, Collapsible
+  `framed`/`ruled` + trigger variants + content `inset`/`stack`/
+  `framed`/`animate`, TooltipTrigger `icon`, Tabs `gap`, TabsList
+  `inset`, TabsTrigger `segment`/`strip`/`rail`, TabsContent
+  `stack`/`muted`, AlertDescription `row`/`stack`, RadioGroup `gap`,
+  ToggleGroupItem `compact`, Combobox chips `dimmed`/`tagged`/`bare`,
+  Accordion `framed`, CodeBlockHeader `compact`, DropdownMenuLabel
+  `clip`, FieldDescription `inline`, Badge `warning` variant +
+  `mono`/`capitalize`/`ringed`/`compact`, Label
+  `size`/`plain`/`relaxed`/`tight`, TableHeader `tone`.
+- Sidebar family (`components/ui/sidebar.tsx`): SidebarHeader/Footer
+  `compact`, SidebarContent `inset`, SidebarGroup
+  `flush`/`raised`/`tight`, SidebarGroupLabel `roomy`, SidebarInset
+  `flat`. Skeletons needed no variant: their base already carries
+  `rounded-control`, so call-site radii were pure duplicates.
+- Recorded micro-deltas (≤4px, deliberate): search inputs with a
+  leading icon use `iconStart` (`pl-8`); the TagManager and UsageScreen
+  search fields move from `pl-7` to `pl-8`. IconPicker's selected cell
+  gains a hover fill via Button `selected`.
+- Evidence: oxlint 0 warnings / 0 errors on 374 files, `tsc -b` clean,
+  vitest 86 files / 680 tests passed, `vite build` ok, design +
+  anti-slop + docs + branding + versions + IPC-parity gates ok.
+
 Update 2026-12-12 (collapsed-rail navigation):
 
 - One rail button recipe (`SidebarRailButton`, `SIDEBAR_RAIL_BUTTON` in

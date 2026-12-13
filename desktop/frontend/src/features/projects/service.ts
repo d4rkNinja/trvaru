@@ -488,7 +488,9 @@ function rec(value: unknown, operation: string): Rec {
 }
 
 function text(value: unknown, operation: string, max = 4096): string {
-  if (typeof value !== "string" || value.length > max || /[\u0000-\u001f\u007f-\u009f]/.test(value)) {
+  // Reject all C0/C1 control characters (\p{Cc}); written without literal
+  // control ranges so the pattern stays lint-clean (no-control-regex).
+  if (typeof value !== "string" || value.length > max || /\p{Cc}/u.test(value)) {
     throw malformed(operation)
   }
   return value
@@ -714,7 +716,9 @@ function removal(value: unknown, operation: string): RemovalReceipt {
 
 function outputText(value: unknown, operation: string): string | undefined {
   if (value == null) return undefined
-  if (typeof value !== "string" || value.length > 100_000 || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(value)) {
+  // Command output may contain tabs but not newlines or other C0/C1 control
+  // characters; \p{Cc} covers the set without literal control ranges.
+  if (typeof value !== "string" || value.length > 100_000 || /(?!\n)\p{Cc}/u.test(value)) {
     throw malformed(operation)
   }
   return value

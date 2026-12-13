@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { KeyRound, ShieldCheck, TriangleAlert } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -24,7 +24,7 @@ import {
 import type { CredentialField, CredentialSummary } from "@/features/credentials/contracts"
 import type { CredentialService } from "@/features/credentials/service"
 import type { OrganizationService } from "@/features/organization/contracts"
-import { flattenFolderTree } from "@/features/organization/components/FolderPicker"
+import { flattenFolderTree } from "@/features/organization/components/folder-tree"
 import { TagPicker } from "@/features/organization/components/TagPicker"
 import { TagBadge } from "@/features/organization/components/TagBadge"
 import { cn } from "@/lib/utils"
@@ -76,35 +76,41 @@ export function CredentialReferencePicker({
     Parameters<typeof flattenFolderTree>[0]
   >([])
 
-  const loadCredentials = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const request: Parameters<CredentialService["list"]>[0] = {
-        limit: 100,
-        sort: "name",
-        direction: "ascending",
-      }
-      if (folderFilter === UNFILED) request.unfiled = true
-      else if (folderFilter !== ALL_FOLDERS) request.folder = folderFilter
-      if (tagFilter.length > 0) {
-        request.tags = tagFilter
-        request.tagMatch = "any"
-      }
-      const page = await service.list(request)
-      setCredentials(page.items)
-      setCredentialsTotal(page.total)
-    } catch (cause) {
-      setCredentials([])
-      setError(cause instanceof Error ? cause.message : "Credentials could not be loaded.")
-    } finally {
-      setLoading(false)
-    }
-  }, [service, folderFilter, tagFilter])
-
   useEffect(() => {
-    if (open) void loadCredentials()
-  }, [open, loadCredentials])
+    if (!open) return
+    let cancelled = false
+    const request: Parameters<CredentialService["list"]>[0] = {
+      limit: 100,
+      sort: "name",
+      direction: "ascending",
+    }
+    if (folderFilter === UNFILED) request.unfiled = true
+    else if (folderFilter !== ALL_FOLDERS) request.folder = folderFilter
+    if (tagFilter.length > 0) {
+      request.tags = tagFilter
+      request.tagMatch = "any"
+    }
+    void service
+      .list(request)
+      .then((page) => {
+        if (!cancelled) {
+          setCredentials(page.items)
+          setCredentialsTotal(page.total)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setCredentials([])
+          setError(cause instanceof Error ? cause.message : "Credentials could not be loaded.")
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, service, folderFilter, tagFilter])
 
   useEffect(() => {
     if (!organizationService || !open) return
@@ -127,14 +133,19 @@ export function CredentialReferencePicker({
     }
   }, [organizationService, open])
 
+  // Selection changes reset the field list during render (the fetch
+  // effect below owns the async work and never sets state synchronously).
+  const [prevCredentialId, setPrevCredentialId] = useState(selection.credentialId)
+  if (prevCredentialId !== selection.credentialId) {
+    setPrevCredentialId(selection.credentialId)
+    setFields([])
+    setFieldsLoading(selection.credentialId !== undefined)
+  }
+
   useEffect(() => {
     const credentialId = selection.credentialId
-    if (!credentialId) {
-      setFields([])
-      return
-    }
+    if (!credentialId) return
     let cancelled = false
-    setFieldsLoading(true)
     service
       .get({ reference: { id: credentialId } })
       .then((details) => {
@@ -158,7 +169,7 @@ export function CredentialReferencePicker({
   return (
     <div className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
-        <Label className="flex items-center gap-1.5">
+        <Label tight className="flex items-center">
           <KeyRound className="size-3.5" aria-hidden="true" /> Credential reference
         </Label>
         {selection.credentialId ? (
@@ -183,14 +194,14 @@ export function CredentialReferencePicker({
           </span>
           <KeyRound className="size-3.5 opacity-60" aria-hidden="true" />
         </PopoverTrigger>
-        <PopoverContent className="w-[min(30rem,calc(100vw-2rem))] p-0" align="start">
+        <PopoverContent padding="none" className="w-[min(30rem,calc(100vw-2rem))]" align="start">
           <Command>
             <CommandInput placeholder="Search credentials…" />
             {organizationService ? (
               <div className="grid gap-2 border-b px-3 py-2">
                 <div className="grid gap-1.5 sm:grid-cols-2">
                   <div className="grid gap-1">
-                    <Label htmlFor="reference-folder-filter" className="text-xs">
+                    <Label htmlFor="reference-folder-filter" size="xs">
                       Folder
                     </Label>
                     <Select
@@ -218,7 +229,7 @@ export function CredentialReferencePicker({
                     </Select>
                   </div>
                   <div className="grid gap-1">
-                    <Label className="text-xs">Tags</Label>
+                    <Label size="xs">Tags</Label>
                     <TagPicker
                       service={organizationService}
                       selected={tagFilter}

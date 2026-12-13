@@ -17,17 +17,18 @@ export function useSettingsData(service: StorageService) {
   const [profilesError, setProfilesError] = useState<string | null>(null)
   const [databaseError, setDatabaseError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
+  // Busy starts true: the mount refresh is already running (its async
+  // completion clears the flag), matching the previous effect-driven
+  // behavior without a synchronous setState in the effect.
+  const [busy, setBusy] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const operationRef = useRef(0)
 
-  const refresh = useCallback(async () => {
+  // Async-only fetch: the synchronous busy/error resets live in `refresh`
+  // (event handlers) and in the render-adjust below (service swap), so the
+  // mount effect never sets state synchronously.
+  const fetchData = useCallback(async () => {
     const operation = ++operationRef.current
-    setBusy(true)
-    setError(null)
-    setProfilesError(null)
-    setDatabaseError(null)
-    setVaultsError(null)
     const [profilesResult, databaseResult, vaultsResult] = await Promise.allSettled([
       service.listProfiles(),
       service.databaseStatus(),
@@ -65,9 +66,66 @@ export function useSettingsData(service: StorageService) {
     setBusy(false)
   }, [service])
 
+  const refresh = useCallback(async () => {
+    setBusy(true)
+    setError(null)
+    setProfilesError(null)
+    setDatabaseError(null)
+    setVaultsError(null)
+    await fetchData()
+  }, [fetchData])
+
+  // A service swap restarts the load flags during render; the initializer
+  // above already covers mount.
+  const [prevService, setPrevService] = useState(service)
+  if (prevService !== service) {
+    setPrevService(service)
+    setBusy(true)
+    setLoading(true)
+    setError(null)
+  }
+
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    let cancelled = false
+    const operation = ++operationRef.current
+    void Promise.allSettled([service.listProfiles(), service.databaseStatus(), service.listVaults()]).then(
+      ([profilesResult, databaseResult, vaultsResult]) => {
+        if (cancelled || operation !== operationRef.current) return
+        if (profilesResult.status === "fulfilled") setProfiles(profilesResult.value)
+        else {
+          setProfiles([])
+          setProfilesError(
+            profilesResult.reason instanceof Error
+              ? profilesResult.reason.message
+              : "Profiles could not be loaded.",
+          )
+        }
+        if (databaseResult.status === "fulfilled") setDatabase(databaseResult.value)
+        else {
+          setDatabase(null)
+          setDatabaseError(
+            databaseResult.reason instanceof Error
+              ? databaseResult.reason.message
+              : "Database status could not be loaded.",
+          )
+        }
+        if (vaultsResult.status === "fulfilled") setVaults(vaultsResult.value)
+        else {
+          setVaults([])
+          setVaultsError(
+            vaultsResult.reason instanceof Error
+              ? vaultsResult.reason.message
+              : "Vaults could not be loaded.",
+          )
+        }
+        setLoading(false)
+        setBusy(false)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [service])
 
   /**
    * Runs one mutation, then reloads from the engine. Returns true only after

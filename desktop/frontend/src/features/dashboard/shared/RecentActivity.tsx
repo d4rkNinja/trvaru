@@ -35,17 +35,19 @@ export function CredentialActivityTable({ rows }: { rows: CredentialActivityRow[
       <TableBody>
         {rows.map((row, index) => (
           <TableRow key={`${row.timestamp}-${row.operation}-${index}`}>
-            <TableCell className="font-technical whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+            <TableCell family="technical" tone="muted" numeric className="whitespace-nowrap">
               {formatTimestamp(row.timestamp)}
             </TableCell>
             <TableCell
-              className="max-w-48 truncate text-control"
+              size="control"
+              clip
+              className="max-w-48"
               title={row.credentialName ?? row.credentialId ?? "Vault-wide"}
             >
               {row.credentialName ?? row.credentialId ?? "Vault-wide"}
             </TableCell>
-            <TableCell className="text-control">{humanizeEnum(row.operation)}</TableCell>
-            <TableCell className="text-xs text-muted-foreground">{humanizeEnum(row.source)}</TableCell>
+            <TableCell size="control">{humanizeEnum(row.operation)}</TableCell>
+            <TableCell tone="muted">{humanizeEnum(row.source)}</TableCell>
             <TableCell>
               <OutcomeBadge outcome={row.result} />
             </TableCell>
@@ -82,12 +84,14 @@ export function ExecutionTable({
       <TableBody>
         {rows.map((row) => (
           <TableRow key={row.executionId}>
-            <TableCell className="font-technical whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+            <TableCell family="technical" tone="muted" numeric className="whitespace-nowrap">
               {formatTimestamp(row.requestedAt)}
             </TableCell>
-            <TableCell className="max-w-40 truncate text-control" title={row.projectName}>{row.projectName}</TableCell>
+            <TableCell size="control" clip className="max-w-40" title={row.projectName}>{row.projectName}</TableCell>
             <TableCell
-              className="max-w-32 truncate text-xs text-muted-foreground"
+              tone="muted"
+              clip
+              className="max-w-32"
               title={row.environmentNames.join(", ") || "None"}
             >
               {row.environmentNames.join(", ") || "None"}
@@ -97,9 +101,12 @@ export function ExecutionTable({
                 {humanizeEnum(row.status)}
               </Badge>
             </TableCell>
-            <TableCell className="text-xs tabular-nums">{formatDuration(row.durationMs)}</TableCell>
+            <TableCell numeric>{formatDuration(row.durationMs)}</TableCell>
             <TableCell
-              className="max-w-32 truncate font-technical text-xs text-muted-foreground"
+              family="technical"
+              tone="muted"
+              clip
+              className="max-w-32"
               title={row.agentId ?? "Unknown"}
             >
               {row.agentId ?? "Unknown"}

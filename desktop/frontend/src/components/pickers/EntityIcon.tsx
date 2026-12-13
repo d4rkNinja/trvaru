@@ -1,8 +1,18 @@
 import type { CSSProperties } from "react"
+import type { LucideIcon, LucideProps } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { resolveEntityIcon } from "./icon-catalog"
 import { safeCssColor } from "./color-palette"
+
+/**
+ * Renders a catalog-resolved glyph. The glyph component arrives as a prop
+ * (a stable module-level Lucide reference), so no component identity is
+ * created during EntityIcon's render.
+ */
+function GlyphImage({ glyph: Glyph, ...props }: { glyph: LucideIcon } & LucideProps) {
+  return <Glyph {...props} />
+}
 
 /**
  * Entity identity glyph: the catalog icon for a stored identifier, tinted
@@ -26,10 +36,10 @@ export function EntityIcon({
   /** Accessible name; omit for decorative use beside a visible name. */
   label?: string
 }) {
-  const Glyph = resolveEntityIcon(icon)
   const tint = safeCssColor(color)
   return (
-    <Glyph
+    <GlyphImage
+      glyph={resolveEntityIcon(icon)}
       aria-hidden={label ? undefined : "true"}
       aria-label={label}
       role={label ? "img" : undefined}

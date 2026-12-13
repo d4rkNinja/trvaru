@@ -357,17 +357,17 @@ export function RunEnvironmentSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 sm:max-w-xl">
-        <SheetHeader className="border-b">
-          <SheetTitle className="flex items-center gap-2">
+      <SheetContent side="right" className="flex w-full flex-col sm:max-w-xl">
+        <SheetHeader ruled>
+          <SheetTitle icon>
             <SquareTerminal className="size-4" aria-hidden="true" /> Run
           </SheetTitle>
-          <SheetDescription className="truncate" title={`${project}${activeEnvironment ? ` / ${activeEnvironment.name}` : ""}`}>
+          <SheetDescription clip title={`${project}${activeEnvironment ? ` / ${activeEnvironment.name}` : ""}`}>
             {project}
             {activeEnvironment ? ` / ${activeEnvironment.name}` : ""}
           </SheetDescription>
         </SheetHeader>
-        <SheetBody className="grid gap-4">
+        <SheetBody gap="4">
           <div className="grid gap-1.5">
             <Label htmlFor="run-configuration">Run configuration</Label>
             <Select
@@ -407,7 +407,7 @@ export function RunEnvironmentSheet({
             <Input
               id="run-command"
               placeholder="npm run start"
-              className="font-mono text-sm"
+              mono sm
               value={commandText}
               onChange={(event) => onCommandChange(event.target.value)}
               disabled={locked || busy}
@@ -446,7 +446,8 @@ export function RunEnvironmentSheet({
               variant="outline"
               size="sm"
               aria-labelledby="run-environments-label"
-              className="flex flex-wrap gap-1"
+              spacing={1}
+              className="flex flex-wrap"
             >
               {environments.map((environment) => {
                 const order = selected.indexOf(environment.name)
@@ -454,7 +455,7 @@ export function RunEnvironmentSheet({
                   <ToggleGroupItem
                     key={environment.id}
                     value={environment.name}
-                    className="rounded-control text-xs"
+                    compact
                   >
                     {environment.name}
                     {order >= 0 && selected.length > 1 ? (
@@ -475,7 +476,7 @@ export function RunEnvironmentSheet({
               <Input
                 id="run-working-directory"
                 placeholder="Absolute path, e.g. C:\work\api-service"
-                className="font-mono text-xs"
+                technical
                 value={workingDirectory}
                 onChange={(event) => setWorkingDirectory(event.target.value)}
                 disabled={busy}
@@ -549,13 +550,13 @@ export function RunEnvironmentSheet({
               />
               Advanced options
             </CollapsibleTrigger>
-            <CollapsibleContent className="grid gap-4 pt-3">
+            <CollapsibleContent stack="4" inset="md">
               <div className="grid gap-1.5">
                 <Label htmlFor="run-executable">Executable</Label>
                 <Input
                   id="run-executable"
                   placeholder="/bin/echo"
-                  className="font-mono text-xs"
+                  technical
                   value={executable}
                   onChange={(event) => updateStructured(event.target.value, argumentsList)}
                   disabled={locked || busy}
@@ -568,7 +569,7 @@ export function RunEnvironmentSheet({
                 <Textarea
                   id="run-arguments"
                   rows={3}
-                  className="font-mono text-xs"
+                  technical
                   placeholder={"hello world\n--flag=value"}
                   value={argumentText}
                   onChange={(event) => {
@@ -716,7 +717,7 @@ export function RunEnvironmentSheet({
               <span className="truncate font-mono text-xs text-muted-foreground" title={result.executionId}>{result.executionId}</span>
               {result.stdout ? (
                 <CodeBlock size="sm">
-                  <CodeBlockHeader className="py-2">
+                  <CodeBlockHeader compact>
                     <CodeBlockTitle>stdout</CodeBlockTitle>
                     <CodeBlockActions>
                       <CodeBlockCopyButton value={sanitizeDisplayText(result.stdout, 8192)} />
@@ -729,7 +730,7 @@ export function RunEnvironmentSheet({
               ) : null}
               {result.stderr ? (
                 <CodeBlock size="sm">
-                  <CodeBlockHeader className="py-2">
+                  <CodeBlockHeader compact>
                     <CodeBlockTitle>stderr</CodeBlockTitle>
                     <CodeBlockActions>
                       <CodeBlockCopyButton value={sanitizeDisplayText(result.stderr, 8192)} />
@@ -748,7 +749,7 @@ export function RunEnvironmentSheet({
           ) : null}
         </SheetBody>
 
-        <SheetFooter className="border-t">
+        <SheetFooter ruled>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"

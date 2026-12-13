@@ -288,11 +288,7 @@ export function UnlockScreen({
             </div>
 
             <Collapsible open={showConnection} onOpenChange={setShowConnection}>
-              <CollapsibleTrigger
-                type="button"
-                className="border-t py-3 text-muted-foreground hover:bg-transparent hover:text-foreground"
-                disabled={busy}
-              >
+              <CollapsibleTrigger variant="ruled" disabled={busy}>
                 <span>Advanced: remote database connection</span>
                 <ChevronDown
                   className={
@@ -303,7 +299,7 @@ export function UnlockScreen({
                   aria-hidden="true"
                 />
               </CollapsibleTrigger>
-              <CollapsibleContent className="pt-3">
+              <CollapsibleContent inset="md">
                 <div className="grid gap-2">
                   <Label htmlFor="unlock-mongo-uri">
                     Connection URI (only if your vault uses remote storage)
@@ -338,7 +334,7 @@ export function UnlockScreen({
             >
               {phase === "processing" ? (
                 <>
-                  <Spinner className="motion-reduce:animate-none" /> Unlocking…
+                  <Spinner /> Unlocking…
                 </>
               ) : phase === "success" ? (
                 "Unlocked"
@@ -352,7 +348,7 @@ export function UnlockScreen({
                   type="button"
                   variant="link"
                   size="sm"
-                  className="text-muted-foreground"
+                  muted
                   onClick={onForgotPassphrase}
                   disabled={busy}
                 >

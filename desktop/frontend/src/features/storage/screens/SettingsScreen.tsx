@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import {
-  Database,
-  Download,
-  Folder,
-  Info,
-  Palette,
-  RefreshCw,
-  ShieldAlert,
-  UserRound,
-} from "lucide-react"
+import { RefreshCw, ShieldAlert } from "lucide-react"
 
 import { Page, PageBody, PageHeader, PageInset } from "@/components/layout/page"
 import { Section } from "@/components/layout/section"
@@ -46,41 +37,8 @@ type Props = {
   } | null
 }
 
-export type SettingsSection = {
-  id: SettingsSectionId
-  label: string
-  icon: typeof Database
-}
+import { SETTINGS_SECTIONS, nearestSectionId, type SettingsSection } from "./settings-sections"
 
-/**
- * One long-form settings page: every section lives on a single scroll, in a
- * fixed order, with an in-page navigator instead of horizontal tabs.
- * `database` keeps its historic id so existing anchors and callers survive.
- */
-export const SETTINGS_SECTIONS: SettingsSection[] = [
-  { id: "database", label: "Storage & Database", icon: Database },
-  { id: "profiles", label: "Profiles", icon: UserRound },
-  { id: "settings-vaults", label: "Vault Management", icon: Folder },
-  { id: "settings-appearance", label: "Appearance", icon: Palette },
-  { id: "settings-updates", label: "Updates", icon: Download },
-  { id: "settings-about", label: "About", icon: Info },
-]
-
-/**
- * Nearest section to the scroll region's reading line. Sections above the
- * line are candidates; the last one reached wins, so the navigator tracks
- * the section currently being read rather than the first one on screen.
- */
-export function nearestSectionId(
-  tops: ReadonlyArray<{ id: string; top: number }>,
-  line: number,
-): string | null {
-  let current: string | null = null
-  for (const entry of tops) {
-    if (entry.top <= line) current = entry.id
-  }
-  return current
-}
 
 /**
  * Settings shell: one page-title header, one scroll container, and six
@@ -119,13 +77,24 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
     setActiveSection(id)
   }, [])
 
-  // Deep-link requests (titlebar menu, version surfaces) scroll the target
-  // section into view. The page mounts before data resolves, and section
-  // heights settle as loading states replace content, so retry briefly
-  // until the target is measurable instead of landing short.
+  // Deep-link requests (titlebar menu, version surfaces) activate the
+  // target section during render so the rail/highlight update in the same
+  // commit as the request.
+  const [prevSectionRequest, setPrevSectionRequest] = useState<
+    Props["settingsSectionRequest"]
+  >(undefined)
+  if (prevSectionRequest !== settingsSectionRequest) {
+    setPrevSectionRequest(settingsSectionRequest)
+    if (settingsSectionRequest) {
+      setActiveSection(settingsSectionRequest.section)
+    }
+  }
+
+  // The scroll itself retries in an effect: the page mounts before data
+  // resolves, and section heights settle as loading states replace content,
+  // so retry briefly until the target is measurable instead of landing short.
   useEffect(() => {
     if (!settingsSectionRequest) return
-    setActiveSection(settingsSectionRequest.section)
     let frames = 0
     let cancelled = false
     const untilReady = () => {

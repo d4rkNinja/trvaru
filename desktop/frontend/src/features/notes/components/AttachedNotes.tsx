@@ -252,8 +252,8 @@ export function AttachedNotes({
                   <span className="sr-only">Pinned</span>
                 </>
               ) : null}
-              <Button type="button" variant="link" size="sm" className="min-w-0 flex-1 justify-start truncate text-left font-normal" onClick={() => openViewer(note)}>
-                {note.title}
+              <Button type="button" variant="link" size="sm" plain className="min-w-0 flex-1 justify-start text-left" onClick={() => openViewer(note)}>
+                <span className="min-w-0 truncate">{note.title}</span>
               </Button>
               {note.sensitivity === "sensitive" ? <Badge variant="destructive">sensitive</Badge> : null}
               <Button type="button" variant="ghost" size="sm" onClick={() => openViewer(note)}>Open</Button>
@@ -355,7 +355,7 @@ export function AttachedNotes({
             </DialogDescription>
           </DialogHeader>
           {viewing ? (
-            <DialogScroll className="grid gap-3">
+            <DialogScroll gap="3">
               <div className="flex flex-wrap gap-1">
                 <Badge variant={viewing.sensitivity === "sensitive" ? "destructive" : "secondary"}>{viewing.sensitivity}</Badge>
                 <Badge variant="outline">{viewing.format}</Badge>

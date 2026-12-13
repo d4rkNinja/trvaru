@@ -75,7 +75,7 @@ export function ProjectsInventory({
             <TableBody>
               {projects.map((project) => (
                 <TableRow key={project.id}>
-                  <TableCell className="max-w-64 text-xs">
+                  <TableCell className="max-w-64">
                     <span className="flex items-center gap-1.5">
                       <EntityIcon icon={project.icon} color={project.color} className="size-3.5" />
                       <span className="truncate font-medium">{project.name}</span>
@@ -90,13 +90,13 @@ export function ProjectsInventory({
                       <span className="block truncate text-muted-foreground">{project.description}</span>
                     ) : null}
                   </TableCell>
-                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                  <TableCell family="mono" numeric className="text-right">
                     {project.environmentCount}
                   </TableCell>
-                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                  <TableCell family="mono" numeric className="text-right">
                     {project.variableCount}
                   </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
+                  <TableCell tone="muted">
                     {formatTimestamp(project.updatedAt)}
                   </TableCell>
                   <TableCell className="text-right">

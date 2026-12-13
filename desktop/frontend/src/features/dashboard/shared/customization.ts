@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 
-import type { RangePreset } from "./DashboardFilters"
+import type { RangePreset } from "./dashboard-range"
 
 /**
  * Presentation-only dashboard customization.

@@ -179,7 +179,7 @@ export function RecoveryStep({
             )}
           />
           <div className="flex flex-col gap-1">
-            <Label htmlFor="recovery-acknowledged" className="leading-5">
+            <Label htmlFor="recovery-acknowledged" relaxed>
               I understand that recovery material must be stored separately and
               cannot be replaced if lost.
             </Label>

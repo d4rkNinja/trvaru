@@ -78,42 +78,78 @@ function SheetContent({
   )
 }
 
-function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
+function SheetHeader({
+  className,
+  ruled = false,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** Bottom rule separating the header from the scrolling body. */
+  ruled?: boolean
+}) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn("flex flex-col gap-0.5 p-4 pe-12", className)}
+      className={cn("flex flex-col gap-0.5 p-4 pe-12", ruled && "border-b", className)}
       {...props}
     />
   )
 }
 
-function SheetBody({ className, ...props }: React.ComponentProps<"div">) {
+function SheetBody({
+  className,
+  gap,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** Grid stack rhythm for sheet bodies (same scale as `DialogScroll`). */
+  gap?: "2" | "3" | "4"
+}) {
   return (
     <div
       data-slot="sheet-body"
-      className={cn("min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto px-4 pb-4", className)}
+      className={cn(
+        "min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto px-4 pb-4",
+        gap && "grid",
+        gap === "2" && "gap-2",
+        gap === "3" && "gap-3",
+        gap === "4" && "gap-4",
+        className
+      )}
       {...props}
     />
   )
 }
 
-function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
+function SheetFooter({
+  className,
+  ruled = false,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** Top rule separating the footer actions from the body. */
+  ruled?: boolean
+}) {
   return (
     <div
       data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", className)}
+      className={cn("mt-auto flex flex-col gap-2 p-4", ruled && "border-t", className)}
       {...props}
     />
   )
 }
 
-function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
+function SheetTitle({
+  className,
+  icon = false,
+  ...props
+}: SheetPrimitive.Title.Props & {
+  /** Leading-icon title: flex row with the standard 8px icon gap. */
+  icon?: boolean
+}) {
   return (
     <SheetPrimitive.Title
       data-slot="sheet-title"
       className={cn(
         "font-heading text-section-title leading-snug font-semibold text-foreground",
+        icon && "flex items-center gap-2",
         className
       )}
       {...props}
@@ -123,12 +159,24 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
 
 function SheetDescription({
   className,
+  mono = false,
+  clip = false,
   ...props
-}: SheetPrimitive.Description.Props) {
+}: SheetPrimitive.Description.Props & {
+  /** Monospace identifier treatment (execution ids). */
+  mono?: boolean
+  /** Single-line truncation for long identifiers in the header. */
+  clip?: boolean
+}) {
   return (
     <SheetPrimitive.Description
       data-slot="sheet-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn(
+        "text-sm text-muted-foreground",
+        mono && "font-mono",
+        clip && "truncate",
+        className
+      )}
       {...props}
     />
   )

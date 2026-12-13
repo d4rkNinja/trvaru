@@ -48,7 +48,10 @@ export function RunConfigurationsSection({
   const [toRemove, setToRemove] = useState<RunConfigurationSummary | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const refresh = useCallback(async () => {
+  // Async-only fetch for the mount effect; a project/service change
+  // clears the previous project's rows during render so stale
+  // configurations never show under the new project header.
+  const fetchConfigurations = useCallback(async () => {
     try {
       setConfigurations(await service.listRunConfigurations(project))
       setError(null)
@@ -57,9 +60,33 @@ export function RunConfigurationsSection({
     }
   }, [service, project])
 
+  const refresh = fetchConfigurations
+
+  const [prevKey, setPrevKey] = useState({ service, project })
+  if (prevKey.service !== service || prevKey.project !== project) {
+    setPrevKey({ service, project })
+    setConfigurations(null)
+    setError(null)
+  }
+
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    let cancelled = false
+    void service
+      .listRunConfigurations(project)
+      .then((rows) => {
+        if (!cancelled) {
+          setConfigurations(rows)
+          setError(null)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled)
+          setError(cause instanceof Error ? cause.message : "Run configurations could not be loaded.")
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [service, project])
 
   async function remove(configuration: RunConfigurationSummary) {
     setBusyId(configuration.id)

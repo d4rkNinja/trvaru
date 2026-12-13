@@ -376,12 +376,20 @@ function SidebarRail({ className, onClick, onPointerDown, ...props }: React.Comp
   )
 }
 
-function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+function SidebarInset({
+  className,
+  flat = false,
+  ...props
+}: React.ComponentProps<"main"> & {
+  /** Transparent field (the shell owns the one floating surface). */
+  flat?: boolean
+}) {
   return (
     <main
       data-slot="sidebar-inset"
       className={cn(
         "relative flex w-full flex-1 flex-col bg-background min-[48rem]:peer-data-[variant=inset]:m-2 min-[48rem]:peer-data-[variant=inset]:ml-0 min-[48rem]:peer-data-[variant=inset]:rounded-overlay min-[48rem]:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
+        flat && "bg-transparent",
         className
       )}
       {...props}
@@ -403,23 +411,37 @@ function SidebarInput({
   )
 }
 
-function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarHeader({
+  className,
+  compact = false,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** Tight header stack: 4px gaps, no bottom padding (identity + controls). */
+  compact?: boolean
+}) {
   return (
     <div
       data-slot="sidebar-header"
       data-sidebar="header"
-      className={cn("flex flex-col gap-2 p-2", className)}
+      className={cn("flex flex-col gap-2 p-2", compact && "gap-1 pb-0", className)}
       {...props}
     />
   )
 }
 
-function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarFooter({
+  className,
+  compact = false,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** Tight footer stack: 4px gaps (management + lock rows). */
+  compact?: boolean
+}) {
   return (
     <div
       data-slot="sidebar-footer"
       data-sidebar="footer"
-      className={cn("flex flex-col gap-2 p-2", className)}
+      className={cn("flex flex-col gap-2 p-2", compact && "gap-1", className)}
       {...props}
     />
   )
@@ -439,13 +461,21 @@ function SidebarSeparator({
   )
 }
 
-function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarContent({
+  className,
+  inset = false,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** Shell inset: 4px stack gaps + inline padding (mode-owned regions). */
+  inset?: boolean
+}) {
   return (
     <div
       data-slot="sidebar-content"
       data-sidebar="content"
       className={cn(
         "no-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-0 overflow-x-clip overflow-y-auto group-data-[collapsible=icon]:overflow-hidden",
+        inset && "gap-1 px-1",
         className
       )}
       {...props}
@@ -453,12 +483,31 @@ function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarGroup({
+  className,
+  flush = false,
+  raised = false,
+  tight = false,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** No bottom padding (group followed immediately by the scroll region). */
+  flush?: boolean
+  /** Extra 4px top inset (second rail group). */
+  raised?: boolean
+  /** Tighter padding with no top inset (scroll-region group). */
+  tight?: boolean
+}) {
   return (
     <div
       data-slot="sidebar-group"
       data-sidebar="group"
-      className={cn("relative flex w-full min-w-0 flex-col p-1.5", className)}
+      className={cn(
+        "relative flex w-full min-w-0 flex-col p-1.5",
+        flush && "pb-0",
+        raised && "pt-1",
+        tight && "p-1 pt-0",
+        className
+      )}
       {...props}
     />
   )
@@ -476,15 +525,21 @@ function SidebarGroupLabel({
   className,
   children,
   action,
+  roomy = false,
   ...props
 }: useRender.ComponentProps<"div"> &
-  React.ComponentProps<"div"> & { action?: React.ReactNode }) {
+  React.ComponentProps<"div"> & {
+    action?: React.ReactNode
+    /** Wider inline padding, no vertical padding (workspace section label). */
+    roomy?: boolean
+  }) {
   return (
     <div
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={cn(
         "flex items-center justify-between gap-1 px-1 py-1",
+        roomy && "px-2 py-0",
         className,
       )}
       {...props}

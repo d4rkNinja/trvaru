@@ -17,6 +17,8 @@ const badgeVariants = cva(
           "border-destructive/40 bg-transparent text-destructive dark:border-destructive/50 dark:bg-transparent [a]:hover:bg-destructive-hover",
         outline:
           "border-border text-foreground [a]:hover:bg-hover [a]:hover:text-muted-foreground",
+        warning:
+          "border-border text-destructive [a]:hover:bg-hover [a]:hover:text-destructive",
         tag: "tag-badge-surface",
         ghost:
           "hover:bg-hover hover:text-muted-foreground dark:hover:bg-hover",
@@ -32,14 +34,35 @@ const badgeVariants = cva(
 function Badge({
   className,
   variant = "default",
+  mono = false,
+  capitalize = false,
+  ringed = false,
+  compact = false,
   render,
   ...props
-}: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+}: useRender.ComponentProps<"span"> &
+  VariantProps<typeof badgeVariants> & {
+    /** Monospace family for literal tokens (line numbers, ids). */
+    mono?: boolean
+    /** Capitalized label (distribution labels from enum values). */
+    capitalize?: boolean
+    /** Selection ring for the currently chosen chip. */
+    ringed?: boolean
+    /** Tighter trailing padding for chips with an inline remove action. */
+    compact?: boolean
+  }) {
   return useRender({
     defaultTagName: "span",
     props: mergeProps<"span">(
       {
-        className: cn(badgeVariants({ variant }), className),
+        className: cn(
+          badgeVariants({ variant }),
+          mono && "font-mono",
+          capitalize && "capitalize",
+          ringed && "ring-2 ring-ring/50",
+          compact && "gap-1 pr-1",
+          className
+        ),
       },
       props
     ),

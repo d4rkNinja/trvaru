@@ -37,7 +37,9 @@ export function ExecutionDetailSheet({
   onOpenProject?: (projectName: string) => void
 }) {
   const [details, setDetails] = useState<ExecutionDetails | null>(null)
-  const [loading, setLoading] = useState(false)
+  // Loading starts true for a mounted-open sheet (the mount load is
+  // already running); mounted-closed sheets read false via the adjust.
+  const [loading, setLoading] = useState(executionId !== null)
   const [tracing, setTracing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Only the newest request may publish. A late response for a previously
@@ -72,20 +74,46 @@ export function ExecutionDetailSheet({
     [executionId, service],
   )
 
+  // Target changes reset the visible state during render (sentinel:
+  // mounted-closed is a no-op reset; mounted-open picks up loading from
+  // the initializer). The load effect owns request invalidation.
+  const [prevExecutionId, setPrevExecutionId] = useState<string | null>(null)
+  if (prevExecutionId !== executionId) {
+    setPrevExecutionId(executionId)
+    setDetails(null)
+    setLoading(executionId !== null)
+    setTracing(false)
+  }
+
   useEffect(() => {
     if (!executionId) {
+      // Closed: invalidate any in-flight load so a late response cannot
+      // publish into the next opening (the visible reset already happened
+      // during render).
       request.current += 1
-      setDetails(null)
-      setLoading(false)
-      setTracing(false)
       return
     }
-    setDetails(null)
-    void load()
+    let cancelled = false
+    const requestId = ++request.current
+    void service
+      .getExecution(executionId)
+      .then((result) => {
+        if (!cancelled && requestId === request.current) setDetails(result)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled && requestId === request.current)
+          setError(cause instanceof Error ? cause.message : "The execution could not be loaded.")
+      })
+      .finally(() => {
+        if (!cancelled && requestId === request.current) {
+          setLoading(false)
+          setTracing(false)
+        }
+      })
     return () => {
-      request.current += 1
+      cancelled = true
     }
-  }, [executionId, load])
+  }, [executionId, service])
 
   const timeline = details ? details.timeline.slice().sort((left, right) => left.sequence - right.sequence) : []
   const execution = details?.execution
@@ -94,12 +122,12 @@ export function ExecutionDetailSheet({
     <Sheet open={executionId !== null} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-2xl">
         <SheetHeader>
-          <SheetTitle className="flex items-center gap-2">
+          <SheetTitle icon>
             <ScrollText className="size-4" /> Execution detail
           </SheetTitle>
-          <SheetDescription title={executionId ?? undefined} className="truncate font-mono">{executionId}</SheetDescription>
+          <SheetDescription title={executionId ?? undefined} mono clip>{executionId}</SheetDescription>
         </SheetHeader>
-        <SheetBody className="grid gap-4">
+        <SheetBody gap="4">
           {loading ? (
             <div className="grid gap-2" aria-busy="true">
               <Skeleton className="h-10 w-full" />

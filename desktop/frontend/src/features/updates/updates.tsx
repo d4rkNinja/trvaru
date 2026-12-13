@@ -1,14 +1,12 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react"
-import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core"
+import { isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { ArrowUpRight, Copy, Download, RefreshCw, RotateCw, ShieldCheck } from "lucide-react"
 
@@ -27,105 +25,19 @@ import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress
 import { Switch } from "@/components/ui/switch"
 import { KAVERIX_CHECK_UPDATES_EVENT } from "@/features/workspace/app-lifecycle"
 
-export type UpdateMetadata = {
-  version: string
-  currentVersion: string
-  date: string | null
-  notes: string | null
-  target: string
-  downloadUrl: string
-  downloadSize: number | null
-}
-
-export type UpdaterStatus = {
-  currentVersion: string
-  applicationName: string
-  identifier: string
-  releaseChannel: string
-  buildProfile: string
-  targetOs: string
-  targetArch: string
-  configured: boolean
-  phase: "idle" | "checking" | "available" | "downloading" | "downloaded" | "installing" | "restart-required" | "error"
-  lastCheckedAt: string | null
-  lastError: string | null
-  update: UpdateMetadata | null
-  downloaded: boolean
-  downloadedBytes: number
-  totalBytes: number | null
-  activeExecutions: number
-  installerRestartBehavior: "automatic" | "manual"
-  restartRequired: boolean
-}
-
-type ProgressEvent = {
-  phase?: string
-  state?: string
-  downloadedBytes?: number
-  totalBytes?: number | null
-  error?: string
-}
-
-export type UpdatePreferences = {
-  automaticallyCheck: boolean
-  automaticallyDownload: boolean
-  showReleaseNotes: boolean
-  dismissedVersion: string | null
-  acknowledgedWhatsNewVersion: string | null
-  pendingWhatsNew: { version: string; notes: string | null; date: string | null } | null
-}
-
-const PREFERENCES_KEY = "trvaru.updates.v1"
-const DEFAULT_PREFERENCES: UpdatePreferences = {
-  automaticallyCheck: true,
-  automaticallyDownload: false,
-  showReleaseNotes: true,
-  dismissedVersion: null,
-  acknowledgedWhatsNewVersion: null,
-  pendingWhatsNew: null,
-}
-
-export function loadUpdatePreferences(): UpdatePreferences {
-  try {
-    const raw = window.localStorage.getItem(PREFERENCES_KEY)
-    if (!raw) return DEFAULT_PREFERENCES
-    const parsed = JSON.parse(raw) as Partial<UpdatePreferences>
-    return {
-      automaticallyCheck: typeof parsed.automaticallyCheck === "boolean" ? parsed.automaticallyCheck : true,
-      automaticallyDownload: typeof parsed.automaticallyDownload === "boolean" ? parsed.automaticallyDownload : false,
-      showReleaseNotes: typeof parsed.showReleaseNotes === "boolean" ? parsed.showReleaseNotes : true,
-      dismissedVersion: typeof parsed.dismissedVersion === "string" ? parsed.dismissedVersion : null,
-      acknowledgedWhatsNewVersion: typeof parsed.acknowledgedWhatsNewVersion === "string" ? parsed.acknowledgedWhatsNewVersion : null,
-      pendingWhatsNew:
-        parsed.pendingWhatsNew && typeof parsed.pendingWhatsNew.version === "string"
-          ? {
-              version: parsed.pendingWhatsNew.version,
-              notes: typeof parsed.pendingWhatsNew.notes === "string" ? parsed.pendingWhatsNew.notes : null,
-              date: typeof parsed.pendingWhatsNew.date === "string" ? parsed.pendingWhatsNew.date : null,
-            }
-          : null,
-    }
-  } catch {
-    return DEFAULT_PREFERENCES
-  }
-}
-
-export function saveUpdatePreferences(preferences: UpdatePreferences) {
-  window.localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences))
-}
-
-async function invoke<T>(command: string): Promise<T> {
-  if (!isTauri()) throw new Error("The Trvaru backend is not connected to this window.")
-  return (await tauriInvoke(command)) as T
-}
-
-export const updaterService = {
-  status: () => invoke<UpdaterStatus>("updater_status"),
-  check: () => invoke<UpdaterStatus>("updater_check"),
-  download: () => invoke<UpdaterStatus>("updater_download"),
-  install: () => invoke<UpdaterStatus>("updater_install"),
-  restart: () => invoke<void>("updater_restart"),
-}
+import {
+  loadUpdatePreferences,
+  saveUpdatePreferences,
+  updaterService,
+  type UpdatePreferences,
+  type UpdaterStatus,
+} from "./update-preferences"
+import {
+  UpdatesContext,
+  useUpdates,
+  type ProgressEvent,
+  type UpdatesContextValue,
+} from "./updates-context"
 
 function formatBytes(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "Unknown size"
@@ -150,28 +62,6 @@ function formatDate(value: string | null, emptyLabel = "Not checked yet"): strin
 function errorMessage(error: unknown): string {
   if (typeof error === "object" && error !== null && "message" in error) return String((error as { message: unknown }).message)
   return error instanceof Error ? error.message : String(error)
-}
-
-type UpdatesContextValue = {
-  status: UpdaterStatus | null
-  preferences: UpdatePreferences
-  progress: ProgressEvent | null
-  error: string | null
-  check: (manual?: boolean) => Promise<void>
-  download: () => Promise<void>
-  install: () => Promise<void>
-  restart: () => Promise<void>
-  openUpdateDialog: () => void
-  updatePreferences: (patch: Partial<UpdatePreferences>) => void
-  preferencesError: string | null
-}
-
-const UpdatesContext = createContext<UpdatesContextValue | null>(null)
-
-export function useUpdates(): UpdatesContextValue {
-  const value = useContext(UpdatesContext)
-  if (!value) throw new Error("useUpdates must be used inside UpdatesProvider")
-  return value
 }
 
 export function UpdatesProvider({ children }: { children: ReactNode }) {

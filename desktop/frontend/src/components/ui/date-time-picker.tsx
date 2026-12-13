@@ -137,6 +137,9 @@ export function DateTimePicker({
   id?: string
 }) {
   const [open, setOpen] = React.useState(false)
+  // Captured once per mount: the calendar's initial month when no date is
+  // selected. Creating it during render would be an impure render value.
+  const [initialMonth] = React.useState(() => new Date())
   const [draftDate, setDraftDate] = React.useState<Date | undefined>(undefined)
   const [time, setTime] = React.useState<Record<TimeKey, string>>({
     hours: "00",
@@ -198,7 +201,7 @@ export function DateTimePicker({
           <Calendar
             mode="single"
             selected={draftDate}
-            defaultMonth={draftDate ?? new Date()}
+            defaultMonth={draftDate ?? initialMonth}
             onSelect={(date) => {
               setDraftDate(date)
               if (date) {

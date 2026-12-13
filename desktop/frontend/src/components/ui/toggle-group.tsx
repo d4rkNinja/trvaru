@@ -59,8 +59,13 @@ function ToggleGroupItem({
   children,
   variant = "default",
   size = "default",
+  compact = false,
   ...props
-}: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
+}: TogglePrimitive.Props &
+  VariantProps<typeof toggleVariants> & {
+    /** 12px label text (dense option rows at the default size). */
+    compact?: boolean
+  }) {
   const context = React.useContext(ToggleGroupContext)
 
   return (
@@ -75,6 +80,7 @@ function ToggleGroupItem({
           variant: context.variant || variant,
           size: context.size || size,
         }),
+        compact && "text-xs",
         className
       )}
       {...props}

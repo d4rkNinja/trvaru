@@ -55,9 +55,12 @@ function DropdownMenuGroup({ ...props }: MenuPrimitive.Group.Props) {
 function DropdownMenuLabel({
   className,
   inset,
+  clip = false,
   ...props
 }: MenuPrimitive.GroupLabel.Props & {
   inset?: boolean
+  /** Single-line truncation for long entity names. */
+  clip?: boolean
 }) {
   return (
     <MenuPrimitive.GroupLabel
@@ -65,6 +68,7 @@ function DropdownMenuLabel({
       data-inset={inset}
       className={cn(
         "px-3 py-2 text-xs font-medium text-muted-foreground data-inset:pl-9",
+        clip && "truncate",
         className
       )}
       {...props}
