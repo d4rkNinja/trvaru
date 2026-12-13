@@ -184,9 +184,9 @@ pub(crate) fn ascii_fallback(buffer: &mut Buffer) {
             let fits = spelling.is_ascii()
                 && x.saturating_add(extra) < area.right()
                 && (1..=extra).all(|offset| {
-                    buffer
-                        .cell((x + offset, y))
-                        .is_some_and(|cell| cell.symbol() == " " && cell.diff_option != CellDiffOption::Skip)
+                    buffer.cell((x + offset, y)).is_some_and(|cell| {
+                        cell.symbol() == " " && cell.diff_option != CellDiffOption::Skip
+                    })
                 });
             if !fits {
                 let narrow = spelling.chars().next().unwrap_or('?');
