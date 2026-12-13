@@ -184,6 +184,8 @@ jobs:
             echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
             echo "| Rust cache hit | ${{ steps.cache.outputs.cache-hit }} |"
             echo "| Frontend dist | shared artifact (SHA-256 verified) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   headless-cli:
     name: Headless CLI (no GTK/WebKit)
     if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',quality,') }}
