@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "verify",
         about: "Authenticate one backup archive and report its metadata.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[],
         options: &[

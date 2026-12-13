@@ -636,6 +636,17 @@ pub(crate) enum CredentialError {
     /// Revision precondition or concurrent mutation conflict.
     #[error("credential revision conflict")]
     Conflict,
+    /// The same environment variable name is defined by more than one merged
+    /// environment under the reject strategy. This is a durable configuration
+    /// conflict, not a retryable revision conflict, so the message names the
+    /// variable and the environments but never a value.
+    #[error("environment variable conflict: {0}")]
+    EnvironmentVariableConflict(String),
+    /// Retained execution or usage history still references the object, so
+    /// removal would orphan records. This is a durable state refusal, not a
+    /// retryable revision conflict.
+    #[error("object is referenced by execution history and cannot be removed")]
+    ReferencedByHistory,
     /// Policy or explicit authorization denied the operation.
     #[error("credential authorization denied")]
     AuthorizationDenied,

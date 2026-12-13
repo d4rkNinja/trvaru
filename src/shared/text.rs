@@ -46,9 +46,104 @@ pub fn sanitize_control_text_single_line(value: &str) -> String {
     sanitize_control_text(value).replace('\n', "\\u000a")
 }
 
+/// Matches a user-supplied filter pattern against a value.
+///
+/// A pattern containing `*` or `?` is matched as a glob: `*` matches any
+/// sequence (including none) and `?` matches exactly one character. Any other
+/// pattern keeps the historical substring behavior. ASCII case folding is
+/// applied unless `case_sensitive` is set, matching how stored names are
+/// compared elsewhere in the app.
+#[must_use]
+pub fn matches_user_pattern(value: &str, pattern: &str, case_sensitive: bool) -> bool {
+    let (value, pattern) = if case_sensitive {
+        (value.to_owned(), pattern.to_owned())
+    } else {
+        (value.to_ascii_lowercase(), pattern.to_ascii_lowercase())
+    };
+    if !pattern.contains(['*', '?']) {
+        return value.contains(&pattern);
+    }
+    let value = value.chars().collect::<Vec<_>>();
+    let pattern = pattern.chars().collect::<Vec<_>>();
+    glob_match(&value, &pattern)
+}
+
+/// Iterative glob match with backtracking to the most recent `*`.
+///
+/// The algorithm keeps one backtrack point, so it is linear in the value length
+/// for each star and never recurses; adversarial patterns cannot overflow the
+/// stack.
+fn glob_match(value: &[char], pattern: &[char]) -> bool {
+    let (mut value_index, mut pattern_index) = (0usize, 0usize);
+    let mut star: Option<usize> = None;
+    let mut star_value = 0usize;
+    while value_index < value.len() {
+        match pattern.get(pattern_index) {
+            Some('*') => {
+                star = Some(pattern_index);
+                star_value = value_index;
+                pattern_index += 1;
+            }
+            Some(&expected) if expected == '?' || expected == value[value_index] => {
+                value_index += 1;
+                pattern_index += 1;
+            }
+            _ => match star {
+                Some(star_index) => {
+                    pattern_index = star_index + 1;
+                    star_value += 1;
+                    value_index = star_value;
+                }
+                None => return false,
+            },
+        }
+    }
+    while pattern.get(pattern_index) == Some(&'*') {
+        pattern_index += 1;
+    }
+    pattern_index == pattern.len()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{sanitize_control_text, sanitize_control_text_single_line};
+    use super::{matches_user_pattern, sanitize_control_text, sanitize_control_text_single_line};
+
+    #[test]
+    fn plain_patterns_keep_substring_matching() {
+        assert!(matches_user_pattern("Burst-Prod", "Burst", false));
+        assert!(matches_user_pattern("burst-prod", "BURST", false));
+        assert!(matches_user_pattern("Burst-Prod", "Prod", true));
+        assert!(!matches_user_pattern("Burst-Prod", "prod", true));
+    }
+
+    #[test]
+    fn star_patterns_match_like_a_glob() {
+        assert!(matches_user_pattern("Burst-Prod", "Burst-*", false));
+        assert!(matches_user_pattern("Burst-Prod", "burst-*", false));
+        assert!(matches_user_pattern("Burst-Prod", "*-Prod", false));
+        assert!(matches_user_pattern("Burst-Prod", "*urst*", false));
+        assert!(matches_user_pattern("Burst-Prod", "Burst-*", true));
+        assert!(!matches_user_pattern("Burst-Prod", "burst-*", true));
+        assert!(matches_user_pattern("anything", "*", false));
+    }
+
+    #[test]
+    fn question_mark_matches_exactly_one_character() {
+        assert!(matches_user_pattern("db-1", "db-?", false));
+        assert!(!matches_user_pattern("db-12", "db-?", false));
+        assert!(matches_user_pattern("db-12", "db-??", false));
+        // Character-aware, not byte-aware, for non-ASCII names.
+        assert!(matches_user_pattern("café-1", "caf?-1", false));
+        assert!(!matches_user_pattern("café-1", "caf-?", false));
+    }
+
+    #[test]
+    fn pathological_star_patterns_terminate() {
+        let value = "a".repeat(512);
+        let failing = format!("{}b", "*a".repeat(64));
+        assert!(!matches_user_pattern(&value, &failing, false));
+        assert!(matches_user_pattern(&value, &"*".repeat(64), false));
+    }
 
     #[test]
     fn sanitizes_control_sequences() {

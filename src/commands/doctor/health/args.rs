@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "health",
         about: "Run fail-closed health checks; with --heal, apply safe local-state repairs.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[
             crate::commands::support::OptionTemplate::LegacyDatabase,

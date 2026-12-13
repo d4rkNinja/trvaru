@@ -51,6 +51,7 @@ import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 import type { DatabaseStatus, ProfileSummary, VaultMetadata } from "../contracts"
+import { defaultVaultSwitchDescription } from "../vault-switch-copy"
 import type { SettingsData } from "./settings-data"
 
 /** Copy affordance for non-secret metadata (paths and identifiers only). */
@@ -881,8 +882,7 @@ export function SwitchVaultDialog({
           <AlertDialogTitle>{vault ? `Switch to vault ${vault.name}?` : "Switch vault?"}</AlertDialogTitle>
           <AlertDialogDescription>
             <span className="block">
-              Switching locks this workspace. You will unlock {vault?.name} as the default vault for
-              this profile; the current vault remains in the database unchanged.
+              {vault ? defaultVaultSwitchDescription(vault.name) : null}
             </span>
           </AlertDialogDescription>
         </AlertDialogHeader>

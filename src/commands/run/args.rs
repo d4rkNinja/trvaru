@@ -104,4 +104,38 @@ pub(crate) fn command() -> Command {
         .mut_arg("vault", |arg| arg.short('v'))
         .mut_arg("project", |arg| arg.short('p'))
         .mut_arg("environment", |arg| arg.short('e').alias("env"))
+        // These flags are still parsed and still fail closed in the adapter;
+        // hiding them keeps help from advertising execution the runner cannot do.
+        .mut_arg("secret", |arg| arg.hide(true))
+        .mut_arg("policy", |arg| arg.hide(true))
+        .mut_arg("grant", |arg| arg.hide(true))
+        .mut_arg("agent", |arg| arg.hide(true))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn unsupported_execution_flags_are_hidden_but_still_parse() {
+        let built = super::command();
+        for id in ["secret", "policy", "grant", "agent"] {
+            let argument = built
+                .get_arguments()
+                .find(|argument| argument.get_id() == id)
+                .expect("execution argument is registered");
+            assert!(argument.is_hide_set(), "{id} should be hidden");
+        }
+        for id in ["environment", "project", "run-config"] {
+            let argument = built
+                .get_arguments()
+                .find(|argument| argument.get_id() == id)
+                .expect("supported argument is registered");
+            assert!(!argument.is_hide_set(), "{id} must stay visible");
+        }
+        built
+            .try_get_matches_from([
+                "run", "--secret", "A=B", "--policy", "p", "--grant", "g", "--agent", "a", "--",
+                "child",
+            ])
+            .expect("hidden flags remain parseable");
+    }
 }

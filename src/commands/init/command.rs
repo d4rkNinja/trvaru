@@ -216,6 +216,13 @@ fn inspect_existing_installation(
     backend: &dyn InitBackend,
     defaults: &crate::commands::init::backend::OnboardingDefaults,
 ) -> Result<OnboardingStatus, AppError> {
+    let artifact_hints_explicit = options.storage.is_some()
+        || options.data_file.is_some()
+        || options.key_file.is_some()
+        || options.recovery_file.is_some()
+        || options.database.is_some()
+        || options.database_collection.is_some()
+        || options.vault_collection.is_some();
     let query = InstallationQuery {
         profile_id: options.profile_id.clone(),
         storage: Some(storage_configuration_for(options, defaults)),
@@ -232,6 +239,7 @@ fn inspect_existing_installation(
                 .unwrap_or_else(|| defaults.recovery_file.clone()),
         ),
         config_dir: options.config_dir.clone(),
+        artifact_hints_explicit,
     };
     backend.status(&query).map_err(|error| error.to_app_error())
 }

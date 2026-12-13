@@ -1696,6 +1696,18 @@ impl CredentialService {
         let before_snapshot_payload = payload.clone();
         let timestamp = now_string(self.clock.as_ref());
         let output = operation(&mut payload, &timestamp, self.crypto.as_ref())?;
+        // Snapshot recording normalizes the snapshot field even when the
+        // operation changed nothing, so compare before it: an unchanged
+        // payload must not be re-encrypted, rewritten, or revision-bumped.
+        let operation_value = structured_payload_to_value(&payload)?;
+        let operation_canonical = Zeroizing::new(
+            canonical_json(&operation_value)
+                .map_err(|_| CredentialError::Malformed)?
+                .into_bytes(),
+        );
+        if operation_canonical.as_slice() == before.as_slice() {
+            return Ok((output, vault.revision));
+        }
         crate::modules::credential::history::record_automatic_snapshots(
             &before_snapshot_payload,
             &mut payload,
@@ -1704,11 +1716,6 @@ impl CredentialService {
             snapshot_context,
         )?;
         validate_structured_payload(&payload)?;
-        let next_revision = vault
-            .revision
-            .checked_add(1)
-            .filter(|revision| *revision <= MAX_LEGACY_SAFE_REVISION)
-            .ok_or(CredentialError::Conflict)?;
         let value = structured_payload_to_value(&payload)?;
         let canonical = Zeroizing::new(
             canonical_json(&value)
@@ -1718,6 +1725,11 @@ impl CredentialService {
         if canonical.as_slice() == before.as_slice() {
             return Ok((output, vault.revision));
         }
+        let next_revision = vault
+            .revision
+            .checked_add(1)
+            .filter(|revision| *revision <= MAX_LEGACY_SAFE_REVISION)
+            .ok_or(CredentialError::Conflict)?;
         let updated_at = now_string(self.clock.as_ref());
         let updated_vault = Self::seal_mutated_vault(
             self.crypto.as_ref(),
@@ -2166,19 +2178,13 @@ impl CredentialService {
             };
             let tag_ids = resolve_tag_ids(payload, &request.tags)?;
             let case_sensitive = request.case_sensitive;
-            // Fold the query once; case-insensitive matching compares it
-            // against folded haystacks.
-            let query = request.query.as_deref().map(|query| {
-                if case_sensitive {
-                    query.to_owned()
-                } else {
-                    query.to_ascii_lowercase()
-                }
-            });
-            let matches_query = |value: &str| match query.as_deref() {
+            // A pattern containing glob metacharacters is matched as a glob;
+            // any other pattern keeps the historical substring semantics.
+            let matches_query = |value: &str| match request.query.as_deref() {
                 None => true,
-                Some(query) if case_sensitive => value.contains(query),
-                Some(query) => value.to_ascii_lowercase().contains(query),
+                Some(pattern) => {
+                    crate::shared::text::matches_user_pattern(value, pattern, case_sensitive)
+                }
             };
             let tag_names: HashMap<&str, String> = payload
                 .tag_definitions

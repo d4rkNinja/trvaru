@@ -143,6 +143,12 @@ fn main() {
     println!("cargo:rerun-if-changed=desktop/capabilities");
     println!("cargo:rerun-if-changed=desktop/tauri.conf.json");
 
+    // The CLI-only build (--no-default-features) has no Tauri surface and must
+    // not require desktop/tauri.conf.json or the built frontend dist.
+    if std::env::var_os("CARGO_FEATURE_DESKTOP").is_none() {
+        return;
+    }
+
     let attributes = tauri_build::Attributes::new()
         .config_path("desktop/tauri.conf.json")
         .capabilities_path_pattern("desktop/capabilities/**/*")

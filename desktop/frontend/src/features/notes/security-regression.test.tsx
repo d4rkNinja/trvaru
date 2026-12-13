@@ -220,3 +220,62 @@ describe("secure notes empty state", () => {
     await waitFor(() => expect(screen.getByText("Recovery procedure")).toBeInTheDocument())
   })
 })
+
+describe("draft handoff to the workspace guard", () => {
+  type SaveHandler = { save(): Promise<boolean>; saveError(): string | null }
+
+  async function openStandardEditor(
+    service: NoteService,
+    onSaveHandlerChange: (handler: SaveHandler | null) => void,
+  ): Promise<SaveHandler> {
+    render(<SecureNotesScreen service={service} onSaveHandlerChange={onSaveHandlerChange} />)
+    await waitFor(() => expect(screen.getByText("Ops runbook")).toBeInTheDocument())
+    await userEvent.click(screen.getByText("Ops runbook"))
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await waitFor(() => expect(screen.getByLabelText("Content")).toHaveValue("secret content"))
+    return await waitFor(() => {
+      const handler = latestHandler
+      expect(handler).not.toBeNull()
+      return handler as SaveHandler
+    })
+  }
+
+  let latestHandler: SaveHandler | null = null
+  beforeEach(() => {
+    latestHandler = null
+  })
+  const register = (handler: SaveHandler | null) => {
+    latestHandler = handler
+  }
+
+  it("hands the shell a real save that persists the draft and confirms", async () => {
+    const service = makeNoteService([note("note_1", "Ops runbook", { sensitivity: "standard" })])
+    const handler = await openStandardEditor(service, register)
+    await userEvent.type(screen.getByLabelText("Content"), " updated")
+    await expect(handler.save()).resolves.toBe(true)
+    expect(service.update).toHaveBeenCalledWith(
+      expect.objectContaining({ reference: "note_1", content: "secret content updated" }),
+    )
+    expect(handler.saveError()).toBeNull()
+  })
+
+  it("reports a failed save and keeps the draft in the editor", async () => {
+    const service = makeNoteService([note("note_1", "Ops runbook", { sensitivity: "standard" })], {
+      update: vi.fn(async () => {
+        throw new Error("revision conflict")
+      }),
+    })
+    const handler = await openStandardEditor(service, register)
+    await userEvent.type(screen.getByLabelText("Content"), " updated")
+    await expect(handler.save()).resolves.toBe(false)
+    expect(handler.saveError()).toBe("revision conflict")
+    expect(screen.getByLabelText("Content")).toHaveValue("secret content updated")
+  })
+
+  it("withdraws the save capability when the editor closes", async () => {
+    const service = makeNoteService([note("note_1", "Ops runbook", { sensitivity: "standard" })])
+    await openStandardEditor(service, register)
+    await userEvent.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(latestHandler).toBeNull())
+  })
+})

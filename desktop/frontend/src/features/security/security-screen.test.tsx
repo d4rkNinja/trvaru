@@ -195,6 +195,37 @@ describe("SecurityScreen", () => {
     expect(sessionStorage.getItem("correct horse passphrase")).toBeNull()
   })
 
+  it("submits the verification form with Enter", async () => {
+    const service = serviceMock()
+    let resolveVerify: ((value: typeof verification) => void) | undefined
+    vi.mocked(service.verify).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveVerify = resolve
+        }),
+    )
+    const user = userEvent.setup()
+    render(<SecurityScreen service={service} />)
+    await user.click(await screen.findByRole("button", { name: "Verify integrity" }))
+    const field = screen.getByLabelText("Owner key passphrase")
+    await user.type(field, "correct horse passphrase{Enter}")
+    expect(service.verify).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getAllByRole("button", { name: "Verifying…" }).at(-1),
+    ).toBeDisabled()
+    resolveVerify?.(verification)
+    expect(await screen.findByText("Integrity verified")).toBeInTheDocument()
+  })
+
+  it("does not submit verification with Enter when the passphrase is empty", async () => {
+    const service = serviceMock()
+    const user = userEvent.setup()
+    render(<SecurityScreen service={service} />)
+    await user.click(await screen.findByRole("button", { name: "Verify integrity" }))
+    await user.type(screen.getByLabelText("Owner key passphrase"), "{Enter}")
+    expect(service.verify).not.toHaveBeenCalled()
+  })
+
   it("shows explicit broad-access warnings before share-key creation", async () => {
     const user = userEvent.setup()
     render(<SecurityScreen service={serviceMock()} />)

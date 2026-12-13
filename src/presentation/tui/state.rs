@@ -192,6 +192,8 @@ pub(crate) struct TextDialog {
     pub(crate) return_mode: Mode,
     /// Byte offset of the insertion point, always on a grapheme boundary.
     pub(crate) cursor: usize,
+    /// Validation message kept beside the input so the user can correct it.
+    pub(crate) error: Option<String>,
 }
 
 impl TextDialog {
@@ -2010,11 +2012,16 @@ impl AppState {
         }
     }
 
-    /// Drops transient overlays after a terminal resize. Overlays are
-    /// anchored to stale coordinates and may carry revealed plaintext or
-    /// typed secret buffers, so they never survive a resize. A note editor
-    /// with unsaved content is the one exception: silently discarding the
-    /// operator's edit would be worse than re-centering it on the next frame.
+    /// Drops geometry-anchored overlays after a terminal resize while keeping
+    /// in-memory drafts.
+    ///
+    /// Revealed plaintext and the command palette are tied to stale
+    /// coordinates and are always dropped. A dirty note editor and an
+    /// in-progress credential-create form are drafts: they hold no layout
+    /// state of their own, and silently discarding typed secrets would be
+    /// worse than re-rendering them (or showing the size notice) on the next
+    /// frame. Their mode is preserved so the form returns when the terminal
+    /// expands again.
     pub(crate) fn handle_resize(&mut self) {
         // A transition is anchored to the old geometry; drop it rather than
         // masking a mismatched region.
@@ -2023,13 +2030,13 @@ impl AppState {
             &self.dialog,
             Some(Dialog::NoteEditor(editor)) if editor.has_unsaved_changes()
         );
+        let create_in_progress = self.create.is_some();
         self.reveal = None;
         self.palette = None;
-        self.create = None;
         if !dirty_note_editor {
             self.dialog = None;
         }
-        if !dirty_note_editor && self.mode != Mode::Normal {
+        if !dirty_note_editor && !create_in_progress && self.mode != Mode::Normal {
             self.mode = Mode::Normal;
         }
         // Staged import/variable buffers may hold plaintext secrets.
@@ -2258,6 +2265,7 @@ mod tests {
             action: super::TextAction::DuplicateName,
             return_mode: Mode::Normal,
             cursor: 4,
+            error: None,
         };
         dialog.move_cursor(false);
         dialog.move_cursor(false);
@@ -2283,6 +2291,7 @@ mod tests {
             action: super::TextAction::DuplicateName,
             return_mode: Mode::Normal,
             cursor: 3,
+            error: None,
         };
         dialog.backspace();
         assert_eq!(&*dialog.buffer, "b");
@@ -2664,6 +2673,31 @@ mod tests {
         );
         assert!(state.palette.is_none(), "resize must clear stale overlays");
         assert_eq!(state.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn resize_preserves_an_in_progress_credential_form() {
+        let mut state = AppState::new(None);
+        let mut form = CreateForm::new();
+        form.name = "draft-name".to_owned();
+        form.entries[0].buffer = zeroize::Zeroizing::new("draft-secret".to_owned());
+        form.focus = 0;
+        state.create = Some(super::CreateFlow::FillForm(form));
+        state.mode = Mode::Create;
+        state.handle_resize();
+        match &state.create {
+            Some(super::CreateFlow::FillForm(form)) => {
+                assert_eq!(form.name, "draft-name");
+                assert_eq!(form.entries[0].buffer.as_str(), "draft-secret");
+                assert_eq!(form.focus, 0, "focus survives the resize");
+            }
+            _ => panic!("the credential draft must survive a resize"),
+        }
+        assert_eq!(
+            state.mode,
+            Mode::Create,
+            "the form returns after the terminal expands again"
+        );
     }
 
     #[test]

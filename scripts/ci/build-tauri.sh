@@ -40,7 +40,7 @@ cd "$ROOT"
 # Standalone CLI archive. The universal macOS job is desktop-only; per-arch
 # macOS jobs produce the CLI binaries.
 if [[ "$TARGET" != "universal-apple-darwin" ]]; then
-  cargo build --locked --release --bin trvaru ${TARGET:+--target "$TARGET"}
+  cargo build --locked --release --bin trvaru --no-default-features ${TARGET:+--target "$TARGET"}
   CLI="target/${TARGET:+$TARGET/}release/trvaru"
   if [[ -f "$CLI.exe" ]]; then CLI="$CLI.exe"; fi
   if [[ ! -f "$CLI" ]]; then echo "error: CLI binary not found at $CLI" >&2; exit 1; fi

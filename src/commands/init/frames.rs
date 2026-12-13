@@ -121,6 +121,10 @@ fn split_frames(
     input: &[u8],
     expected_frame_count: usize,
 ) -> Result<Vec<SecretString>, FrameError> {
+    // Windows PowerShell 5.1 prepends a UTF-8 byte-order mark when it pipes
+    // strings to a native process. The mark is transport noise at the start of
+    // the stream, never part of the first protected frame.
+    let input = input.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(input);
     let mut ranges = Vec::with_capacity(expected_frame_count);
     let mut start = 0_usize;
     for (index, byte) in input.iter().enumerate() {
@@ -201,6 +205,18 @@ mod tests {
     fn counts_empty_frames_without_choosing_business_validity() {
         let frames = read(b"\n\nc\n", 3).expect("shape is exact");
         assert_eq!(frames, ["", "", "c"]);
+    }
+
+    #[test]
+    fn strips_leading_utf8_byte_order_mark() {
+        let frames = read(b"\xEF\xBB\xBFone\r\ntwo\n", 2).expect("valid frames");
+        assert_eq!(frames, ["one", "two"]);
+    }
+
+    #[test]
+    fn preserves_byte_order_mark_inside_a_frame() {
+        let frames = read(b"one\n\xEF\xBB\xBFtwo\n", 2).expect("valid frames");
+        assert_eq!(frames, ["one", "\u{FEFF}two"]);
     }
 
     #[test]

@@ -462,6 +462,9 @@ fn installation_query_for_draft(
             draft.recovery_file.as_deref(),
             &defaults.recovery_file,
         )),
+        // The guided draft holds the exact destinations the user is about to
+        // use, so they are explicit hints rather than interface defaults.
+        artifact_hints_explicit: true,
         config_dir: draft.config_dir.clone(),
     }
 }

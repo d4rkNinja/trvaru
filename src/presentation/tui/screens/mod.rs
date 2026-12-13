@@ -38,7 +38,7 @@ pub(crate) fn render(frame: &mut Frame, state: &AppState, theme: Theme) {
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         // The mark joins the notice only when the terminal can hold it
         // without pushing the actionable message off-screen.
-        let show_mark = area.height >= 18;
+        let show_mark = area.height >= 18 && area.width >= 13;
         let mark = if theme.ascii {
             &super::brand::T_ROWS_ASCII
         } else {
@@ -58,7 +58,10 @@ pub(crate) fn render(frame: &mut Frame, state: &AppState, theme: Theme) {
                 area.width, area.height
             )
         };
-        frame.render_widget(Paragraph::new(body), area);
+        // Wrap instead of clipping: the required minimum dimensions are
+        // the actionable part of this notice and must survive a 40-column
+        // terminal, with or without the brand mark.
+        frame.render_widget(Paragraph::new(body).wrap(Wrap { trim: false }), area);
         return;
     }
 
@@ -353,12 +356,21 @@ fn render_list(frame: &mut Frame, state: &AppState, theme: Theme, area: Rect) {
     frame.render_widget(block, area);
 
     if state.credentials.is_empty() {
-        let message = if state.query.is_empty() {
-            "No credentials. Press 'n' to create one."
+        let lines = if state.query.is_empty() {
+            vec![Line::from(Span::styled(
+                "No credentials. Press 'n' to create one.",
+                theme.hint(),
+            ))]
         } else {
-            "No credentials match the search."
+            vec![
+                Line::from(Span::styled(
+                    format!("No credentials match \"{}\".", cell(&state.query)),
+                    theme.hint(),
+                )),
+                Line::from(Span::styled("Esc: clear filter", theme.hint())),
+            ]
         };
-        frame.render_widget(Paragraph::new(Span::styled(message, theme.hint())), inner);
+        frame.render_widget(Paragraph::new(lines), inner);
         return;
     }
 
@@ -827,6 +839,15 @@ fn render_reveal(frame: &mut Frame, theme: Theme, reveal: &super::state::RevealS
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
+/// Whether an applied search filter narrows the credential list while the
+/// list itself owns the keyboard.
+fn search_filter_applied(state: &AppState) -> bool {
+    !state.query.is_empty()
+        && state.mode == Mode::Normal
+        && state.org.view == View::Credentials
+        && state.org.pane == Pane::List
+}
+
 /// Picks the richest hint that fits `width`, falling back to the compact
 /// variant so a key token is never cut in half by the terminal edge.
 fn fit_keymap_hint(state: &AppState, width: usize) -> &'static str {
@@ -843,6 +864,9 @@ fn fit_keymap_hint(state: &AppState, width: usize) -> &'static str {
 
 /// Last-resort hint for terminals narrower than the compact key map.
 fn minimal_keymap_hint(state: &AppState) -> &'static str {
+    if search_filter_applied(state) {
+        return "Esc clear filter";
+    }
     match state.mode {
         Mode::Palette => "Up/Down · Enter · Esc",
         Mode::Search => "Enter apply · Esc clear",
@@ -854,6 +878,9 @@ fn minimal_keymap_hint(state: &AppState) -> &'static str {
 }
 
 fn keymap_hint(state: &AppState) -> &'static str {
+    if search_filter_applied(state) {
+        return "Esc clear filter · / edit filter · j/k move · Enter details · : palette · ? help";
+    }
     if state.projects.run.is_some() {
         return "j/k row · Enter edit · a arg · v envs · t timeout · o capture · r run · x pop arg · Esc close";
     }
@@ -911,6 +938,9 @@ fn keymap_hint(state: &AppState) -> &'static str {
 }
 
 fn compact_keymap_hint(state: &AppState) -> &'static str {
+    if search_filter_applied(state) {
+        return "Esc clear filter · / edit · j/k move · ? help";
+    }
     if state.projects.run.is_some() {
         return "j/k row · Enter edit · a arg · r run · Esc close";
     }
@@ -1207,7 +1237,10 @@ fn render_note_editor(frame: &mut Frame, theme: Theme, editor: &super::state::No
     if inner.height < 2 {
         return;
     }
-    let regions = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(inner);
+    let (hint_lines, hint_rows) = note_editor_hint(editor, theme, usize::from(inner.width));
+    let hint_rows = hint_rows.min(inner.height.saturating_sub(1).max(1));
+    let regions =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(hint_rows)]).split(inner);
     let content_area = regions[0];
     let hint_area = regions[1];
 
@@ -1217,30 +1250,77 @@ fn render_note_editor(frame: &mut Frame, theme: Theme, editor: &super::state::No
         render_editor_surface(frame, theme, editor, content_area);
     }
 
-    let hint = if editor.discard_armed() {
-        Line::from(Span::styled(
-            "Unsaved changes — press Esc again to discard; any other key keeps editing.",
-            theme.danger_style(),
-        ))
-    } else if editor.is_preview() {
-        Line::from(Span::styled(
+    frame.render_widget(
+        Paragraph::new(hint_lines).wrap(Wrap { trim: true }),
+        hint_area,
+    );
+}
+
+/// Rows one hint needs at `width` when it must wrap instead of being cut.
+fn wrapped_rows(text: &str, width: usize) -> u16 {
+    if width == 0 {
+        return 1;
+    }
+    u16::try_from(display_width(text).div_ceil(width))
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// Picks the richest note-editor hint that fits `width`, mirroring the
+/// keymap hint tiers: the full command set, then shorter labels down to the
+/// 80-column minimum. Returns the lines and the rows they occupy.
+fn note_editor_hint(
+    editor: &super::state::NoteEditor,
+    theme: Theme,
+    width: usize,
+) -> (Vec<Line<'static>>, u16) {
+    if editor.discard_armed() {
+        // The destructive wording is never shortened: it wraps onto a
+        // second row instead of being clipped.
+        let first = "Unsaved changes — press Esc again to discard;";
+        let second = "any other key keeps editing.";
+        return (
+            vec![
+                Line::from(Span::styled(first, theme.danger_style())),
+                Line::from(Span::styled(second, theme.danger_style())),
+            ],
+            wrapped_rows(first, width) + wrapped_rows(second, width),
+        );
+    }
+    let candidates: &[&'static str] = if editor.is_preview() {
+        &[
             "Ctrl+P back to edit · j/k/PgUp/PgDn scroll · Ctrl+S save · Esc cancel",
-            theme.hint(),
-        ))
+            "Ctrl+P edit · j/k scroll · Ctrl+S save · Esc cancel",
+            "Ctrl+P edit · Ctrl+S save · Esc cancel",
+        ]
     } else {
-        let (line, column) = editor.editor.logical_cursor_position();
-        Line::from(vec![
-            Span::styled(
-                "Ctrl+S save · Esc cancel · Ctrl+Z/Y undo/redo · Ctrl+T format · Ctrl+P preview",
-                theme.hint(),
-            ),
-            Span::styled(
-                format!("  Ln {}, Col {}", line + 1, column + 1),
-                theme.title(),
-            ),
-        ])
+        &[
+            "Ctrl+S save · Esc cancel · Ctrl+Z/Y undo/redo · Ctrl+T format · Ctrl+P preview",
+            "Ctrl+S save · Esc cancel · Ctrl+T format · Ctrl+P preview",
+            "Ctrl+S save · Esc cancel · Ctrl+P preview",
+            "Ctrl+S save · Esc cancel",
+        ]
     };
-    frame.render_widget(Paragraph::new(hint), hint_area);
+    let base = candidates
+        .iter()
+        .copied()
+        .find(|candidate| display_width(candidate) <= width)
+        .unwrap_or_else(|| candidates.last().copied().unwrap_or(""));
+    if !editor.is_preview() {
+        let (line, column) = editor.editor.logical_cursor_position();
+        let cursor = format!("  Ln {}, Col {}", line + 1, column + 1);
+        if display_width(base) + display_width(&cursor) <= width {
+            return (
+                vec![Line::from(vec![
+                    Span::styled(base, theme.hint()),
+                    Span::styled(cursor, theme.title()),
+                ])],
+                1,
+            );
+        }
+    }
+    let rows = wrapped_rows(base, width);
+    (vec![Line::from(Span::styled(base, theme.hint()))], rows)
 }
 
 /// Renders the editable surface: soft-wrapped rows with selection highlight
@@ -1559,11 +1639,28 @@ fn parse_italic(text: &str, base: Style) -> Vec<Span<'_>> {
 mod tests {
     use super::{compact_keymap_hint, fit_keymap_hint, keymap_hint, render_details};
     use crate::presentation::tui::components::display_width;
-    use crate::presentation::tui::state::AppState;
+    use crate::presentation::tui::state::{AppState, Dialog, Mode, NoteEditor};
     use crate::presentation::tui::theme::{Theme, ThemeId};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::widgets::Paragraph;
+
+    fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect()
+    }
+
+    fn note_editor_state(editor: NoteEditor) -> AppState {
+        let mut state = AppState::new(None);
+        state.mode = Mode::ConfirmDialog;
+        state.dialog = Some(Dialog::NoteEditor(Box::new(editor)));
+        state
+    }
 
     #[test]
     fn hints_degrade_to_compact_without_cutting_keys() {
@@ -1577,6 +1674,60 @@ mod tests {
             "compact hint must fit the 80x24 minimum, got {} cells",
             display_width(compact)
         );
+    }
+
+    #[test]
+    fn applied_search_keeps_the_clear_filter_hint_visible() {
+        let mut state = AppState::new(None);
+        state.query = "alpha".to_owned();
+        let hint = fit_keymap_hint(&state, 80);
+        assert!(
+            hint.contains("Esc clear filter"),
+            "the 80-column hint must advertise the way out, got: {hint}"
+        );
+    }
+
+    #[test]
+    fn note_editor_shortcuts_are_not_truncated_at_80x24() {
+        let theme = Theme::resolve(ThemeId::default_platform(), false, false);
+        let editor =
+            NoteEditor::for_create("Note".to_owned(), "draft".to_owned(), None, Mode::Normal);
+        let state = note_editor_state(editor);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("test terminal");
+        terminal
+            .draw(|frame| super::render(frame, &state, theme))
+            .expect("draw note editor");
+        let text = buffer_text(&terminal);
+        for token in ["Ctrl+S save", "Esc cancel", "Ctrl+P preview", "Ln 1, Col 1"] {
+            assert!(
+                text.contains(token),
+                "80x24 must keep {token:?} readable, got: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn note_editor_discard_warning_is_never_truncated_at_80x24() {
+        let theme = Theme::resolve(ThemeId::default_platform(), false, false);
+        let mut editor =
+            NoteEditor::for_create("Note".to_owned(), "draft".to_owned(), None, Mode::Normal);
+        editor.arm_discard();
+        let state = note_editor_state(editor);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("test terminal");
+        terminal
+            .draw(|frame| super::render(frame, &state, theme))
+            .expect("draw note editor");
+        let text = buffer_text(&terminal);
+        for segment in [
+            "Unsaved changes",
+            "press Esc again to discard;",
+            "any other key keeps editing.",
+        ] {
+            assert!(
+                text.contains(segment),
+                "the discard warning must stay complete, missing {segment:?} in: {text}"
+            );
+        }
     }
 
     #[test]

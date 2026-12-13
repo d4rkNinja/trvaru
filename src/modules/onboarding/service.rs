@@ -1329,6 +1329,11 @@ impl OnboardingEngine<'_> {
             "currentProfile": current,
             "storageFilePresent": storage_file_present,
             "keyFilePresent": key_file_present,
+            "currentProfileStorageFile": current_entry.as_ref().and_then(|entry| match &entry.storage {
+                ProfileStorage::File { data_file } => Some(data_file.clone()),
+                ProfileStorage::MongoDb { .. } => None,
+            }),
+            "currentProfileKeyFile": current_entry.as_ref().map(|entry| entry.key_file.clone()),
             "version": 1,
         })
     }
@@ -1930,7 +1935,7 @@ impl OnboardingEngine<'_> {
                 .map_err(|_| {
                     onb_error(
                         FailureCategory::UnsafeDestination,
-                        "configuration directory is unsafe",
+                        format!("configuration directory {} is unsafe", parent.display()),
                     )
                 })?;
         }
@@ -2471,7 +2476,7 @@ impl OnboardingEngine<'_> {
                 .map_err(|_| {
                     onb_error(
                         FailureCategory::UnsafeDestination,
-                        "configuration directory is unsafe",
+                        format!("configuration directory {} is unsafe", parent.display()),
                     )
                 })?;
         }

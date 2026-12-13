@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 
@@ -222,6 +222,120 @@ describe("NoteEditorPane keyboard save", () => {
     textarea.focus()
     await userEvent.keyboard("{Control>}s{/Control}")
     await waitFor(() => expect(service.update).toHaveBeenCalled())
+  })
+})
+
+describe("NoteEditorPane save indicator", () => {
+  it("reports a brand-new empty note as not saved", () => {
+    render(
+      <NoteEditorPane
+        service={makeService()}
+        existing={null}
+        initialContent=""
+        onSaved={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole("status")).toHaveTextContent("Not saved")
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument()
+  })
+
+  it("reports Saved only after a successful create of the current content", async () => {
+    const service = makeService()
+    render(
+      <NoteEditorPane
+        service={service}
+        existing={null}
+        initialContent=""
+        onSaved={vi.fn()}
+      />,
+    )
+    await userEvent.type(screen.getByLabelText("Title"), "Recovery runbook")
+    fireEvent.change(screen.getByLabelText("Content"), {
+      target: { value: "line one\nline two" },
+    })
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes")
+    await userEvent.click(screen.getByRole("button", { name: "Save note" }))
+    await waitFor(() => expect(service.create).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Saved"),
+    )
+  })
+
+  it("tracks an existing note edit as unsaved and returns to Saved when reverted", async () => {
+    renderPane(makeService(), "original")
+    const textarea = screen.getByLabelText("Content")
+    await userEvent.type(textarea, " edit")
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes")
+    await userEvent.clear(textarea)
+    await userEvent.type(textarea, "original")
+    expect(screen.getByRole("status")).toHaveTextContent("Saved")
+  })
+
+  it("never reports Saved after a failed save and keeps the draft", async () => {
+    const service = makeService({
+      update: vi.fn(async () => {
+        throw new Error("revision conflict")
+      }),
+    })
+    renderPane(service, "original")
+    await userEvent.type(screen.getByLabelText("Content"), " edit")
+    await userEvent.click(screen.getByRole("button", { name: "Save note" }))
+    expect(await screen.findByText("Save failed")).toBeInTheDocument()
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Content")).toHaveValue("original edit")
+    // Further edits return to the honest dirty state, not to Saved.
+    await userEvent.type(screen.getByLabelText("Content"), " more")
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes")
+  })
+
+  it("keeps the committed state when a draft is discarded and reopened", async () => {
+    const service = makeService()
+    const onDiscard = vi.fn()
+    const { unmount } = render(
+      <NoteEditorPane
+        service={service}
+        existing={markdownNote()}
+        initialContent="committed body"
+        onSaved={vi.fn()}
+        onDiscard={onDiscard}
+      />,
+    )
+    await userEvent.type(screen.getByLabelText("Content"), " discarded text")
+    await userEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(onDiscard).toHaveBeenCalledTimes(1)
+    expect(service.update).not.toHaveBeenCalled()
+    unmount()
+    render(
+      <NoteEditorPane
+        service={service}
+        existing={markdownNote()}
+        initialContent="committed body"
+        onSaved={vi.fn()}
+      />,
+    )
+    expect(screen.getByLabelText("Content")).toHaveValue("committed body")
+    expect(screen.getByRole("status")).toHaveTextContent("Saved")
+  })
+
+  it("tracks multiline content edits against the persisted revision", async () => {
+    const service = makeService()
+    render(
+      <NoteEditorPane
+        service={service}
+        existing={null}
+        initialContent=""
+        onSaved={vi.fn()}
+      />,
+    )
+    const textarea = screen.getByLabelText("Content")
+    fireEvent.change(textarea, { target: { value: "first line\nsecond line\nthird line" } })
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes")
+    await userEvent.type(screen.getByLabelText("Title"), "Multiline")
+    await userEvent.click(screen.getByRole("button", { name: "Save note" }))
+    await waitFor(() => expect(service.create).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Saved"),
+    )
   })
 })
 

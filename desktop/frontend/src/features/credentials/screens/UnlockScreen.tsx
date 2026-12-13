@@ -197,9 +197,9 @@ export function UnlockScreen({
             {vaultId ? (
               <p
                 className="font-technical pt-1 text-xs break-all text-muted-foreground"
-                title={`Vault ID: ${vaultId}`}
+                title="Selected vault identifier"
               >
-                Vault {shortId(vaultId)}
+                Selected vault {shortId(vaultId)}
               </p>
             ) : null}
             {storageMissing ? (

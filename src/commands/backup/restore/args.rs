@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "restore",
         about: "Authenticate one backup archive and write its database file to a new destination.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[],
         options: &[

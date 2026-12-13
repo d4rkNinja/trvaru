@@ -80,6 +80,13 @@ pub(crate) fn credential_error(error: CredentialError) -> IpcError {
         CredentialError::Conflict | CredentialError::DuplicateName => {
             ipc_error_named("conflict", "credential revision or name conflict")
         }
+        CredentialError::EnvironmentVariableConflict(message) => {
+            ipc_error_named("environment-conflict", message)
+        }
+        CredentialError::ReferencedByHistory => ipc_error_named(
+            "referenced-by-history",
+            "this item is referenced by retained execution history and cannot be removed; run history is not deleted and archiving is not available yet",
+        ),
         CredentialError::DuplicateFieldKey => {
             ipc_error_named("conflict", "field key is duplicated within the credential")
         }

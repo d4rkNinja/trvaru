@@ -97,7 +97,7 @@ export function VaultSelector({
           </CommandList>
         </Command>
         <p className="border-t border-sidebar-border px-3 py-2.5 text-xs text-muted-foreground">
-          Switching vault locks this session and asks for the master passphrase again.
+          Switching vault locks this session and asks for the master passphrase again. It does not change the default vault saved for this profile.
         </p>
       </PopoverContent>
     </Popover>

@@ -596,6 +596,104 @@ impl LocalProtectedFileSystem {
         }
         Ok(())
     }
+
+    /// Validates an existing directory component without following links.
+    ///
+    /// A pre-existing directory may be shared or broadly readable (for
+    /// example `D:\trvaru`, a home folder, or a workspace). It is accepted:
+    /// the protected files it receives are created with their own owner-only
+    /// DACL/mode and are validated after publication, so directory ACLs never
+    /// decide file secrecy. Only directories this adapter creates are
+    /// owner-only from creation (0700 on POSIX, hardened DACL on Windows).
+    fn validate_directory_component(
+        directory: &Path,
+        metadata: &fs::Metadata,
+    ) -> Result<(), ProtectionError> {
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(unsafe_err(&format!(
+                "configuration directory {} is not a real directory",
+                directory.display()
+            )));
+        }
+        #[cfg(windows)]
+        {
+            if crate::infrastructure::windows_acl::is_reparse_point(metadata) {
+                return Err(unsafe_err(&format!(
+                    "configuration directory {} is not a real directory",
+                    directory.display()
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Creates one missing directory component with owner-only permissions.
+    ///
+    /// The component is inspected again immediately before creation so a
+    /// concurrent creator (or attacker) that wins the race is validated
+    /// rather than trusted.
+    fn create_owner_only_directory_component(directory: &Path) -> Result<(), ProtectionError> {
+        match fs::symlink_metadata(directory) {
+            Ok(metadata) => return Self::validate_directory_component(directory, &metadata),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(err(
+                    ProtectionErrorKind::OperationFailed,
+                    format!(
+                        "inspecting configuration directory {}: {e}",
+                        directory.display()
+                    ),
+                ));
+            }
+        }
+        let mut options = fs::DirBuilder::new();
+        options.recursive(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            options.mode(0o700);
+        }
+        match options.create(directory) {
+            Ok(()) => {
+                #[cfg(windows)]
+                {
+                    // New directories inherit the parent DACL; harden
+                    // immediately so the window of inherited exposure is
+                    // limited to this call, then verify.
+                    if let Err(message) =
+                        crate::infrastructure::windows_acl::harden_owner_only(directory)
+                    {
+                        let _ = fs::remove_dir(directory);
+                        return Err(unsafe_err(&format!(
+                            "configuration directory {} could not be hardened: {message}",
+                            directory.display()
+                        )));
+                    }
+                }
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                // Creation raced another process; validate whatever won.
+                let metadata = fs::symlink_metadata(directory).map_err(|e| {
+                    err(
+                        ProtectionErrorKind::OperationFailed,
+                        format!(
+                            "inspecting configuration directory {}: {e}",
+                            directory.display()
+                        ),
+                    )
+                })?;
+                Self::validate_directory_component(directory, &metadata)
+            }
+            Err(e) => Err(err(
+                ProtectionErrorKind::OperationFailed,
+                format!(
+                    "creating configuration directory {}: {e}",
+                    directory.display()
+                ),
+            )),
+        }
+    }
 }
 
 fn validate_basename(name: &str) -> Result<(), ProtectionError> {
@@ -819,69 +917,77 @@ impl ProtectedFileSystemPort for LocalProtectedFileSystem {
             return Err(invalid_path("directory path is empty"));
         }
         match fs::symlink_metadata(input) {
-            Ok(metadata) => {
-                if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                    return Err(unsafe_err(
-                        "configuration directory is not a real directory",
+            Ok(metadata) => return Self::validate_directory_component(input, &metadata),
+            // A non-directory ancestor also surfaces here (`NotADirectory`);
+            // the walk below finds and rejects that ancestor by name.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(e) => {
+                return Err(err(
+                    ProtectionErrorKind::OperationFailed,
+                    format!(
+                        "inspecting configuration directory {}: {e}",
+                        input.display()
+                    ),
+                ));
+            }
+        }
+        // Collect the missing chain up to the nearest existing ancestor and
+        // validate that ancestor before creating anything. Every component is
+        // inspected without following links, so a symlink or reparse point
+        // anywhere in the chain is rejected instead of traversed.
+        let mut missing = vec![input];
+        let mut candidate = input.parent();
+        let ancestor = loop {
+            let Some(current) = candidate else {
+                return Err(invalid_path(&format!(
+                    "configuration directory {} has no existing ancestor",
+                    input.display()
+                )));
+            };
+            if current.as_os_str().is_empty() {
+                // Relative target: the working directory is the ancestor.
+                break Path::new(".");
+            }
+            match fs::symlink_metadata(current) {
+                Ok(_) => break current,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    missing.push(current);
+                    candidate = current.parent();
+                }
+                // A component below an existing non-directory cannot be
+                // inspected; keep walking up to name the real offender.
+                Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => {
+                    candidate = current.parent();
+                }
+                Err(e) => {
+                    return Err(err(
+                        ProtectionErrorKind::OperationFailed,
+                        format!(
+                            "inspecting configuration directory {}: {e}",
+                            current.display()
+                        ),
                     ));
                 }
-                #[cfg(windows)]
-                {
-                    if crate::infrastructure::windows_acl::is_reparse_point(&metadata) {
-                        return Err(unsafe_err(
-                            "configuration directory is not a real directory",
-                        ));
-                    }
-                }
-                // A pre-existing directory may be shared or broadly readable
-                // (for example `D:\trvaru`, a home folder, or a workspace).
-                // It is accepted: the protected files it receives are created
-                // with their own owner-only DACL/mode and are validated after
-                // publication, so directory ACLs never decide file secrecy.
-                // Only directories this adapter creates are owner-only from
-                // creation (0700 on POSIX, hardened DACL on Windows).
-                return Ok(());
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(io_failed("inspecting configuration directory", &e)),
+        };
+        Self::validate_write_directory(ancestor).map_err(|error| {
+            err(
+                error.kind(),
+                format!(
+                    "configuration directory {}: {}",
+                    ancestor.display(),
+                    error.message()
+                ),
+            )
+        })?;
+        for directory in missing.into_iter().rev() {
+            Self::create_owner_only_directory_component(directory)?;
         }
-        // Validate the nearest existing parent before creating anything so a
-        // symlinked or foreign-owned parent never receives a child directory.
-        if let Some(parent) = input.parent()
-            && !parent.as_os_str().is_empty()
-            && let Ok(canonical_parent) = parent.canonicalize()
-        {
-            Self::validate_write_directory(&canonical_parent)?;
-        }
-        let mut options = fs::DirBuilder::new();
-        options.recursive(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt as _;
-            options.mode(0o700);
-        }
-        match options.create(input) {
-            Ok(()) => {
-                #[cfg(windows)]
-                {
-                    // New directories inherit the parent DACL; harden
-                    // immediately so the window of inherited exposure is
-                    // limited to this call, then verify.
-                    if let Err(message) =
-                        crate::infrastructure::windows_acl::harden_owner_only(input)
-                    {
-                        let _ = fs::remove_dir(input);
-                        return Err(unsafe_err(&message));
-                    }
-                }
-                Ok(())
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                // Creation raced another process; validate whatever won.
-                self.ensure_owner_only_directory(path)
-            }
-            Err(e) => Err(io_failed("creating configuration directory", &e)),
-        }
+        Ok(())
     }
 
     fn delete_regular_file(&self, path: &ProtectedPathBuf) -> Result<(), ProtectionError> {
@@ -1163,6 +1269,115 @@ mod tests {
             fs.read_owner_only_file(&target, 100).expect("read"),
             b"secret"
         );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn nested_missing_directories_are_created_owner_only() {
+        let dir = test_dir("nested-create");
+        let fs = LocalProtectedFileSystem::new();
+        let nested = dir.join("missing").join("nested").join("deeper");
+        let protected = ProtectedPathBuf::new(&nested).expect("path");
+        fs.ensure_owner_only_directory(&protected)
+            .expect("nested missing parents are created");
+        assert!(nested.is_dir(), "final directory exists");
+        // The deepest created directory is usable for protected artifacts.
+        let target = ProtectedPathBuf::new(nested.join("owner.key")).expect("path");
+        fs.create_owner_only_file(&target, b"secret")
+            .expect("create inside created directory");
+        assert_eq!(
+            fs.read_owner_only_file(&target, 100).expect("read"),
+            b"secret"
+        );
+        let components = [
+            dir.join("missing"),
+            dir.join("missing").join("nested"),
+            nested.clone(),
+        ];
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            for component in &components {
+                let mode = std::fs::metadata(component)
+                    .expect("metadata")
+                    .permissions()
+                    .mode();
+                assert_eq!(
+                    mode & 0o777,
+                    0o700,
+                    "{} must be owner-only",
+                    component.display()
+                );
+            }
+        }
+        #[cfg(windows)]
+        {
+            for component in &components {
+                assert!(
+                    crate::infrastructure::windows_acl::is_owner_only(component),
+                    "{} must be owner-only",
+                    component.display()
+                );
+            }
+        }
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn ensuring_owner_only_directory_is_idempotent() {
+        let dir = test_dir("idempotent");
+        let fs = LocalProtectedFileSystem::new();
+        let nested = dir.join("a").join("b");
+        let protected = ProtectedPathBuf::new(&nested).expect("path");
+        fs.ensure_owner_only_directory(&protected)
+            .expect("first creation");
+        fs.ensure_owner_only_directory(&protected)
+            .expect("second call accepts the existing directory");
+        assert!(nested.is_dir());
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_component_in_missing_chain_is_rejected() {
+        let dir = test_dir("nested-symlink");
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).expect("real directory");
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let fs = LocalProtectedFileSystem::new();
+        let target = link.join("child");
+        let protected = ProtectedPathBuf::new(&target).expect("path");
+        let error = fs.ensure_owner_only_directory(&protected).unwrap_err();
+        assert_eq!(error.kind(), ProtectionErrorKind::Unsafe);
+        assert!(
+            error.message().contains(&link.display().to_string()),
+            "message must name the offending path: {}",
+            error.message()
+        );
+        assert!(
+            !real.join("child").exists(),
+            "must not create through the link"
+        );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn regular_file_ancestor_is_rejected() {
+        let dir = test_dir("file-ancestor");
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, b"x").expect("write file");
+        let fs = LocalProtectedFileSystem::new();
+        let target = blocker.join("child").join("grandchild");
+        let protected = ProtectedPathBuf::new(&target).expect("path");
+        let error = fs.ensure_owner_only_directory(&protected).unwrap_err();
+        assert_eq!(error.kind(), ProtectionErrorKind::InvalidPath);
+        assert!(
+            error.message().contains(&blocker.display().to_string()),
+            "message must name the offending path: {}",
+            error.message()
+        );
+        assert!(!blocker.join("child").exists());
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 

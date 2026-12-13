@@ -21,6 +21,10 @@ pub(crate) struct InstallationQuery {
     pub(crate) key_file: Option<String>,
     pub(crate) recovery_file: Option<String>,
     pub(crate) config_dir: Option<String>,
+    /// Whether the caller supplied artifact routing explicitly. When false and
+    /// a profile is registered, the registered profile is authoritative and
+    /// interface defaults must not be mistaken for the installed locations.
+    pub(crate) artifact_hints_explicit: bool,
 }
 
 /// High-level installation state returned by the service.

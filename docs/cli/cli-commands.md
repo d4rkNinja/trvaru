@@ -50,4 +50,4 @@ Frames are strict UTF-8 lines (CRLF normalized, at most 1 MiB each, at most 5 to
 2. `--database-url-stdin` — MongoDB connection URI.
 3. Command stdin flags in spec declaration order (`--value-stdin`, `--values-stdin`, `--definition-stdin`).
 
-Non-interactive invocations without `--passphrase-stdin` fail with a usage error; secrets are never accepted as argv.
+Non-interactive invocations without `--passphrase-stdin` fail with a usage error; secrets are never accepted as argv. A single leading UTF-8 byte-order mark on the stdin stream is ignored because Windows PowerShell 5.1 can prepend one when piping to native commands.

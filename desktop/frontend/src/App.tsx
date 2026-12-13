@@ -52,6 +52,7 @@ import type { CredentialAccessStatus, VaultSummary } from "@/features/credential
 import { createTauriNoteService } from "@/features/notes/service"
 import { createTauriProjectsService } from "@/features/projects/service"
 import { createTauriStorageService } from "@/features/storage/service"
+import { SessionVaultSwitchDialog } from "@/features/storage/screens/SessionVaultSwitchDialog"
 import { createKeyRecoveryResetClient } from "@/features/security/recovery-reset"
 import {
   consumePendingSettingsNavigation,
@@ -80,6 +81,7 @@ import { VaultSelector } from "@/features/workspace/VaultSelector"
 import { useProjectEnvironments } from "@/features/workspace/use-project-environments"
 import { useProjectInventory } from "@/features/workspace/use-project-inventory"
 import type { ProjectsScreenDialogRequest } from "@/features/projects/screens/ProjectsScreen"
+import { useDraftNavigationGuard } from "@/features/workspace/use-draft-navigation-guard"
 import { useVaultMode, type VaultMode } from "@/features/workspace/use-vault-mode"
 import { ModeSwitchPanel } from "@/features/workspace/mode-switch"
 import {
@@ -620,9 +622,11 @@ function UnlockedWorkspace({
   sidebarRailProps?: { onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void }
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
-  const { mode, pendingMode, requestMode, confirmSwitch, cancelSwitch } =
-    useVaultMode(initialMode)
+  const { mode, requestMode } = useVaultMode(initialMode)
   const [dirty, setDirty] = useState(false)
+  // One navigation guard owns the parked route, the active screen's save
+  // capability, and the resolution state for every sidebar/mode entry point.
+  const draftGuard = useDraftNavigationGuard()
   // Each mode remembers its own destination, so switching back returns where
   // the user was instead of resetting to a default screen.
   const [managementByMode, setManagementByMode] = useState<Record<VaultMode, ManagementView | null>>({
@@ -649,8 +653,6 @@ function UnlockedWorkspace({
   const [usageEnvironmentId, setUsageEnvironmentId] = useState<string | undefined>(undefined)
   const [usageCredentialId, setUsageCredentialId] = useState<string | undefined>(undefined)
   const [vaultNames, setVaultNames] = useState<Record<string, string>>({})
-  const [pendingProject, setPendingProject] = useState<{ name: string; usage: boolean } | null>(null)
-  const [pendingCredentialId, setPendingCredentialId] = useState<string | null>(null)
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(null)
   const [settingsSectionRequest, setSettingsSectionRequest] = useState<{
     section: SettingsSectionId
@@ -733,11 +735,20 @@ function UnlockedWorkspace({
     ? (vaultNames[activeVaultId] ?? "Active vault")
     : undefined
 
-  function openUsage(seed?: { projectId?: string; environmentId?: string; credentialId?: string }) {
+  function commitUsage(seed?: { projectId?: string; environmentId?: string; credentialId?: string }) {
     setUsageProjectId(seed?.projectId)
     setUsageEnvironmentId(seed?.environmentId)
     setUsageCredentialId(seed?.credentialId)
     setManagement("usage")
+  }
+
+  /** Runs a route change now, or parks it behind one draft guard. */
+  function navigate(label: string, run: () => void): boolean {
+    return draftGuard.request(dirty, { label, run })
+  }
+
+  function openUsage(seed?: { projectId?: string; environmentId?: string; credentialId?: string }) {
+    navigate(MANAGEMENT_LABELS.usage, () => commitUsage(seed))
   }
 
   /**
@@ -761,15 +772,12 @@ function UnlockedWorkspace({
    * only when the operator confirms switching.
    */
   function openCredentialFromVariable(credentialId: string) {
-    if (dirty) {
-      requestMode("credentials", true)
-      setPendingCredentialId(credentialId)
-      return
-    }
-    setAnimateNextSwitch(true)
-    requestMode("credentials", false)
-    openCredentialFromInsight(credentialId)
-    if (isMobile) setOpenMobile(false)
+    navigate("Credentials", () => {
+      setAnimateNextSwitch(true)
+      requestMode("credentials", false)
+      openCredentialFromInsight(credentialId)
+      if (isMobile) setOpenMobile(false)
+    })
   }
 
   useEffect(() => {
@@ -833,21 +841,25 @@ function UnlockedWorkspace({
     return () => window.removeEventListener(KAVERIX_WORKSPACE_DIRTY_EVENT, answerDirty)
   }, [dirty])
 
-  function selectMode(next: VaultMode, initiatedByKeyboard = false) {
-    if (next === mode) return true
-    if (dirty) {
-      requestMode(next, true)
-      return false
-    }
-    // The commit is immediate on every path. Pointer switches fade the
-    // incoming panel; keyboard switches skip the fade so focus and content
-    // land together (see mode-switch.tsx).
+  // Route commits: raw state changes. Every entry point wraps them in
+  // navigate(), so one guard decides whether a dirty draft is kept, dropped,
+  // or saved before its editor unmounts.
+  function commitMode(next: VaultMode, initiatedByKeyboard = false) {
+    // Pointer switches fade the incoming panel; keyboard switches skip the
+    // fade so focus and content land together (see mode-switch.tsx).
     setAnimateNextSwitch(!initiatedByKeyboard)
     requestMode(next, false)
-    return true
   }
 
-  function selectManagement(view: ManagementView) {
+  function selectMode(next: VaultMode, initiatedByKeyboard = false): boolean {
+    if (next === mode) return true
+    return navigate(
+      next === "projects" ? "Projects workspace" : "Credentials workspace",
+      () => commitMode(next, initiatedByKeyboard),
+    )
+  }
+
+  function commitManagement(view: ManagementView) {
     // Direct navigation from the sidebar always starts from the full picture;
     // only a resource-scoped entry point pre-filters the investigation.
     if (view === "usage") {
@@ -859,13 +871,29 @@ function UnlockedWorkspace({
     if (isMobile) setOpenMobile(false)
   }
 
-  function selectCredentialSection(section: CredentialSection) {
+  function selectManagement(view: ManagementView) {
+    if (management === view) return
+    navigate(MANAGEMENT_LABELS[view], () => commitManagement(view))
+  }
+
+  const CREDENTIAL_SECTION_LABELS: Record<CredentialSection, string> = {
+    dashboard: "Dashboard",
+    credentials: "All Credentials",
+    notes: "Secure Notes",
+  }
+
+  function commitCredentialSection(section: CredentialSection) {
     setCredentialSection(section)
     setManagement(null)
     if (isMobile) setOpenMobile(false)
   }
 
-  function selectOrganization(next: OrganizationSelection) {
+  function selectCredentialSection(section: CredentialSection) {
+    if (credentialSection === section && management === null) return
+    navigate(CREDENTIAL_SECTION_LABELS[section], () => commitCredentialSection(section))
+  }
+
+  function commitOrganization(next: OrganizationSelection) {
     setOrganizationSelection(next)
     // A location change is the only thing that clears the associated-folder
     // highlight; credential selection alone never touches the location.
@@ -875,26 +903,27 @@ function UnlockedWorkspace({
     if (isMobile) setOpenMobile(false)
   }
 
-  function openProjectFromUsage(projectName: string) {
-    requestedProject.current = projectName
-    if (dirty) {
-      requestMode("projects", true)
-      setPendingProject({ name: projectName, usage: true })
-      return
-    }
-    setAnimateNextSwitch(true)
-    requestMode("projects", false)
-    setSelectedProject(projectName)
-    // Keep the shell environment in step with the loaded project: the
-    // detail screen resolves its default environment during load.
-    setSelectedEnvironment(null)
-    setRequestedEnvironment(null)
-    setProjectsDestination("workspace")
-    setManagement("usage", "projects")
-    if (isMobile) setOpenMobile(false)
+  function selectOrganization(next: OrganizationSelection) {
+    navigate("Credentials", () => commitOrganization(next))
   }
 
-  function selectProject(name: string, environment?: string | null) {
+  function openProjectFromUsage(projectName: string) {
+    navigate(`Projects / ${projectName}`, () => {
+      requestedProject.current = projectName
+      setAnimateNextSwitch(true)
+      requestMode("projects", false)
+      setSelectedProject(projectName)
+      // Keep the shell environment in step with the loaded project: the
+      // detail screen resolves its default environment during load.
+      setSelectedEnvironment(null)
+      setRequestedEnvironment(null)
+      setProjectsDestination("workspace")
+      setManagement("usage", "projects")
+      if (isMobile) setOpenMobile(false)
+    })
+  }
+
+  function commitProject(name: string, environment?: string | null) {
     requestedProject.current = null
     setRequestedEnvironment(environment ?? null)
     setSelectedProject(name)
@@ -904,10 +933,27 @@ function UnlockedWorkspace({
     if (isMobile) setOpenMobile(false)
   }
 
-  function openProjectsDestination(destination: ProjectsDestination) {
+  function selectProject(name: string, environment?: string | null): boolean {
+    return navigate(
+      environment ? `${name} / ${environment}` : name,
+      () => commitProject(name, environment),
+    )
+  }
+
+  const PROJECTS_DESTINATION_LABELS: Record<ProjectsDestination, string> = {
+    dashboard: "Projects dashboard",
+    inventory: "All Projects",
+    workspace: "Project workspace",
+  }
+
+  function commitProjectsDestination(destination: ProjectsDestination) {
     setProjectsDestination(destination)
     setManagement(null)
     if (isMobile) setOpenMobile(false)
+  }
+
+  function openProjectsDestination(destination: ProjectsDestination) {
+    navigate(PROJECTS_DESTINATION_LABELS[destination], () => commitProjectsDestination(destination))
   }
 
   function notifyProjectsChanged() {
@@ -960,7 +1006,7 @@ function UnlockedWorkspace({
         openUsage({ projectId: action.project.id, environmentId: action.environment.id })
         return
       case "agent-instructions":
-        selectProject(action.project.name, action.environment.name)
+        if (!selectProject(action.project.name, action.environment.name)) return
         requestProjectDialog({
           kind: "agent-instructions",
           project: action.project,
@@ -968,40 +1014,40 @@ function UnlockedWorkspace({
         })
         return
       case "edit-project":
-        selectProject(action.project.name)
+        if (!selectProject(action.project.name)) return
         requestProjectDialog({ kind: "project", request: { kind: "edit", project: action.project } })
         return
       case "duplicate-project":
-        selectProject(action.project.name)
+        if (!selectProject(action.project.name)) return
         requestProjectDialog({ kind: "project", request: { kind: "duplicate", project: action.project } })
         return
       case "remove-project":
-        selectProject(action.project.name)
+        if (!selectProject(action.project.name)) return
         requestProjectDialog({ kind: "project", request: { kind: "remove", project: action.project } })
         return
       case "create-environment":
-        selectProject(action.project.name)
+        if (!selectProject(action.project.name)) return
         requestProjectDialog({
           kind: "environment",
           request: { kind: "create", project: action.project.name },
         })
         return
       case "rename-environment":
-        selectProject(action.project.name, action.environment.name)
+        if (!selectProject(action.project.name, action.environment.name)) return
         requestProjectDialog({
           kind: "environment",
           request: { kind: "rename", environment: action.environment, project: action.project.name },
         })
         return
       case "clone-environment":
-        selectProject(action.project.name, action.environment.name)
+        if (!selectProject(action.project.name, action.environment.name)) return
         requestProjectDialog({
           kind: "environment",
           request: { kind: "clone", environment: action.environment, project: action.project.name },
         })
         return
       case "remove-environment":
-        selectProject(action.project.name, action.environment.name)
+        if (!selectProject(action.project.name, action.environment.name)) return
         requestProjectDialog({
           kind: "environment",
           request: { kind: "remove", environment: action.environment, project: action.project.name },
@@ -1113,7 +1159,12 @@ function UnlockedWorkspace({
 
   // Locking is a real engine operation: the shell leaves immediately (no
   // unlocked content lingers), and the button stays disabled until the
-  // engine confirms the session is dropped.
+  // engine confirms the session is dropped. A dirty draft still gets the
+  // same choice as any other navigation before the session ends.
+  function requestLock() {
+    navigate("Lock vault", () => void lock())
+  }
+
   async function lock() {
     if (locking) return
     setLocking(true)
@@ -1154,13 +1205,19 @@ function UnlockedWorkspace({
 
 
   function runWorkspaceCommand(command: WorkspaceCommand) {
+    // A command is one navigation, not a chain: the mode and the destination
+    // inside it are applied together, after the guard (if any) is resolved.
     const credentials = (section: CredentialSection) => {
-      if (mode !== "credentials") selectMode("credentials")
-      selectCredentialSection(section)
+      navigate(CREDENTIAL_SECTION_LABELS[section], () => {
+        if (mode !== "credentials") commitMode("credentials")
+        commitCredentialSection(section)
+      })
     }
     const projects = (destination: ProjectsDestination) => {
-      if (mode !== "projects") selectMode("projects")
-      openProjectsDestination(destination)
+      navigate(PROJECTS_DESTINATION_LABELS[destination], () => {
+        if (mode !== "projects") commitMode("projects")
+        commitProjectsDestination(destination)
+      })
     }
 
     if (command === "credentials-dashboard") credentials("dashboard")
@@ -1172,12 +1229,14 @@ function UnlockedWorkspace({
     else if (command === "security") selectManagement("security")
     else if (command === "settings") selectManagement("settings")
     else if (command === "create-project") {
-      if (mode !== "projects") selectMode("projects")
-      setProjectsDestination("workspace")
-      setSelectedProject("")
-      setManagement(null)
-      setCreateProjectSignal((signal) => signal + 1)
-    } else if (command === "lock") void lock()
+      navigate("New project", () => {
+        if (mode !== "projects") commitMode("projects")
+        setProjectsDestination("workspace")
+        setSelectedProject("")
+        setManagement(null)
+        setCreateProjectSignal((signal) => signal + 1)
+      })
+    } else if (command === "lock") requestLock()
   }
 
   const breadcrumb = management
@@ -1292,7 +1351,7 @@ function UnlockedWorkspace({
             <SidebarMenuItem>
               <SidebarMenuButton
                   tooltip="Lock vault"
-                  onClick={() => void lock()}
+                  onClick={requestLock}
                   disabled={locking}
                   aria-busy={locking || undefined}
                 >
@@ -1394,6 +1453,7 @@ function UnlockedWorkspace({
                       service={noteService}
                       createRequest={createNoteRequest}
                       onDirtyChange={setDirty}
+                      onSaveHandlerChange={draftGuard.setSaveHandler}
                     />
                   ) : (
                     <CredentialsScreen
@@ -1505,74 +1565,57 @@ function UnlockedWorkspace({
       />
 
       <AlertDialog
-        open={pendingMode !== null}
+        open={draftGuard.pending !== null}
         onOpenChange={(open) => {
-          if (open) return
-          cancelSwitch()
-          setPendingProject(null)
-          setPendingCredentialId(null)
+          if (!open) draftGuard.cancel()
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              Switch to {pendingMode === "projects" ? "Projects" : "Credentials"}?
-            </AlertDialogTitle>
+            <AlertDialogTitle>Unsaved changes</AlertDialogTitle>
             <AlertDialogDescription>
-              The current workspace has unsaved changes. Switching discards the open editor draft, clears
-              pasted import content, and re-masks any revealed secrets. Your vault and profile stay unlocked.
+              {draftGuard.pending
+                ? `Opening ${draftGuard.pending.label} leaves the current editor. Save the draft to the encrypted vault, discard it, or keep editing. Nothing is saved unless you choose it.`
+                : "The current editor has unsaved changes."}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {draftGuard.error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{draftGuard.error}</AlertDescription>
+            </Alert>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>Stay here</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setAnimateNextSwitch(true)
-                confirmSwitch()
-                if (pendingProject) {
-                  setSelectedProject(pendingProject.name)
-                  setProjectsDestination("workspace")
-                  if (pendingProject.usage) setManagement("usage", "projects")
-                }
-                setPendingProject(null)
-                if (pendingCredentialId) {
-                  openCredentialFromInsight(pendingCredentialId)
-                }
-                setPendingCredentialId(null)
-              }}
+            <AlertDialogCancel disabled={draftGuard.busy}>Keep editing</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={draftGuard.busy}
+              onClick={draftGuard.discard}
             >
-              Discard and switch
-            </AlertDialogAction>
+              Discard draft
+            </Button>
+            {draftGuard.saveHandler ? (
+              <AlertDialogAction
+                loading={draftGuard.busy}
+                onClick={() => void draftGuard.saveAndContinue()}
+              >
+                Save and switch
+              </AlertDialogAction>
+            ) : null}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={pendingVault !== null} onOpenChange={(open) => !open && setPendingVault(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Switch vault?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Credential operations are scoped to the vault selected at unlock. Switching to vault{" "}
-              <strong title={pendingVault ?? undefined}>
-                {pendingVault ? (vaultNames[pendingVault] ?? "Vault") : ""}
-              </strong> locks the current session; you will
-              need the master passphrase again. Unsaved edits are discarded.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Stay in this vault</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                const target = pendingVault
-                setPendingVault(null)
-                if (target) void switchVault(target)
-              }}
-            >
-              Lock and switch vault
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SessionVaultSwitchDialog
+        open={pendingVault !== null}
+        vaultName={pendingVault ? vaultNames[pendingVault] : undefined}
+        onOpenChange={(open) => !open && setPendingVault(null)}
+        onConfirm={() => {
+          const target = pendingVault
+          setPendingVault(null)
+          if (target) void switchVault(target)
+        }}
+      />
     </>
   )
 }
