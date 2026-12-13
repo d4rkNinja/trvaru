@@ -235,6 +235,7 @@ jobs:
           name: ${{ matrix.artifact-name }}
           path: dist-artifacts/
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
       - name: Write job summary
@@ -391,6 +392,7 @@ jobs:
           name: release-assets
           path: release-assets/
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
       - name: Write job summary
@@ -426,11 +428,19 @@ jobs:
           name: release-assets
           path: release-assets
 
+      # sbom-action writes output-file itself without creating parent
+      # directories, so the directory must exist before it runs.
+      - name: Create SBOM directory
+        run: mkdir -p sbom
+
       - name: Generate repository SBOM (SPDX)
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           format: spdx-json
           output-file: sbom/trvaru.spdx.json
+          # The release is assembled and attested explicitly below; the
+          # action must not also try to attach assets to it.
+          upload-release-assets: false
 
       - name: Generate per-directory SBOMs
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
@@ -438,16 +448,19 @@ jobs:
           path: release-assets
           format: spdx-json
           output-file: sbom/artifacts.spdx.json
+          upload-release-assets: false
 
       - name: Merge checksums
         run: |
-          mkdir -p release-assets
-          cat release-assets/SHA256SUMS-*.txt > release-assets/SHA256SUMS 2>/dev/null || true
-          find release-assets -type f ! -name 'SHA256SUMS' -print0 \
-            | sort -z \
-            | xargs -0 sha256sum > release-assets/SHA256SUMS.tmp
-          mv release-assets/SHA256SUMS.tmp release-assets/SHA256SUMS
           cp -v sbom/trvaru.spdx.json sbom/artifacts.spdx.json release-assets/
+          # Hash from inside the directory so every published entry uses a
+          # bare asset name (release assets download flat), and keep the
+          # temporary file outside the hashed tree so it can never hash
+          # itself.
+          ( cd release-assets && find . -type f ! -name 'SHA256SUMS*' -print0 \
+            | sort -z \
+            | xargs -0 sha256sum | sed -E 's| [ *]\./|  |' ) > SHA256SUMS.merged
+          mv SHA256SUMS.merged release-assets/SHA256SUMS
           ls -lh release-assets
 
       - name: Attest build provenance
@@ -461,6 +474,7 @@ jobs:
           name: release-assets-final
           path: release-assets/
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
       - name: Write job summary
@@ -523,7 +537,7 @@ jobs:
           body_path: release-notes.md
           draft: true
           prerelease: ${{ steps.meta.outputs.prerelease }}
-          fail_on_no_files: true
+          fail_on_unmatched_files: true
           # Re-runs must be idempotent: replace assets from an earlier attempt
           # instead of failing on duplicates.
           overwrite_files: true
