@@ -72,7 +72,7 @@ fi
 # Standardize asset names for GitHub Releases:
 #   trvaru-<version>-<os>-<arch>[-setup|-cli].<ext>
 # Raw Tauri names (Trvaru_0.1.0_x64-setup.exe etc.) are renamed here so the
-# release, the updater manifest, downloads.json, and the website all agree.
+# release, the updater manifest, downloads.json, and the public site all agree.
 node - "$OUT" "$PLATFORM" "$VERSION" <<'NODE'
 const fs = require('fs')
 const path = require('path')

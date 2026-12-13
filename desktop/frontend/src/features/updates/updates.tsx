@@ -375,6 +375,7 @@ export function AboutTrvaruScreen() {
   const [copied, setCopied] = useState(false)
   const links: Array<[string, string]> = [
     ["Website", "https://trvaru.com/"],
+    ["Downloads", "https://trvaru.com/download"],
     ["GitHub", "https://github.com/d4rkNinja/trvaru"],
     ["Documentation", "https://trvaru.com/docs"],
     ["Changelog", "https://github.com/d4rkNinja/trvaru/releases"],
