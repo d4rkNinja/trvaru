@@ -677,7 +677,9 @@ jobs:
             echo "website/downloads.json not present; skipping snapshot refresh"
             exit 0
           fi
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir website
+          # --clobber: the committed fallback already exists and must be
+          # replaced by the published manifest.
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir website --clobber
           if git diff --quiet -- website/downloads.json; then
             echo "website snapshot already current"
             exit 0

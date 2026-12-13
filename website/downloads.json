@@ -2,10 +2,378 @@
   "schema": 1,
   "product": "Trvaru",
   "repository": "d4rkNinja/trvaru",
-  "generated_at": "1970-01-01T00:00:00Z",
+  "generated_at": "2026-12-13T15:01:31Z",
   "channels": {
     "stable": null,
-    "beta": null
+    "beta": {
+      "version": "0.1.0-beta.1",
+      "tag": "v0.1.0-beta.1",
+      "channel": "beta",
+      "prerelease": true,
+      "published_at": "2026-12-13T15:01:31Z",
+      "assets": [
+        {
+          "name": "trvaru-0.1.0-beta.1-windows-x86_64-setup.exe",
+          "os": "windows",
+          "arch": "x86_64",
+          "kind": "nsis-setup",
+          "size_bytes": 19882365,
+          "sha256": "6f5f8fbc0fefbdf887a41322ed8c5fe9b59b85c64085112a34e11eb0f2dd2dbf",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-windows-x86_64-setup.exe",
+          "installer": true,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-windows-x86_64-setup.exe.sig",
+          "signature_sha256": "ea869a54e9708d6e4bab06536307bb408639d27d4a5fa2d4e2585662c5028947"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-linux-x86_64.AppImage",
+          "os": "linux",
+          "arch": "x86_64",
+          "kind": "appimage",
+          "size_bytes": 89635320,
+          "sha256": "9f4b65c849922fe222d468bc937c5585af1044f377738754d2ca64eec7eac42c",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-linux-x86_64.AppImage",
+          "installer": true,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-linux-x86_64.AppImage.sig",
+          "signature_sha256": "c6e8e02df1d1ce665662501e5fea9a73f169337f5eafb775e2a23d2ebf637651"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-linux-x86_64.deb",
+          "os": "linux",
+          "arch": "x86_64",
+          "kind": "deb",
+          "size_bytes": 11713750,
+          "sha256": "b8009256e76f983aeba5d0cd31579adf052e182617f5fd424ad753683b605a46",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-linux-x86_64.deb",
+          "installer": true,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-linux-x86_64.deb.sig",
+          "signature_sha256": "36ead923020eeb014d3c097a58628749af386b45d953d45b54e271f0bae216dd"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-aarch64.dmg",
+          "os": "macos",
+          "arch": "aarch64",
+          "kind": "dmg",
+          "size_bytes": 10557912,
+          "sha256": "5352c88097a2606507ecef6da3ee4a583754a00410e23edc7f4a0e9b502f8b89",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-aarch64.dmg",
+          "installer": true,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-x86_64.dmg",
+          "os": "macos",
+          "arch": "x86_64",
+          "kind": "dmg",
+          "size_bytes": 11120621,
+          "sha256": "712b8e4bf31e036908e489711e6cfe704c3bb5e2c80b27a51e823e462526c1c6",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-x86_64.dmg",
+          "installer": true,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-aarch64.app.tar.gz",
+          "os": "macos",
+          "arch": "aarch64",
+          "kind": "app-updater",
+          "size_bytes": 10872805,
+          "sha256": "b61e31666802f12b4ff66d99edb3243e9e30160fb7aa04e3436d8fe4c439d902",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-aarch64.app.tar.gz",
+          "installer": false,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-macos-aarch64.app.tar.gz.sig",
+          "signature_sha256": "5e2039d502cc48e6fa36a5eac2bcedccff018855f5c5bdaf6699348fa66eb4bd"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-x86_64.app.tar.gz",
+          "os": "macos",
+          "arch": "x86_64",
+          "kind": "app-updater",
+          "size_bytes": 11334482,
+          "sha256": "216389ec2c4a03e5fbd8128a0f641e825d9f22d4be302c6fd4321d835152a2de",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-x86_64.app.tar.gz",
+          "installer": false,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-macos-x86_64.app.tar.gz.sig",
+          "signature_sha256": "3021f6502b5369019e5252cc010fbd87422abed630d1ce6f8bfbec5e157c6837"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-linux-x86_64-cli.tar.gz",
+          "os": "linux",
+          "arch": "x86_64",
+          "kind": "cli",
+          "size_bytes": 10924354,
+          "sha256": "7b6c1e5147c4867b36fe1ff268aa802efb5c880a9ff06e2a62fe4336abba97f5",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-linux-x86_64-cli.tar.gz",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-aarch64-cli.tar.gz",
+          "os": "macos",
+          "arch": "aarch64",
+          "kind": "cli",
+          "size_bytes": 9211307,
+          "sha256": "02226a073b4f721e8c3c5d73ed07c551f0ecd3dc1624930e819895ec81a6ba2b",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-aarch64-cli.tar.gz",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-x86_64-cli.tar.gz",
+          "os": "macos",
+          "arch": "x86_64",
+          "kind": "cli",
+          "size_bytes": 9961067,
+          "sha256": "4f6a4c93e780c7076634e894f7a9f75fb277acf7d80f38d4a8b98ef7f557fcca",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-x86_64-cli.tar.gz",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-windows-x86_64-cli.tar.gz",
+          "os": "windows",
+          "arch": "x86_64",
+          "kind": "cli",
+          "size_bytes": 11396714,
+          "sha256": "2d0280e95b314adb4ba71f70cb27593d7a67c53bdf32678cef0e66d5c35104e5",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-windows-x86_64-cli.tar.gz",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "SHA256SUMS-linux-x86_64.txt",
+          "os": "all",
+          "arch": "all",
+          "kind": "checksum",
+          "size_bytes": 540,
+          "sha256": "b040e44d05f0e285da819329a2983a018b2c7c96d95bc76bae01513c1a5e6c57",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/SHA256SUMS-linux-x86_64.txt",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "SHA256SUMS-macos-aarch64.txt",
+          "os": "all",
+          "arch": "all",
+          "kind": "checksum",
+          "size_bytes": 441,
+          "sha256": "0991eaa1975e3a31eb8d7731c8abc4854a3a7010f616995e4732b64c67538862",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/SHA256SUMS-macos-aarch64.txt",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "SHA256SUMS-macos-x86_64.txt",
+          "os": "all",
+          "arch": "all",
+          "kind": "checksum",
+          "size_bytes": 437,
+          "sha256": "98549b87a17f7e22fd5afdcd5bc2146043f109c06d6d5e6ee71ce1c2bf2a5aa0",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/SHA256SUMS-macos-x86_64.txt",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "SHA256SUMS-windows-x86_64.txt",
+          "os": "all",
+          "arch": "all",
+          "kind": "checksum",
+          "size_bytes": 338,
+          "sha256": "56690618007b99ac6866cc76962914bb9a9a79f920c14cb07ed6a59f9ef1008d",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/SHA256SUMS-windows-x86_64.txt",
+          "installer": false,
+          "updater": false
+        }
+      ]
+    }
   },
-  "releases": []
+  "releases": [
+    {
+      "version": "0.1.0-beta.1",
+      "tag": "v0.1.0-beta.1",
+      "channel": "beta",
+      "prerelease": true,
+      "published_at": "2026-12-13T15:01:31Z",
+      "assets": [
+        {
+          "name": "trvaru-0.1.0-beta.1-windows-x86_64-setup.exe",
+          "os": "windows",
+          "arch": "x86_64",
+          "kind": "nsis-setup",
+          "size_bytes": 19882365,
+          "sha256": "6f5f8fbc0fefbdf887a41322ed8c5fe9b59b85c64085112a34e11eb0f2dd2dbf",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-windows-x86_64-setup.exe",
+          "installer": true,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-windows-x86_64-setup.exe.sig",
+          "signature_sha256": "ea869a54e9708d6e4bab06536307bb408639d27d4a5fa2d4e2585662c5028947"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-linux-x86_64.AppImage",
+          "os": "linux",
+          "arch": "x86_64",
+          "kind": "appimage",
+          "size_bytes": 89635320,
+          "sha256": "9f4b65c849922fe222d468bc937c5585af1044f377738754d2ca64eec7eac42c",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-linux-x86_64.AppImage",
+          "installer": true,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-linux-x86_64.AppImage.sig",
+          "signature_sha256": "c6e8e02df1d1ce665662501e5fea9a73f169337f5eafb775e2a23d2ebf637651"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-linux-x86_64.deb",
+          "os": "linux",
+          "arch": "x86_64",
+          "kind": "deb",
+          "size_bytes": 11713750,
+          "sha256": "b8009256e76f983aeba5d0cd31579adf052e182617f5fd424ad753683b605a46",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-linux-x86_64.deb",
+          "installer": true,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-linux-x86_64.deb.sig",
+          "signature_sha256": "36ead923020eeb014d3c097a58628749af386b45d953d45b54e271f0bae216dd"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-aarch64.dmg",
+          "os": "macos",
+          "arch": "aarch64",
+          "kind": "dmg",
+          "size_bytes": 10557912,
+          "sha256": "5352c88097a2606507ecef6da3ee4a583754a00410e23edc7f4a0e9b502f8b89",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-aarch64.dmg",
+          "installer": true,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-x86_64.dmg",
+          "os": "macos",
+          "arch": "x86_64",
+          "kind": "dmg",
+          "size_bytes": 11120621,
+          "sha256": "712b8e4bf31e036908e489711e6cfe704c3bb5e2c80b27a51e823e462526c1c6",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-x86_64.dmg",
+          "installer": true,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-aarch64.app.tar.gz",
+          "os": "macos",
+          "arch": "aarch64",
+          "kind": "app-updater",
+          "size_bytes": 10872805,
+          "sha256": "b61e31666802f12b4ff66d99edb3243e9e30160fb7aa04e3436d8fe4c439d902",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-aarch64.app.tar.gz",
+          "installer": false,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-macos-aarch64.app.tar.gz.sig",
+          "signature_sha256": "5e2039d502cc48e6fa36a5eac2bcedccff018855f5c5bdaf6699348fa66eb4bd"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-x86_64.app.tar.gz",
+          "os": "macos",
+          "arch": "x86_64",
+          "kind": "app-updater",
+          "size_bytes": 11334482,
+          "sha256": "216389ec2c4a03e5fbd8128a0f641e825d9f22d4be302c6fd4321d835152a2de",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-x86_64.app.tar.gz",
+          "installer": false,
+          "updater": true,
+          "signature_file": "trvaru-0.1.0-beta.1-macos-x86_64.app.tar.gz.sig",
+          "signature_sha256": "3021f6502b5369019e5252cc010fbd87422abed630d1ce6f8bfbec5e157c6837"
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-linux-x86_64-cli.tar.gz",
+          "os": "linux",
+          "arch": "x86_64",
+          "kind": "cli",
+          "size_bytes": 10924354,
+          "sha256": "7b6c1e5147c4867b36fe1ff268aa802efb5c880a9ff06e2a62fe4336abba97f5",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-linux-x86_64-cli.tar.gz",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-aarch64-cli.tar.gz",
+          "os": "macos",
+          "arch": "aarch64",
+          "kind": "cli",
+          "size_bytes": 9211307,
+          "sha256": "02226a073b4f721e8c3c5d73ed07c551f0ecd3dc1624930e819895ec81a6ba2b",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-aarch64-cli.tar.gz",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-macos-x86_64-cli.tar.gz",
+          "os": "macos",
+          "arch": "x86_64",
+          "kind": "cli",
+          "size_bytes": 9961067,
+          "sha256": "4f6a4c93e780c7076634e894f7a9f75fb277acf7d80f38d4a8b98ef7f557fcca",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-macos-x86_64-cli.tar.gz",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "trvaru-0.1.0-beta.1-windows-x86_64-cli.tar.gz",
+          "os": "windows",
+          "arch": "x86_64",
+          "kind": "cli",
+          "size_bytes": 11396714,
+          "sha256": "2d0280e95b314adb4ba71f70cb27593d7a67c53bdf32678cef0e66d5c35104e5",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/trvaru-0.1.0-beta.1-windows-x86_64-cli.tar.gz",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "SHA256SUMS-linux-x86_64.txt",
+          "os": "all",
+          "arch": "all",
+          "kind": "checksum",
+          "size_bytes": 540,
+          "sha256": "b040e44d05f0e285da819329a2983a018b2c7c96d95bc76bae01513c1a5e6c57",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/SHA256SUMS-linux-x86_64.txt",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "SHA256SUMS-macos-aarch64.txt",
+          "os": "all",
+          "arch": "all",
+          "kind": "checksum",
+          "size_bytes": 441,
+          "sha256": "0991eaa1975e3a31eb8d7731c8abc4854a3a7010f616995e4732b64c67538862",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/SHA256SUMS-macos-aarch64.txt",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "SHA256SUMS-macos-x86_64.txt",
+          "os": "all",
+          "arch": "all",
+          "kind": "checksum",
+          "size_bytes": 437,
+          "sha256": "98549b87a17f7e22fd5afdcd5bc2146043f109c06d6d5e6ee71ce1c2bf2a5aa0",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/SHA256SUMS-macos-x86_64.txt",
+          "installer": false,
+          "updater": false
+        },
+        {
+          "name": "SHA256SUMS-windows-x86_64.txt",
+          "os": "all",
+          "arch": "all",
+          "kind": "checksum",
+          "size_bytes": 338,
+          "sha256": "56690618007b99ac6866cc76962914bb9a9a79f920c14cb07ed6a59f9ef1008d",
+          "url": "https://github.com/d4rkNinja/trvaru/releases/download/v0.1.0-beta.1/SHA256SUMS-windows-x86_64.txt",
+          "installer": false,
+          "updater": false
+        }
+      ]
+    }
+  ]
 }
