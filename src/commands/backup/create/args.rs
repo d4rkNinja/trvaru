@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "create",
         about: "Seal the local database file into a passphrase-protected backup archive.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[],
         options: &[

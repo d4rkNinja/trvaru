@@ -57,6 +57,8 @@ adapter, and renders either a successful outcome or the stable error envelope.
 
 The target interfaces are the Clap CLI, Ratatui TUI, and Tauri/React desktop. They are adapters over the same application services. Desktop integration is accepted by ADR 0006 for the single-package onboarding shell and remains evidence-bound per platform; it must not introduce a second Rust package, backend, or business engine.
 
+Desktop dependencies are Cargo-feature gated (ADR 0011): the `desktop` feature is default-on, while the standalone terminal CLI is built with `--no-default-features` so a headless server needs no GTK/WebKit libraries. The shared engine, services, and CLI/TUI dependencies stay unconditional.
+
 ## Security posture
 
 Business logic must not print directly, read process environment opportunistically,

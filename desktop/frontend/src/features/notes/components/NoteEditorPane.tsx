@@ -77,6 +77,17 @@ interface Snapshot {
   end: number
 }
 
+/** Editor values as they exist in the vault, or as loaded from props. */
+interface EditorState {
+  title: string
+  content: string
+  format: "plain" | "markdown"
+  sensitive: boolean
+  folder: string
+  tags: string[]
+  pinned: boolean
+}
+
 const PLACEHOLDERS: Record<string, string> = {
   bold: "bold text",
   italic: "italic text",
@@ -140,7 +151,7 @@ export const NoteEditorPane = forwardRef<
   const isNew = existing === null
   const isMarkdown = format === "markdown"
 
-  const baseline = useMemo(
+  const baseline = useMemo<EditorState>(
     () => ({
       title: existing?.title ?? "",
       content: initialContent,
@@ -152,14 +163,35 @@ export const NoteEditorPane = forwardRef<
     }),
     [existing, initialContent, initialFolderId],
   )
+  /**
+   * The last state this pane successfully persisted. It is the authority for
+   * both dirtiness and the save indicator, so a failed or never-attempted
+   * save can never be reported as "Saved". Null means nothing was saved in
+   * this pane session yet.
+   */
+  const [persistedState, setPersistedState] = useState<EditorState | null>(null)
+  const [persistedRevision, setPersistedRevision] = useState<number | null>(
+    existing?.revision ?? null,
+  )
+  const baselineRef = useRef(baseline)
+  useEffect(() => {
+    if (baselineRef.current === baseline) return
+    // New committed props mean a different note or revision: nothing saved
+    // from the previous one may be compared against it.
+    baselineRef.current = baseline
+    setPersistedState(null)
+    setPersistedRevision(existing?.revision ?? null)
+  }, [baseline, existing])
+  const committed = persistedState ?? baseline
   const dirty =
-    title !== baseline.title ||
-    content !== baseline.content ||
-    format !== baseline.format ||
-    sensitive !== baseline.sensitive ||
-    folder !== baseline.folder ||
-    tags.join("\u0000") !== baseline.tags.join("\u0000") ||
-    pinned !== baseline.pinned
+    title !== committed.title ||
+    content !== committed.content ||
+    format !== committed.format ||
+    sensitive !== committed.sensitive ||
+    folder !== committed.folder ||
+    tags.join("\u0000") !== committed.tags.join("\u0000") ||
+    pinned !== committed.pinned
+  const persisted = existing !== null || persistedState !== null
 
   // Latest-ref callback so parent inline handlers do not churn the effect.
   const dirtyCallback = useRef(onDirtyChange)
@@ -171,9 +203,16 @@ export const NoteEditorPane = forwardRef<
     dirtyCallback.current?.(dirty)
     setPhase((current) => {
       if (current === "saving") return current
-      return dirty ? "dirty" : "saved"
+      if (dirty) return "dirty"
+      return persisted ? "saved" : "idle"
     })
-  }, [dirty])
+  }, [dirty, persisted])
+
+  // Editing after a failure invalidates that failure's status: the draft is
+  // dirty again while the error detail stays visible until the next attempt.
+  useEffect(() => {
+    setPhase((current) => (current === "failed" ? "dirty" : current))
+  }, [title, content, format, sensitive, folder, tags, pinned])
 
   useEffect(
     () => () => {
@@ -470,6 +509,16 @@ export const NoteEditorPane = forwardRef<
         receipt = await service.create(value)
       }
       setDowngradePending(false)
+      setPersistedState({
+        title,
+        content,
+        format,
+        sensitive,
+        folder,
+        tags,
+        pinned,
+      })
+      setPersistedRevision(receipt.noteRevision)
       setPhase("saved")
       onSaved(receipt)
       return true
@@ -533,9 +582,9 @@ export const NoteEditorPane = forwardRef<
         ? "Save failed"
         : dirty
           ? "Unsaved changes"
-          : phase === "saved"
+          : persisted
             ? "Saved"
-            : "No unsaved changes"
+            : "Not saved"
   const canSave = Boolean(title.trim() && content) && !busy
 
   const toolbarButton = (
@@ -782,7 +831,11 @@ export const NoteEditorPane = forwardRef<
             <span>{wordCount(content)} words</span>
             <span>{content.length.toLocaleString()} characters</span>
             <span>{isMarkdown ? "Markdown" : "Plain text"}</span>
-            {existing ? <span>Revision {existing.revision}</span> : <span>New note</span>}
+            {persistedRevision !== null ? (
+              <span>Revision {persistedRevision}</span>
+            ) : (
+              <span>New note</span>
+            )}
             <span className="ml-auto hidden sm:inline">
               Drafts are held only in memory until saved to the encrypted vault.
             </span>

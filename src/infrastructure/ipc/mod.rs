@@ -4,16 +4,24 @@
 //! line arguments; broker responses that carry secrets must use explicit
 //! protected byte ownership and exact authorization context.
 
+#[cfg(feature = "desktop")]
 pub mod credential;
+#[cfg(feature = "desktop")]
 pub mod key;
+#[cfg(feature = "desktop")]
 pub mod organization;
+#[cfg(feature = "desktop")]
 pub mod project;
+#[cfg(feature = "desktop")]
 pub mod security;
+#[cfg(feature = "desktop")]
 pub mod storage;
+#[cfg(feature = "desktop")]
 pub mod tauri;
+#[cfg(feature = "desktop")]
 pub mod updater;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop"))]
 mod probe_tests;
 
 use crate::infrastructure::InfrastructureError;

@@ -41,14 +41,39 @@ trvaru tui
 
 The desktop application is not a CLI route under ADR 0010; it is the separate synchronized `trvaru-desktop` executable shipped beside `trvaru` in native desktop packages.
 
+## Beta availability and hidden surfaces
+
+These registered routes are not available in this beta. Their help entries are
+hidden so the CLI does not advertise behavior it does not have; invoking them
+still fails closed with a typed `UNIMPLEMENTED` error instead of pretending to
+succeed.
+
+- `backup create|verify|restore|restore-firewall` is unavailable in this beta.
+  Backup is not a substitute for password recovery: it cannot restore access
+  after a lost passphrase or key material, and no working backup-based recovery
+  path is exposed in this beta.
+- `export` (including `--structured`) and `import archive` are unavailable in
+  this beta. Credential archive transfer is deferred, so both routes fail closed
+  with a typed `UNIMPLEMENTED` error and are hidden from help. This is separate
+  from database backup: `backup` seals one local-file database container, while
+  `export`/`import archive` would move credentials between vaults. `import env`
+  is unaffected and remains available and visible.
+- `status` is unavailable; use `trvaru auth status` for authentication and
+  unlock state.
+- `doctor` and `doctor health` are unavailable; use `trvaru security verify`
+  to verify the local vault and key material.
+- `run --secret`, `run --policy`, `run --grant`, and `run --agent` are
+  unavailable. Bind credentials through project environments instead:
+  `trvaru run --environment <name> -- <executable> [args...]`.
+
 These are proposals, not implemented contracts. Each must map to a legacy-compatible operation or be recorded as a deliberate enhancement. Advanced legacy namespaces remain available. The evidence-bound operational status is maintained in `docs/testing/interface-parity-matrix.md`; this proposal list must never be interpreted as proof that a route is implemented.
 
-Current implementation note (2026-12-12): implemented shared-engine subsets include credential CRUD/fields/templates, organization folders/tags, secure notes, migration preview/apply, projects, environments and variables, dotenv import validation, run configurations, machine-local project roots, managed `run` and dry-run previews, usage listing/statistics/detail, onboarding initialization, public and compatibility key lifecycle routes, security inspection, and hidden authenticated file-backed destruction. `policy`, `grant`, brokered `agent`/`session`, backup/transfer, standalone recovery-kit maintenance, `generate`, and several compatibility routes still fail closed with typed `UNIMPLEMENTED` errors. Desktop startup is intentionally not a CLI route under ADR 0010; the windowed `trvaru-desktop` executable ships beside `trvaru`.
+Current implementation note (2026-12-12): implemented shared-engine subsets include credential CRUD/fields/templates, organization folders/tags, secure notes, migration preview/apply, projects, environments and variables, dotenv import validation, run configurations, machine-local project roots, managed `run` and dry-run previews, usage listing/statistics/detail, onboarding initialization, public and compatibility key lifecycle routes, security inspection, and hidden authenticated file-backed destruction. `policy`, `grant`, brokered `agent`/`session`, backup/transfer, standalone recovery-kit maintenance, `generate`, and several compatibility routes still fail closed with typed `UNIMPLEMENTED` errors. The `status`, `doctor`, `backup`, `export`, and `import archive` surfaces and the unsupported `run` execution flags are hidden from help for the same reason. Desktop startup is intentionally not a CLI route under ADR 0010; the windowed `trvaru-desktop` executable ships beside `trvaru`.
 
 ## Input/output contract
 
 - Secrets never appear in argv.
-- Stdin frames are strict UTF-8 lines, CR/LF normalized, at most 5 frames and 1 MiB/frame. The implemented post-initialization order is passphrase first, optional MongoDB URI second, then command-specific protected frames in parser declaration order; `trvaru init` is the documented exception because `--database-url-stdin` prepends its MongoDB frame.
+- Stdin frames are strict UTF-8 lines, CR/LF normalized, at most 5 frames and 1 MiB/frame. One leading UTF-8 byte-order mark is tolerated and stripped because Windows PowerShell 5.1 may prepend it to native-command stdin. The implemented post-initialization order is passphrase first, optional MongoDB URI second, then command-specific protected frames in parser declaration order; `trvaru init` is the documented exception because `--database-url-stdin` prepends its MongoDB frame.
 - JSON success output is compact, redacted, one document per stdout line.
 - Human output is control-sanitized and non-ANSI in non-interactive mode.
 - Confirmation strings and destructive input are byte-exact where compatibility requires.

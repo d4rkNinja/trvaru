@@ -1126,10 +1126,25 @@ fn raw_ipc_project_environment_and_usage_probes() {
         }),
         "preview dotenv import",
     );
-    assert_eq!(preview["valid"], true);
+    // Default reject strategy: the preview reports the same conflict the
+    // following import rejects, instead of always labeling it a plain conflict.
+    assert_eq!(preview["valid"], false);
     assert_eq!(preview["total"].as_u64(), Some(2));
     assert_eq!(preview["conflictCount"].as_u64(), Some(1));
     assert_eq!(preview["newCount"].as_u64(), Some(1));
+    assert!(
+        preview["errors"]
+            .as_array()
+            .is_some_and(|errors| errors.iter().any(|error| error
+                .as_str()
+                .is_some_and(|line| line.contains("CANARY_VAR")))),
+        "reject preview must name the conflicting variable: {preview}"
+    );
+    let previewed_conflict = preview["variables"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["name"] == "CANARY_VAR"))
+        .expect("CANARY_VAR preview row");
+    assert_eq!(previewed_conflict["action"], "reject");
     let previewed_new = preview["variables"]
         .as_array()
         .and_then(|rows| rows.iter().find(|row| row["name"] == "NEW_VAR"))

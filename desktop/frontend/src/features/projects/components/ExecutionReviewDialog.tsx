@@ -9,13 +9,30 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 
-function Row({ label, value }: { label: string; value: string }) {
+const wrapValue = "min-w-0 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
+
+function Row({
+  label,
+  value,
+  block = false,
+}: {
+  label: string
+  value: string
+  /** Stack the value under its label so long commands and paths stay readable. */
+  block?: boolean
+}) {
+  if (block) {
+    return (
+      <div className="border-b py-1.5 last:border-0">
+        <dt className="text-xs text-muted-foreground">{label}</dt>
+        <dd className={`mt-1 ${wrapValue}`}>{value}</dd>
+      </div>
+    )
+  }
   return (
     <div className="flex min-w-0 items-baseline justify-between gap-3 border-b py-1.5 last:border-0">
       <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 truncate text-right font-mono text-xs" title={value}>
-        {value}
-      </dd>
+      <dd className={`text-right ${wrapValue}`}>{value}</dd>
     </div>
   )
 }
@@ -48,27 +65,35 @@ export function ExecutionReviewDialog({
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
+      <AlertDialogContent
+        className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-x-clip overflow-y-hidden data-[size=default]:sm:max-w-lg"
+        data-testid="execution-review-content"
+      >
+        <AlertDialogHeader className="shrink-0">
           <AlertDialogTitle>Confirm environment execution</AlertDialogTitle>
           <AlertDialogDescription>
             This operation will deliver authorized environment variables to the selected process.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <dl className="divide-y border-y px-0 py-1">
-          <Row label="Project" value={project} />
-          <Row label="Environments" value={environments.join(", ") || "none"} />
-          <Row label="Command" value={command} />
-          {workingDirectory ? <Row label="Working directory" value={workingDirectory} /> : null}
-          {variableCount !== undefined ? (
-            <Row label="Variables authorized" value={String(variableCount)} />
-          ) : null}
-        </dl>
-        <p className="text-xs text-muted-foreground">
-          The Rust engine evaluates authentication, policy, grants, and any required approval. This dialog does
-          not authorize anything by itself, and no secret value is shown here.
-        </p>
-        <AlertDialogFooter>
+        <div
+          className="-mx-4 min-h-0 flex-1 overflow-x-clip overflow-y-auto px-4"
+          data-testid="execution-review-body"
+        >
+          <dl className="divide-y border-y py-1">
+            <Row label="Project" value={project} />
+            <Row label="Environments" value={environments.join(", ") || "none"} />
+            <Row label="Command" value={command} block />
+            {workingDirectory ? <Row label="Working directory" value={workingDirectory} block /> : null}
+            {variableCount !== undefined ? (
+              <Row label="Variables authorized" value={String(variableCount)} />
+            ) : null}
+          </dl>
+          <p className="mt-3 text-xs text-muted-foreground">
+            The Rust engine evaluates authentication, policy, grants, and any required approval. This dialog does
+            not authorize anything by itself, and no secret value is shown here.
+          </p>
+        </div>
+        <AlertDialogFooter className="shrink-0">
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm}>Confirm &amp; Run</AlertDialogAction>
         </AlertDialogFooter>

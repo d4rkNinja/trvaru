@@ -155,7 +155,13 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         {
-          "url": "https://trvaru.infynon.com/"
+          "url": "https://trvaru.com/"
+        },
+        {
+          "url": "https://trvaru.com/download"
+        },
+        {
+          "url": "https://trvaru.com/docs"
         },
         {
           "url": "https://github.com/d4rkNinja/trvaru"

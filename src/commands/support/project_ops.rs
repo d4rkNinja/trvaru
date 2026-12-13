@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::commands::support::credential::{
-    credential_error, decode_base64_frame, explicit, flag, json_outcome, json_requested,
+    credential_error, decode_base64_frame, explicit, flag, has_arg, json_outcome, json_requested,
     text_outcome, unlock,
 };
 use crate::core::context::AppContext;
@@ -597,14 +597,6 @@ pub(crate) fn run_env_import(
     let service = environment_service(context)?;
     let project = positional(matches, "project")?;
     let environment = positional(matches, "environment")?;
-    if flag(matches, "dry-run") {
-        let preview = service
-            .preview_dotenv_import(vault(matches).as_deref(), project, environment, &bytes)
-            .map_err(project_error)?;
-        return json_outcome(
-            &json!({"valid":preview.valid,"errors":preview.errors,"variables":preview.variables.iter().map(|v|json!({"name":v.name,"action":v.action,"conflict":v.conflict,"sensitive":v.sensitive})).collect::<Vec<_>>() }),
-        );
-    }
     let strategy = match explicit(matches, "on-conflict").as_deref() {
         None | Some("reject") => DotenvConflictStrategy::Reject,
         Some("skip") => DotenvConflictStrategy::Skip,
@@ -615,15 +607,35 @@ pub(crate) fn run_env_import(
             ));
         }
     };
-    let receipt = if let Some(only) = explicit(matches, "only") {
-        let selected: Vec<String> = only
-            .split(',')
-            .map(|name| name.trim().to_owned())
-            .filter(|name| !name.is_empty())
-            .collect();
-        if selected.is_empty() {
-            return Err(AppError::usage("--only requires at least one name"));
-        }
+    let selected = explicit(matches, "only")
+        .map(|only| {
+            let selected: Vec<String> = only
+                .split(',')
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty())
+                .collect();
+            if selected.is_empty() {
+                return Err(AppError::usage("--only requires at least one name"));
+            }
+            Ok(selected)
+        })
+        .transpose()?;
+    if flag(matches, "dry-run") {
+        let preview = service
+            .preview_dotenv_import(
+                vault(matches).as_deref(),
+                project,
+                environment,
+                &bytes,
+                strategy,
+                selected,
+            )
+            .map_err(project_error)?;
+        return json_outcome(
+            &json!({"valid":preview.valid,"errors":preview.errors,"variables":preview.variables.iter().map(|v|json!({"name":v.name,"action":v.action,"conflict":v.conflict,"sensitive":v.sensitive})).collect::<Vec<_>>() }),
+        );
+    }
+    let receipt = if let Some(selected) = selected {
         service
             .import_dotenv_selected(
                 vault(matches).as_deref(),
@@ -1118,11 +1130,28 @@ fn managed_run_request(
         .map(|values| values.cloned().collect::<Vec<_>>())
         .unwrap_or_default();
     let run_configuration_id = explicit(matches, "run-config");
-    let environments = configured_run_environments(
+    let mut environments = configured_run_environments(
         explicit_environments,
         run_configuration_id.is_some(),
         config.as_ref(),
     );
+    if environments.is_empty() && run_configuration_id.is_none() {
+        // No explicit selection and no project-file default: use the vault's
+        // saved default so an ad-hoc run agrees with `project show` and
+        // `env list` instead of failing with a bare resolver error.
+        let vault_id = vault(matches);
+        match environment_service(context)?
+            .default_environment_name(vault_id.as_deref(), &project)
+            .map_err(project_error)?
+        {
+            Some(name) => environments.push(name),
+            None => {
+                return Err(AppError::usage(
+                    "the project has no environments; create one or pass --environment",
+                ));
+            }
+        }
+    }
     let (executable, arguments) = run_child_invocation(&child, run_configuration_id.is_some())?;
     Ok(ManagedRunRequest {
         vault_id: vault(matches),
@@ -1281,11 +1310,52 @@ pub(crate) fn run_run_config_list(
     }
 }
 
+/// Rejects contradictory set/clear alternatives for one run configuration.
+///
+/// Both create and edit validate before touching storage, so a contradictory
+/// request can never apply one side and advance the vault revision.
+fn reject_run_config_exclusive_flags(matches: &ArgMatches) -> Result<(), AppError> {
+    let value_pairs = [
+        ("arg", "clear-args"),
+        ("working-directory", "clear-working-directory"),
+        ("timeout-ms", "clear-timeout"),
+        ("on-conflict", "clear-on-conflict"),
+    ];
+    for (set, clear) in value_pairs {
+        if !has_arg(matches, set) || !has_arg(matches, clear) || !flag(matches, clear) {
+            continue;
+        }
+        // Repeated options have no single value, so presence is the value
+        // source rather than an extracted value.
+        let set_present = if set == "arg" {
+            matches.value_source(set) == Some(clap::parser::ValueSource::CommandLine)
+        } else {
+            explicit(matches, set).is_some()
+        };
+        if set_present {
+            return Err(AppError::usage(format!(
+                "--{set} and --{clear} are mutually exclusive"
+            )));
+        }
+    }
+    if has_arg(matches, "default")
+        && has_arg(matches, "no-default")
+        && flag(matches, "default")
+        && flag(matches, "no-default")
+    {
+        return Err(AppError::usage(
+            "--default and --no-default are mutually exclusive",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn run_run_config_create(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
+    reject_run_config_exclusive_flags(matches)?;
     let _ = crate::commands::support::credential::unlocked_service(matches, context)?;
     let executable = explicit(matches, "executable")
         .ok_or_else(|| AppError::usage("--executable is required"))?;
@@ -1319,6 +1389,7 @@ pub(crate) fn run_run_config_edit(
     invocation: &CommandInvocation,
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
+    reject_run_config_exclusive_flags(matches)?;
     let _ = crate::commands::support::credential::unlocked_service(matches, context)?;
     let service = run_configuration_service(context)?;
     let project = positional(matches, "project")?;

@@ -191,6 +191,35 @@ pub(crate) enum DotenvConflictStrategy {
     Replace,
 }
 
+/// One planned outcome for a parsed dotenv name. Preview and import both
+/// derive from the same plan so they can never disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DotenvImportAction {
+    Add,
+    Replace,
+    Skip,
+    Reject,
+}
+
+impl DotenvImportAction {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Replace => "replace",
+            Self::Skip => "skip",
+            Self::Reject => "reject",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DotenvImportPlanEntry {
+    name: String,
+    action: DotenvImportAction,
+    conflict: bool,
+    empty: bool,
+}
+
 /// How managed execution merges several environments when two of them define
 /// the same variable name. `Reject` is the historical fail-closed behavior;
 /// `LastWins` lets later environments in the requested order override earlier
@@ -241,6 +270,20 @@ pub(crate) struct EnvironmentService {
 
 fn invalid(message: &'static str) -> CredentialError {
     CredentialError::Validation(message.into())
+}
+
+/// Builds the typed duplicate-variable conflict for merged environments.
+///
+/// The message names only the variable and the two environments; direct
+/// values and credential references never appear in it.
+fn environment_variable_conflict(
+    variable: &str,
+    first_environment: &str,
+    second_environment: &str,
+) -> CredentialError {
+    CredentialError::EnvironmentVariableConflict(format!(
+        "variable `{variable}` is defined by environment `{first_environment}` and again by environment `{second_environment}`"
+    ))
 }
 
 fn variable_details(variable: &EnvironmentVariableRecord) -> EnvironmentVariableDetails {
@@ -448,6 +491,60 @@ fn touch_environment(
         environment.history.drain(..overflow);
     }
     Ok(environment.revision)
+}
+
+/// The single planning step behind both preview and import: one action per
+/// parsed name, filtered by the optional selection. `parsed` is a
+/// `BTreeMap`, so the plan is deterministic and never carries values.
+fn plan_dotenv_import(
+    parsed: &BTreeMap<String, String>,
+    existing: &[EnvironmentVariableRecord],
+    strategy: DotenvConflictStrategy,
+    selected: Option<&BTreeSet<String>>,
+) -> Vec<DotenvImportPlanEntry> {
+    parsed
+        .iter()
+        .filter(|(name, _)| {
+            selected.is_none_or(|selection| selection.contains(&name.to_ascii_lowercase()))
+        })
+        .map(|(name, value)| {
+            let conflict = existing
+                .iter()
+                .any(|variable| variable.name.eq_ignore_ascii_case(name));
+            let action = match (conflict, strategy) {
+                (false, _) => DotenvImportAction::Add,
+                (true, DotenvConflictStrategy::Reject) => DotenvImportAction::Reject,
+                (true, DotenvConflictStrategy::Skip) => DotenvImportAction::Skip,
+                (true, DotenvConflictStrategy::Replace) => DotenvImportAction::Replace,
+            };
+            DotenvImportPlanEntry {
+                name: name.clone(),
+                action,
+                conflict,
+                empty: value.is_empty(),
+            }
+        })
+        .collect()
+}
+
+/// Normalizes a user selection of dotenv names into a case-insensitive set.
+/// Selective import and preview share it so both reject the same malformed
+/// selections.
+fn normalize_dotenv_selection(selected: Vec<String>) -> Result<BTreeSet<String>, CredentialError> {
+    if selected.is_empty() || selected.len() > MAX_VARIABLES_PER_ENVIRONMENT {
+        return Err(invalid(
+            "select at least one variable to import (up to 1000)",
+        ));
+    }
+    let selected_count = selected.len();
+    let selected_lower: BTreeSet<String> = selected
+        .into_iter()
+        .map(|name| name.to_ascii_lowercase())
+        .collect();
+    if selected_lower.len() != selected_count {
+        return Err(invalid("duplicate names in import selection"));
+    }
+    Ok(selected_lower)
 }
 
 impl EnvironmentService {
@@ -680,6 +777,43 @@ impl EnvironmentService {
         })
     }
 
+    /// Resolves the environment a run should use when no explicit selection
+    /// was given: the project's saved default, or the only environment.
+    ///
+    /// Returns `None` when the project has no environments. A dangling saved
+    /// default or several environments without a default is an error rather
+    /// than a guess, because choosing one could inject the wrong secrets.
+    pub(crate) fn default_environment_name(
+        &self,
+        vault_id: Option<&str>,
+        project_reference: &str,
+    ) -> Result<Option<String>, EnvironmentError> {
+        self.credential().read_payload(vault_id, |payload| {
+            let project = &payload.projects[project_index(payload, project_reference)?];
+            if project.environments.is_empty() {
+                return Ok(None);
+            }
+            if let Some(default_id) = project.default_environment_id.as_deref() {
+                return project
+                    .environments
+                    .iter()
+                    .find(|environment| environment.id == default_id)
+                    .map(|environment| Some(environment.name.clone()))
+                    .ok_or_else(|| {
+                        invalid(
+                            "the project's saved default environment no longer exists; pass --environment to choose one",
+                        )
+                    });
+            }
+            if project.environments.len() == 1 {
+                return Ok(Some(project.environments[0].name.clone()));
+            }
+            Err(invalid(
+                "the project has no default environment; pass --environment to choose one",
+            ))
+        })
+    }
+
     pub(crate) fn remove(
         &self,
         vault_id: Option<&str>,
@@ -722,7 +856,10 @@ impl EnvironmentService {
                     }) || context.usage_events.iter().any(|event| {
                         event.environment_id.as_deref() == Some(environment_id.as_str())
                     }) {
-                        return Err(CredentialError::Conflict);
+                        // Retained history is the blocker, not a concurrent
+                        // writer: report it as a durable refusal so neither
+                        // interface tells the user to retry a conflict.
+                        return Err(CredentialError::ReferencedByHistory);
                     }
                     let revision = environment.revision;
                     let was_default =
@@ -1357,7 +1494,10 @@ impl EnvironmentService {
         project_reference: &str,
         environment_reference: &str,
         input: &[u8],
+        strategy: DotenvConflictStrategy,
+        selected: Option<Vec<String>>,
     ) -> Result<DotenvImportPreview, EnvironmentError> {
+        let selected = selected.map(normalize_dotenv_selection).transpose()?;
         let parsed = match super::dotenv::parse_dotenv(input) {
             Ok(parsed) => parsed,
             Err(error) => {
@@ -1372,30 +1512,35 @@ impl EnvironmentService {
             let project = &payload.projects[project_index(payload, project_reference)?];
             let environment =
                 &project.environments[Self::index_in_project(project, environment_reference)?];
-            let variables = parsed
-                .keys()
-                .map(|name| {
-                    let conflict = environment
-                        .variables
-                        .iter()
-                        .any(|v| v.name.eq_ignore_ascii_case(name));
-                    DotenvImportVariablePreview {
-                        name: name.clone(),
-                        action: if conflict {
-                            "conflict".into()
-                        } else {
-                            "add".into()
-                        },
-                        conflict,
-                        sensitive: true,
-                        empty: parsed.get(name).is_some_and(String::is_empty),
-                    }
-                })
-                .collect();
+            let plan =
+                plan_dotenv_import(&parsed, &environment.variables, strategy, selected.as_ref());
+            let rejected = plan
+                .iter()
+                .filter(|entry| entry.action == DotenvImportAction::Reject)
+                .map(|entry| entry.name.clone())
+                .collect::<Vec<_>>();
+            let errors = if rejected.is_empty() {
+                Vec::new()
+            } else {
+                vec![format!(
+                    "reject strategy: {} existing variable(s) would conflict: {}",
+                    rejected.len(),
+                    rejected.join(", ")
+                )]
+            };
             Ok(DotenvImportPreview {
-                valid: true,
-                errors: Vec::new(),
-                variables,
+                valid: rejected.is_empty(),
+                errors,
+                variables: plan
+                    .into_iter()
+                    .map(|entry| DotenvImportVariablePreview {
+                        name: entry.name,
+                        action: entry.action.as_str().into(),
+                        conflict: entry.conflict,
+                        sensitive: true,
+                        empty: entry.empty,
+                    })
+                    .collect(),
             })
         })
     }
@@ -1433,32 +1578,21 @@ impl EnvironmentService {
         strategy: DotenvConflictStrategy,
         selected: Vec<String>,
     ) -> Result<DotenvImportReceipt, EnvironmentError> {
-        if selected.is_empty() || selected.len() > MAX_VARIABLES_PER_ENVIRONMENT {
-            return Err(invalid(
-                "select at least one variable to import (up to 1000)",
-            ));
-        }
+        let selected = normalize_dotenv_selection(selected)?;
         let parsed = super::dotenv::parse_dotenv(input)
             .map_err(|_error| invalid("dotenv file is malformed or unsafe"))?;
-        let selected_count = selected.len();
-        let selected_lower: BTreeSet<String> = selected
-            .into_iter()
-            .map(|name| name.to_ascii_lowercase())
-            .collect();
-        if selected_lower.len() != selected_count {
-            return Err(invalid("duplicate names in import selection"));
-        }
         self.import_parsed_dotenv(
             vault_id,
             project_reference,
             environment_reference,
             &parsed,
             strategy,
-            Some(selected_lower),
+            Some(selected),
         )
     }
 
     #[allow(clippy::needless_pass_by_value)] // Copy conflict strategy; callers pass it by value.
+    #[allow(clippy::too_many_lines)] // One transactional plan application keeps counters and mutations together.
     fn import_parsed_dotenv(
         &self,
         vault_id: Option<&str>,
@@ -1478,45 +1612,31 @@ impl EnvironmentService {
             |project, index, timestamp, crypto, _context, _run_configurations| {
                 let environment =
                     &mut project.environments[index.ok_or(CredentialError::Internal)?];
-                for (name, value) in parsed {
-                    if let Some(selection) = &selected
-                        && !selection.contains(&name.to_ascii_lowercase())
-                    {
-                        continue;
-                    }
-                    let existing = environment
-                        .variables
-                        .iter()
-                        .position(|variable| variable.name.eq_ignore_ascii_case(name));
-                    match (existing, strategy) {
-                        (Some(_), DotenvConflictStrategy::Reject) => {
-                            return Err(invalid(
-                                "dotenv import conflicts with an existing variable under the reject strategy",
-                            ));
-                        }
-                        (Some(_position), DotenvConflictStrategy::Skip) => {
-                            skipped += 1;
-                        }
-                        (Some(position), DotenvConflictStrategy::Replace) => {
-                            environment.variables[position].source =
-                                EnvironmentValueSourceRecord::Direct {
-                                    value: value.clone(),
-                                };
-                            environment.variables[position].sensitive = true;
-                            environment.variables[position].revision = environment.variables
-                                [position]
-                                .revision
-                                .checked_add(1)
-                                .ok_or(CredentialError::Conflict)?;
-                            environment.variables[position].updated_at = timestamp.into();
-                            updated += 1;
-                        }
-                        (None, _) => {
-                            if environment.variables.len() >= MAX_VARIABLES_PER_ENVIRONMENT {
-                                return Err(invalid(
-                                    "environment variable count exceeds the bound",
-                                ));
-                            }
+                let plan = plan_dotenv_import(
+                    parsed,
+                    &environment.variables,
+                    strategy,
+                    selected.as_ref(),
+                );
+                if plan
+                    .iter()
+                    .any(|entry| entry.action == DotenvImportAction::Reject)
+                {
+                    return Err(invalid(
+                        "dotenv import conflicts with an existing variable under the reject strategy",
+                    ));
+                }
+                let additions = plan
+                    .iter()
+                    .filter(|entry| entry.action == DotenvImportAction::Add)
+                    .count();
+                if environment.variables.len() + additions > MAX_VARIABLES_PER_ENVIRONMENT {
+                    return Err(invalid("environment variable count exceeds the bound"));
+                }
+                for entry in &plan {
+                    let value = parsed.get(&entry.name).ok_or(CredentialError::Internal)?;
+                    match entry.action {
+                        DotenvImportAction::Add => {
                             let bytes = crypto
                                 .random_bytes(16)
                                 .map_err(|_| CredentialError::Crypto)?;
@@ -1524,7 +1644,7 @@ impl EnvironmentService {
                             raw.copy_from_slice(bytes.expose_secret());
                             environment.variables.push(EnvironmentVariableRecord {
                                 id: prefixed_uuid4_from_bytes("envvar_", &raw),
-                                name: name.clone(),
+                                name: entry.name.clone(),
                                 source: EnvironmentValueSourceRecord::Direct {
                                     value: value.clone(),
                                 },
@@ -1537,7 +1657,41 @@ impl EnvironmentService {
                             });
                             added += 1;
                         }
+                        DotenvImportAction::Replace => {
+                            let variable = environment
+                                .variables
+                                .iter_mut()
+                                .find(|variable| {
+                                    variable.name.eq_ignore_ascii_case(&entry.name)
+                                })
+                                .ok_or(CredentialError::Internal)?;
+                            variable.source = EnvironmentValueSourceRecord::Direct {
+                                value: value.clone(),
+                            };
+                            variable.sensitive = true;
+                            variable.revision = variable
+                                .revision
+                                .checked_add(1)
+                                .ok_or(CredentialError::Conflict)?;
+                            variable.updated_at = timestamp.into();
+                            updated += 1;
+                        }
+                        DotenvImportAction::Skip => skipped += 1,
+                        DotenvImportAction::Reject => {
+                            return Err(invalid(
+                                "dotenv import conflicts with an existing variable under the reject strategy",
+                            ));
+                        }
                     }
+                }
+                // A wholly skipped import must not advance any revision or
+                // rewrite the vault; the environment is returned unchanged.
+                if added + updated == 0 {
+                    return Ok((
+                        project.id.clone(),
+                        environment.id.clone(),
+                        environment.revision,
+                    ));
                 }
                 let _ = touch_environment(environment, timestamp, "updated", None)?;
                 project.revision = project
@@ -1584,6 +1738,7 @@ impl EnvironmentService {
         self.credential().read_payload(vault_id, |payload| {
             let project = &payload.projects[project_index(payload, project_reference)?];
             let mut output = BTreeMap::<String, Option<ExecutionCredentialReference>>::new();
+            let mut owners = BTreeMap::<String, String>::new();
             'environments: for environment_reference in environment_references {
                 let environment =
                     &project.environments[Self::index_in_project(project, environment_reference)?];
@@ -1592,7 +1747,14 @@ impl EnvironmentService {
                     if output.contains_key(&lower)
                         && conflict_strategy == ExecutionConflictStrategy::Reject
                     {
-                        return Err(CredentialError::Conflict);
+                        let first = owners
+                            .get(&lower)
+                            .map_or("an earlier environment", String::as_str);
+                        return Err(environment_variable_conflict(
+                            &variable.name,
+                            first,
+                            &environment.name,
+                        ));
                     }
                     let reference = match &variable.source {
                         EnvironmentValueSourceRecord::Direct { .. } => None,
@@ -1618,6 +1780,9 @@ impl EnvironmentService {
                             Some(reference)
                         }
                     };
+                    owners
+                        .entry(lower.clone())
+                        .or_insert_with(|| environment.name.clone());
                     output.insert(lower, reference);
                 }
             }
@@ -1648,6 +1813,7 @@ impl EnvironmentService {
         self.credential().read_payload(vault_id, |payload| {
             let project = &payload.projects[project_index(payload, project_reference)?];
             let mut output = BTreeMap::<String, ResolvedEnvironmentVariable>::new();
+            let mut owners = BTreeMap::<String, String>::new();
             let mut overridden_count = 0usize;
             for environment_reference in environment_references {
                 let environment =
@@ -1657,7 +1823,14 @@ impl EnvironmentService {
                     if output.contains_key(&lower) {
                         match conflict_strategy {
                             ExecutionConflictStrategy::Reject => {
-                                return Err(CredentialError::Conflict);
+                                let first = owners
+                                    .get(&lower)
+                                    .map_or("an earlier environment", String::as_str);
+                                return Err(environment_variable_conflict(
+                                    &variable.name,
+                                    first,
+                                    &environment.name,
+                                ));
                             }
                             ExecutionConflictStrategy::LastWins => {
                                 overridden_count = overridden_count.saturating_add(1);
@@ -1693,6 +1866,9 @@ impl EnvironmentService {
                     };
                     // LastWins: the later definition replaces the earlier one
                     // wholesale (value, source, and owning environment).
+                    owners
+                        .entry(lower.clone())
+                        .or_insert_with(|| environment.name.clone());
                     output.insert(
                         lower,
                         ResolvedEnvironmentVariable {

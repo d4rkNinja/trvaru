@@ -24,6 +24,8 @@ trvaru/
 
 ADR 0007 approves React/TypeScript frontend assets in `desktop/frontend/`; they must remain presentation assets, not a second business engine. Tauri runtime integration remains governed by ADR 0006. Tauri metadata may live in a directory such as `src-tauri/` without becoming a second Cargo package if the spike validates that layout; otherwise the ADR must record the chosen alternative.
 
+Desktop-only dependencies are isolated behind the default-on `desktop` Cargo feature (ADR 0011). The standalone terminal CLI is built with `--no-default-features`, so the `trvaru` CLI binary and its archive link no Tauri, GTK, or WebKit libraries; `trvaru-desktop` and the desktop bundles keep the default feature set.
+
 ## Harness registration
 
 `.factory/skills/` and `.factory/droids/` are the canonical engineering artifacts and the active Factory harness location, with pipelines, handoffs, and checklists under `.factory/pipelines/`, `.factory/handoffs/`, and `.factory/checklists/`. Do not recreate duplicate root-level `skills/` or `agents/` directories.

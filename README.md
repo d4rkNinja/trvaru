@@ -18,7 +18,7 @@ Installers for Windows, macOS (Apple Silicon and Intel), and Linux are
 published on GitHub Releases together with signed updater bundles, CLI
 archives, and checksum files:
 
-- Downloads page: <https://d4rkninja.github.io/trvaru/>
+- Downloads page: <https://trvaru.com/download>
 - All releases: <https://github.com/d4rkNinja/trvaru/releases>
 - Latest beta: <https://github.com/d4rkNinja/trvaru/releases/tag/v0.1.0-beta.1>
 

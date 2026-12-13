@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -158,6 +158,9 @@ export function VerifySecurityDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<SecurityVerification | null>(null)
+  // Guards overlapping submissions before React commits `busy`: a repeated
+  // Enter press must never start a second verification.
+  const busyRef = useRef(false)
 
   const clearSecrets = () => {
     setPassphrase("")
@@ -173,6 +176,8 @@ export function VerifySecurityDialog({
   }
 
   async function submit() {
+    if (busyRef.current || passphrase.length === 0) return
+    busyRef.current = true
     setBusy(true)
     setError(null)
     setResult(null)
@@ -184,6 +189,7 @@ export function VerifySecurityDialog({
     } catch (cause) {
       setError(normalizeSecurityError(cause).message)
     } finally {
+      busyRef.current = false
       clearSecrets()
       setBusy(false)
     }
@@ -192,6 +198,15 @@ export function VerifySecurityDialog({
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent size="xl" framed>
+        {/* `contents` keeps the dialog layout identical while making Enter in
+            any field submit through the same handler as the button. */}
+        <form
+          className="contents"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit()
+          }}
+        >
         <DialogHeader>
           <DialogTitle>Verify security integrity</DialogTitle>
           <DialogDescription>
@@ -223,10 +238,11 @@ export function VerifySecurityDialog({
         </DialogScroll>
         <DialogFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={() => close(false)}>Close</Button>
-          <Button type="button" disabled={busy || passphrase.length === 0} onClick={() => void submit()}>
+          <Button type="submit" disabled={busy || passphrase.length === 0}>
             {busy ? "Verifying…" : "Verify integrity"}
           </Button>
         </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

@@ -286,4 +286,20 @@ describe("projects workspace screen", () => {
     expect(screen.getByText("API_TOKEN")).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: /dev/ })).toHaveAttribute("aria-selected", "true")
   })
+
+  it("renders project counts once when the project has no description", async () => {
+    const noDescription: ProjectSummary = { ...project, description: undefined }
+    renderProjects(
+      makeService({
+        listProjects: vi.fn(async () => [noDescription]),
+        getProject: vi.fn(async () => ({ project: noDescription, environments: [dev, prod] })),
+      }),
+      [noDescription],
+    )
+    const heading = await screen.findByRole("heading", { name: "Backend" })
+    const block = heading.parentElement?.parentElement
+    const text = block?.textContent ?? ""
+    expect(text.split("2 environments").length - 1).toBe(1)
+    expect(text.split("1 variable").length - 1).toBe(1)
+  })
 })

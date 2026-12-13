@@ -671,7 +671,7 @@ fn concurrent_cli_initializations_allow_exactly_one_completion_and_duplicate_fai
         duplicate_envelope
             .pointer("/error/message")
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|message| message.contains("already configured"))
+            .is_some_and(|message| message.contains("already initialized"))
     );
 }
 
@@ -2814,10 +2814,78 @@ fn managed_execution_injects_environments_and_propagates_outcomes() {
             "true",
         ],
     ));
+    // A duplicate variable name is a configuration conflict, not a
+    // retryable revision conflict; the message names the variable and both
+    // environments but never a value.
     assert_eq!(
         duplicate_layers["error"]["code"].as_str(),
-        Some("REVISION_CONFLICT")
+        Some("USAGE_ERROR")
     );
+    let duplicate_message = duplicate_layers["error"]["message"]
+        .as_str()
+        .expect("duplicate conflict message");
+    assert!(
+        duplicate_message.contains("DUPLICATE"),
+        "{duplicate_message}"
+    );
+    assert!(
+        duplicate_message.contains("dev") && duplicate_message.contains("staging"),
+        "{duplicate_message}"
+    );
+    assert!(
+        !duplicate_message.contains("one") && !duplicate_message.contains("two"),
+        "conflict message must not reveal values: {duplicate_message}"
+    );
+    let reversed_layers = json_error(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "staging",
+            "-e",
+            "dev",
+            "--confirm",
+            "--",
+            "/bin/sh",
+            "-c",
+            "true",
+        ],
+    ));
+    assert_eq!(
+        reversed_layers["error"]["code"].as_str(),
+        Some("USAGE_ERROR"),
+        "merge order must not change the conflict class"
+    );
+    // lastWins keeps working and reports the overridden definition.
+    let last_wins = json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "-e",
+            "staging",
+            "--on-conflict",
+            "lastWins",
+            "--dry-run",
+            "--confirm",
+            "--working-directory",
+            &working,
+            "--",
+            "/bin/sh",
+            "-c",
+            "true",
+        ],
+    ));
+    assert_eq!(last_wins["overriddenVariableCount"].as_u64(), Some(1));
 
     // Agent authorization is not implemented and must not be faked.
     let agent = json_error(&run_protected(
@@ -4469,6 +4537,109 @@ fn saved_run_configuration_is_executable_without_child_and_rejects_conflicting_i
         ),
         "authoritative",
     );
+}
+
+#[test]
+fn run_configuration_rejects_contradictory_set_and_clear_flags_without_mutation() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-runconfig-flags-master-passphrase";
+    let recovery = "blackbox-runconfig-flags-recovery-passphrase";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["project", "create", "Demo"],
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "create", "Demo", "dev"],
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run-config",
+            "create",
+            "Demo",
+            "Saved",
+            "--executable",
+            "example-binary",
+            "--environment",
+            "dev",
+        ],
+    ));
+    let before = json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["run-config", "list", "Demo"],
+    ));
+
+    let contradictory: [&[&str]; 5] = [
+        &["--arg", "alpha", "--clear-args"],
+        &["--working-directory", "sub", "--clear-working-directory"],
+        &["--timeout-ms", "1000", "--clear-timeout"],
+        &["--on-conflict", "lastWins", "--clear-on-conflict"],
+        &["--default", "--no-default"],
+    ];
+    for flags in contradictory {
+        let mut args = vec!["run-config", "edit", "Demo", "Saved"];
+        args.extend_from_slice(flags);
+        let output = run_protected(&config_dir, master, &[], &args);
+        assert_usage_failure(&output, flags[0]);
+        let after = json_success(&run_protected(
+            &config_dir,
+            master,
+            &[],
+            &["run-config", "list", "Demo"],
+        ));
+        assert_eq!(
+            after, before,
+            "contradictory flags must not mutate: {flags:?}"
+        );
+    }
+
+    // Each single alternative remains valid on its own.
+    let valid: [&[&str]; 10] = [
+        &["--arg", "alpha"],
+        &["--clear-args"],
+        &["--working-directory", "sub"],
+        &["--clear-working-directory"],
+        &["--timeout-ms", "1000"],
+        &["--clear-timeout"],
+        &["--on-conflict", "lastWins"],
+        &["--clear-on-conflict"],
+        &["--default"],
+        &["--no-default"],
+    ];
+    for flags in valid {
+        let mut args = vec!["run-config", "edit", "Demo", "Saved"];
+        args.extend_from_slice(flags);
+        json_success(&run_protected(&config_dir, master, &[], &args));
+    }
+
+    // `--default` is the only set/clear-capable create flag and stays valid alone.
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run-config",
+            "create",
+            "Demo",
+            "Defaulted",
+            "--executable",
+            "example-binary",
+            "--environment",
+            "dev",
+            "--default",
+        ],
+    ));
 }
 
 #[test]

@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "status",
         about: "Show the CLI version, selected datastore profile, and active routing mode.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ProfileSelection],
         options: &[crate::commands::support::flag(

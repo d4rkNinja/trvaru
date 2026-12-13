@@ -8,3 +8,17 @@ pub(crate) fn command() -> clap::Command {
 }
 
 pub(crate) use command::execute;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn deferred_doctor_routes_are_hidden() {
+        let built = super::command();
+        assert!(built.is_hide_set(), "doctor should be hidden");
+        let health = built
+            .get_subcommands()
+            .find(|subcommand| subcommand.get_name() == "health")
+            .expect("health is registered");
+        assert!(health.is_hide_set(), "doctor health should be hidden");
+    }
+}

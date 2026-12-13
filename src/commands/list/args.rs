@@ -5,7 +5,7 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "list",
-        about: "List credential names, or filter them with a query.",
+        about: "List credential names, or filter them with a glob or substring pattern.",
         hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::optional(
             "pattern",

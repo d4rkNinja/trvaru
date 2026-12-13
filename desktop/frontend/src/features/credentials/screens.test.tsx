@@ -1030,6 +1030,43 @@ describe("credentials screens", () => {
     expect(screen.getByLabelText("Master passphrase")).toHaveValue("wrong horse")
   })
 
+  it("UnlockScreen keeps the selected vault locked after a wrong passphrase", async () => {
+    const user = userEvent.setup()
+    const unlock = vi.fn(async () => {
+      throw new CredentialServiceError({
+        category: "authentication",
+        code: "AUTHENTICATION",
+        message: "credential unlock authentication failed",
+      })
+    })
+    const onUnlocked = vi.fn()
+    render(
+      <AppearanceProvider>
+        <UnlockScreen service={makeService({ unlock })} vaultId="vault_2" onUnlocked={onUnlocked} />
+      </AppearanceProvider>,
+    )
+    await user.type(screen.getByLabelText("Master passphrase"), "wrong horse")
+    await user.click(screen.getByRole("button", { name: /^unlock$/i }))
+    expect(await screen.findByText(/^Incorrect passphrase\./)).toBeInTheDocument()
+    // No engine-confirmed unlock, so the shell never adopts vault_2 as the
+    // active vault, and this path never persists a default-vault change.
+    expect(onUnlocked).not.toHaveBeenCalled()
+    expect(screen.getByText(/Selected vault vault_2/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Unlocked" })).not.toBeInTheDocument()
+    expect(unlock).toHaveBeenCalledWith(expect.objectContaining({ vaultId: "vault_2" }))
+  })
+
+  it("UnlockScreen shows only a shortened selected vault identifier", () => {
+    const vaultId = "vault_0123456789abcdef0123456789abcdef"
+    render(
+      <AppearanceProvider>
+        <UnlockScreen service={makeService({})} vaultId={vaultId} onUnlocked={() => {}} />
+      </AppearanceProvider>,
+    )
+    expect(screen.getByText("Selected vault vault_01…cdef")).toBeInTheDocument()
+    expect(screen.queryByText(vaultId)).not.toBeInTheDocument()
+  })
+
   it("UnlockScreen disables inputs, recovery, and start-over while unlocking", async () => {
     const user = userEvent.setup()
     let resolveUnlock: ((value: never) => void) | null = null
@@ -1479,6 +1516,113 @@ describe("credentials screens", () => {
     expect(screen.queryByText(/api_token/)).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: /Advanced/ }))
     expect(await screen.findByText(/api_token/)).toBeInTheDocument()
+  })
+
+  it("CredentialEditor shows a duplicate-name error beside Name on create without losing the draft", async () => {
+    const user = userEvent.setup()
+    const duplicateCheck = vi.fn(async () => [summary])
+    const create = vi.fn()
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView")
+    render(
+      <CredentialEditor
+        open
+        existing={null}
+        service={makeService({ duplicateCheck, create })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    )
+    const name = screen.getByLabelText("Name")
+    await user.type(name, "Router admin")
+    // A long form: the error must still be attributed to the first field.
+    await user.click(screen.getByLabelText("Add field of type"))
+    await user.click(await screen.findByRole("option", { name: "Email" }))
+    await user.click(screen.getByLabelText("Add field of type"))
+    await user.click(await screen.findByRole("option", { name: "Access token" }))
+    const secret = screen.getByLabelText("Value value")
+    await user.type(secret, "masked-secret")
+    await user.click(screen.getByRole("button", { name: "Create credential" }))
+
+    const message = await screen.findByText(
+      "A credential with this exact name already exists in the vault.",
+    )
+    expect(message).toHaveAttribute("role", "alert")
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(name).toHaveAttribute("aria-describedby", "cred-name-error")
+    await waitFor(() => expect(name).toHaveFocus())
+    expect(scrollIntoView).toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    // Nothing typed is lost, including the masked secret value.
+    expect(name).toHaveValue("Router admin")
+    expect(secret).toHaveValue("masked-secret")
+    // Keyboard navigation continues from the focused field.
+    await user.tab()
+    expect(screen.getByLabelText("Description (optional)")).toHaveFocus()
+    // Correcting the name clears the inline error without reopening the form.
+    await user.type(name, " 2")
+    expect(
+      screen.queryByText("A credential with this exact name already exists in the vault."),
+    ).not.toBeInTheDocument()
+    expect(name).not.toHaveAttribute("aria-invalid")
+    scrollIntoView.mockRestore()
+  })
+
+  it("CredentialEditor keeps a duplicate-name error beside Name when renaming on edit", async () => {
+    const user = userEvent.setup()
+    const duplicateCheck = vi.fn(async () => [{ ...summary, id: "item_2" }])
+    const update = vi.fn()
+    render(
+      <CredentialEditor
+        open
+        existing={details}
+        service={makeService({ duplicateCheck, update })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    )
+    const name = screen.getByLabelText("Name")
+    await user.clear(name)
+    await user.type(name, "Taken name")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByText("A credential with this exact name already exists in the vault."),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(name).toHaveFocus())
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it("CredentialEditor attributes a generic backend conflict to Name when the name is taken", async () => {
+    const user = userEvent.setup()
+    const duplicateCheck = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...summary, id: "item_2" }])
+    const update = vi.fn(async () => {
+      throw new CredentialServiceError({
+        category: "conflict",
+        code: "CONFLICT",
+        message: "credential revision or name conflict",
+      })
+    })
+    render(
+      <CredentialEditor
+        open
+        existing={details}
+        service={makeService({ duplicateCheck, update })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    )
+    const name = screen.getByLabelText("Name")
+    await user.clear(name)
+    await user.type(name, "Taken name")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByText("A credential with this exact name already exists in the vault."),
+    ).toBeInTheDocument()
+    // The generic conflict text is not duplicated in the form-level alert.
+    expect(screen.queryByText("credential revision or name conflict")).not.toBeInTheDocument()
+    expect(name).toHaveValue("Taken name")
   })
 
 })

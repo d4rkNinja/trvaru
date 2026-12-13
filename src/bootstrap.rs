@@ -10,6 +10,7 @@ use crate::core::types::time::SystemClock;
 use crate::infrastructure::clipboard::LocalClipboard;
 use crate::infrastructure::crypto::RustCryptoPrimitives;
 use crate::infrastructure::filesystem::LocalProtectedFileSystem;
+#[cfg(feature = "desktop")]
 use crate::infrastructure::ipc::tauri::TauriDesktopLauncher;
 use crate::infrastructure::locking::LocalLocking;
 use crate::infrastructure::process::LocalProcessRunner;
@@ -169,25 +170,29 @@ pub fn bootstrap() -> AppContext {
         .with_service(FeatureArea::Database, database.clone())
         .with_profile_service(profile.clone())
         .with_database_service(database.clone())
-        .with_onboarding_service(onboarding.clone())
-        .with_desktop_launcher(Arc::new(TauriDesktopLauncher::new(
-            onboarding,
-            credential.clone(),
-            profile.clone(),
-            database.clone(),
-            vault_service.clone(),
-            key.clone(),
-            security.clone(),
-            projects.clone(),
-            environments.clone(),
-            run_configurations.clone(),
-            roots.clone(),
-            usage.clone(),
-            execution.clone(),
-            folders,
-            tags,
-            notes,
-        )));
+        .with_onboarding_service(onboarding.clone());
+
+    // The CLI-only build has no Tauri surface. Without a composed launcher,
+    // `trvaru desktop` fails with the typed "not composed" service error.
+    #[cfg(feature = "desktop")]
+    let registry = registry.with_desktop_launcher(Arc::new(TauriDesktopLauncher::new(
+        onboarding,
+        credential.clone(),
+        profile.clone(),
+        database.clone(),
+        vault_service.clone(),
+        key.clone(),
+        security.clone(),
+        projects.clone(),
+        environments.clone(),
+        run_configurations.clone(),
+        roots.clone(),
+        usage.clone(),
+        execution.clone(),
+        folders,
+        tags,
+        notes,
+    )));
 
     AppContext::builder()
         .with_clock(clock)

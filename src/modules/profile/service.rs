@@ -248,7 +248,10 @@ impl ProfileService {
                 .map_err(|_| {
                     ProfileError::new(
                         ProfileErrorCategory::Unsafe,
-                        "profile configuration directory is unsafe",
+                        format!(
+                            "profile configuration directory {} is unsafe",
+                            parent.display()
+                        ),
                     )
                 })?;
         }

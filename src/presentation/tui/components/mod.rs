@@ -209,13 +209,46 @@ pub(crate) fn ascii_fallback(buffer: &mut Buffer) {
     }
 }
 
+/// Number of rows `value` occupies when word-wrapped at `width`, matching
+/// the `Paragraph` wrapping used to render it.
+fn wrapped_rows(value: &str, width: u16) -> usize {
+    let width = usize::from(width);
+    if width == 0 {
+        return 1;
+    }
+    let mut rows = 1;
+    let mut used = 0;
+    for word in value.split_whitespace() {
+        let word_width = display_width(word);
+        if used == 0 {
+            used = word_width;
+        } else if used + 1 + word_width <= width {
+            used += 1 + word_width;
+        } else {
+            rows += 1;
+            used = word_width;
+        }
+        while used > width {
+            rows += 1;
+            used -= width;
+        }
+    }
+    rows
+}
+
 /// Renders a single-line text input dialog with optional masking.
 pub(crate) fn render_text_dialog(frame: &mut Frame, theme: Theme, dialog: &TextDialog) {
-    let area = centered(
-        frame.area(),
-        frame.area().width.saturating_sub(10).min(70),
-        5,
-    );
+    let width = frame.area().width.saturating_sub(10).min(70);
+    // Reserve every wrapped row of the validation message: the whole cause
+    // must stay readable, never truncated to one line.
+    let error_rows = dialog
+        .error
+        .as_deref()
+        .map_or(0, |error| wrapped_rows(error, width.saturating_sub(2)));
+    let height = u16::try_from(error_rows)
+        .unwrap_or(u16::MAX)
+        .saturating_add(5);
+    let area = centered(frame.area(), width, height);
     frame.render_widget(Clear, area);
     let block = Block::default()
         .title(cell(&dialog.title))
@@ -224,7 +257,12 @@ pub(crate) fn render_text_dialog(frame: &mut Frame, theme: Theme, dialog: &TextD
         .border_style(theme.border(true));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let rows = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(inner);
+    let rows = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(u16::try_from(error_rows).unwrap_or(u16::MAX)),
+    ])
+    .split(inner);
     let shown = display_buffer(&dialog.buffer, dialog.masked);
     let cursor_chars = dialog.buffer[..dialog.cursor.min(dialog.buffer.len())]
         .chars()
@@ -266,6 +304,14 @@ pub(crate) fn render_text_dialog(frame: &mut Frame, theme: Theme, dialog: &TextD
         ))),
         rows[1],
     );
+    if let Some(error) = &dialog.error {
+        frame.render_widget(
+            Paragraph::new(error.as_str())
+                .style(theme.danger_style())
+                .wrap(Wrap { trim: true }),
+            rows[2],
+        );
+    }
 }
 
 /// Renders an explicit approve/cancel confirmation dialog. Approval is `y`

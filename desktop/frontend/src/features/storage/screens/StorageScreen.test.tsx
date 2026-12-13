@@ -187,6 +187,59 @@ describe("settings screen", () => {
     await waitFor(() => expect(onProfileChanged).toHaveBeenCalledTimes(1))
   })
 
+  it("states that switching a vault saves the default before unlock, and cancelling changes nothing", async () => {
+    const user = userEvent.setup()
+    const useVault = vi.fn(async () => undefined)
+    const onVaultChanged = vi.fn()
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={makeService({ useVault })}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={onVaultChanged}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
+    await openTab(user, "Vault Management")
+    await screen.findByText("Work")
+
+    await user.click(screen.getByRole("button", { name: "Actions for vault Work" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Switch to vault" }))
+    const dialog = await screen.findByRole("alertdialog")
+    // The default is persisted by vault_admin_use before the unlock prompt,
+    // so the dialog must not imply it changes only after a successful unlock.
+    expect(
+      within(dialog).getByText(/immediately saves Work as this profile's default vault, before you unlock it/),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText(/stays changed even if you do not finish unlocking/)).toBeInTheDocument()
+    expect(useVault).not.toHaveBeenCalled()
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+    expect(useVault).not.toHaveBeenCalled()
+    expect(onVaultChanged).not.toHaveBeenCalled()
+  })
+
+  it("switches vaults only after confirmation and then locks via the callback", async () => {
+    const user = userEvent.setup()
+    const useVault = vi.fn(async () => undefined)
+    const onVaultChanged = vi.fn()
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={makeService({ useVault })}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={onVaultChanged}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
+    await openTab(user, "Vault Management")
+    await screen.findByText("Work")
+
+    await user.click(screen.getByRole("button", { name: "Actions for vault Work" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Switch to vault" }))
+    const dialog = await screen.findByRole("alertdialog")
+    await user.click(within(dialog).getByRole("button", { name: "Switch vault" }))
+    await waitFor(() => expect(useVault).toHaveBeenCalledWith("vault_1"))
+    await waitFor(() => expect(onVaultChanged).toHaveBeenCalledWith("vault_1"))
+  })
+
   it("requires the exact typed vault name before removal and passes revision to the engine", async () => {
     const user = userEvent.setup()
     const removeVault = vi.fn(async () => undefined)

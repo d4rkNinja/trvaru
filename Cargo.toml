@@ -1,6 +1,6 @@
 [package]
 name = "trvaru"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -28,11 +28,23 @@ name = "trvaru-desktop"
 path = "src/desktop-main.rs"
 
 [features]
+# Desktop (Tauri) integration is the default product surface, but the console
+# CLI/TUI must stay buildable without Tauri, GTK, or WebKitGTK on headless
+# servers. `cargo build --bin trvaru --no-default-features` produces the
+# terminal-only binary. See ADR 0011.
+default = ["desktop"]
+desktop = [
+    "dep:tauri",
+    "dep:rfd",
+    "dep:tauri-plugin-opener",
+    "dep:tauri-plugin-updater",
+]
 # Exposes exactly one pure parser for the isolated fuzz/ crate
 # (config::project::parse_project_config_bytes). Off by default; this is a
 # fuzz-harness feature, not a product surface.
 fuzzing = []
-custom-protocol = ["tauri/custom-protocol"]
+# Tauri's production asset protocol is meaningless without the desktop surface.
+custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [dependencies]
 argon2 = "=0.5.3"
@@ -45,8 +57,8 @@ hmac = "=0.12.1"
 mongodb = { version = "=3.10.2", features = ["sync"] }
 sha2 = "=0.10.9"
 time = { version = "=0.3.55", features = ["formatting", "parsing"] }
-tauri = { version = "=2.13.0", features = [] }
-rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
+tauri = { version = "=2.13.0", features = [], optional = true }
+rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"], optional = true }
 clap = { version = "=4.6.9", default-features = false, features = [
     "std",
     "help",
@@ -63,7 +75,7 @@ unicode-normalization = "=0.1.26"
 ratatui = "=0.30.2"
 arboard = { version = "=3.4.1", default-features = false }
 unicode-segmentation = "=1.12.0"
-tauri-plugin-opener = "=2.7.3"
+tauri-plugin-opener = { version = "=2.7.3", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "=0.1.11"
@@ -77,7 +89,7 @@ version = "=0.3.18"
 default-features = false
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
-tauri-plugin-updater = "=2.14.1"
+tauri-plugin-updater = { version = "=2.14.1", optional = true }
 
 [dev-dependencies]
 proptest = "1.12.0"

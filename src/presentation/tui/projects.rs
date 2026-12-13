@@ -13,7 +13,9 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use zeroize::Zeroizing;
 
-use crate::modules::credential::domain::{CredentialSort, SortDirection, TagMatch};
+use crate::modules::credential::domain::{
+    CredentialError, CredentialSort, SortDirection, TagMatch,
+};
 use crate::modules::credential::service::{CredentialReference, ListCredentialsRequest};
 use crate::modules::environment::{
     DotenvConflictStrategy, EnvironmentSummary, EnvironmentVariableDetails,
@@ -322,7 +324,10 @@ fn refresh_environments(org: &OrgServices, state: &mut AppState) {
         return;
     };
     match org.environments.list(None, &project.id) {
-        Ok(environments) => state.projects.environments = environments,
+        Ok(environments) => {
+            state.projects.environments = environments;
+            reconcile_project_counts(state);
+        }
         Err(error) => {
             state.set_status(error.to_string(), true);
             state.projects.environments.clear();
@@ -331,6 +336,57 @@ fn refresh_environments(org: &OrgServices, state: &mut AppState) {
     let length = state.projects.environments.len();
     clamp(&mut state.projects.environment_selected, length);
     refresh_environment_details(org, state);
+}
+
+/// Rewrites the selected project's counters from the persisted environment
+/// rows already loaded, so a list never shows a count from before a mutation.
+fn reconcile_project_counts(state: &mut AppState) {
+    let environment_count = state.projects.environments.len();
+    let variable_count = state
+        .projects
+        .environments
+        .iter()
+        .map(|environment| environment.variable_count)
+        .sum();
+    let index = state.projects.project_selected;
+    if let Some(project) = state.projects.projects.get_mut(index) {
+        project.environment_count = environment_count;
+        project.variable_count = variable_count;
+    }
+}
+
+/// Applies persisted environment details: the service summary replaces the
+/// cached row (including its variable count) and the project total is
+/// re-derived. Failures only clear the details, never the persisted counts.
+fn apply_environment_details<E: std::fmt::Display>(
+    state: &mut AppState,
+    details: Result<
+        (
+            EnvironmentSummary,
+            Vec<EnvironmentVariableDetails>,
+            Vec<String>,
+        ),
+        E,
+    >,
+) -> bool {
+    match details {
+        Ok((summary, variables, history)) => {
+            state.projects.variables = variables;
+            state.projects.history = history;
+            let index = state.projects.environment_selected;
+            if let Some(environment) = state.projects.environments.get_mut(index) {
+                *environment = summary;
+            }
+            reconcile_project_counts(state);
+            true
+        }
+        Err(error) => {
+            state.set_status(error.to_string(), true);
+            state.projects.variables.clear();
+            state.projects.history.clear();
+            false
+        }
+    }
 }
 
 fn refresh_environment_details(org: &OrgServices, state: &mut AppState) {
@@ -345,17 +401,11 @@ fn refresh_environment_details(org: &OrgServices, state: &mut AppState) {
         state.projects.variable_selected = 0;
         return;
     };
-    match org.environments.get(None, &project.id, &environment.id) {
-        Ok(details) => {
-            state.projects.variables = details.variables;
-            state.projects.history = details.revision_history;
-        }
-        Err(error) => {
-            state.set_status(error.to_string(), true);
-            state.projects.variables.clear();
-            state.projects.history.clear();
-        }
-    }
+    let details = org
+        .environments
+        .get(None, &project.id, &environment.id)
+        .map(|details| (details.summary, details.variables, details.revision_history));
+    apply_environment_details(state, details);
     let length = state.projects.variables.len();
     clamp(&mut state.projects.variable_selected, length);
 }
@@ -1026,7 +1076,7 @@ fn handle_run_key(state: &mut AppState, key: KeyEvent) {
                 .unwrap_or_default();
             open_text(
                 state,
-                "Working directory (empty uses the process directory)",
+                "Working directory (empty: environment, then project)",
                 false,
                 MAX_ARG_CHARS,
                 TextAction::RunWorkingDirectory,
@@ -1101,6 +1151,86 @@ fn open_run_environment_picker(state: &mut AppState) {
     );
 }
 
+/// Where a managed run's working directory will come from. The order is the
+/// execution service's: one-time override, run configuration, environment,
+/// then project. The TUI never sets a run configuration, so it is absent here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WorkingDirectoryPlan {
+    /// One-time value typed in the run builder.
+    Explicit(String),
+    /// Stored segment on one of the selected environments.
+    Environment,
+    /// Stored segment on the project.
+    Project,
+}
+
+/// Picks the working directory source without touching the filesystem. The
+/// runner never falls back to the Trvaru process directory, so neither does
+/// the builder: no configured source is a blocking validation error.
+fn plan_working_directory(
+    explicit: &str,
+    environment_configured: bool,
+    project_configured: bool,
+) -> Result<WorkingDirectoryPlan, &'static str> {
+    let explicit = explicit.trim();
+    if !explicit.is_empty() {
+        return Ok(WorkingDirectoryPlan::Explicit(explicit.to_owned()));
+    }
+    if environment_configured {
+        return Ok(WorkingDirectoryPlan::Environment);
+    }
+    if project_configured {
+        return Ok(WorkingDirectoryPlan::Project);
+    }
+    Err(
+        "No working directory is configured for this run: set one in the run builder. Trvaru never substitutes its own process directory.",
+    )
+}
+
+/// Checks a one-time working directory the way the runner will: the path must
+/// exist as a directory. Relative paths stay relative to the invoking
+/// directory, exactly as the execution service resolves an explicit override.
+fn validate_explicit_working_directory(path: &str) -> Result<PathBuf, String> {
+    let candidate = PathBuf::from(path);
+    match std::fs::metadata(&candidate) {
+        Ok(metadata) if metadata.is_dir() => Ok(candidate),
+        _ => Err(format!(
+            "Working directory {} does not exist or is not a directory.",
+            candidate.display()
+        )),
+    }
+}
+
+fn working_directory_line(
+    state: &AppState,
+    run: &RunDraft,
+    project: &ProjectSummary,
+) -> Result<String, String> {
+    let environment_configured = state
+        .projects
+        .environments
+        .iter()
+        .filter(|environment| run.environment_ids.contains(&environment.id))
+        .any(|environment| environment.working_directory.is_some());
+    let plan = plan_working_directory(
+        &run.working_directory,
+        environment_configured,
+        project.working_directory.is_some(),
+    )?;
+    Ok(match plan {
+        WorkingDirectoryPlan::Explicit(path) => format!(
+            "Working directory: {} (one-time override)",
+            validate_explicit_working_directory(&path)?.display()
+        ),
+        WorkingDirectoryPlan::Environment => {
+            "Working directory: environment setting (resolved by the execution service)".to_owned()
+        }
+        WorkingDirectoryPlan::Project => {
+            "Working directory: project setting (resolved by the execution service)".to_owned()
+        }
+    })
+}
+
 fn open_run_confirm(state: &mut AppState) {
     let Some(project) = project(state) else {
         state.set_status("No project selected.", true);
@@ -1117,6 +1247,13 @@ fn open_run_confirm(state: &mut AppState) {
         state.set_status("Select at least one environment before running.", true);
         return;
     }
+    let working_directory = match working_directory_line(state, run, &project) {
+        Ok(line) => line,
+        Err(message) => {
+            state.set_status(message, true);
+            return;
+        }
+    };
     let environment_names: Vec<String> = state
         .projects
         .environments
@@ -1144,6 +1281,7 @@ fn open_run_confirm(state: &mut AppState) {
                 run.arguments.join(" ")
             }
         ),
+        working_directory,
         format!(
             "Timeout: {}",
             run.timeout_ms.map_or_else(
@@ -1308,8 +1446,115 @@ fn open_text(
         cursor: initial.len(),
         action,
         return_mode,
+        error: None,
     }));
     state.mode = Mode::ConfirmDialog;
+}
+
+/// Reopens a text dialog with a validation message while keeping the text the
+/// user already entered, so an invalid submission is corrected, not retyped.
+fn open_text_with_error(
+    state: &mut AppState,
+    title: impl Into<String>,
+    masked: bool,
+    bound: usize,
+    action: TextAction,
+    initial: &str,
+    error: String,
+) {
+    open_text(state, title, masked, bound, action, initial);
+    if let Some(Dialog::Text(dialog)) = &mut state.dialog {
+        dialog.error = Some(error);
+    }
+}
+
+/// Maximum project-name length in bytes, matching the project service contract.
+const MAX_PROJECT_NAME_BYTES: usize = 256;
+
+/// Validates a project name before any storage mutation.
+///
+/// The engine re-validates the same rules; this pre-check exists so the dialog
+/// can stay open with a project-specific message instead of surfacing a
+/// credential-domain error after the service call.
+fn validate_project_name_input(raw: &str) -> Result<&str, String> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err("Project name is required.".to_owned());
+    }
+    if !crate::modules::project::model::valid_display_name(name, MAX_PROJECT_NAME_BYTES) {
+        return Err(format!(
+            "Project name must be 1-{MAX_PROJECT_NAME_BYTES} non-control bytes."
+        ));
+    }
+    Ok(name)
+}
+
+/// Translates a project-name service failure into complete, project-specific
+/// wording. Uniqueness and validation stay enforced by the engine.
+fn project_name_error(name: &str, error: &CredentialError) -> String {
+    match error {
+        CredentialError::DuplicateName => format!(
+            "A project named '{name}' already exists. Project names are case-insensitively unique; enter a different name."
+        ),
+        CredentialError::Validation(message) => {
+            format!(
+                "Project name is invalid: {}.",
+                message.trim_end_matches('.')
+            )
+        }
+        other => format!("The project could not be saved: {other}."),
+    }
+}
+
+/// Reopens the project-name dialog after a rejected submission, preserving the
+/// entered text so it is corrected instead of retyped.
+fn reopen_project_name_dialog(
+    state: &mut AppState,
+    action: TextAction,
+    title: &str,
+    entered: &str,
+    message: String,
+) {
+    open_text_with_error(
+        state,
+        title,
+        false,
+        MAX_NAME_CHARS,
+        action,
+        entered,
+        message,
+    );
+}
+
+/// Validates a new environment variable identifier with the same rules the
+/// environment service enforces, before any secret value is collected.
+fn validate_variable_identifier(
+    name: &str,
+    existing: &[EnvironmentVariableDetails],
+) -> Result<(), String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Variable name is required.".to_owned());
+    }
+    if trimmed != name {
+        return Err("Variable name cannot start or end with whitespace.".to_owned());
+    }
+    if !crate::modules::project::model::valid_environment_variable_name(name) {
+        return Err(
+            "Variable name must start with a letter or underscore and contain only A-Z, 0-9, and _ (maximum 256 bytes)."
+                .to_owned(),
+        );
+    }
+    if let Some(duplicate) = existing
+        .iter()
+        .find(|variable| variable.name.eq_ignore_ascii_case(name))
+    {
+        return Err(format!(
+            "Variable '{}' already exists in this environment; names are case-insensitively unique.",
+            duplicate.name
+        ));
+    }
+    Ok(())
 }
 
 fn open_multiline(
@@ -1404,25 +1649,69 @@ pub(crate) fn submit_text(
 ) -> Option<Zeroizing<String>> {
     match action {
         TextAction::ProjectCreateName => {
-            match org.projects.create(None, buffer.trim(), None, None, None) {
+            let name = match validate_project_name_input(&buffer) {
+                Ok(name) => name,
+                Err(message) => {
+                    reopen_project_name_dialog(
+                        state,
+                        TextAction::ProjectCreateName,
+                        "New project name",
+                        &buffer,
+                        message,
+                    );
+                    return None;
+                }
+            };
+            match org.projects.create(None, name, None, None, None) {
                 Ok(receipt) => {
                     refresh(org, state);
                     select_project(state, &receipt.project_id);
                     refresh_environments(org, state);
                     state.set_status("Project created.", false);
                 }
-                Err(error) => state.set_status(error.to_string(), true),
+                Err(error) => {
+                    let message = project_name_error(name, &error);
+                    reopen_project_name_dialog(
+                        state,
+                        TextAction::ProjectCreateName,
+                        "New project name",
+                        &buffer,
+                        message,
+                    );
+                }
             }
             None
         }
         TextAction::ProjectRename => {
             let project = project(state)?;
-            match org.projects.rename(None, &project.id, buffer.trim()) {
+            let name = match validate_project_name_input(&buffer) {
+                Ok(name) => name,
+                Err(message) => {
+                    reopen_project_name_dialog(
+                        state,
+                        TextAction::ProjectRename,
+                        "Project name",
+                        &buffer,
+                        message,
+                    );
+                    return None;
+                }
+            };
+            match org.projects.rename(None, &project.id, name) {
                 Ok(_) => {
                     refresh(org, state);
                     state.set_status("Project renamed.", false);
                 }
-                Err(error) => state.set_status(error.to_string(), true),
+                Err(error) => {
+                    let message = project_name_error(name, &error);
+                    reopen_project_name_dialog(
+                        state,
+                        TextAction::ProjectRename,
+                        "Project name",
+                        &buffer,
+                        message,
+                    );
+                }
             }
             None
         }
@@ -1563,9 +1852,20 @@ pub(crate) fn submit_text(
             None
         }
         TextAction::VariableName => {
-            state.projects.pending_variable = Some(VariableDraft::New {
-                name: buffer.trim().to_owned(),
-            });
+            let name = buffer.trim().to_owned();
+            if let Err(message) = validate_variable_identifier(&name, &state.projects.variables) {
+                open_text_with_error(
+                    state,
+                    "New variable name (A-Z, 0-9, _)",
+                    false,
+                    MAX_NAME_CHARS,
+                    TextAction::VariableName,
+                    &buffer,
+                    message,
+                );
+                return None;
+            }
+            state.projects.pending_variable = Some(VariableDraft::New { name });
             open_picker(
                 state,
                 "Variable value source",
@@ -1729,21 +2029,30 @@ fn begin_import(org: &OrgServices, state: &mut AppState, bytes: Vec<u8>) {
         state.set_status("Select a project and environment before importing.", true);
         return;
     };
-    match org
-        .environments
-        .preview_dotenv_import(None, &project.id, &environment.id, &bytes)
-    {
+    // The conflict strategy is chosen after this listing, so preview under
+    // reject to report every conflict honestly. Conflicts alone keep the
+    // picker available because skip and replace remain valid choices.
+    match org.environments.preview_dotenv_import(
+        None,
+        &project.id,
+        &environment.id,
+        &bytes,
+        DotenvConflictStrategy::Reject,
+        None,
+    ) {
         Ok(preview) => {
             let mut lines = Vec::new();
             if !preview.valid {
                 for error in &preview.errors {
                     lines.push(format!("error: {error}"));
                 }
-                "Import preview · invalid".clone_into(&mut state.projects.report_title);
-                state.projects.report_lines = lines;
-                state.projects.report_scroll = 0;
-                state.set_status("Import preview has errors; nothing was applied.", true);
-                return;
+                if preview.variables.is_empty() {
+                    "Import preview · invalid".clone_into(&mut state.projects.report_title);
+                    state.projects.report_lines = lines;
+                    state.projects.report_scroll = 0;
+                    state.set_status("Import preview has errors; nothing was applied.", true);
+                    return;
+                }
             }
             let conflicts = preview
                 .variables
@@ -2223,11 +2532,70 @@ pub(crate) fn history_rows() -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::super::state::AppState;
+    use super::super::state::{AppState, Dialog, Mode, TextAction};
     use super::{
-        ProjectFocus, RunCompletion, RunDraft, RunOutcome, VariableDraft, clamp,
-        poll_run_completion, step,
+        ProjectFocus, RunCompletion, RunDraft, RunOutcome, VariableDraft, WorkingDirectoryPlan,
+        apply_environment_details, clamp, open_text, open_text_with_error, plan_working_directory,
+        poll_run_completion, project_name_error, reconcile_project_counts,
+        reopen_project_name_dialog, step, validate_explicit_working_directory,
+        validate_project_name_input, validate_variable_identifier,
     };
+    use crate::modules::credential::domain::CredentialError;
+    use crate::modules::environment::{EnvironmentSummary, EnvironmentVariableDetails};
+    use crate::modules::project::ProjectSummary;
+
+    fn project_summary(environment_count: usize, variable_count: usize) -> ProjectSummary {
+        ProjectSummary {
+            id: "proj_1".to_owned(),
+            vault_id: "vault_1".to_owned(),
+            name: "platform".to_owned(),
+            description: None,
+            icon: None,
+            color: None,
+            working_directory: None,
+            default_environment_id: None,
+            environment_count,
+            variable_count,
+            revision: 1,
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-02T00:00:00Z".to_owned(),
+            last_used_at: None,
+        }
+    }
+
+    fn environment_summary(id: &str, variable_count: usize) -> EnvironmentSummary {
+        EnvironmentSummary {
+            id: id.to_owned(),
+            project_id: "proj_1".to_owned(),
+            vault_id: "vault_1".to_owned(),
+            name: id.to_owned(),
+            description: None,
+            working_directory: None,
+            variable_count,
+            sensitive_count: 0,
+            revision: 1,
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-02T00:00:00Z".to_owned(),
+            is_default: false,
+        }
+    }
+
+    fn variable_details(name: &str) -> EnvironmentVariableDetails {
+        EnvironmentVariableDetails {
+            id: format!("var_{name}"),
+            name: name.to_owned(),
+            source_kind: "direct".to_owned(),
+            credential_id: None,
+            field_key: None,
+            sensitive: true,
+            description: None,
+            required: false,
+            revision: 1,
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-02T00:00:00Z".to_owned(),
+            empty: false,
+        }
+    }
 
     #[test]
     fn focus_cycles_both_directions() {
@@ -2334,5 +2702,275 @@ mod tests {
             name: "TOKEN".to_owned(),
         };
         assert!(!update.is_new());
+    }
+
+    #[test]
+    fn variable_identifier_validation_rejects_bad_names_before_value_entry() {
+        let existing = vec![variable_details("TOKEN")];
+        assert!(validate_variable_identifier("GOOD_NAME_1", &existing).is_ok());
+        assert!(validate_variable_identifier("_LEADING", &existing).is_ok());
+        assert!(validate_variable_identifier("with-dash", &existing).is_err());
+        assert!(validate_variable_identifier("1LEADING", &existing).is_err());
+        assert!(validate_variable_identifier("", &existing).is_err());
+        assert!(validate_variable_identifier("HAS SPACE", &existing).is_err());
+        assert!(validate_variable_identifier(" padded ", &existing).is_err());
+        assert!(validate_variable_identifier("token", &existing).is_err());
+    }
+
+    #[test]
+    fn invalid_identifier_keeps_the_entered_text_editable() {
+        let mut state = AppState::new(None);
+        open_text_with_error(
+            &mut state,
+            "New variable name",
+            false,
+            64,
+            TextAction::VariableName,
+            "BAD-NAME",
+            "not a portable identifier".to_owned(),
+        );
+        let Some(Dialog::Text(dialog)) = &state.dialog else {
+            panic!("the editor must stay open");
+        };
+        assert_eq!(dialog.buffer.as_str(), "BAD-NAME");
+        assert_eq!(dialog.error.as_deref(), Some("not a portable identifier"));
+        assert_eq!(state.mode, Mode::ConfirmDialog);
+    }
+
+    #[test]
+    fn project_name_validation_rejects_empty_and_whitespace_only_input() {
+        assert_eq!(
+            validate_project_name_input(""),
+            Err("Project name is required.".to_owned())
+        );
+        assert_eq!(
+            validate_project_name_input("   \t\n"),
+            Err("Project name is required.".to_owned())
+        );
+    }
+
+    #[test]
+    fn project_name_validation_trims_surrounding_whitespace() {
+        assert_eq!(validate_project_name_input("  Platform  "), Ok("Platform"));
+    }
+
+    #[test]
+    fn project_name_validation_accepts_unicode_within_the_byte_bound() {
+        assert_eq!(validate_project_name_input(" 日本語 "), Ok("日本語"));
+        let wide = "界".repeat(100);
+        assert!(
+            validate_project_name_input(&wide).is_err(),
+            "300 bytes exceeds the 256-byte bound even though it is 100 characters"
+        );
+    }
+
+    #[test]
+    fn project_name_validation_rejects_long_names_at_the_byte_bound() {
+        assert!(validate_project_name_input(&"a".repeat(256)).is_ok());
+        assert!(validate_project_name_input(&"a".repeat(257)).is_err());
+    }
+
+    #[test]
+    fn project_name_validation_rejects_control_characters() {
+        assert!(validate_project_name_input("bad\nname").is_err());
+    }
+
+    #[test]
+    fn duplicate_project_names_map_to_project_specific_wording() {
+        let message = project_name_error("platform", &CredentialError::DuplicateName);
+        assert!(message.contains("A project named 'platform' already exists"));
+        assert!(message.contains("case-insensitively unique"));
+        assert!(!message.to_ascii_lowercase().contains("credential"));
+    }
+
+    #[test]
+    fn validation_failures_map_to_project_specific_wording() {
+        let message = project_name_error(
+            "x",
+            &CredentialError::Validation(
+                "project name must be 1-256 non-control bytes without surrounding whitespace"
+                    .to_owned(),
+            ),
+        );
+        assert!(message.starts_with("Project name is invalid:"));
+        assert!(message.ends_with('.'));
+        assert!(!message.to_ascii_lowercase().contains("credential"));
+    }
+
+    #[test]
+    fn failed_project_create_keeps_the_dialog_open_with_the_entered_name() {
+        let mut state = AppState::new(None);
+        state.mode = Mode::Normal;
+        reopen_project_name_dialog(
+            &mut state,
+            TextAction::ProjectCreateName,
+            "New project name",
+            "Platform Copy",
+            "A project named 'Platform Copy' already exists.".to_owned(),
+        );
+        let Some(Dialog::Text(dialog)) = &state.dialog else {
+            panic!("the project name editor must stay open");
+        };
+        assert_eq!(dialog.action, TextAction::ProjectCreateName);
+        assert_eq!(dialog.buffer.as_str(), "Platform Copy");
+        assert_eq!(
+            dialog.error.as_deref(),
+            Some("A project named 'Platform Copy' already exists.")
+        );
+        assert_eq!(dialog.return_mode, Mode::Normal);
+        assert_eq!(state.mode, Mode::ConfirmDialog);
+    }
+
+    #[test]
+    fn failed_project_rename_keeps_the_dialog_open_with_the_entered_name() {
+        let mut state = AppState::new(None);
+        state.mode = Mode::Normal;
+        reopen_project_name_dialog(
+            &mut state,
+            TextAction::ProjectRename,
+            "Project name",
+            "platform",
+            "A project named 'platform' already exists.".to_owned(),
+        );
+        let Some(Dialog::Text(dialog)) = &state.dialog else {
+            panic!("the project name editor must stay open");
+        };
+        assert_eq!(dialog.action, TextAction::ProjectRename);
+        assert_eq!(dialog.buffer.as_str(), "platform");
+        assert!(dialog.error.is_some());
+    }
+
+    #[test]
+    fn cancelling_the_reopened_project_dialog_returns_to_the_previous_view() {
+        let mut state = AppState::new(None);
+        state.mode = Mode::Normal;
+        reopen_project_name_dialog(
+            &mut state,
+            TextAction::ProjectCreateName,
+            "New project name",
+            "platform",
+            "A project named 'platform' already exists.".to_owned(),
+        );
+        let Some(Dialog::Text(dialog)) = &state.dialog else {
+            panic!("the project name editor must stay open");
+        };
+        // Esc restores the interaction mode recorded when the dialog opened.
+        state.mode = dialog.return_mode;
+        assert_eq!(state.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn correcting_the_project_name_clears_the_previous_error() {
+        let mut state = AppState::new(None);
+        state.mode = Mode::Normal;
+        reopen_project_name_dialog(
+            &mut state,
+            TextAction::ProjectCreateName,
+            "New project name",
+            "platform",
+            "A project named 'platform' already exists.".to_owned(),
+        );
+        open_text(
+            &mut state,
+            "New project name",
+            false,
+            256,
+            TextAction::ProjectCreateName,
+            "platform-2",
+        );
+        let Some(Dialog::Text(dialog)) = &state.dialog else {
+            panic!("the corrected editor must stay open");
+        };
+        assert_eq!(dialog.buffer.as_str(), "platform-2");
+        assert!(dialog.error.is_none());
+        assert_eq!(validate_project_name_input("platform-2"), Ok("platform-2"));
+    }
+
+    #[test]
+    fn project_counts_follow_persisted_environment_rows() {
+        let mut state = AppState::new(None);
+        state.projects.projects = vec![project_summary(9, 9)];
+        state.projects.environments = vec![
+            environment_summary("env_1", 3),
+            environment_summary("env_2", 2),
+        ];
+        reconcile_project_counts(&mut state);
+        assert_eq!(state.projects.projects[0].environment_count, 2);
+        assert_eq!(state.projects.projects[0].variable_count, 5);
+    }
+
+    #[test]
+    fn persisted_details_replace_counts_after_a_successful_mutation() {
+        let mut state = AppState::new(None);
+        state.projects.projects = vec![project_summary(1, 1)];
+        state.projects.environments = vec![environment_summary("env_1", 1)];
+        let variables = vec![
+            variable_details("A"),
+            variable_details("B"),
+            variable_details("C"),
+            variable_details("D"),
+        ];
+        assert!(apply_environment_details::<&str>(
+            &mut state,
+            Ok((
+                environment_summary("env_1", 4),
+                variables,
+                vec!["rev".to_owned()]
+            ))
+        ));
+        assert_eq!(state.projects.environments[0].variable_count, 4);
+        assert_eq!(state.projects.projects[0].variable_count, 4);
+    }
+
+    #[test]
+    fn failed_mutation_keeps_persisted_counts() {
+        let mut state = AppState::new(None);
+        state.projects.projects = vec![project_summary(1, 2)];
+        state.projects.environments = vec![environment_summary("env_1", 2)];
+        assert!(!apply_environment_details::<&str>(
+            &mut state,
+            Err("environment is locked")
+        ));
+        assert_eq!(state.projects.environments[0].variable_count, 2);
+        assert_eq!(state.projects.projects[0].variable_count, 2);
+        assert!(state.status_is_error);
+    }
+
+    #[test]
+    fn working_directory_precedence_matches_the_runner() {
+        assert_eq!(
+            plan_working_directory("relative/dir", true, true),
+            Ok(WorkingDirectoryPlan::Explicit("relative/dir".to_owned()))
+        );
+        assert_eq!(
+            plan_working_directory("  C:\\work  ", false, false),
+            Ok(WorkingDirectoryPlan::Explicit("C:\\work".to_owned()))
+        );
+        assert_eq!(
+            plan_working_directory("", true, true),
+            Ok(WorkingDirectoryPlan::Environment)
+        );
+        assert_eq!(
+            plan_working_directory("", false, true),
+            Ok(WorkingDirectoryPlan::Project)
+        );
+        assert!(
+            plan_working_directory("", false, false).is_err(),
+            "no configured directory must block before confirmation"
+        );
+    }
+
+    #[test]
+    fn explicit_working_directory_must_exist_as_a_directory() {
+        assert!(validate_explicit_working_directory(".").is_ok());
+        let cwd = std::env::current_dir().expect("current directory");
+        assert!(validate_explicit_working_directory(&cwd.to_string_lossy()).is_ok());
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        assert!(validate_explicit_working_directory(file).is_err());
+        let missing = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/target/trvaru-test-tmp/missing-tui-working-directory"
+        );
+        assert!(validate_explicit_working_directory(missing).is_err());
     }
 }

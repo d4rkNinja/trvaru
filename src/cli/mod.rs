@@ -150,4 +150,34 @@ mod tests {
         });
         assert_eq!(calls.get(), 1);
     }
+
+    #[test]
+    fn beta_help_hides_unavailable_command_surfaces() {
+        let root = crate::commands::root_command();
+        let visible = root
+            .get_subcommands()
+            .filter(|subcommand| !subcommand.is_hide_set())
+            .map(clap::Command::get_name)
+            .collect::<Vec<_>>();
+        for command in ["backup", "status", "doctor", "export"] {
+            assert!(!visible.contains(&command), "{command} must be hidden");
+        }
+        for command in ["auth", "security", "run", "import"] {
+            assert!(visible.contains(&command), "{command} must stay visible");
+        }
+        let import = root.find_subcommand("import").expect("import group");
+        let visible_imports = import
+            .get_subcommands()
+            .filter(|subcommand| !subcommand.is_hide_set())
+            .map(clap::Command::get_name)
+            .collect::<Vec<_>>();
+        assert!(
+            !visible_imports.contains(&"archive"),
+            "import archive must be hidden"
+        );
+        assert!(
+            visible_imports.contains(&"env"),
+            "import env must stay visible"
+        );
+    }
 }

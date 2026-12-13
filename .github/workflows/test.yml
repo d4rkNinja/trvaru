@@ -186,6 +186,52 @@ jobs:
             echo "| Frontend dist | shared artifact (SHA-256 verified) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  headless-cli:
+    name: Headless CLI (no GTK/WebKit)
+    if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',quality,') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: cache
+        with:
+          cache-on-failure: true
+
+      # Deliberately installs no GTK/WebKit packages: this job proves the
+      # terminal binary builds and runs on a plain server image.
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          rustc --version --verbose
+
+      - name: Build CLI without desktop features
+        run: cargo build --locked --release --bin trvaru --no-default-features
+
+      - name: Run headless CLI smoke test
+        run: bash scripts/ci/headless-cli-smoke.sh target/release/trvaru
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Headless CLI (no GTK/WebKit)"
+            echo ""
+            echo "| Gate | Result |"
+            echo "| --- | --- |"
+            echo "| \`cargo build --locked --release --bin trvaru --no-default-features\` | ${{ job.status }} |"
+            echo "| \`scripts/ci/headless-cli-smoke.sh\` (version, linkage, init, add/ls/get, re-init) | ${{ job.status }} |"
+            echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
+            echo "| Rust cache hit | ${{ steps.cache.outputs.cache-hit }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   rust-tests:
     name: Rust tests (${{ matrix.os }})
     if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',rust-tests,') }}

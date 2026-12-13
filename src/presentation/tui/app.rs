@@ -574,6 +574,7 @@ fn open_text_dialog(
         cursor: 0,
         action,
         return_mode,
+        error: None,
     }));
     state.mode = Mode::ConfirmDialog;
 }
@@ -730,6 +731,7 @@ fn handle_tags_key(
                 action: TextAction::RenameTag,
                 return_mode: state.mode,
                 cursor: tag.name.len(),
+                error: None,
             }));
             state.mode = Mode::ConfirmDialog;
         }
@@ -837,6 +839,13 @@ fn handle_normal_key(
         return;
     }
     match key.code {
+        // An applied search filter is cleared before any back-navigation
+        // behavior, so Esc always returns the list to all credentials.
+        KeyCode::Esc if escape_clears_search(state) => {
+            clear_search_query(state);
+            refresh_list_and_details(service, state);
+            state.set_status("Search filter cleared.".to_owned(), false);
+        }
         KeyCode::Char('j') | KeyCode::Down => {
             state.select_next();
             refresh_details(service, state);
@@ -1244,11 +1253,7 @@ fn dispatch(
             switch_workspace(org, state, View::Credentials);
             state.org.pane = Pane::List;
             state.mode = Mode::Normal;
-            if state.has_org_filters() {
-                state.org.folder_filter = None;
-                state.org.unfiled_only = false;
-                state.org.tag_filter.clear();
-                state.offset = 0;
+            if reset_credentials_destination(state) {
                 refresh_list_and_details(service, state);
             }
         }
@@ -2558,12 +2563,45 @@ fn handle_palette_key(
     }
 }
 
+/// Whether Esc on the credential list clears an applied search filter.
+/// The filter is cleared before any back-navigation behavior.
+fn escape_clears_search(state: &AppState) -> bool {
+    !state.query.is_empty()
+}
+
+/// Drops the applied credential search filter and its pending debounce.
+/// This is the single clearing point shared by search cancel, Esc on the
+/// filtered list, and the All Credentials destination. Returns whether
+/// anything was cleared; callers that need the list re-read refresh after.
+fn clear_search_query(state: &mut AppState) -> bool {
+    let had_filter = !state.query.is_empty() || state.search_pending.is_some();
+    state.query.clear();
+    state.search_pending = None;
+    if had_filter {
+        state.offset = 0;
+    }
+    had_filter
+}
+
+/// Applies the All Credentials destination. The search query and the
+/// organization filters narrow the same list, so activating All drops every
+/// narrowing in one place. Returns whether the list must be re-read.
+fn reset_credentials_destination(state: &mut AppState) -> bool {
+    let cleared_query = clear_search_query(state);
+    let had_org_filters = state.has_org_filters();
+    if had_org_filters {
+        state.org.folder_filter = None;
+        state.org.unfiled_only = false;
+        state.org.tag_filter.clear();
+        state.offset = 0;
+    }
+    cleared_query || had_org_filters
+}
+
 fn handle_search_key(service: &CredentialService, state: &mut AppState, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => {
-            state.query.clear();
-            state.offset = 0;
-            state.search_pending = None;
+            clear_search_query(state);
             state.mode = Mode::Normal;
             refresh_list_and_details(service, state);
         }
@@ -2823,6 +2861,20 @@ fn single_line_paste(text: &str) -> String {
     super::note_editor::sanitize_note_paste(text).replace('\n', " ")
 }
 
+/// Whether a key approves the pending confirmation action.
+///
+/// `y` is the explicit approval for every action. Enter (and the CR/LF forms
+/// some terminals deliver for it) is accepted only for the managed-execution
+/// confirmation, whose dialog advertises Enter; destructive or authorizing
+/// dialogs must never be approved by a stray Enter press.
+fn confirm_approves(action: ConfirmAction, key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Char('y') => true,
+        KeyCode::Enter | KeyCode::Char('\r' | '\n') => action == ConfirmAction::RunExecution,
+        _ => false,
+    }
+}
+
 #[allow(clippy::too_many_lines)] // Flat modal router; arms delegate to one submit path each.
 fn handle_dialog_key(
     service: &CredentialService,
@@ -2835,10 +2887,10 @@ fn handle_dialog_key(
         return;
     };
     match dialog {
-        Dialog::Confirm(confirm) => match key.code {
-            // Explicit `y` only: a destructive or authorizing action is never
-            // approved by a stray Enter press.
-            KeyCode::Char('y') => {
+        Dialog::Confirm(confirm) => {
+            // `y` explicitly approves any action; Enter is accepted only for
+            // the managed-execution confirmation that advertises it.
+            if confirm_approves(confirm.action, key) {
                 state.mode = confirm.return_mode;
                 match confirm.action {
                     ConfirmAction::RevealField => {
@@ -2929,15 +2981,15 @@ fn handle_dialog_key(
                         super::projects::confirm(org, state, confirm.action);
                     }
                 }
-            }
-            KeyCode::Esc => {
+            } else if key.code == KeyCode::Esc {
                 if is_key_flow_confirm_action(confirm.action) {
                     state.security.flow = None;
                 }
                 state.mode = confirm.return_mode;
+            } else {
+                state.dialog = Some(Dialog::Confirm(confirm));
             }
-            _ => state.dialog = Some(Dialog::Confirm(confirm)),
-        },
+        }
         Dialog::TypePicker(picker) => handle_type_picker_key(state, picker, key),
         Dialog::ListPicker(mut picker) => match key.code {
             KeyCode::Esc => {
@@ -4024,9 +4076,9 @@ mod tests {
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     use super::super::state::{
-        AppState, CreateFlow, CreateForm, Dialog, KeyFlowKind, KeyFlowStep, Mode, NoteEditor,
-        PALETTE_ENTRIES, PaletteState, RevealState, TextAction, TextDialog, TuiAction, TypePicker,
-        View,
+        AppState, ConfirmAction, CreateFlow, CreateForm, Dialog, KeyFlowKind, KeyFlowStep, Mode,
+        NoteEditor, PALETTE_ENTRIES, PaletteState, RevealState, TextAction, TextDialog, TuiAction,
+        TypePicker, View,
     };
     use super::super::theme::{Theme, ThemeId};
     use super::super::usage::ExecutionRow;
@@ -4040,6 +4092,41 @@ mod tests {
 
     fn theme() -> Theme {
         Theme::resolve(ThemeId::Gold, true, false)
+    }
+
+    #[test]
+    fn enter_approves_only_the_execution_confirmation() {
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        assert!(super::confirm_approves(
+            ConfirmAction::RunExecution,
+            key(KeyCode::Enter)
+        ));
+        // Terminals may deliver the raw CR/LF characters instead of Enter.
+        for code in [KeyCode::Char('\r'), KeyCode::Char('\n')] {
+            assert!(super::confirm_approves(
+                ConfirmAction::RunExecution,
+                key(code)
+            ));
+        }
+        for action in [
+            ConfirmAction::RemoveNote,
+            ConfirmAction::RevealField,
+            ConfirmAction::RemoveProject,
+            ConfirmAction::RemoveEnvironment,
+        ] {
+            assert!(
+                !super::confirm_approves(action, key(KeyCode::Enter)),
+                "{action:?} must never be approved by a stray Enter"
+            );
+        }
+        assert!(super::confirm_approves(
+            ConfirmAction::RemoveNote,
+            key(KeyCode::Char('y'))
+        ));
+        assert!(!super::confirm_approves(
+            ConfirmAction::RunExecution,
+            key(KeyCode::Esc)
+        ));
     }
 
     fn summary(name: &str) -> CredentialSummary {
@@ -4256,6 +4343,80 @@ mod tests {
             .unwrap();
         let text = buffer_text(&terminal);
         assert!(text.contains("Terminal too small"));
+    }
+
+    #[test]
+    fn too_small_notice_wraps_the_required_minimum_with_the_mark() {
+        // 20 rows keeps the brand mark; 40 columns is too narrow for the
+        // notice on one line, so it must wrap rather than clip the minimum.
+        let backend = TestBackend::new(40, 20);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let state = AppState::new(None);
+        terminal
+            .draw(|frame| super::super::screens::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(text.contains("40x20"), "the notice names the actual size");
+        assert!(
+            text.contains("56x12"),
+            "the required minimum must survive wrapping, got: {text}"
+        );
+        assert!(
+            text.contains("Terminal too small"),
+            "the actionable notice must stay readable"
+        );
+    }
+
+    #[test]
+    fn applied_search_empty_state_names_query_and_way_out() {
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut state = AppState::new(None);
+        state.query = "no-such-credential".to_owned();
+        state.mode = Mode::Normal;
+        terminal
+            .draw(|frame| super::super::screens::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("No credentials match \"no-such-credential\"."),
+            "the empty state names the applied query, got: {text}"
+        );
+        assert!(
+            text.contains("Esc: clear filter"),
+            "the empty state names the way back, got: {text}"
+        );
+    }
+
+    #[test]
+    fn escape_clears_an_applied_search_before_back_navigation() {
+        let mut state = AppState::new(None);
+        assert!(!super::escape_clears_search(&state));
+        state.query = "alpha".to_owned();
+        state.offset = 40;
+        state.search_pending = Some(std::time::Instant::now());
+        assert!(super::escape_clears_search(&state));
+        assert!(super::clear_search_query(&mut state));
+        assert_eq!(state.query, "");
+        assert_eq!(state.offset, 0);
+        assert!(state.search_pending.is_none());
+        assert!(!super::escape_clears_search(&state));
+    }
+
+    #[test]
+    fn all_credentials_destination_clears_the_search_query() {
+        let mut state = AppState::new(None);
+        state.query = "alpha".to_owned();
+        state.offset = 40;
+        state.org.folder_filter = Some(("folder_1".to_owned(), "Team".to_owned()));
+        assert!(super::reset_credentials_destination(&mut state));
+        assert_eq!(state.query, "");
+        assert_eq!(state.offset, 0);
+        assert!(state.org.folder_filter.is_none());
+        assert!(
+            !super::reset_credentials_destination(&mut state),
+            "an already reset destination requests no extra re-read"
+        );
     }
 
     #[test]
@@ -5497,6 +5658,7 @@ mod tests {
             action: TextAction::DuplicateName,
             return_mode: Mode::Normal,
             cursor: 3,
+            error: None,
         }));
         super::handle_editor_paste(&mut state, "fix\n\u{1b}ed".to_owned());
         let Some(Dialog::Text(dialog)) = &state.dialog else {

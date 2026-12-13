@@ -151,12 +151,19 @@ export function SecureNotesScreen({
   service,
   createRequest,
   onDirtyChange,
+  onSaveHandlerChange,
 }: {
   service: NoteService
   /** Folder-context creation: opens the editor preselected to this folder (stable id). */
   createRequest?: { folderId: string; nonce: number } | null
   /** Reports a dirty editor draft to the App-level unsaved-changes guard. */
   onDirtyChange?(dirty: boolean): void
+  /**
+   * Offers the mounted editor's imperative save capability to the shell
+   * guard, and withdraws it (null) when no editor is mounted. The shell never
+   * touches note state; it can only ask for a real save.
+   */
+  onSaveHandlerChange?(handler: Pick<NoteEditorPaneHandle, "save" | "saveError"> | null): void
 }) {
   const [notes, setNotes] = useState<NoteMetadata[] | null>(null)
   const [selected, setSelected] = useState<NoteMetadata | null>(null)
@@ -186,8 +193,30 @@ export function SecureNotesScreen({
   const request = useRef(0)
   const paneRef = useRef<NoteEditorPaneHandle | null>(null)
   const pendingBusyRef = useRef(false)
+  // Latest-ref callback: the registration effect keys off the editor session,
+  // not the parent's callback identity.
+  const saveHandlerCallback = useRef(onSaveHandlerChange)
+  useEffect(() => {
+    saveHandlerCallback.current = onSaveHandlerChange
+  }, [onSaveHandlerChange])
   const searchRef = useRef<HTMLInputElement | null>(null)
   const initialLayout = useRef(readPaneLayout())
+
+  // The shell may navigate away from this screen at any time; while an editor
+  // is mounted it can ask for a real save instead of silently dropping the
+  // draft. The handler reads the live pane ref, so it never captures stale
+  // title/content state.
+  useEffect(() => {
+    if (!editSession) {
+      saveHandlerCallback.current?.(null)
+      return
+    }
+    saveHandlerCallback.current?.({
+      save: () => paneRef.current?.save() ?? Promise.resolve(false),
+      saveError: () => paneRef.current?.saveError() ?? null,
+    })
+    return () => saveHandlerCallback.current?.(null)
+  }, [editSession])
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setSubmittedQuery(query.trim()), 250)

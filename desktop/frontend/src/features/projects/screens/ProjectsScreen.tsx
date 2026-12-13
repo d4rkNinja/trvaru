@@ -709,9 +709,11 @@ export function ProjectsScreen({
                     <ProjectIdentity project={activeProject} />
                     <h1 title={activeProject.name} className="truncate text-page-title font-semibold tracking-tight text-balance">{activeProject.name}</h1>
                   </div>
-                  <p className="mt-1 truncate text-sm text-muted-foreground">
-                    {activeProject.description ?? `${activeProject.environmentCount} environments · ${activeProject.variableCount} variables`}
-                  </p>
+                  {activeProject.description ? (
+                    <p className="mt-1 truncate text-sm text-muted-foreground">
+                      {activeProject.description}
+                    </p>
+                  ) : null}
                   <p className="mt-1 truncate text-xs text-muted-foreground">
                     {activeProject.environmentCount} environment{activeProject.environmentCount === 1 ? "" : "s"}
                     {" · "}

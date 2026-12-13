@@ -484,6 +484,28 @@ mod tests {
             .list_credentials(&list("example", true))
             .expect("list");
         assert_eq!(exact_lower.total, 1);
+        // Glob patterns match the same records as their substring prefix.
+        let glob = fixture
+            .service
+            .list_credentials(&list("EXAMPLE-*", false))
+            .expect("glob list");
+        assert_eq!(glob.total, 1);
+        assert_eq!(glob.items[0].name, "example-login");
+        let glob_case_sensitive = fixture
+            .service
+            .list_credentials(&list("EXAMPLE-*", true))
+            .expect("glob list");
+        assert_eq!(glob_case_sensitive.total, 0);
+        let single_character = fixture
+            .service
+            .list_credentials(&list("example-?????", true))
+            .expect("question-mark glob");
+        assert_eq!(single_character.total, 1);
+        let too_short = fixture
+            .service
+            .list_credentials(&list("example-?", true))
+            .expect("question-mark glob");
+        assert_eq!(too_short.total, 0);
 
         let denied = fixture.service.reveal_field(&RevealFieldRequest {
             vault_id: None,

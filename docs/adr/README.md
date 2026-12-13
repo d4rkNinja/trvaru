@@ -11,6 +11,7 @@ ADRs are permanent architecture decisions. Accepted ADRs outrank feature specs a
 - 0008: Async runtime policy — accepted with narrow MongoDB/Tauri integration boundaries.
 - 0009: Desktop/MongoDB dependency license policy — accepted for narrow reviewed transitive license families; packaging notice evidence remains required.
 - 0010: Console CLI and windowed desktop entry points — accepted; amends the earlier single-executable constraint while preserving one engine and one Cargo package.
+- 0011: Feature-gated desktop dependencies — accepted; the `desktop` Cargo feature is default-on and the standalone CLI release is built with `--no-default-features`.
 
 ## Unresolved decision register
 

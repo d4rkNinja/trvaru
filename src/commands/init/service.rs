@@ -242,6 +242,57 @@ fn storage_selection(input: &StorageValidationInput) -> StorageSelection {
     }
 }
 
+/// Diagnoses an already-registered installation from registry evidence only.
+///
+/// The registry owns the artifact locations of an installed profile, so a
+/// second `init` must never judge a healthy installation by interface
+/// defaults. A missing registered file is reported as incomplete with its
+/// exact path; otherwise the installation is complete for this purpose.
+fn registered_installation_status(
+    current: Option<&str>,
+    storage_file: Option<&str>,
+    key_file: Option<&str>,
+    storage_present: Option<bool>,
+    key_present: Option<bool>,
+) -> OnboardingStatus {
+    let profile = current
+        .map(|id| format!(" with profile '{id}'"))
+        .unwrap_or_default();
+    if storage_present == Some(false) || key_present == Some(false) {
+        let (name, path) = if storage_present == Some(false) {
+            ("encrypted datastore file", storage_file)
+        } else {
+            ("protected owner key file", key_file)
+        };
+        return OnboardingStatus {
+            state: InstallationState::Incomplete,
+            message: format!(
+                "Trvaru is already initialized{profile}, but its registered {name} is missing{}.",
+                path.map(|path| format!(": {path}")).unwrap_or_default(),
+            ),
+            guidance: vec![
+                "Do not run init again at guessed destinations: restore the missing file from a verified copy, or inspect the registered profile before deciding how to proceed."
+                    .to_owned(),
+            ],
+            retry_safe: false,
+        };
+    }
+    OnboardingStatus {
+        state: InstallationState::Configured,
+        message: format!(
+            "Trvaru is already initialized{profile}{}.",
+            storage_file
+                .map(|path| format!("; the existing datastore is {path}"))
+                .unwrap_or_default(),
+        ),
+        guidance: vec![
+            "Use the existing vault instead of running init again. To register another isolated instance, choose a different profile id and different artifact destinations."
+                .to_owned(),
+        ],
+        retry_safe: false,
+    }
+}
+
 impl InitBackend for SharedInitBackend {
     #[allow(clippy::too_many_lines)]
     fn status(&self, query: &InstallationQuery) -> Result<OnboardingStatus, BackendError> {
@@ -261,7 +312,7 @@ impl InitBackend for SharedInitBackend {
         let configured_status = || OnboardingStatus {
             state: InstallationState::Configured,
             message: format!(
-                "Trvaru is already configured{}.",
+                "Trvaru is already initialized{}.",
                 current
                     .clone()
                     .map(|id| format!(" with profile '{id}'"))
@@ -273,6 +324,30 @@ impl InitBackend for SharedInitBackend {
             ],
             retry_safe: false,
         };
+
+        // A registry entry is the only authority for where an installed
+        // profile actually lives. Interface defaults are merely suggested
+        // destinations for a new installation, so inspecting them on a second
+        // run would misdiagnose a healthy vault as incomplete. Explicit
+        // routing flags still win, because the caller asked about those exact
+        // destinations.
+        if registry_installed && !query.artifact_hints_explicit {
+            return Ok(registered_installation_status(
+                current.as_deref(),
+                value
+                    .get("currentProfileStorageFile")
+                    .and_then(serde_json::Value::as_str),
+                value
+                    .get("currentProfileKeyFile")
+                    .and_then(serde_json::Value::as_str),
+                value
+                    .get("storageFilePresent")
+                    .and_then(serde_json::Value::as_bool),
+                value
+                    .get("keyFilePresent")
+                    .and_then(serde_json::Value::as_bool),
+            ));
+        }
 
         let (Some(storage), Some(key_file), Some(recovery_file)) = (
             query.storage.clone(),
@@ -567,8 +642,8 @@ impl InitBackend for SharedInitBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::{infer_error_field, map_error_with_fallback};
-    use crate::commands::init::backend::BackendErrorCategory;
+    use super::{infer_error_field, map_error_with_fallback, registered_installation_status};
+    use crate::commands::init::backend::{BackendErrorCategory, InstallationState};
     use crate::modules::onboarding::service::{FailureCategory, OnboardingError};
 
     fn error(message: &str) -> OnboardingError {
@@ -612,5 +687,48 @@ mod tests {
 
         let explicit = map_error_with_fallback(error("key file path is invalid"), Some("dataFile"));
         assert_eq!(explicit.field.as_deref(), Some("keyFile"));
+    }
+
+    #[test]
+    fn registered_profile_is_authoritative_over_interface_defaults() {
+        let status = registered_installation_status(
+            Some("default"),
+            Some("/home/user/.local/share/trvaru/trvaru.vault"),
+            Some("/home/user/.config/trvaru/trvaru.key"),
+            Some(true),
+            Some(true),
+        );
+        assert_eq!(status.state, InstallationState::Configured);
+        assert!(status.message.contains("already initialized"));
+        assert!(status.message.contains("trvaru.vault"));
+        assert!(!status.retry_safe);
+    }
+
+    #[test]
+    fn missing_registered_artifact_is_incomplete_and_names_its_path() {
+        let status = registered_installation_status(
+            Some("default"),
+            Some("/data/trvaru.vault"),
+            Some("/keys/trvaru.key"),
+            Some(true),
+            Some(false),
+        );
+        assert_eq!(status.state, InstallationState::Incomplete);
+        assert!(status.message.contains("already initialized"));
+        assert!(status.message.contains("/keys/trvaru.key"));
+        assert!(!status.retry_safe);
+    }
+
+    #[test]
+    fn missing_registered_datastore_is_incomplete_and_names_its_path() {
+        let status = registered_installation_status(
+            Some("default"),
+            Some("/data/trvaru.vault"),
+            Some("/keys/trvaru.key"),
+            Some(false),
+            Some(true),
+        );
+        assert_eq!(status.state, InstallationState::Incomplete);
+        assert!(status.message.contains("/data/trvaru.vault"));
     }
 }

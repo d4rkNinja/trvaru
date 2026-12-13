@@ -29,10 +29,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import type { CredentialDetails, FieldValueInput } from "../contracts"
 import { FIELD_TYPE_LABELS } from "../contracts"
-import type { CredentialService } from "../service"
+import { CredentialServiceError, type CredentialService } from "../service"
 import { createTauriOrganizationService } from "@/features/organization"
 import { FolderPicker } from "@/features/organization/components/FolderPicker"
 import { TagPicker } from "@/features/organization/components/TagPicker"
@@ -123,6 +129,8 @@ export function CredentialEditor({
   const [fields, setFields] = useState<CredentialFieldDraft[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const nameInputRef = useRef<HTMLInputElement | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const dirty = useRef(false)
   /**
@@ -152,6 +160,7 @@ export function CredentialEditor({
     )
     setFields(editing ? draftsFromExisting(existing) : [seededValueField()])
     setError(null)
+    setNameError(null)
     dirty.current = false
     authoritative.current = editing ? existing : null
     committed.current = false
@@ -188,6 +197,22 @@ export function CredentialEditor({
 
   function markDirty() {
     dirty.current = true
+  }
+
+  /**
+   * Shows a name problem beside the field and moves focus there, so a long
+   * form never hides the reason a submit was refused below the fold.
+   */
+  function showNameError(message: string) {
+    setNameError(message)
+    requestAnimationFrame(() => {
+      const input = nameInputRef.current
+      if (!input) {
+        return
+      }
+      input.scrollIntoView({ block: "center" })
+      input.focus()
+    })
   }
 
   /**
@@ -249,6 +274,7 @@ export function CredentialEditor({
   async function submit() {
     setBusy(true)
     setError(null)
+    setNameError(null)
     committed.current = false
     try {
       const metadataError = metadataInputError()
@@ -256,10 +282,9 @@ export function CredentialEditor({
         setError(metadataError)
         return
       }
-      if (editing) {
-        await submitEdit()
-      } else {
-        await submitCreate()
+      const saved = editing ? await submitEdit() : await submitCreate()
+      if (!saved) {
+        return
       }
       dirty.current = false
       setConfirmDiscard(false)
@@ -270,13 +295,42 @@ export function CredentialEditor({
       if (editing && committed.current) {
         await reconcilePartialEdit()
       }
-      setError(cause instanceof Error ? cause.message : "Save failed.")
+      if (!(await attributeConflictToName(cause))) {
+        setError(cause instanceof Error ? cause.message : "Save failed.")
+      }
     } finally {
       setBusy(false)
     }
   }
 
-  async function submitCreate() {
+  /**
+   * The IPC layer collapses a name collision and a revision conflict into one
+   * generic conflict category, so a conflict is re-attributed by asking the
+   * engine whether the name is still taken. Best effort only: when the check
+   * cannot run the original conflict stays visible, and the engine remains
+   * the authority that rejected the write.
+   */
+  async function attributeConflictToName(cause: unknown): Promise<boolean> {
+    if (!(cause instanceof CredentialServiceError) || cause.category !== "conflict") {
+      return false
+    }
+    try {
+      const matches = await service.duplicateCheck({
+        name,
+        vaultId: editing ? existing?.vaultId : vaultId,
+      })
+      const ownId = editing ? existing?.id : undefined
+      if (!matches.some((match) => match.id !== ownId)) {
+        return false
+      }
+    } catch {
+      return false
+    }
+    showNameError("A credential with this exact name already exists in the vault.")
+    return true
+  }
+
+  async function submitCreate(): Promise<boolean> {
     const customInputs = fields.map((field) => ({
       label: (field.label || FIELD_TYPE_LABELS[field.fieldType]).trim(),
       fieldType: field.fieldType,
@@ -291,18 +345,27 @@ export function CredentialEditor({
       name,
       customFields: customInputs,
     })
+    const nameIssues = validation.issues.filter((issue) => issue.field === "name")
+    if (nameIssues.length > 0) {
+      showNameError(nameIssues.map((issue) => issue.message).join(" "))
+      const otherIssues = validation.issues.filter((issue) => issue.field !== "name")
+      if (otherIssues.length > 0) {
+        setError(otherIssues.map((issue) => issue.message).join(" "))
+      }
+      return false
+    }
     if (!validation.valid) {
       setError(
         validation.issues.length > 0
           ? validation.issues.map((issue) => issue.message).join(" ")
           : "The draft is not valid.",
       )
-      throw new Error("validation")
+      return false
     }
     const duplicates = await service.duplicateCheck({ name, vaultId })
     if (duplicates.length > 0) {
-      setError("A credential with this exact name already exists in the vault.")
-      throw new Error("duplicate")
+      showNameError("A credential with this exact name already exists in the vault.")
+      return false
     }
     await service.create({
       vaultId,
@@ -316,11 +379,12 @@ export function CredentialEditor({
         : {}),
       customFields: customInputs,
     })
+    return true
   }
 
-  async function submitEdit() {
+  async function submitEdit(): Promise<boolean> {
     if (!existing) {
-      return
+      return false
     }
     const target = authoritative.current ?? existing
     let revision = target.revision
@@ -353,8 +417,8 @@ export function CredentialEditor({
         vaultId: target.vaultId,
       })
       if (duplicates.some((match) => match.id !== target.id)) {
-        setError("A credential with this exact name already exists in the vault.")
-        throw new Error("duplicate")
+        showNameError("A credential with this exact name already exists in the vault.")
+        return false
       }
     }
 
@@ -531,6 +595,7 @@ export function CredentialEditor({
       })
       committed.current = true
     }
+    return true
   }
 
   return (
@@ -547,16 +612,23 @@ export function CredentialEditor({
           </DialogHeader>
           <DialogScroll >
             <FieldGroup>
-              <Field>
+              <Field data-invalid={nameError !== null || undefined}>
                 <FieldLabel htmlFor="cred-name">Name</FieldLabel>
                 <Input
+                  ref={nameInputRef}
                   id="cred-name"
                   value={name}
+                  aria-invalid={nameError !== null || undefined}
+                  aria-describedby={nameError !== null ? "cred-name-error" : undefined}
                   onChange={(event) => {
                     markDirty()
                     setName(event.target.value)
+                    if (nameError !== null) {
+                      setNameError(null)
+                    }
                   }}
                 />
+                <FieldError id="cred-name-error">{nameError}</FieldError>
               </Field>
               <Field>
                 <FieldLabel htmlFor="cred-description">Description (optional)</FieldLabel>

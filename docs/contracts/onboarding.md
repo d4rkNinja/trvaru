@@ -27,6 +27,21 @@ The following operation names are stable for application-service and desktop IPC
 | `onboarding_initialize` | execute and verify initialization, emitting sanitized progress | master passphrase, recovery passphrase, optional MongoDB URI |
 | `onboarding_inspect_incomplete` | inspect retained partial artifacts and produce recovery guidance | optional in-memory MongoDB URI only when server-side MongoDB inspection is requested |
 
+### Installation status
+
+`onboarding_status` returns `{installed, profiles, currentProfile, storageFilePresent,
+keyFilePresent, currentProfileStorageFile, currentProfileKeyFile, version}`.
+
+The registry entry is authoritative for an installed profile's artifact locations:
+a second `init` inspects the registered datastore and owner-key paths instead of the
+interface defaults for a new installation, so a healthy vault is reported as
+already initialized rather than incomplete. Explicit routing flags still select the
+exact destinations being validated. `storageFilePresent` and `keyFilePresent` are
+verified filesystem presence for the resolved current profile (null when no profile
+resolves, and `storageFilePresent` is null for MongoDB routing).
+`currentProfileStorageFile` is null for MongoDB. These fields are non-secret
+location metadata; they never include file content.
+
 ## Core types
 
 ### Storage configuration

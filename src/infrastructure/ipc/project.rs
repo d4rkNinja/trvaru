@@ -702,6 +702,7 @@ pub(crate) async fn environment_import_preview(
     bounded_ref(&request.project, "project")?;
     bounded_ref(&request.environment, "environment")?;
     bounded(&request.content, 1_048_576, "content")?;
+    let strategy = conflict_strategy(request.conflict_strategy.as_deref())?;
     let service = state.environments.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let preview = service
@@ -710,6 +711,8 @@ pub(crate) async fn environment_import_preview(
                 &request.project,
                 &request.environment,
                 request.content.as_bytes(),
+                strategy,
+                None,
             )
             .map_err(credential_error)?;
         let total = preview.variables.len();

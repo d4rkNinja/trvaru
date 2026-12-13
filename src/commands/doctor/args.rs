@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "doctor",
         about: "Decrypt and validate the local vault without revealing values.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[
             crate::commands::support::OptionTemplate::LegacyDatabase,

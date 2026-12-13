@@ -36,6 +36,8 @@ pub(crate) mod windows_acl {
 mod credential_integration_test;
 mod database_format_tests;
 #[cfg(test)]
+mod environment_integration_test;
+#[cfg(test)]
 mod key_lifecycle_test;
 #[cfg(test)]
 mod legacy_format_fixture_tests;

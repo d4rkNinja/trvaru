@@ -103,6 +103,16 @@ pub(crate) fn credential_error(error: CredentialError) -> AppError {
             ErrorCode::RevisionConflict,
             "The credential changed concurrently; retry the operation.".to_owned(),
         ),
+        CredentialError::EnvironmentVariableConflict(message) => (
+            ErrorCode::UsageError,
+            format!(
+                "Environment variable conflict: {message}. This is a configuration conflict, not a retryable revision conflict."
+            ),
+        ),
+        CredentialError::ReferencedByHistory => (
+            ErrorCode::UsageError,
+            "This item is referenced by retained execution history and cannot be removed. Run history is not deleted, and archiving is not available yet.".to_owned(),
+        ),
         CredentialError::StorageAmbiguous => (
             ErrorCode::DatastoreFailure,
             "The credential datastore state or mutation outcome is ambiguous; reconcile it before retrying.".to_owned(),
@@ -906,5 +916,9 @@ mod tests {
             credential_error(CredentialError::Unsupported).code(),
             ErrorCode::UnclassifiedFailure
         );
+        let referenced = credential_error(CredentialError::ReferencedByHistory);
+        assert_eq!(referenced.code(), ErrorCode::UsageError);
+        assert!(referenced.message().contains("execution history"));
+        assert!(!referenced.message().contains("concurrently"));
     }
 }

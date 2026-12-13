@@ -243,9 +243,16 @@ impl ProjectService {
                     .environments
                     .iter()
                     .map(|environment| {
-                        crate::modules::environment::EnvironmentService::summary_from_record(
-                            environment,
-                        )
+                        let mut summary =
+                            crate::modules::environment::EnvironmentService::summary_from_record(
+                                environment,
+                            );
+                        // One project setting feeds every display: the same
+                        // default_environment_id that `env list` reports is
+                        // applied here so `project show` cannot disagree.
+                        summary.is_default =
+                            project.default_environment_id.as_deref() == Some(summary.id.as_str());
+                        summary
                     })
                     .collect(),
             })
@@ -386,7 +393,10 @@ impl ProjectService {
                             .iter()
                             .any(|event| event.project_id.as_deref() == Some(project.id.as_str()));
                     if referenced {
-                        return Err(CredentialError::Conflict);
+                        // Retained history is the blocker, not a concurrent
+                        // writer: report the durable refusal instead of a
+                        // retryable revision conflict.
+                        return Err(CredentialError::ReferencedByHistory);
                     }
                     let active = payload.executions.iter().any(|execution| {
                         execution.project_id == project.id
