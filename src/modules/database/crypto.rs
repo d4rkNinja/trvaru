@@ -212,8 +212,10 @@ pub fn envelope_from_json(value: &Value) -> Option<DatabaseEnvelope> {
     }
     let nonce_text = object.get("nonce")?.as_str()?;
     let nonce_vec = decode_base64url_exact(nonce_text, AEAD_NONCE_BYTES).ok()?;
-    let mut nonce = [0u8; AEAD_NONCE_BYTES];
-    nonce.copy_from_slice(&nonce_vec);
+    let nonce: [u8; AEAD_NONCE_BYTES] = match nonce_vec.try_into() {
+        Ok(nonce) => nonce,
+        Err(_) => return None,
+    };
     let ciphertext = crate::shared::serialization::decode_base64url_bounded(
         object.get("ciphertext")?.as_str()?,
         MAX_ENVELOPE_CIPHERTEXT_BYTES,
@@ -222,8 +224,10 @@ pub fn envelope_from_json(value: &Value) -> Option<DatabaseEnvelope> {
     .filter(|bytes| !bytes.is_empty())?;
     let tag_vec =
         decode_base64url_exact(object.get("authenticationTag")?.as_str()?, AEAD_TAG_BYTES).ok()?;
-    let mut tag = [0u8; AEAD_TAG_BYTES];
-    tag.copy_from_slice(&tag_vec);
+    let tag: [u8; AEAD_TAG_BYTES] = match tag_vec.try_into() {
+        Ok(tag) => tag,
+        Err(_) => return None,
+    };
     let aad = DatabaseAad::from_json(object.get("aad")?)?;
     let key_version = u32::try_from(object.get("keyVersion")?.as_u64()?).ok()?;
     if key_version != aad.key_version {
@@ -272,9 +276,10 @@ pub fn seal_envelope(
     if plaintext.is_empty() || plaintext.len() > MAX_ENVELOPE_CIPHERTEXT_BYTES {
         return Err(DatabaseCryptoError::Crypto);
     }
-    let nonce_bytes = crypto.random_bytes(AEAD_NONCE_BYTES)?;
-    let mut nonce = [0u8; AEAD_NONCE_BYTES];
-    nonce.copy_from_slice(nonce_bytes.expose_secret());
+    let nonce = crypto
+        .random_bytes(AEAD_NONCE_BYTES)?
+        .try_into_array()
+        .ok_or(DatabaseCryptoError::Crypto)?;
     let (ciphertext, tag) = crypto.xchacha20poly1305_seal(key, &nonce, &aad.encode(), plaintext)?;
     let key_version = aad.key_version;
     Ok(DatabaseEnvelope {
@@ -348,9 +353,13 @@ pub fn metadata_digest(
     metadata: &Value,
     plaintext: &[u8],
 ) -> Result<String, DatabaseCryptoError> {
-    let zero_salt = [0u8; 32];
     let info = format!("{domain}/key");
-    let key = crypto.hkdf_sha256(authentication_key, &zero_salt, info.as_bytes(), KEY_BYTES)?;
+    // The salt is the RFC 5869 default (HashLen zero bytes): an empty slice is
+    // byte-identical to the legacy explicit 32-zero-byte salt because HMAC
+    // zero-pads both to the block size. It is a wire-format domain separator,
+    // not key material (the secret input is `authentication_key`), and must
+    // never change or existing vault metadata digests stop verifying.
+    let key = crypto.hkdf_sha256(authentication_key, &[], info.as_bytes(), KEY_BYTES)?;
     let mut message = Vec::new();
     message.extend_from_slice(domain.as_bytes());
     message.push(0);

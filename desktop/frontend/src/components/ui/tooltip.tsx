@@ -23,8 +23,27 @@ function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
 }
 
-function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+function TooltipTrigger({
+  icon = false,
+  ...props
+}: TooltipPrimitive.Trigger.Props & {
+  /** Standalone info-icon trigger: muted glyph, hover fill, focus ring. */
+  icon?: boolean
+}) {
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      className={
+        icon
+          ? cn(
+              "rounded-control text-muted-foreground transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none",
+              props.className
+            )
+          : props.className
+      }
+      {...props}
+    />
+  )
 }
 
 function TooltipContent({
@@ -33,13 +52,17 @@ function TooltipContent({
   sideOffset = 4,
   align = "center",
   alignOffset = 0,
+  pretty = false,
   children,
   ...props
 }: TooltipPrimitive.Popup.Props &
   Pick<
     TooltipPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
-  >) {
+  > & {
+    /** Balanced line wrapping for prose tooltips. */
+    pretty?: boolean
+  }) {
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Positioner
@@ -53,6 +76,7 @@ function TooltipContent({
           data-slot="tooltip-content"
           className={cn(
             "z-(--layer-popover) inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-control bg-foreground px-3 py-1.5 text-xs text-background duration-(--motion-instant) ease-(--ease-enter) has-data-[slot=kbd]:pr-1.5 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-(--layer-popover) **:data-[slot=kbd]:rounded-control-inset data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit) data-instant:duration-0",
+            pretty && "text-pretty",
             className
           )}
           {...props}

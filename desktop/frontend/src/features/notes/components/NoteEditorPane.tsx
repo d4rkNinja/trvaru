@@ -627,7 +627,8 @@ export const NoteEditorPane = forwardRef<
           placeholder="Note title"
           aria-label="Title"
           autoFocus={autoFocusTitle}
-          className="min-w-40 flex-1 border-transparent bg-transparent px-1 text-base font-semibold shadow-none focus-visible:border-input focus-visible:bg-background"
+          frameless
+          className="min-w-40 flex-1"
         />
         <span className={cn("text-xs", phase === "failed" ? "text-destructive" : "text-muted-foreground")} role="status">
           {phaseText}
@@ -717,7 +718,8 @@ export const NoteEditorPane = forwardRef<
               }}
               placeholder="Find in note"
               aria-label="Find in note"
-              className="pl-8 text-sm"
+              iconStart
+              sm
             />
           </div>
           <span className="text-xs text-muted-foreground" role="status">{findStatus}</span>
@@ -791,20 +793,25 @@ export const NoteEditorPane = forwardRef<
         <div className="flex min-h-[180px] min-w-0 flex-1 flex-col">
           <div className={cn("flex min-h-0 flex-1", viewMode === "split" && "flex-col @min-[45rem]:flex-row")}>
             {viewMode !== "preview" ? (
-              <Textarea
-                ref={textareaRef}
-                value={content}
-                onChange={(event) => setContent(event.target.value)}
-                onKeyDown={handleTextareaKeyDown}
-                maxLength={1_048_576}
-                spellCheck={false}
-                aria-label="Content"
-                placeholder={isMarkdown ? "Write Markdown…" : "Write plain text…"}
+              <div
                 className={cn(
-                  "min-h-0 min-w-0 flex-1 resize-none overflow-auto rounded-none border-0 px-4 py-3 font-technical text-sm leading-6 shadow-none field-sizing-fixed focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
+                  "flex min-h-0 min-w-0 flex-1",
                   viewMode === "split" && "@min-[45rem]:border-r",
                 )}
-              />
+              >
+                <Textarea
+                  ref={textareaRef}
+                  value={content}
+                  onChange={(event) => setContent(event.target.value)}
+                  onKeyDown={handleTextareaKeyDown}
+                  maxLength={1_048_576}
+                  spellCheck={false}
+                  aria-label="Content"
+                  placeholder={isMarkdown ? "Write Markdown…" : "Write plain text…"}
+                  editor
+                  className="min-h-0 min-w-0 flex-1 resize-none overflow-auto field-sizing-fixed"
+                />
+              </div>
             ) : null}
             {viewMode !== "edit" ? (
               <div className="min-h-0 flex-1 overflow-auto px-4 py-3" aria-label="Rendered preview">
@@ -886,11 +893,11 @@ export const NoteEditorPane = forwardRef<
               <div className="flex flex-wrap gap-3">
                 <div className="flex items-center gap-2 text-sm">
                   <Checkbox id="note-sensitive" checked={sensitive} onCheckedChange={(value) => setSensitive(value === true)} />
-                  <Label htmlFor="note-sensitive" className="font-normal">Sensitive content</Label>
+                  <Label htmlFor="note-sensitive" plain>Sensitive content</Label>
                 </div>
                 <div className="flex items-center gap-2 text-sm">
                   <Checkbox id="note-pinned" checked={pinned} onCheckedChange={(value) => setPinned(value === true)} />
-                  <Label htmlFor="note-pinned" className="font-normal">Pinned</Label>
+                  <Label htmlFor="note-pinned" plain>Pinned</Label>
                 </div>
               </div>
               <p className="flex items-start gap-1.5 text-xs text-muted-foreground">

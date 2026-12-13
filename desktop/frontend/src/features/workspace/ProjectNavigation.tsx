@@ -209,31 +209,43 @@ export function ProjectNavigation({
     [projects, matchesSearch],
   )
 
-  useEffect(() => {
+  // Vault switches swap the persisted expansion set during render (the
+  // previous effect ran a frame later, flashing the old vault's rows).
+  const [prevVaultId, setPrevVaultId] = useState(vaultId)
+  if (prevVaultId !== vaultId) {
+    setPrevVaultId(vaultId)
     setExpandedState(readExpansion(vaultId))
-  }, [vaultId])
+  }
 
-  useEffect(() => {
-    if (loading) return
+  // Prune expansion ids that no longer resolve to a project (render-adjust
+  // keyed on the projects list identity, persisted through the same wrapper
+  // the old effect used so storage and state stay in step).
+  const [prevProjects, setPrevProjects] = useState(projects)
+  if (!loading && prevProjects !== projects) {
+    setPrevProjects(projects)
     const known = new Set(projects.map((project) => project.id))
-    setExpanded((current) => {
-      const kept = [...current].filter((id) => known.has(id))
-      return kept.length === current.size ? current : new Set(kept)
-    })
-  }, [loading, projects, setExpanded])
+    const kept = [...expanded].filter((id) => known.has(id))
+    if (kept.length !== expanded.size) {
+      setExpanded(() => new Set(kept))
+    }
+  }
 
   // External navigation sync: the selected project/env always expands and
   // its project row is highlighted distinctly from the active destination.
   const selectedProjectRow = projects.find((project) => project.name === selectedProject) ?? null
-  useEffect(() => {
-    if (!selectedProjectRow) return
+  // Expansion adjust (render): the selected row expands in the same commit
+  // that starts selecting it. Guarded by presence, so it settles after one
+  // re-render and never fights a user collapse of a different row.
+  if (selectedProjectRow && !expanded.has(selectedProjectRow.id)) {
     setExpanded((current) => {
       if (current.has(selectedProjectRow.id)) return current
       const next = new Set(current)
       next.add(selectedProjectRow.id)
       return next
     })
-    onLoadEnvironments(selectedProjectRow.id)
+  }
+  useEffect(() => {
+    if (selectedProjectRow) onLoadEnvironments(selectedProjectRow.id)
   }, [selectedProjectRow, onLoadEnvironments])
 
   const isExpanded = (project: ProjectSummary) =>
@@ -254,7 +266,9 @@ export function ProjectNavigation({
     const rows: VisibleRow[] = []
     for (const { project, envs } of visibleProjects) {
       rows.push({ kind: "project", id: `project:${project.id}`, project })
-      if (isExpanded(project)) {
+      // Inlined (not isExpanded()) so the memo's deps are exact: searching
+      // forces every project open; otherwise expansion state decides.
+      if (searching || expanded.has(project.id)) {
         for (const environment of envs) {
           rows.push({
             kind: "environment",
@@ -317,7 +331,7 @@ export function ProjectNavigation({
   if (collapsed) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <SidebarGroup className="shrink-0 pb-0">
+        <SidebarGroup flush className="shrink-0">
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
@@ -345,7 +359,7 @@ export function ProjectNavigation({
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-        <SidebarGroup className="min-h-0 flex-1 pt-1">
+        <SidebarGroup raised className="min-h-0 flex-1">
           <div className="flex justify-center pb-1">
             <SidebarRailButton aria-label="New project" tooltip="New project" onClick={onCreate}>
               <Plus aria-hidden="true" />
@@ -357,7 +371,7 @@ export function ProjectNavigation({
                 {loading ? (
                   <SidebarMenuItem aria-busy="true">
                     <div className="flex justify-center px-2 py-1">
-                      <Skeleton className="size-(--shell-nav-icon-size) rounded-control" />
+                      <Skeleton className="size-(--shell-nav-icon-size)" />
                     </div>
                   </SidebarMenuItem>
                 ) : error && projects.length === 0 ? null : projects.length === 0 ? (
@@ -406,7 +420,7 @@ export function ProjectNavigation({
                               </SidebarRailButton>
                             }
                           />
-                          <PopoverContent side="right" align="start" sideOffset={8} className="w-64 p-1">
+                          <PopoverContent side="right" align="start" sideOffset={8} padding="sm" className="w-64">
                             <div className="flex items-center gap-2 px-2 py-1">
                               <EntityIcon icon={project.icon} color={project.color?.trim()} className="size-4 shrink-0" />
                               <span className="min-w-0 truncate text-control font-medium">{project.name}</span>
@@ -445,7 +459,7 @@ export function ProjectNavigation({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <SidebarGroup className="shrink-0 pb-0">
+      <SidebarGroup flush className="shrink-0">
         <SidebarGroupContent>
           <SidebarMenu>
             <SidebarMenuItem>
@@ -484,7 +498,7 @@ export function ProjectNavigation({
         />
       </div>
 
-      <SidebarGroup className="min-h-0 flex-1 p-1 pt-0">
+      <SidebarGroup tight className="min-h-0 flex-1">
         <SidebarGroupLabel
           action={
             <Button type="button" variant="ghost" size="icon-sm" aria-label="New project" onClick={onCreate}>
@@ -500,7 +514,7 @@ export function ProjectNavigation({
               <div>
                 {loading ? (
                   <div aria-busy="true" className="px-1 py-0.5">
-                    <Skeleton className="h-(--shell-nav-height) w-full rounded-control" />
+                    <Skeleton className="h-(--shell-nav-height) w-full" />
                   </div>
                 ) : error && projects.length === 0 ? (
                   <p className="px-2 py-2 text-xs text-muted-foreground">{error}</p>
@@ -514,8 +528,8 @@ export function ProjectNavigation({
                     <Button
                       type="button"
                       variant="link"
-                      size="sm"
-                      className="h-auto px-1 py-0 text-primary"
+                      size="bare-inline"
+                      primary
                       onClick={clearSearch}
                     >
                       Clear search
@@ -638,11 +652,12 @@ function ProjectRow({
         ref={(element) => registerRef(rowId, element)}
         type="button"
         variant="ghost"
-        size="sm"
+        size="bare-inline"
+        flush
         aria-current={projectActive ? "page" : undefined}
         aria-label={associated ? `${project.name} (current project)` : undefined}
         title={associated ? `${project.name} — current project` : project.name}
-        className="h-auto min-w-0 flex-1 justify-start gap-1.5 px-1 py-0 text-left hover:bg-transparent focus-visible:ring-0"
+        className="min-w-0 flex-1 justify-start text-left"
         data-focused={focusId === rowId || undefined}
         onFocus={() => onFocusRow(rowId)}
         onClick={onSelectProject}
@@ -685,7 +700,7 @@ function ProjectRow({
         <div>
           {entryLoading ? (
             <div className="py-0.5 pl-5" aria-busy="true">
-              <Skeleton className="h-(--shell-nav-height) w-full rounded-control" />
+              <Skeleton className="h-(--shell-nav-height) w-full" />
             </div>
           ) : entryError ? (
             <p className="py-2 pl-6 text-xs text-muted-foreground">{entryError}</p>
@@ -743,8 +758,8 @@ function RailFlyoutEnvironmentList({
   if (entryLoading) {
     return (
       <div className="grid gap-1 px-1 py-1" aria-busy="true">
-        <Skeleton className="h-(--shell-nav-height) w-full rounded-control" />
-        <Skeleton className="h-(--shell-nav-height) w-full rounded-control" />
+        <Skeleton className="h-(--shell-nav-height) w-full" />
+        <Skeleton className="h-(--shell-nav-height) w-full" />
       </div>
     )
   }
@@ -909,10 +924,11 @@ function EnvironmentRow({
         ref={(element) => registerRef(rowId, element)}
         type="button"
         variant="ghost"
-        size="sm"
+        size="bare-inline"
+        flush
         aria-current={active ? "page" : undefined}
         title={`${project.name} / ${environment.name}`}
-        className="h-auto min-w-0 flex-1 justify-start gap-1.5 px-1 py-0 text-left hover:bg-transparent focus-visible:ring-0"
+        className="min-w-0 flex-1 justify-start text-left"
         data-focused={focusId === rowId || undefined}
         onFocus={() => onFocusRow(rowId)}
         onClick={onSelect}

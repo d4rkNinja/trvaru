@@ -19,18 +19,18 @@ import { CredentialFieldRenderer } from "./components/CredentialFieldRenderer"
 import { CredentialEditor } from "./components/CredentialEditor"
 import { CredentialDetailsPane } from "./components/CredentialDetailsPane"
 import { CredentialList } from "./components/CredentialList"
-import { folderAncestors } from "./components/CredentialBreadcrumbs"
+import { folderAncestors } from "./components/credential-breadcrumbs-data"
 import {
   CREDENTIALS_LAYOUT_STORAGE_KEY,
   parseCredentialsLayout,
 } from "./workspace-layout"
 import type { FolderDetails, OrganizationService, TagDetails } from "@/features/organization/contracts"
+import { CredentialFieldRepeater } from "./components/CredentialFieldRepeater"
 import {
-  CredentialFieldRepeater,
   createCredentialFieldDraft,
   suggestedFieldLabel,
   type CredentialFieldDraft,
-} from "./components/CredentialFieldRepeater"
+} from "./components/credential-field-drafts"
 
 // Most workspace interaction tests exercise the desktop split layout. The
 // narrow single-column contract has a dedicated test file with this hook

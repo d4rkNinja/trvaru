@@ -2,11 +2,18 @@ import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
 import { cn } from "cn"
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 
-function Accordion({ className, ...props }: AccordionPrimitive.Root.Props) {
+function Accordion({
+  className,
+  framed = false,
+  ...props
+}: AccordionPrimitive.Root.Props & {
+  /** Framed case: surface rounding + border around the accordion. */
+  framed?: boolean
+}) {
   return (
     <AccordionPrimitive.Root
       data-slot="accordion"
-      className={cn("flex w-full flex-col", className)}
+      className={cn("flex w-full flex-col", framed && "rounded-surface border", className)}
       {...props}
     />
   )

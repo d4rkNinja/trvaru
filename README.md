@@ -10,13 +10,36 @@ This repository is the Rust single-package implementation with a Tauri/React
 desktop frontend (`desktop/frontend/`) over the same engine.
 
 ![CI](https://github.com/d4rkNinja/trvaru/actions/workflows/ci.yml/badge.svg)
-![Security](https://github.com/d4rkNinja/trvaru/actions/workflows/security.yml/badge.svg)
 ![Latest release](https://img.shields.io/github/v/release/d4rkNinja/trvaru?include_prereleases&label=latest%20release)
+
+## Download
+
+Installers for Windows, macOS (Apple Silicon and Intel), and Linux are
+published on GitHub Releases together with signed updater bundles, CLI
+archives, and checksum files:
+
+- Downloads page: <https://d4rkninja.github.io/trvaru/>
+- All releases: <https://github.com/d4rkNinja/trvaru/releases>
+- Latest beta: <https://github.com/d4rkNinja/trvaru/releases/tag/v0.1.0-beta.1>
+
+| Platform | Installer | CLI |
+| --- | --- | --- |
+| Windows x86_64 | `trvaru-<version>-windows-x86_64-setup.exe` | `...-windows-x86_64-cli.tar.gz` |
+| macOS Apple Silicon | `trvaru-<version>-macos-aarch64.dmg` | `...-macos-aarch64-cli.tar.gz` |
+| macOS Intel | `trvaru-<version>-macos-x86_64.dmg` | `...-macos-x86_64-cli.tar.gz` |
+| Linux x86_64 | `trvaru-<version>-linux-x86_64.AppImage` / `.deb` | `...-linux-x86_64-cli.tar.gz` |
+
+Every release also carries `latest.json` (updater manifest),
+`downloads.json` (machine-readable manifest with sizes and SHA-256),
+per-platform `SHA256SUMS-<platform>.txt` files, and SPDX SBOMs. Verify a
+download against its checksum file before running it. The desktop app checks
+for updates itself and only installs bundles whose signature matches the
+embedded updater public key.
 
 CI runs formatting, Clippy, the full Rust and frontend test suites, security
 scanners (Cargo Audit/Deny, OSV, Gitleaks, CodeQL), a coverage gate, and short
 fuzz runs on every pull request. Releases are built only from gated,
-// signed artifacts; see `docs/engineering/release-process.md` for the pipeline
+signed artifacts; see `docs/engineering/release-process.md` for the pipeline
 contract, channels, and required repository settings.
 
 ## Brand identity

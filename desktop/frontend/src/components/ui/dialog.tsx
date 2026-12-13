@@ -101,13 +101,26 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 /** Scrolling body for a framed dialog; reserves the scrollbar gutter so
- * content width never jumps when the body starts scrolling. */
-function DialogScroll({ className, ...props }: React.ComponentProps<"div">) {
+ * content width never jumps when the body starts scrolling. `gap` turns
+ * the body into the standard form stack (grid + the dialog rhythm gap:
+ * `3` = 12px sections, `4` = 16px form groups, `form` = density token). */
+function DialogScroll({
+  className,
+  gap,
+  ...props
+}: React.ComponentProps<"div"> & {
+  gap?: "2" | "3" | "4" | "form"
+}) {
   return (
     <div
       data-slot="dialog-scroll"
       className={cn(
         "dialog-scroll min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto [scrollbar-gutter:stable]",
+        gap && "grid",
+        gap === "2" && "gap-2",
+        gap === "3" && "gap-3",
+        gap === "4" && "gap-4",
+        gap === "form" && "gap-(--density-form-gap)",
         className
       )}
       {...props}
@@ -142,12 +155,20 @@ function DialogFooter({
   )
 }
 
-function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
+function DialogTitle({
+  className,
+  icon = false,
+  ...props
+}: DialogPrimitive.Title.Props & {
+  /** Leading-icon title: flex row with the standard 8px icon gap. */
+  icon?: boolean
+}) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
         "font-heading text-section-title leading-snug font-semibold",
+        icon && "flex items-center gap-2",
         className
       )}
       {...props}

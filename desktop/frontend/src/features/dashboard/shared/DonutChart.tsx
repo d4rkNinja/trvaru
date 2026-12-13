@@ -5,7 +5,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import type { CategoryCount } from "../contracts"
 import { EmptyAnalytics } from "./EmptyAnalytics"
 import { SEMANTIC_COLORS, chartConfig } from "./chart-config"
-import { chartSeriesKey } from "./TimeSeriesChart"
+import { chartSeriesKey } from "./time-series-chart-data"
 
 /**
  * Donut for one small categorical breakdown with an explicit legend.

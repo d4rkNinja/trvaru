@@ -82,17 +82,22 @@ export function ProjectDialog({
     return () => { cancelled = true }
   }, [defaultEnvironmentProject, service])
 
-  useEffect(() => {
-    if (!request) return
-    setName(request.kind === "duplicate" ? `${request.project.name} copy` : request.kind === "create" ? "" : (project?.name ?? ""))
-    setDescription(project?.description ?? "")
-    setIcon(project?.icon ?? "")
-    setColor(project?.color ?? "")
-    setDefaultEnvironment(project?.defaultEnvironmentId ?? "")
-    setBusy(false)
-    setError(null)
-    setNameError(null)
-  }, [request, project])
+  // Form resets adjust during render when the request changes (sentinel
+  // null: a dialog mounted already-open still seeds its fields).
+  const [prevRequest, setPrevRequest] = useState<ProjectDialogRequest | null>(null)
+  if (prevRequest !== request) {
+    setPrevRequest(request)
+    if (request) {
+      setName(request.kind === "duplicate" ? `${request.project.name} copy` : request.kind === "create" ? "" : (project?.name ?? ""))
+      setDescription(project?.description ?? "")
+      setIcon(project?.icon ?? "")
+      setColor(project?.color ?? "")
+      setDefaultEnvironment(project?.defaultEnvironmentId ?? "")
+      setBusy(false)
+      setError(null)
+      setNameError(null)
+    }
+  }
 
   function validateName(): boolean {
     if (!name.trim()) {

@@ -38,7 +38,7 @@ export function StorageSelector({
             onChange(nextValue)
           }
         }}
-        className="gap-3"
+        gap="3"
         aria-label="Storage type"
       >
         <label
@@ -72,7 +72,8 @@ export function StorageSelector({
           <div className="flex items-center gap-1">
             <CollapsibleTrigger
               type="button"
-              className="flex min-w-0 flex-1 cursor-pointer items-center justify-between rounded-control border border-dashed px-3 py-2 text-left text-control font-medium transition-colors outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none"
+              variant="framed"
+              className="min-w-0 flex-1"
             >
               <span>Advanced storage: zero-knowledge MongoDB</span>
               <ChevronDown
@@ -88,7 +89,7 @@ export function StorageSelector({
               content="MongoDB stores opaque encrypted records only. It cannot decrypt vault contents, but it can withhold or delete data. Trvaru checks transport encryption and transaction support before using it."
             />
           </div>
-          <CollapsibleContent className="pt-3 data-open:animate-in data-open:fade-in-0 motion-reduce:animate-none">
+          <CollapsibleContent inset="md" animate>
             <label
               className={cn(
                 OPTION_CLASS,

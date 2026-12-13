@@ -13,9 +13,11 @@ export function useProjectInventory(service: ProjectsService, enabled: boolean) 
   const [error, setError] = useState<string | null>(null)
   const request = useRef(0)
 
-  const reload = useCallback(async () => {
+  // Async-only fetch for the enable effect; `reload` below keeps the
+  // synchronous loading reset for event handlers, and an enable/service
+  // change re-arms it during render.
+  const fetchProjects = useCallback(async () => {
     const requestId = ++request.current
-    setLoading(true)
     try {
       const rows = await service.listProjects()
       if (requestId !== request.current) return
@@ -30,9 +32,40 @@ export function useProjectInventory(service: ProjectsService, enabled: boolean) 
     }
   }, [service])
 
+  const reload = useCallback(async () => {
+    setLoading(true)
+    await fetchProjects()
+  }, [fetchProjects])
+
+  const [prevKey, setPrevKey] = useState({ service, enabled })
+  if (prevKey.service !== service || prevKey.enabled !== enabled) {
+    setPrevKey({ service, enabled })
+    if (enabled) setLoading(true)
+  }
+
   useEffect(() => {
-    if (enabled) void reload()
-  }, [enabled, reload])
+    if (!enabled) return
+    let cancelled = false
+    const requestId = ++request.current
+    void service
+      .listProjects()
+      .then((rows) => {
+        if (!cancelled && requestId === request.current) {
+          setProjects(rows)
+          setError(null)
+          setLoading(false)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled && requestId === request.current) {
+          setError(cause instanceof Error ? cause.message : "Projects could not be loaded.")
+          setLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [enabled, service])
 
   return { projects, loading, error, reload }
 }

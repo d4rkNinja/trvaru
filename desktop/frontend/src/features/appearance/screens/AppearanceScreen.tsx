@@ -282,7 +282,7 @@ function SegmentedRow<T extends string>({
             key={option.value}
             value={option.value}
             aria-label={option.title}
-            className="min-w-0 flex-1 px-3 whitespace-nowrap @sm:flex-none"
+            className="min-w-0 flex-1 whitespace-nowrap @sm:flex-none"
           >
             {renderOption ? renderOption(option) : option.title}
           </ToggleGroupItem>

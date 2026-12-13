@@ -68,7 +68,7 @@ export function EnvironmentTabs({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuGroup>
-            <DropdownMenuLabel className="truncate">{environment.name}</DropdownMenuLabel>
+            <DropdownMenuLabel clip>{environment.name}</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => actions.onRename(environment)}>
               <Pencil /> Rename
             </DropdownMenuItem>
@@ -104,11 +104,13 @@ export function EnvironmentTabs({
           const environment = environments.find((item) => item.id === value)
           if (environment) actions.onSelect(environment)
         }}
-        className="min-w-0 flex-1 gap-0"
+        gap="none"
+        className="min-w-0 flex-1"
       >
         <TabsList
           aria-label="Environments"
-          className="min-w-0 flex-1 justify-start gap-1 overflow-x-auto bg-transparent p-0"
+          inset="none"
+          className="min-w-0 flex-1 justify-start overflow-x-auto"
         >
           {environments.map((environment) => {
             const active = environment.id === activeId
@@ -127,7 +129,8 @@ export function EnvironmentTabs({
                   aria-controls={active ? "environment-panel" : undefined}
                   id={`environment-tab-${environment.id}`}
                   // Wrapper owns the active fill (bg-selected); trigger must not double-paint data-active:bg-background over it.
-                  className="flex-none gap-1.5 rounded-l-control py-1.5 pr-1 pl-2.5 data-active:bg-transparent dark:data-active:bg-transparent"
+                  strip
+                  className="flex-none"
                 >
                   {environment.isDefault ? (
                     <Star
@@ -151,7 +154,7 @@ export function EnvironmentTabs({
           <PopoverTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Search environments" />}>
             <Search />
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-64 p-2">
+          <PopoverContent align="end" padding="md" className="w-64">
             <Input
               aria-label="Search environments"
               placeholder="Search environments…"

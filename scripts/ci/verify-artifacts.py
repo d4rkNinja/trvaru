@@ -116,7 +116,9 @@ def main() -> int:
 
     checksum_lines = []
     for path in files:
-        if path.name.startswith("SHA256SUMS"):
+        # platform.json is internal build metadata (excluded from publication),
+        # so it must not appear in the published per-platform checksum files.
+        if path.name.startswith("SHA256SUMS") or path.name == "platform.json":
             continue
         checksum_lines.append(f"{sha256(path)}  {path.relative_to(directory).as_posix()}")
     checksum_file = directory / f"SHA256SUMS-{args.platform}.txt"

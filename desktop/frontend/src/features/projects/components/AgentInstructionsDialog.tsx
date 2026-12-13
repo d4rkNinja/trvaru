@@ -227,7 +227,7 @@ export function AgentInstructionsDialog({
     <Dialog open={open} onOpenChange={close}>
       <DialogContent size="2xl" framed>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle icon>
             <Bot className="size-4" /> Agent instructions
           </DialogTitle>
           <DialogDescription>
@@ -237,7 +237,7 @@ export function AgentInstructionsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <DialogScroll className="grid content-start gap-4">
+        <DialogScroll gap="4" className="content-start">
           <div className="grid gap-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <span className="flex min-w-0 items-center gap-1 text-sm" aria-label="Project and environment">
@@ -272,7 +272,7 @@ export function AgentInstructionsDialog({
                   onCheckedChange={setIncludeNames}
                   disabled={!input.variableNames || input.variableNames.length === 0}
                 />
-                <Label htmlFor="agent-instructions-names" className="text-sm font-normal">
+                <Label htmlFor="agent-instructions-names" size="sm" plain>
                   Include variable names
                 </Label>
               </span>
@@ -283,7 +283,7 @@ export function AgentInstructionsDialog({
                   onCheckedChange={setIncludeWorkingDirectory}
                   disabled={!hasWorkingDirectory}
                 />
-                <Label htmlFor="agent-instructions-working-directory" className="text-sm font-normal">
+                <Label htmlFor="agent-instructions-working-directory" size="sm" plain>
                   Include working directory
                 </Label>
               </span>
@@ -294,7 +294,7 @@ export function AgentInstructionsDialog({
                   onCheckedChange={setIncludeRunConfigurations}
                   disabled={!hasRunConfigurations}
                 />
-                <Label htmlFor="agent-instructions-run-configurations" className="text-sm font-normal">
+                <Label htmlFor="agent-instructions-run-configurations" size="sm" plain>
                   Include run configurations
                 </Label>
               </span>

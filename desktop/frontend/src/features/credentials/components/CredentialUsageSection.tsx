@@ -23,13 +23,19 @@ export function CredentialUsageSection({
   reader?: CredentialUsageReader
 }) {
   const [events, setEvents] = useState<CredentialUsageEvent[]>([])
-  const [loading, setLoading] = useState(false)
+  // Loading starts true: the mount fetch is already running; its async
+  // completion clears the flag.
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const refresh = useCallback(async () => {
-    if (!reader) return
-    setLoading(true)
-    setError(null)
+  // Async-only fetch for the mount/change effect; the synchronous
+  // loading/error resets live in `refresh` (event handlers) and in the
+  // render-adjust below (credential/reader change).
+  const fetchUsage = useCallback(async () => {
+    if (!reader) {
+      setLoading(false)
+      return
+    }
     try {
       setEvents(await reader.listCredentialUsage(credentialId, 5))
     } catch (cause) {
@@ -40,9 +46,41 @@ export function CredentialUsageSection({
     }
   }, [credentialId, reader])
 
+  const refresh = useCallback(async () => {
+    if (!reader) return
+    setLoading(true)
+    setError(null)
+    await fetchUsage()
+  }, [fetchUsage, reader])
+
+  const [prevKey, setPrevKey] = useState({ credentialId, reader })
+  if (prevKey.credentialId !== credentialId || prevKey.reader !== reader) {
+    setPrevKey({ credentialId, reader })
+    setError(null)
+    setLoading(reader !== undefined)
+  }
+
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    if (!reader) return
+    let cancelled = false
+    void reader
+      .listCredentialUsage(credentialId, 5)
+      .then((rows) => {
+        if (!cancelled) setEvents(rows)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setEvents([])
+          setError(cause instanceof Error ? cause.message : "Usage could not be loaded.")
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [credentialId, reader])
 
   return (
     <section aria-label="Credential usage" className="border-t pt-4">

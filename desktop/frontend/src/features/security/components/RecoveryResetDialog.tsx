@@ -89,7 +89,7 @@ function ContextFields({
 }) {
   const [open, setOpen] = useState(false)
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="border-t pt-3">
+    <Collapsible open={open} onOpenChange={setOpen} ruled>
       <CollapsibleTrigger type="button">
         Advanced: profile, storage, or key-file location
         <ChevronDownIcon
@@ -97,7 +97,7 @@ function ContextFields({
           aria-hidden="true"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="grid gap-3 pt-3">
+      <CollapsibleContent stack="3" inset="md">
         <p className="text-xs leading-5 text-muted-foreground">
           Only change these if Trvaru cannot find your installation
           automatically. Leave empty to use the active profile.
@@ -244,7 +244,7 @@ export function RecoveryResetDialog({
     <Dialog open={open} onOpenChange={close}>
       <DialogContent size="2xl" framed>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle icon>
             <LifeBuoy className="size-4" aria-hidden="true" />
             Reset your master passphrase
           </DialogTitle>

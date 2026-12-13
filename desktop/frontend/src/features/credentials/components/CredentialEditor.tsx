@@ -42,11 +42,11 @@ import { CredentialServiceError, type CredentialService } from "../service"
 import { createTauriOrganizationService } from "@/features/organization"
 import { FolderPicker } from "@/features/organization/components/FolderPicker"
 import { TagPicker } from "@/features/organization/components/TagPicker"
+import { CredentialFieldRepeater } from "./CredentialFieldRepeater"
 import {
-  CredentialFieldRepeater,
   createCredentialFieldDraft,
   type CredentialFieldDraft,
-} from "./CredentialFieldRepeater"
+} from "./credential-field-drafts"
 
 /**
  * Expirations are picked with the shared calendar picker, so the stored

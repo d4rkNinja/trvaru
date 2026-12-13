@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -56,14 +56,19 @@ export function CredentialOrganizeDialog({
   const [tagOutcome, setTagOutcome] = useState<TagMutationOutcome | null>(null)
   const [completedTagIds, setCompletedTagIds] = useState<ReadonlySet<string>>(new Set())
 
-  useEffect(() => {
-    if (!request) return
-    setFolder("")
-    setTags([])
-    setError(null)
-    setTagOutcome(null)
-    setCompletedTagIds(new Set())
-  }, [request])
+  // Reset adjusts during render when the request changes (sentinel null:
+  // a dialog mounted already-open still starts from a clean form).
+  const [prevRequest, setPrevRequest] = useState<CredentialOrganizeRequest | null>(null)
+  if (prevRequest !== request) {
+    setPrevRequest(request)
+    if (request) {
+      setFolder("")
+      setTags([])
+      setError(null)
+      setTagOutcome(null)
+      setCompletedTagIds(new Set())
+    }
+  }
 
   async function runMove() {
     if (!request || busy) return

@@ -64,7 +64,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { cn } from "@/lib/utils"
 import { createTauriOrganizationService } from "@/features/organization"
 import { FolderPicker } from "@/features/organization/components/FolderPicker"
 import { TagPicker } from "@/features/organization/components/TagPicker"
@@ -528,12 +527,12 @@ export function SecureNotesScreen({
       <Button
         type="button"
         variant="ghost"
+        size="row"
+        plain
+        selected={selected?.id === note.id}
         onClick={() => selectNote(note)}
         aria-current={selected?.id === note.id ? "true" : undefined}
-        className={cn(
-          "h-auto w-full justify-start gap-2 rounded-control px-2 py-2 text-left font-normal",
-          selected?.id === note.id && "bg-selected text-selected-foreground hover:bg-selected",
-        )}
+        className="w-full justify-start text-left"
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1 text-sm font-medium">
@@ -892,7 +891,8 @@ export function SecureNotesScreen({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search note titles"
             aria-label="Search note titles"
-            className="pl-8 text-sm"
+            iconStart
+            sm
           />
         </div>
         <Button
@@ -938,7 +938,7 @@ export function SecureNotesScreen({
       {error ? (
         <PageBody className="flex-none">
           <Alert variant="destructive">
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <AlertDescription row className="flex flex-wrap items-center justify-between">
               <span>{error}</span>
               <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
                 Retry

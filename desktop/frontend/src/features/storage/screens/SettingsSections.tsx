@@ -323,7 +323,7 @@ export function ProfilesSection({
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Filter profiles"
                 aria-label="Filter profiles"
-                className="pl-8"
+                iconStart
               />
             </div>
           ) : null}
@@ -548,7 +548,7 @@ function VaultTechnicalDetails({ vault }: { vault: VaultMetadata }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger
-        render={<Button type="button" variant="ghost" size="xs" className="-ml-1.5 h-auto px-1.5" aria-label={`Toggle technical details for ${vault.name}`} />}
+        render={<Button type="button" variant="ghost" size="bare-text" className="-ml-1.5" aria-label={`Toggle technical details for ${vault.name}`} />}
       >
         Technical details
         <ChevronDown
@@ -600,9 +600,14 @@ export function NameVaultDialog({
   const [name, setName] = useState(initialName)
   const [submitting, setSubmitting] = useState(false)
 
-  useEffect(() => {
+  // The draft name reseeds from the current value on each opening
+  // (render-adjust; the initializer above covers a mount-open dialog, and
+  // re-seeding while closed must not clobber an in-progress edit).
+  const [prevOpen, setPrevOpen] = useState(false)
+  if (prevOpen !== open) {
+    setPrevOpen(open)
     if (open) setName(initialName)
-  }, [open, initialName])
+  }
 
   const trimmed = name.trim()
   const canSubmit = trimmed.length > 0 && trimmed !== initialName.trim() && !submitting && !busy
@@ -668,9 +673,14 @@ export function RemoveVaultDialog({
   const [confirmation, setConfirmation] = useState("")
   const [submitting, setSubmitting] = useState(false)
 
-  useEffect(() => {
+  // The typed confirmation resets when a (new) vault target is armed
+  // (render-adjust; sentinel null covers a dialog mounted already-armed,
+  // and the value identity changes per arming).
+  const [prevVault, setPrevVault] = useState<VaultMetadata | null>(null)
+  if (prevVault !== vault) {
+    setPrevVault(vault)
     if (vault) setConfirmation("")
-  }, [vault])
+  }
 
   const matches = vault !== null && confirmation === vault.name
 

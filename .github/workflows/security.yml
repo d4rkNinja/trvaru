@@ -189,11 +189,11 @@ jobs:
             echo "| Full-history secret scan | ${{ job.status }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # NOTE: job-level `permissions:` is deliberately absent in this reusable
-  # workflow. GitHub inherits permissions from the caller and rejects inner
-  # jobs that declare more than the caller granted (startup_failure). Callers
-  # that need dependency-review / CodeQL scopes grant them on the calling job:
-  # pull-requests: read and security-events: write.
+  # NOTE: job-level `permissions:` appears only where a job needs a scope
+  # beyond the workflow-level cap above (CodeQL SARIF upload). It must never
+  # exceed what callers grant on the calling job (GitHub rejects such inner
+  # jobs with startup_failure); every caller grants pull-requests: read and
+  # security-events: write.
   dependency-review:
     name: Dependency review
     if: ${{ (inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',dep-review,')) && github.event_name == 'pull_request' }}
@@ -224,6 +224,12 @@ jobs:
   codeql:
     name: CodeQL
     if: ${{ inputs.stages == 'all' || contains(format(',{0},', inputs.stages), ',codeql,') }}
+    # SARIF upload on push events needs security-events: write; the workflow-level
+    # permissions (contents: read) cap every job, and reusable-caller grants can
+    # only narrow from there. Callers grant security-events: write as well.
+    permissions:
+      contents: read
+      security-events: write
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

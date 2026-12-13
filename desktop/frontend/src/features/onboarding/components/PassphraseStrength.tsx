@@ -48,7 +48,7 @@ export function PassphraseStrength({
 
       {status === "pending" ? (
         <div className="mt-3 flex flex-col gap-2" role="status">
-          <Skeleton className="h-2 w-full motion-reduce:animate-none" />
+          <Skeleton className="h-2 w-full" />
           <span className="text-xs text-muted-foreground">
             Checking passphrase…
           </span>

@@ -344,8 +344,7 @@ export function ReviewStep({
                       <Button
                         type="button"
                         variant="link"
-                        size="sm"
-                        className="h-auto px-0"
+                        size="bare"
                         onClick={() => onNavigateToStep(step)}
                       >
                         {stepTitle(step)} step

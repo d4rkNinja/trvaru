@@ -350,9 +350,10 @@ export function SecurityScreen({
   const [verifiedAt, setVerifiedAt] = useState<Date | null>(null)
   const [verification, setVerification] = useState<SecurityVerification | null>(null)
 
-  const refresh = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+  // Async-only fetch for the mount effect; `refresh` below keeps the
+  // synchronous resets for event handlers, and a service swap re-arms
+  // them during render.
+  const fetchInspection = useCallback(async () => {
     const [inspectionResult, cryptoResult] = await Promise.allSettled([
       service.inspect({}),
       service.cryptoInformation(),
@@ -370,9 +371,41 @@ export function SecurityScreen({
     setLoading(false)
   }, [service])
 
+  const refresh = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    await fetchInspection()
+  }, [fetchInspection])
+
+  const [prevService, setPrevService] = useState(service)
+  if (prevService !== service) {
+    setPrevService(service)
+    setLoading(true)
+    setError(null)
+  }
+
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    let cancelled = false
+    void Promise.allSettled([service.inspect({}), service.cryptoInformation()]).then(
+      ([inspectionResult, cryptoResult]) => {
+        if (cancelled) return
+        if (cryptoResult.status === "fulfilled") setCrypto(cryptoResult.value)
+        if (inspectionResult.status === "fulfilled") {
+          setInspection(inspectionResult.value)
+        } else {
+          setInspection(null)
+          setError(normalizeSecurityError(inspectionResult.reason).message)
+        }
+        if (cryptoResult.status === "rejected" && inspectionResult.status === "rejected") {
+          setError(normalizeSecurityError(cryptoResult.reason).message)
+        }
+        setLoading(false)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [service])
 
   const status = inspection?.status ?? null
   const key = status?.key ?? null

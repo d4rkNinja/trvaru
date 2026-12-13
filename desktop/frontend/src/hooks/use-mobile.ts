@@ -2,20 +2,27 @@ import * as React from "react"
 
 const MOBILE_BREAKPOINT = 768
 
-export function useIsMobile() {
-  const [isMobile, setIsMobile] = React.useState<boolean | undefined>(undefined)
+function subscribe(onStoreChange: () => void): () => void {
+  const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`)
+  mql.addEventListener("change", onStoreChange)
+  return () => mql.removeEventListener("change", onStoreChange)
+}
 
-  React.useEffect(() => {
-    const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`)
-    const onChange = () => {
-      setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
-    }
-    mql.addEventListener("change", onChange)
-    setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
-    return () => mql.removeEventListener("change", onChange)
-  }, [])
+function getSnapshot(): boolean {
+  return window.innerWidth < MOBILE_BREAKPOINT
+}
 
-  return !!isMobile
+function getServerSnapshot(): boolean {
+  return false
+}
+
+/**
+ * Whether the viewport is below the mobile breakpoint. Backed by
+ * `useSyncExternalStore`, so the first render already carries the real
+ * value (no post-mount correction render) and resizes stay in step.
+ */
+export function useIsMobile(): boolean {
+  return React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
 }
 // Docked sidebar <-> mobile sheet hand off where the docked rail becomes
 // unusable: the Tauri window minimum is 760px, but a 256px docked sidebar

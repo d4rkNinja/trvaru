@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { ArrowRight } from "lucide-react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -35,18 +35,34 @@ export function ExecutionHistorySection({
   const [executions, setExecutions] = useState<UsageExecution[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const refresh = useCallback(async () => {
-    try {
-      setExecutions(await service.listExecutions({ projectId, limit: 50 }))
-      setError(null)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Execution history could not be loaded.")
-    }
-  }, [service, projectId])
+  // Project changes clear the previous project's rows during render so
+  // stale executions never show under the new project header (the fetch
+  // effect below owns the async load).
+  const [prevKey, setPrevKey] = useState({ service, projectId })
+  if (prevKey.service !== service || prevKey.projectId !== projectId) {
+    setPrevKey({ service, projectId })
+    setExecutions(null)
+    setError(null)
+  }
 
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    let cancelled = false
+    void service
+      .listExecutions({ projectId, limit: 50 })
+      .then((rows) => {
+        if (!cancelled) {
+          setExecutions(rows)
+          setError(null)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled)
+          setError(cause instanceof Error ? cause.message : "Execution history could not be loaded.")
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [service, projectId])
 
   return (
     <div className="grid gap-3 p-4">
@@ -91,21 +107,21 @@ export function ExecutionHistorySection({
                 <TableCell>
                   <Badge variant={executionStatusVariant(execution.status)}>{execution.status}</Badge>
                 </TableCell>
-                <TableCell className="max-w-48 font-mono text-xs">
+                <TableCell family="mono" className="max-w-48">
                   <span className="block truncate" title={execution.executable}>{execution.executable}</span>
                 </TableCell>
-                <TableCell className="max-w-40 text-xs">
+                <TableCell className="max-w-40">
                   <span className="block truncate" title={execution.environmentNames.join(", ")}>
                     {execution.environmentNames.join(", ")}
                   </span>
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-xs">
+                <TableCell className="whitespace-nowrap">
                   {formatTimestamp(execution.requestedAt)}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
+                <TableCell numeric className="text-right">
                   {execution.durationMs !== undefined ? `${execution.durationMs} ms` : "—"}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{execution.exitCode ?? "—"}</TableCell>
+                <TableCell numeric className="text-right">{execution.exitCode ?? "—"}</TableCell>
               </TableRow>
             ))}
           </TableBody>

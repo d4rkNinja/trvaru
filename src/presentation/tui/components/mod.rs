@@ -1,7 +1,7 @@
 //! Reusable TUI components. All content is control-sanitized before render.
 
 use ratatui::Frame;
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -13,7 +13,7 @@ use super::state::{PaletteEntry, PaletteState, TextDialog, display_buffer};
 use super::theme::Theme;
 
 /// Border glyph set honoring the ASCII accessibility mode.
-pub(crate) fn border_set(theme: Theme) -> ratatui::symbols::border::Set {
+pub(crate) fn border_set(theme: Theme) -> ratatui::symbols::border::Set<'static> {
     if theme.ascii {
         ratatui::symbols::border::PLAIN
     } else {
@@ -151,7 +151,7 @@ pub(crate) fn ascii_fallback(buffer: &mut Buffer) {
                 let Some(cell) = buffer.cell((x, y)) else {
                     continue;
                 };
-                if cell.skip || cell.symbol().is_ascii() {
+                if cell.diff_option == CellDiffOption::Skip || cell.symbol().is_ascii() {
                     continue;
                 }
                 cell.symbol().to_owned()
@@ -184,9 +184,9 @@ pub(crate) fn ascii_fallback(buffer: &mut Buffer) {
             let fits = spelling.is_ascii()
                 && x.saturating_add(extra) < area.right()
                 && (1..=extra).all(|offset| {
-                    buffer
-                        .cell((x + offset, y))
-                        .is_some_and(|cell| cell.symbol() == " " && !cell.skip)
+                    buffer.cell((x + offset, y)).is_some_and(|cell| {
+                        cell.symbol() == " " && cell.diff_option != CellDiffOption::Skip
+                    })
                 });
             if !fits {
                 let narrow = spelling.chars().next().unwrap_or('?');

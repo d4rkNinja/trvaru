@@ -266,7 +266,7 @@ export function VariableTable({
         type="button"
         variant="ghost"
         size="xs"
-        className="-ml-1 gap-1"
+        className="-ml-1"
         aria-label={`Sort by ${label}${active ? `, ${sortDirection === "asc" ? "ascending" : "descending"}` : ""}`}
         onClick={() => toggleSort(key)}
       >
@@ -397,7 +397,7 @@ export function VariableTable({
           </Empty>
         ) : (
           <Table stickyHeader>
-            <TableHeader className="bg-card">
+            <TableHeader tone="card">
               <TableRow>
                 {selectionMode ? (
                   <TableHead className="w-8">
@@ -455,18 +455,23 @@ export function VariableTable({
                         <span className="min-w-0 truncate font-mono text-xs font-medium" title={variable.name}>{variable.name}</span>
                         {worst ? (
                           <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <TriangleAlert
-                                  className={
-                                    worst.severity === "error"
-                                      ? "size-3.5 shrink-0 text-destructive"
-                                      : "size-3.5 shrink-0 text-muted-foreground"
-                                  }
-                                  aria-label={worst.message}
-                                />
+                            {/* Color lives on an inert wrapper: the trigger owns its color. */}
+                            <span
+                              className={
+                                worst.severity === "error"
+                                  ? "inline-flex text-destructive"
+                                  : "inline-flex text-muted-foreground"
                               }
-                            />
+                            >
+                              <TooltipTrigger
+                                render={
+                                  <TriangleAlert
+                                    className="size-3.5 shrink-0"
+                                    aria-label={worst.message}
+                                  />
+                                }
+                              />
+                            </span>
                             <TooltipContent className="max-w-xs">{worst.message}</TooltipContent>
                           </Tooltip>
                         ) : null}
@@ -557,7 +562,7 @@ export function VariableTable({
                         ) : null}
                       </span>
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
+                    <TableCell tone="muted">
                       {formatTimestamp(variable.updatedAt)}
                     </TableCell>
                     <TableCell className="text-right">

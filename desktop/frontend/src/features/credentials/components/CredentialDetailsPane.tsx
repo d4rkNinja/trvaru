@@ -57,11 +57,11 @@ import type { CredentialUsageReader } from "../usage"
 import { CredentialUsageSection } from "./CredentialUsageSection"
 import { SensitiveValue } from "./SensitiveValue"
 import type { CredentialActionKind, CredentialActionTarget } from "./CredentialActionDialog"
+import { CredentialFieldRepeater } from "./CredentialFieldRepeater"
 import {
-  CredentialFieldRepeater,
   createCredentialFieldDraft,
   type CredentialFieldDraft,
-} from "./CredentialFieldRepeater"
+} from "./credential-field-drafts"
 
 /**
  * Label editing for inline fields. Fields stored from a legacy template
@@ -710,14 +710,14 @@ export function CredentialDetailsPane({
           />
         </div>
       </div>
-      <Tabs defaultValue="fields" className="gap-3">
+      <Tabs gap="lg" defaultValue="fields">
         <TabsList variant="line" className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="fields">Fields</TabsTrigger>
           <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="usage">Usage</TabsTrigger>
           <TabsTrigger value="details">Details</TabsTrigger>
         </TabsList>
-        <TabsContent value="fields" className="grid gap-3">
+        <TabsContent stack value="fields">
           {reorderError ? (
             <Alert variant="destructive">
               <AlertDescription>{reorderError}</AlertDescription>
@@ -762,7 +762,7 @@ export function CredentialDetailsPane({
         <TabsContent value="usage">
           <CredentialUsageSection credentialId={credential.id} reader={usageReader} />
         </TabsContent>
-        <TabsContent value="details" className="grid gap-3">
+        <TabsContent stack value="details">
           <DetailList columns={3} className="border-t pt-3 text-xs">
             <DetailItem label="Template" value={credential.templateId} />
             <DetailItem label="Folder" value={credential.folderId ? (folders.find((folder) => folder.id === credential.folderId)?.path ?? "Vault folder") : "Vault root"} />

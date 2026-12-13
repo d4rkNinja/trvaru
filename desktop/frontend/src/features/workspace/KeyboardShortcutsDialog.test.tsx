@@ -2,7 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
-import { KeyboardShortcutsDialog, modifierShortcut } from "./KeyboardShortcutsDialog"
+import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog"
+import { modifierShortcut } from "./keyboard-shortcuts"
 
 describe("modifierShortcut", () => {
   it("uses Ctrl on non-Mac platforms", () => {

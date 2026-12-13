@@ -64,7 +64,7 @@ import {
   requestUpdatesCheck,
   requestWorkspaceDirtyCheck,
 } from "@/features/workspace/app-lifecycle"
-import { modifierShortcut } from "@/features/workspace/KeyboardShortcutsDialog"
+import { modifierShortcut } from "@/features/workspace/keyboard-shortcuts"
 import { cn } from "@/lib/utils"
 
 /**
@@ -410,8 +410,8 @@ export function AppTitleBar({
           <Button
             type="button"
             variant="outline"
-            size="sm"
-            className="h-7 w-56 gap-2 pr-2.5 pl-3 text-muted-foreground"
+            size="search"
+            className="w-56"
             onClick={onOpenCommand}
             onDoubleClick={(event) => event.stopPropagation()}
             aria-label="Open command palette"

@@ -14,11 +14,12 @@ export function ChartInfo({ label, content }: { label: string; content: string }
   return (
     <Tooltip>
       <TooltipTrigger
+        icon
         render={
           <button
             type="button"
             aria-label={`About: ${label}`}
-            className="inline-flex size-6 items-center justify-center rounded-xs text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
+            className="inline-flex size-6 items-center justify-center"
           >
             <Info className="size-3.5" aria-hidden="true" />
           </button>

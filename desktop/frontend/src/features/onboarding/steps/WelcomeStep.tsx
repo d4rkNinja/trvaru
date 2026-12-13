@@ -54,7 +54,7 @@ export function WelcomeStep({
             onDraftChange({ mode: nextValue as OnboardingMode })
           }
         }}
-        className="gap-3"
+        gap="3"
         aria-label="Setup type"
       >
         <label
@@ -129,7 +129,7 @@ export function WelcomeStep({
           />
           How passphrases are handled in this window
         </CollapsibleTrigger>
-        <CollapsibleContent className="pt-2">
+        <CollapsibleContent inset="sm">
           <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
             Passphrases exist in this window&rsquo;s memory while you type them.
             The form clears them as soon as initialization finishes or fails,

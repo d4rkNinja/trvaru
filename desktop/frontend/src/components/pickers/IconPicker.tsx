@@ -64,16 +64,25 @@ export function IconPicker({
   )
   const searching = query.trim().length > 0
 
-  useEffect(() => {
+  // Open/close resets adjust during render (React's prev-value pattern):
+  // recents refresh from storage when the popover opens, the query clears
+  // when it closes. Reading storage here is an idempotent local read.
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (prevOpen !== open) {
+    setPrevOpen(open)
     if (open) {
       setRecents(readIconRecents())
-      // Focus search on open so typing filters immediately; the grid
-      // remains reachable by Tab and arrow keys from the first cell.
-      const timer = window.setTimeout(() => searchRef.current?.focus(), 0)
-      return () => window.clearTimeout(timer)
+    } else {
+      setQuery("")
     }
-    setQuery("")
-    return undefined
+  }
+
+  useEffect(() => {
+    if (!open) return undefined
+    // Focus search on open so typing filters immediately; the grid
+    // remains reachable by Tab and arrow keys from the first cell.
+    const timer = window.setTimeout(() => searchRef.current?.focus(), 0)
+    return () => window.clearTimeout(timer)
   }, [open])
 
   function pick(id: string) {
@@ -130,10 +139,8 @@ export function IconPicker({
         tabIndex={active || (activeFlatIndex < 0 && flatIndex === 0) ? 0 : -1}
         onClick={() => pick(icon.id)}
         onKeyDown={(event) => onCellKeyDown(event, flatIndex)}
-        className={cn(
-          "relative rounded-control",
-          active && "bg-selected text-selected-foreground",
-        )}
+        selected={active}
+        className="relative"
       >
         <Glyph className="size-4" aria-hidden="true" />
         {active ? (
@@ -143,7 +150,15 @@ export function IconPicker({
     )
   }
 
-  let flatIndex = -1
+  // Flat index of each group's first cell in roving-focus order. Recents
+  // occupy the leading slots whenever shown (never while searching), so
+  // group indices are pure offsets instead of a mutated render counter.
+  const groupStarts: number[] = []
+  let groupOffset = searching ? 0 : recentEntries.length
+  for (const group of groups) {
+    groupStarts.push(groupOffset)
+    groupOffset += group.items.length
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -154,7 +169,7 @@ export function IconPicker({
             type="button"
             variant="outline"
             disabled={disabled}
-            className="w-full justify-start gap-2"
+            className="w-full justify-start"
             aria-label={`${ariaLabel}: ${iconLabel(value || undefined)}`}
           />
         }
@@ -165,7 +180,7 @@ export function IconPicker({
         </span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-3">
+      <PopoverContent align="start" padding="lg" className="w-80">
         <div className="grid gap-2">
           <div className="grid gap-1.5">
             <label htmlFor={searchId} className="text-xs font-medium text-muted-foreground">
@@ -198,10 +213,9 @@ export function IconPicker({
               aria-label="No icon"
               title="No icon"
               onClick={() => pick("")}
-              className={cn(
-                "justify-start gap-2",
-                value === "" && "bg-accent text-accent-foreground",
-              )}
+              current={value === ""}
+              spaced
+              className="justify-start"
             >
               <Ban className="size-4 text-muted-foreground" aria-hidden="true" />
               No icon
@@ -214,10 +228,7 @@ export function IconPicker({
               <div className="grid gap-1.5">
                 <p className="text-xs font-medium text-muted-foreground">Recent</p>
                 <div className="grid grid-cols-6 gap-0.5">
-                  {recentEntries.map((icon) => {
-                    flatIndex += 1
-                    return renderCell(icon, flatIndex)
-                  })}
+                  {recentEntries.map((icon, index) => renderCell(icon, index))}
                 </div>
               </div>
             ) : null}
@@ -229,16 +240,15 @@ export function IconPicker({
             ) : (
               <div className="max-h-64 overflow-x-clip overflow-y-auto pr-1 [scrollbar-gutter:stable]">
                 <div className="grid gap-3">
-                  {groups.map((group) => (
+                  {groups.map((group, groupIndex) => (
                     <div key={group.category} className="grid gap-1.5">
                       <p className="text-xs font-medium text-muted-foreground">
                         {group.category}
                       </p>
                       <div className="grid grid-cols-6 gap-0.5">
-                        {group.items.map((icon) => {
-                          flatIndex += 1
-                          return renderCell(icon, flatIndex)
-                        })}
+                        {group.items.map((icon, itemIndex) =>
+                          renderCell(icon, groupStarts[groupIndex] + itemIndex),
+                        )}
                       </div>
                     </div>
                   ))}

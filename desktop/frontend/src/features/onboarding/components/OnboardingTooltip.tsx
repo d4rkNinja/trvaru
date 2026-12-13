@@ -24,14 +24,12 @@ export function OnboardingTooltip({
         <TooltipTrigger
           type="button"
           aria-label={label}
-          className={cn(
-            "inline-flex size-5 items-center justify-center rounded-control text-muted-foreground transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none",
-            className,
-          )}
+          icon
+          className={cn("inline-flex size-5 items-center justify-center", className)}
         >
           <Info className="size-3.5" aria-hidden="true" />
         </TooltipTrigger>
-        <TooltipContent side="top" sideOffset={6} className="max-w-72 text-pretty">
+        <TooltipContent side="top" sideOffset={6} pretty className="max-w-72">
           {content}
         </TooltipContent>
       </Tooltip>

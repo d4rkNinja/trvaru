@@ -351,7 +351,8 @@ export function ImportEnvironmentDialog({
                 <Textarea
                   ref={contentRef}
                   id="import-content"
-                  className="max-h-48 min-h-48 flex-1 resize-none border-0 font-mono text-xs leading-5 shadow-none focus-visible:ring-0"
+                  technical bare relaxed
+                  className="max-h-48 min-h-48 flex-1 resize-none"
                   spellCheck={false}
                   placeholder={"API_URL=https://example.test\nAPI_TOKEN=…"}
                   value={content}
@@ -414,7 +415,7 @@ export function ImportEnvironmentDialog({
                     return (
                       <li key={`${index}-${item}`} className="flex flex-wrap items-center gap-1.5">
                         {line ? (
-                          <Badge variant="destructive" className="font-mono">
+                          <Badge variant="destructive" mono>
                             Line {line}
                           </Badge>
                         ) : null}
@@ -474,7 +475,7 @@ export function ImportEnvironmentDialog({
             </div>
             <div className="max-h-64 overflow-y-auto overflow-x-clip rounded-surface border text-xs">
               <Table>
-                <TableHeader className="sticky top-0 bg-muted">
+                <TableHeader tone="muted" className="sticky top-0">
                   <TableRow>
                     <TableHead className="w-8">
                       <Checkbox
@@ -504,7 +505,7 @@ export function ImportEnvironmentDialog({
                             onCheckedChange={(next) => toggleRow(variable.name, next === true)}
                           />
                         </TableCell>
-                        <TableCell className="font-mono">{variable.name}</TableCell>
+                        <TableCell family="mono">{variable.name}</TableCell>
                         <TableCell>
                           {variable.empty ? (
                             <span className="text-muted-foreground">Empty value</span>

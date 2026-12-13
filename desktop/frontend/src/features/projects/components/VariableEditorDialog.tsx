@@ -91,11 +91,10 @@ function SecretValueEditor({
         disabled={disabled}
         onChange={(event) => onValueChange(event.target.value)}
         placeholder={placeholder}
-        className={cn(
-          "min-h-9 resize-y pr-9 font-mono text-xs",
-          compact && "min-h-8 resize-none",
-          hidden && "text-transparent selection:bg-transparent selection:text-transparent",
-        )}
+        technical
+        masked={hidden}
+        // pr-9 clears the overlaid visibility toggle button.
+        className={cn("min-h-9 resize-y", compact && "min-h-8 resize-none")}
       />
       {hidden ? (
         <span
@@ -469,7 +468,7 @@ export function VariableEditorDialog({
   const discardAlert = confirmDiscard ? (
     <Alert>
       <AlertTitle>Discard unsaved changes?</AlertTitle>
-      <AlertDescription className="flex flex-wrap items-center gap-2">
+      <AlertDescription row className="flex flex-wrap items-center">
         <span>Anything typed here is cleared and is not saved.</span>
         <Button type="button" variant="outline" size="sm" onClick={() => setConfirmDiscard(false)}>
           Keep editing
@@ -547,7 +546,7 @@ export function VariableEditorDialog({
               <FieldLabel htmlFor="variable-name">Name</FieldLabel>
               <Input
                 id="variable-name"
-                className="font-mono"
+                mono
                 placeholder="API_TOKEN"
                 value={name}
                 onChange={(event) => {
@@ -605,7 +604,7 @@ export function VariableEditorDialog({
                     Clear the stored direct value
                   </label>
                 ) : null}
-                <FieldDescription className="flex items-center gap-1">
+                <FieldDescription inline>
                   <LockKeyhole className="size-3 shrink-0" aria-hidden="true" />
                   <span>
                     The value is encrypted in the vault and never returned to this window. Multiline
@@ -646,7 +645,7 @@ export function VariableEditorDialog({
             </FieldGroup>
           </DialogScroll>
         ) : (
-          <DialogScroll className="grid gap-(--density-form-gap)">
+          <DialogScroll gap="form">
             {rows.map((row, index) => (
               <div key={row.id} className="grid gap-2 border-t pt-3 first:border-t-0 first:pt-0">
                 <div className="flex items-center gap-2">
@@ -693,7 +692,7 @@ export function VariableEditorDialog({
                     <Input
                       id={`variable-row-${row.id}-name`}
                       aria-label={`Variable ${index + 1} name`}
-                      className="font-mono"
+                      mono
                       placeholder="API_TOKEN"
                       value={row.name}
                       disabled={busy}

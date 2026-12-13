@@ -60,8 +60,7 @@ impl PassphraseDerivation {
             return None;
         }
         let salt_vec = decode_base64url_exact(object.get("salt")?.as_str()?, 16).ok()?;
-        let mut salt = [0u8; 16];
-        salt.copy_from_slice(&salt_vec);
+        let salt: [u8; 16] = salt_vec.try_into().ok()?;
         Some(Self {
             salt,
             memory_kib: u32::try_from(object.get("memoryKiB")?.as_u64()?).ok()?,
@@ -179,10 +178,11 @@ fn serialize_armor(
         portable_key
     };
 
-    let mut salt = [0u8; 16];
-    crypto
-        .fill_random(&mut salt)
-        .map_err(|_| KeyFileError::Crypto)?;
+    let salt = crypto
+        .random_bytes(16)
+        .map_err(|_| KeyFileError::Crypto)?
+        .try_into_array()
+        .ok_or(KeyFileError::Crypto)?;
     let derivation = PassphraseDerivation {
         salt,
         memory_kib: 65_536,
@@ -200,11 +200,11 @@ fn serialize_armor(
             32,
         )
         .map_err(|_| KeyFileError::Crypto)?;
-    let nonce_bytes = crypto
+    let nonce = crypto
         .random_bytes(AEAD_NONCE_BYTES)
-        .map_err(|_| KeyFileError::Crypto)?;
-    let mut nonce = [0u8; AEAD_NONCE_BYTES];
-    nonce.copy_from_slice(nonce_bytes.expose_secret());
+        .map_err(|_| KeyFileError::Crypto)?
+        .try_into_array()
+        .ok_or(KeyFileError::Crypto)?;
     let aad = keyfile_aad(
         database_id,
         key_slot_id,
@@ -344,8 +344,8 @@ pub fn parse_key_file(bytes: &[u8]) -> Result<ParsedKeyFile, KeyFileError> {
         AEAD_NONCE_BYTES,
     )
     .map_err(|_| KeyFileError::Malformed)?;
-    let mut nonce = [0u8; AEAD_NONCE_BYTES];
-    nonce.copy_from_slice(&nonce_vec);
+    let nonce: [u8; AEAD_NONCE_BYTES] =
+        nonce_vec.try_into().map_err(|_| KeyFileError::Malformed)?;
     let ciphertext_text = header_value(&lines[7], "Ciphertext").ok_or(KeyFileError::Malformed)?;
     let ciphertext = if format_version == OWNER_FORMAT_VERSION {
         decode_base64url_exact(ciphertext_text, KEY_BYTES)
@@ -368,8 +368,7 @@ pub fn parse_key_file(bytes: &[u8]) -> Result<ParsedKeyFile, KeyFileError> {
         AEAD_TAG_BYTES,
     )
     .map_err(|_| KeyFileError::Malformed)?;
-    let mut tag = [0u8; AEAD_TAG_BYTES];
-    tag.copy_from_slice(&tag_vec);
+    let tag: [u8; AEAD_TAG_BYTES] = tag_vec.try_into().map_err(|_| KeyFileError::Malformed)?;
     Ok(ParsedKeyFile {
         format_version,
         database_id: database_id.to_string(),
