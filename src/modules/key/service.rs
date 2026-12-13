@@ -1105,10 +1105,12 @@ impl KeyService {
             revision: next_revision,
             metadata_digest: owner_slot_digest,
         };
-        let mut owner_salt = [0u8; 32];
-        self.crypto
-            .fill_random(&mut owner_salt)
-            .map_err(|_| error(KeyErrorCategory::Internal, "owner slot generation failed"))?;
+        let owner_salt = self
+            .crypto
+            .random_bytes(32)
+            .map_err(|_| error(KeyErrorCategory::Internal, "owner slot generation failed"))?
+            .try_into_array()
+            .ok_or_else(|| error(KeyErrorCategory::Internal, "owner slot generation failed"))?;
         let (wrapped_database_root, owner_salt_vec) = wrap_root_key(
             self.crypto.as_ref(),
             portable_key.expose_secret(),

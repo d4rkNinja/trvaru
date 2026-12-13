@@ -105,6 +105,15 @@ impl SecretBytes {
     pub fn clone_secret(&self) -> Self {
         Self::from_slice(self.expose_secret())
     }
+
+    /// Converts to a fixed-size array through the standard slice
+    /// conversion. Returns `None` when the length does not match `N`
+    /// exactly, so callers fail closed instead of silently padding or
+    /// truncating.
+    #[must_use]
+    pub fn try_into_array<const N: usize>(&self) -> Option<[u8; N]> {
+        <[u8; N]>::try_from(self.expose_secret()).ok()
+    }
 }
 
 impl Zeroize for SecretBytes {
