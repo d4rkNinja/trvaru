@@ -307,7 +307,7 @@ jobs:
         run: |
           for platform in windows-x86_64 macos-aarch64 macos-x86_64 linux-x86_64; do
             python -B scripts/ci/verify-artifacts.py \
-              --directory "artifacts/$platform" \
+              --directory "artifacts/trvaru-$platform" \
               --platform "$platform" \
               --version "${{ steps.meta.outputs.version }}" \
               --updater
@@ -324,7 +324,7 @@ jobs:
       - name: Smoke-test Linux CLI
         run: |
           mkdir -p "$RUNNER_TEMP/trvaru-cli"
-          tar -xzf artifacts/linux-x86_64/trvaru-*-cli.tar.gz -C "$RUNNER_TEMP/trvaru-cli"
+          tar -xzf artifacts/trvaru-linux-x86_64/trvaru-*-cli.tar.gz -C "$RUNNER_TEMP/trvaru-cli"
           python -B scripts/smoke-cli.py \
             --binary "$RUNNER_TEMP/trvaru-cli/trvaru" \
             --version "${{ steps.meta.outputs.version }}"
@@ -366,7 +366,9 @@ jobs:
       - name: Stage verified release files
         run: |
           mkdir -p release-assets
-          find artifacts -type f -exec cp -v {} release-assets/ \;
+          # platform.json is internal build metadata (one per platform, same
+          # name) and must never be published as a release asset.
+          find artifacts -type f ! -name platform.json -exec cp -v {} release-assets/ \;
           cp -v latest.json release-assets/
           cp -v downloads.json release-assets/
           cp -v release-notes.md release-assets/
