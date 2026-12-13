@@ -151,10 +151,9 @@ pub(crate) fn build_revision_anchor(
         catalog_metadata_digest,
         vault_heads,
     );
-    let zero_salt = [0u8; 32];
     let anchor_key = crypto.hkdf_sha256(
         root.as_slice(),
-        &zero_salt,
+        &crate::modules::database::crypto::LEGACY_METADATA_HKDF_SALT,
         crate::modules::database::documents::REVISION_ANCHOR_DOMAIN.as_bytes(),
         KEY_BYTES,
     )?;
@@ -198,10 +197,11 @@ pub fn build_initialization(
     let empty_catalog = catalog_bytes(database_label, &[]);
     let digest_zero = catalog_digest(crypto, &root, &database_id, 0, 1, &[], &empty_catalog)?;
 
-    let mut owner_salt_bytes = [0u8; 32];
-    crypto
-        .fill_random(&mut owner_salt_bytes)
-        .map_err(|_| DatabaseCryptoError::Crypto)?;
+    let owner_salt_bytes = crypto
+        .random_bytes(32)
+        .map_err(|_| DatabaseCryptoError::Crypto)?
+        .try_into_array()
+        .ok_or(DatabaseCryptoError::Crypto)?;
     let owner_slot_aad = DatabaseAad {
         version: 1,
         database_id: database_id.clone(),
@@ -378,10 +378,11 @@ pub fn build_initialization(
         }),
         &[],
     )?;
-    let mut recovery_salt_bytes = [0u8; 32];
-    crypto
-        .fill_random(&mut recovery_salt_bytes)
-        .map_err(|_| DatabaseCryptoError::Crypto)?;
+    let recovery_salt_bytes = crypto
+        .random_bytes(32)
+        .map_err(|_| DatabaseCryptoError::Crypto)?
+        .try_into_array()
+        .ok_or(DatabaseCryptoError::Crypto)?;
     let recovery_slot_aad = DatabaseAad {
         version: 1,
         database_id: database_id.clone(),
@@ -797,10 +798,9 @@ pub fn verify_revision_anchor(
     }
     let supplied = crate::shared::serialization::decode_base64url_exact(&tag, 32)
         .map_err(|_| DatabaseCryptoError::Malformed)?;
-    let zero_salt = [0u8; 32];
     let anchor_key = crypto.hkdf_sha256(
         database_root,
-        &zero_salt,
+        &crate::modules::database::crypto::LEGACY_METADATA_HKDF_SALT,
         crate::modules::database::documents::REVISION_ANCHOR_DOMAIN.as_bytes(),
         KEY_BYTES,
     )?;

@@ -54,10 +54,11 @@ pub fn serialize_recovery_kit(
     if recovery_key.len() != KEY_BYTES {
         return Err(RecoveryKitError::Malformed);
     }
-    let mut salt = [0u8; 16];
-    crypto
-        .fill_random(&mut salt)
-        .map_err(|_| RecoveryKitError::Crypto)?;
+    let salt = crypto
+        .random_bytes(16)
+        .map_err(|_| RecoveryKitError::Crypto)?
+        .try_into_array()
+        .ok_or(RecoveryKitError::Crypto)?;
     let derivation = PassphraseDerivation {
         salt,
         memory_kib: 65_536,
@@ -68,11 +69,11 @@ pub fn serialize_recovery_kit(
     let kek = crypto
         .argon2id_derive(passphrase, &salt, 65_536, 3, 4, 32)
         .map_err(|_| RecoveryKitError::Crypto)?;
-    let nonce_bytes = crypto
+    let nonce = crypto
         .random_bytes(AEAD_NONCE_BYTES)
-        .map_err(|_| RecoveryKitError::Crypto)?;
-    let mut nonce = [0u8; AEAD_NONCE_BYTES];
-    nonce.copy_from_slice(nonce_bytes.expose_secret());
+        .map_err(|_| RecoveryKitError::Crypto)?
+        .try_into_array()
+        .ok_or(RecoveryKitError::Crypto)?;
     let nonce_b64 = encode_base64url(&nonce);
     let aad = kit_aad(database_id, recovery_slot_id, &derivation_json, &nonce_b64);
     let (ciphertext, tag) = crypto
@@ -165,8 +166,9 @@ fn parse_recovery_kit(bytes: &[u8]) -> Result<ParsedRecoveryKit, RecoveryKitErro
         .to_string();
     let nonce_vec = decode_base64url_exact(&nonce_b64, AEAD_NONCE_BYTES)
         .map_err(|_| RecoveryKitError::Malformed)?;
-    let mut nonce = [0u8; AEAD_NONCE_BYTES];
-    nonce.copy_from_slice(&nonce_vec);
+    let nonce: [u8; AEAD_NONCE_BYTES] = nonce_vec
+        .try_into()
+        .map_err(|_| RecoveryKitError::Malformed)?;
     let ciphertext = decode_base64url_exact(
         object
             .get("ciphertext")
@@ -183,8 +185,9 @@ fn parse_recovery_kit(bytes: &[u8]) -> Result<ParsedRecoveryKit, RecoveryKitErro
         AEAD_TAG_BYTES,
     )
     .map_err(|_| RecoveryKitError::Malformed)?;
-    let mut tag = [0u8; AEAD_TAG_BYTES];
-    tag.copy_from_slice(&tag_vec);
+    let tag: [u8; AEAD_TAG_BYTES] = tag_vec
+        .try_into()
+        .map_err(|_| RecoveryKitError::Malformed)?;
     Ok(ParsedRecoveryKit {
         metadata,
         derivation,
