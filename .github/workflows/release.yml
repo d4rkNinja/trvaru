@@ -524,6 +524,9 @@ jobs:
           draft: true
           prerelease: ${{ steps.meta.outputs.prerelease }}
           fail_on_no_files: true
+          # Re-runs must be idempotent: replace assets from an earlier attempt
+          # instead of failing on duplicates.
+          overwrite_files: true
           files: |
             release-assets/*
 
@@ -592,11 +595,21 @@ jobs:
           git commit -m "chore(website): refresh downloads manifest for $TAG [skip ci]"
           # persist-credentials stays false (repository policy): push with an
           # explicit token header instead of a stored credential.
+          # Best effort: main is branch-protected (pull requests required),
+          # so this push is normally rejected. The live site reads the GitHub
+          # Releases API directly; the bundled snapshot is only a fallback,
+          # and a stale fallback must never fail an already-published release.
           auth_header="Authorization: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           if ! git -c "http.https://github.com/.extraheader=$auth_header" push origin HEAD:main; then
             git fetch origin main
-            git rebase origin/main
-            git -c "http.https://github.com/.extraheader=$auth_header" push origin HEAD:main
+            if git rebase origin/main \
+              && git -c "http.https://github.com/.extraheader=$auth_header" push origin HEAD:main; then
+              echo "website snapshot refreshed for $TAG"
+            else
+              git rebase --abort 2>/dev/null || true
+              echo "::warning::website snapshot push rejected (branch protection); the bundled fallback stays unchanged. The live site reads the Releases API, so downloads remain current."
+              exit 0
+            fi
           fi
           echo "website snapshot refreshed for $TAG"
 
