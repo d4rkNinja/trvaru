@@ -1,21 +1,39 @@
 name: Production release
 
-# Strictly ordered signed release pipeline for version tags (v*.*.*):
-#   validate -> gates (test + security reusable workflows) -> signed builds
-#   -> verify -> SBOM/checksum/attestation -> draft release -> publish.
-# Nothing is published before verify and the SBOM jobs succeed; the needs
-# chain enforces that ordering. Secrets are only ever passed into the signed
+# Signed release pipeline for version tags (v*.*.*):
+#   validate -> (gates (test + security) || signed builds) -> verify
+#   -> SBOM/checksum/attestation -> draft release -> publish.
+# Gates and signed builds run in parallel on the same commit to shorten the
+# run, but verify needs BOTH, so nothing is published unless every gate and
+# every artifact check passed. Secrets are only ever passed into the signed
 # build step environment, never echoed.
+#
+# Resume mode (workflow_dispatch): reuses the retained signed artifacts of a
+# previous release run for the SAME tag commit, skipping gates and builds.
+# The source run is validated against the tag's commit before anything is
+# reused, so a result is never borrowed from another commit.
 
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to resume (e.g. v0.1.0-beta.1)"
+        required: true
+        type: string
+      resume_run_id:
+        description: "Release run ID whose retained signed artifacts are reused (must be from release_tag's commit)"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+# Keyed on the release tag (not the triggering ref) so a resume dispatch
+# and the tag-triggered run for the same release can never overlap.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -30,11 +48,17 @@ jobs:
     name: Validate release tag
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
           fetch-depth: 0
+          # In resume mode the tag is an input; the tag commit is the exact
+          # code the retained artifacts came from and must be what we read.
+          ref: ${{ inputs.release_tag || github.ref_name }}
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -42,7 +66,7 @@ jobs:
 
       - name: Validate tag against platform inputs and main history
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           python - "$TAG" <<'PY'
           import json, re, subprocess, sys
@@ -84,6 +108,33 @@ jobs:
           print(f"release tag {tag} validated")
           PY
 
+      # Resume mode reuses another run's retained artifacts, so that run must
+      # provably be a release run for this exact tag commit. Anything else
+      # (another commit, another workflow, an unfinished run) is rejected.
+      - name: Validate resume source run
+        if: ${{ inputs.resume_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          source="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RESUME_RUN_ID" --jq '.head_sha + " " + .path + " " + .status')"
+          read -r sha path status <<<"$source"
+          tag_sha="$(git rev-parse "$TAG^{commit}")"
+          if [ "$sha" != "$tag_sha" ]; then
+            echo "error: run $RESUME_RUN_ID is for commit $sha, not tag $TAG ($tag_sha)" >&2
+            exit 1
+          fi
+          if [ "$path" != ".github/workflows/release.yml" ]; then
+            echo "error: run $RESUME_RUN_ID is not a production release run ($path)" >&2
+            exit 1
+          fi
+          if [ "$status" != "completed" ]; then
+            echo "error: run $RESUME_RUN_ID has not completed ($status)" >&2
+            exit 1
+          fi
+          echo "resume source run $RESUME_RUN_ID verified: release run at $sha"
+
       - name: Write job summary
         if: always()
         run: |
@@ -101,11 +152,13 @@ jobs:
   gates:
     name: Release gates (test + security)
     needs: validate
+    if: ${{ inputs.resume_run_id == '' }}
     uses: ./.github/workflows/test.yml
 
   security-gates:
     name: Release security gates
     needs: validate
+    if: ${{ inputs.resume_run_id == '' }}
     permissions:
       contents: read
       pull-requests: read
@@ -114,7 +167,10 @@ jobs:
 
   build-signed:
     name: Signed build (${{ matrix.label }})
-    needs: [gates, security-gates]
+    # Runs in parallel with the gates (same commit) to shorten the critical
+    # path; verify still requires both, so a failed gate can never publish.
+    needs: validate
+    if: ${{ inputs.resume_run_id == '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -251,13 +307,20 @@ jobs:
 
   verify:
     name: Verify release artifacts
-    needs: build-signed
+    # Resume mode skips gates and builds but still requires a successful
+    # validate; the normal path requires every gate AND every build.
+    needs: [validate, gates, security-gates, build-signed]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && (inputs.resume_run_id != '' || (needs.gates.result == 'success' && needs.security-gates.result == 'success' && needs.build-signed.result == 'success')) }}
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag || github.ref_name }}
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -271,6 +334,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Download all signed artifacts
+        if: ${{ inputs.resume_run_id == '' }}
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           path: artifacts
@@ -280,10 +344,23 @@ jobs:
           # under the standardized-name contract.
           pattern: trvaru-*
 
+      # Resume mode: the source run's commit was validated against the tag in
+      # the validate job, so these are the same commit's signed artifacts.
+      - name: Download signed artifacts from resumed run
+        if: ${{ inputs.resume_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+        run: |
+          for platform in windows-x86_64 macos-aarch64 macos-x86_64 linux-x86_64; do
+            gh run download "$RESUME_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name "trvaru-$platform" --dir "artifacts/trvaru-$platform"
+          done
+
       - name: Read package version and channel
         id: meta
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -306,7 +383,7 @@ jobs:
           python -B scripts/ci/generate-updater-manifest.py \
             --directory artifacts \
             --version "${{ steps.meta.outputs.version }}" \
-            --tag "${{ github.ref_name }}" \
+            --tag "${{ inputs.release_tag || github.ref_name }}" \
             --channel "${{ steps.meta.outputs.channel }}" \
             --notes-file release-notes.md \
             --output latest.json
@@ -358,7 +435,7 @@ jobs:
           if gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name >latest-tag.txt 2>/dev/null; then
             latest_tag="$(tr -d '[:space:]' <latest-tag.txt)"
           fi
-          if [ -n "$latest_tag" ] && [ "$latest_tag" != "${{ github.ref_name }}" ]; then
+          if [ -n "$latest_tag" ] && [ "$latest_tag" != "${{ inputs.release_tag || github.ref_name }}" ]; then
             if gh release download "$latest_tag" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir . 2>/dev/null; then
               mv downloads.json previous-downloads.json
               previous="previous-downloads.json"
@@ -371,7 +448,7 @@ jobs:
           python -B scripts/ci/build-downloads-manifest.py \
             --artifacts-dir artifacts \
             --version "${{ steps.meta.outputs.version }}" \
-            --tag "${{ github.ref_name }}" \
+            --tag "${{ inputs.release_tag || github.ref_name }}" \
             --channel "${{ steps.meta.outputs.channel }}" \
             --output downloads.json \
             ${previous:+--previous "$previous"}
@@ -501,6 +578,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag || github.ref_name }}
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -515,7 +593,7 @@ jobs:
       - name: Read package version and prerelease flag
         id: meta
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -532,8 +610,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Trvaru ${{ github.ref_name }}
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          name: Trvaru ${{ inputs.release_tag || github.ref_name }}
           body_path: release-notes.md
           draft: true
           prerelease: ${{ steps.meta.outputs.prerelease }}
@@ -567,11 +645,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: ${{ inputs.release_tag || github.ref_name }}
 
       - name: Publish draft release (idempotent)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           state="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft' 2>/dev/null || echo missing)"
           if [[ "$state" == "missing" ]]; then
@@ -592,7 +671,7 @@ jobs:
       - name: Refresh bundled website downloads snapshot
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           if [[ ! -f website/downloads.json ]]; then
             echo "website/downloads.json not present; skipping snapshot refresh"
@@ -650,6 +729,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag || github.ref_name }}
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -658,7 +738,7 @@ jobs:
       - name: Download published downloads manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir published
 
