@@ -106,18 +106,13 @@ impl SecretBytes {
         Self::from_slice(self.expose_secret())
     }
 
-    /// Converts to a fixed-size array without an intermediate zero-filled
-    /// buffer. Returns `None` when the length does not match `N` exactly,
-    /// so callers fail closed instead of silently padding or truncating.
+    /// Converts to a fixed-size array through the standard slice
+    /// conversion. Returns `None` when the length does not match `N`
+    /// exactly, so callers fail closed instead of silently padding or
+    /// truncating.
     #[must_use]
     pub fn try_into_array<const N: usize>(&self) -> Option<[u8; N]> {
-        let bytes = self.expose_secret();
-        if bytes.len() != N {
-            return None;
-        }
-        let mut array = [0u8; N];
-        array.copy_from_slice(bytes);
-        Some(array)
+        <[u8; N]>::try_from(self.expose_secret()).ok()
     }
 }
 

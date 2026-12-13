@@ -16,11 +16,6 @@ pub const RECOVERY_WRAP_CONTEXT: &str = "kavrix/database-recovery-wrap/v1";
 pub const CATALOG_DIGEST_DOMAIN: &str = "kavrix/database-catalog-digest/v1";
 pub const VAULT_PAYLOAD_DIGEST_DOMAIN: &str = "kavrix/database-vault-payload-digest/v1";
 pub const AEAD_ALGORITHM: &str = "xchacha20-poly1305-ietf";
-/// HKDF salt for the legacy metadata-digest and revision-anchor constructions.
-/// This is a fixed wire-format domain separator, not key material: the secret
-/// input is the authentication/root key, and the salt must remain 32 zero
-/// bytes byte-for-byte or existing vault metadata digests stop verifying.
-pub const LEGACY_METADATA_HKDF_SALT: [u8; 32] = [0u8; 32];
 
 /// Database AAD object as persisted inside envelopes (JSON form).
 #[derive(Debug, Clone, PartialEq)]
@@ -359,12 +354,12 @@ pub fn metadata_digest(
     plaintext: &[u8],
 ) -> Result<String, DatabaseCryptoError> {
     let info = format!("{domain}/key");
-    let key = crypto.hkdf_sha256(
-        authentication_key,
-        &LEGACY_METADATA_HKDF_SALT,
-        info.as_bytes(),
-        KEY_BYTES,
-    )?;
+    // The salt is the RFC 5869 default (HashLen zero bytes): an empty slice is
+    // byte-identical to the legacy explicit 32-zero-byte salt because HMAC
+    // zero-pads both to the block size. It is a wire-format domain separator,
+    // not key material (the secret input is `authentication_key`), and must
+    // never change or existing vault metadata digests stop verifying.
+    let key = crypto.hkdf_sha256(authentication_key, &[], info.as_bytes(), KEY_BYTES)?;
     let mut message = Vec::new();
     message.extend_from_slice(domain.as_bytes());
     message.push(0);

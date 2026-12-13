@@ -151,9 +151,10 @@ pub(crate) fn build_revision_anchor(
         catalog_metadata_digest,
         vault_heads,
     );
+    // RFC 5869 default salt; see the metadata-digest construction note.
     let anchor_key = crypto.hkdf_sha256(
         root.as_slice(),
-        &crate::modules::database::crypto::LEGACY_METADATA_HKDF_SALT,
+        &[],
         crate::modules::database::documents::REVISION_ANCHOR_DOMAIN.as_bytes(),
         KEY_BYTES,
     )?;
@@ -798,9 +799,10 @@ pub fn verify_revision_anchor(
     }
     let supplied = crate::shared::serialization::decode_base64url_exact(&tag, 32)
         .map_err(|_| DatabaseCryptoError::Malformed)?;
+    // RFC 5869 default salt; see the metadata-digest construction note.
     let anchor_key = crypto.hkdf_sha256(
         database_root,
-        &crate::modules::database::crypto::LEGACY_METADATA_HKDF_SALT,
+        &[],
         crate::modules::database::documents::REVISION_ANCHOR_DOMAIN.as_bytes(),
         KEY_BYTES,
     )?;
