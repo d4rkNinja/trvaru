@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -72,24 +72,29 @@ export function RunConfigurationDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!request) return
-    const source = editing ?? preset
-    setName(source?.name ?? "")
-    setDescription(source?.description ?? "")
-    setExecutable(source?.executable ?? "")
-    setArgumentText(source?.arguments?.join("\n") ?? "")
-    setWorkingDirectory(source?.workingDirectory ?? "")
-    setSelected(source?.environments ?? [])
-    setStrategy(source?.conflictStrategy ?? "reject")
-    setTimeoutSeconds(
-      source?.timeoutMs !== undefined ? String(Math.round(source.timeoutMs / 1000)) : "",
-    )
-    setIsDefault(source?.isDefault ?? false)
-    setDirectoryTouched(false)
-    setBusy(false)
-    setError(null)
-  }, [request, editing, preset])
+  // Form resets adjust during render when the request changes (sentinel
+  // null: a dialog mounted already-open still seeds its fields).
+  const [prevRequest, setPrevRequest] = useState<RunConfigurationDialogRequest | null>(null)
+  if (prevRequest !== request) {
+    setPrevRequest(request)
+    if (request) {
+      const source = editing ?? preset
+      setName(source?.name ?? "")
+      setDescription(source?.description ?? "")
+      setExecutable(source?.executable ?? "")
+      setArgumentText(source?.arguments?.join("\n") ?? "")
+      setWorkingDirectory(source?.workingDirectory ?? "")
+      setSelected(source?.environments ?? [])
+      setStrategy(source?.conflictStrategy ?? "reject")
+      setTimeoutSeconds(
+        source?.timeoutMs !== undefined ? String(Math.round(source.timeoutMs / 1000)) : "",
+      )
+      setIsDefault(source?.isDefault ?? false)
+      setDirectoryTouched(false)
+      setBusy(false)
+      setError(null)
+    }
+  }
 
   if (!request) return null
 
@@ -209,7 +214,7 @@ export function RunConfigurationDialog({
               value={executable}
               onChange={(event) => setExecutable(event.target.value)}
               placeholder="npm"
-              className="font-mono text-xs"
+              technical
               autoComplete="off"
               spellCheck={false}
             />
@@ -222,7 +227,7 @@ export function RunConfigurationDialog({
             <Textarea
               id="run-config-arguments"
               rows={3}
-              className="font-mono text-xs"
+              technical
               placeholder={"run start"}
               value={argumentText}
               onChange={(event) => setArgumentText(event.target.value)}
@@ -274,7 +279,7 @@ export function RunConfigurationDialog({
                   setDirectoryTouched(true)
                 }}
                 placeholder="apps/api"
-                className="font-mono text-xs"
+                technical
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={1024}

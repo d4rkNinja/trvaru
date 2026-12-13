@@ -7,7 +7,8 @@ import { credentialsDashboard as credFixture, projectsDashboard as projFixture }
 import type { ProjectsDashboard } from "@/features/dashboard/contracts"
 import type { DashboardService } from "@/features/dashboard/service"
 import type { ProjectsService, UsageEvent, UsageExecution, UsageStats } from "../service"
-import { UsageScreen, buildActivityExport } from "./UsageScreen"
+import { UsageScreen } from "./UsageScreen"
+import { buildActivityExport } from "./activity-export"
 
 const execution: UsageExecution = {
   id: "exec_1",

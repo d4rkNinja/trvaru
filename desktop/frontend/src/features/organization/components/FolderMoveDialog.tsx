@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -30,10 +30,14 @@ export function FolderMoveDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  // The initial target follows the folder being moved (render-adjust;
+  // sentinel null covers a dialog mounted already-open).
+  const [prevFolder, setPrevFolder] = useState<FolderDetails | null>(null)
+  if (prevFolder !== folder) {
+    setPrevFolder(folder)
     setTarget(folder?.parentId ?? "")
     setError(null)
-  }, [folder])
+  }
 
   async function move() {
     if (!folder || busy) return

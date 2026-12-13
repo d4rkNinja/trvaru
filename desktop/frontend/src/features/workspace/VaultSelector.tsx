@@ -43,9 +43,11 @@ export function VaultSelector({
           <Button
             type="button"
             variant="ghost"
+            size="identity"
+            rail
             aria-label={`${labelFor(activeVaultId ?? "")}, unlocked. Open vault switcher.`}
             title={activeVaultId ? `Vault ${activeVaultId} â€” unlocked. Switch vault` : "Switch vault"}
-            className="relative h-auto w-full justify-between gap-2 rounded-control px-2 py-1.5 group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:shrink-0 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:rounded-control group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:text-sidebar-foreground group-data-[collapsible=icon]:ring-sidebar-ring group-data-[collapsible=icon]:outline-hidden group-data-[collapsible=icon]:transition-colors group-data-[collapsible=icon]:duration-(--motion-instant) group-data-[collapsible=icon]:ease-(--ease-enter) group-data-[collapsible=icon]:motion-reduce:transition-none group-data-[collapsible=icon]:hover:bg-hover group-data-[collapsible=icon]:hover:text-selected-foreground group-data-[collapsible=icon]:focus-visible:ring-2 group-data-[collapsible=icon]:focus-visible:ring-offset-0 group-data-[collapsible=icon]:focus-visible:ring-inset group-data-[collapsible=icon]:active:bg-pressed group-data-[collapsible=icon]:active:text-selected-foreground group-data-[collapsible=icon]:disabled:pointer-events-none group-data-[collapsible=icon]:disabled:opacity-50 group-data-[collapsible=icon]:aria-disabled:pointer-events-none group-data-[collapsible=icon]:aria-disabled:opacity-50 group-data-[collapsible=icon]:data-active:bg-selected group-data-[collapsible=icon]:data-active:text-selected-foreground group-data-[collapsible=icon]:[&_svg]:size-[18px] group-data-[collapsible=icon]:[&_svg]:shrink-0 group-data-[collapsible=icon]:[&_svg]:pointer-events-none"
+            className="relative w-full justify-between"
           />
         }
       >
@@ -70,7 +72,7 @@ export function VaultSelector({
           aria-hidden="true"
         />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 gap-0 p-0">
+      <PopoverContent align="start" padding="none" className="w-72">
         <Command>
           <CommandInput placeholder="Search vaultsâ€¦" />
           <CommandList>

@@ -210,7 +210,7 @@ export function StorageStep({
               aria-describedby="mongo-allow-insecure-help"
             />
             <div className="flex flex-col gap-1">
-              <Label htmlFor="mongo-allow-insecure" className="leading-5">
+              <Label htmlFor="mongo-allow-insecure" relaxed>
                 Allow insecure remote transport
               </Label>
               <FieldDescription id="mongo-allow-insecure-help">

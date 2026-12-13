@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
@@ -57,23 +57,28 @@ export function EnvironmentDialog({
   // passes the open project. Either way there is one dialog implementation.
   const targetProject = request?.project ?? project
 
-  useEffect(() => {
-    if (!request) return
-    setName(
-      request.kind === "create"
-        ? ""
-        : request.kind === "clone"
-          ? `${request.environment.name} copy`
-          : request.kind === "rename"
-            ? request.environment.name
-            : "",
-    )
-    setDescription(environment?.description ?? "")
-    setWorkingDirectory(environment?.workingDirectory ?? "")
-    setBusy(false)
-    setError(null)
-    setNameError(null)
-  }, [request, environment])
+  // Form resets adjust during render when the request changes (sentinel
+  // null: a dialog mounted already-open still seeds its fields).
+  const [prevRequest, setPrevRequest] = useState<EnvironmentDialogRequest | null>(null)
+  if (prevRequest !== request) {
+    setPrevRequest(request)
+    if (request) {
+      setName(
+        request.kind === "create"
+          ? ""
+          : request.kind === "clone"
+            ? `${request.environment.name} copy`
+            : request.kind === "rename"
+              ? request.environment.name
+              : "",
+      )
+      setDescription(environment?.description ?? "")
+      setWorkingDirectory(environment?.workingDirectory ?? "")
+      setBusy(false)
+      setError(null)
+      setNameError(null)
+    }
+  }
 
   function validateName(): boolean {
     if (!name.trim()) {
@@ -223,7 +228,7 @@ export function EnvironmentDialog({
                 value={workingDirectory}
                 onChange={(event) => setWorkingDirectory(event.target.value)}
                 placeholder="apps/api"
-                className="font-mono text-xs"
+                technical
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={1024}

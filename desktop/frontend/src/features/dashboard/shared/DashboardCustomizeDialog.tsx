@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import type { RangePreset } from "./DashboardFilters"
+import type { RangePreset } from "./dashboard-range"
 import { moveWidget, type DashboardLayout, type DashboardWidgetDef } from "./customization"
 
 const RANGE_LABELS: Record<RangePreset, string> = {
@@ -71,7 +71,7 @@ export function DashboardCustomizeDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <DialogScroll className="grid gap-3">
+        <DialogScroll gap="3">
           <div className="flex items-center justify-between gap-3">
             <label htmlFor="dashboard-default-range" className="text-sm font-medium">
               Default range

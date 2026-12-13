@@ -22,6 +22,13 @@ export type ProjectEnvironmentsEntry =
 
 type ProjectKey = { id: string; name: string; defaultEnvironmentId?: string }
 
+type TaggedCache = {
+  generation: number
+  entries: Record<string, ProjectEnvironmentsEntry>
+}
+
+const EMPTY_ENTRIES: Record<string, ProjectEnvironmentsEntry> = {}
+
 function withDerivedDefault(
   environments: EnvironmentSummary[],
   defaultEnvironmentId?: string,
@@ -39,7 +46,15 @@ export function useProjectEnvironments(
   projectKeys: readonly ProjectKey[],
   inventoryRevision: number,
 ) {
-  const [cache, setCache] = useState<Record<string, ProjectEnvironmentsEntry>>({})
+  // The cache is generation-tagged: invalidation bumps `generation` (ref
+  // writes and cache clearing stay in effects, where they belong) and the
+  // visible entries are derived during render — a tag mismatch means the
+  // stored entries belong to a retired generation and read as empty.
+  // `cacheGeneration` mirrors the ref's value in state (bumped alongside
+  // it during invalidation) so the render-time tag check reads state, never
+  // the ref.
+  const [cache, setCache] = useState<TaggedCache>({ generation: 0, entries: EMPTY_ENTRIES })
+  const [cacheGeneration, setCacheGeneration] = useState(0)
   const cacheRef = useRef<Record<string, ProjectEnvironmentsEntry>>({})
   // Request identity, not just presence: a stale resolution must not clear a
   // newer request's in-flight entry for the same project.
@@ -57,7 +72,7 @@ export function useProjectEnvironments(
   const publish = useCallback(
     (projectId: string, entry: ProjectEnvironmentsEntry) => {
       cacheRef.current = { ...cacheRef.current, [projectId]: entry }
-      setCache(cacheRef.current)
+      setCache({ generation: generation.current, entries: cacheRef.current })
     },
     [],
   )
@@ -98,12 +113,14 @@ export function useProjectEnvironments(
 
   // Any inventory mutation (create/rename/duplicate/remove/default change,
   // environment CRUD via the detail screen) bumps the revision and drops
-  // the cache; expanded projects refetch on demand.
+  // the cache; expanded projects refetch on demand. Invalidation only
+  // touches refs here — the rendered cache derives from the tag check
+  // below, so no state write is needed in the effect.
   useEffect(() => {
     generation.current += 1
     cacheRef.current = {}
     inFlight.current.clear()
-    setCache({})
+    setCacheGeneration(generation.current)
   }, [inventoryRevision])
 
   useEffect(() => {
@@ -111,7 +128,7 @@ export function useProjectEnvironments(
       generation.current += 1
       cacheRef.current = {}
       inFlight.current.clear()
-      setCache({})
+      setCacheGeneration(generation.current)
     }
   }, [enabled])
 
@@ -119,5 +136,7 @@ export function useProjectEnvironments(
     await Promise.all(projectKeys.map((project) => load(project.id)))
   }, [load, projectKeys])
 
-  return { cache, load, ensureAll }
+  const visibleCache = cache.generation === cacheGeneration ? cache.entries : EMPTY_ENTRIES
+
+  return { cache: visibleCache, load, ensureAll }
 }

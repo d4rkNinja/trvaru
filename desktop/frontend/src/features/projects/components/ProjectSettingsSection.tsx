@@ -43,9 +43,14 @@ export function ProjectSettingsSection({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  // Keep the draft segment in step with the persisted value when the
+  // project prop changes (render-adjust; the initializer above already
+  // covers mount).
+  const [prevWorkingDirectory, setPrevWorkingDirectory] = useState(project.workingDirectory)
+  if (prevWorkingDirectory !== project.workingDirectory) {
+    setPrevWorkingDirectory(project.workingDirectory)
     setSegment(project.workingDirectory ?? "")
-  }, [project.workingDirectory])
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -202,7 +207,7 @@ export function ProjectSettingsSection({
               value={segment}
               onChange={(event) => setSegment(event.target.value)}
               placeholder="project root"
-              className="font-mono text-xs"
+              technical
               autoComplete="off"
               spellCheck={false}
               maxLength={1024}
@@ -236,7 +241,7 @@ export function ProjectSettingsSection({
               value={manualRoot}
               onChange={(event) => setManualRoot(event.target.value)}
               placeholder="C:\\work\\api-service"
-              className="font-mono text-xs"
+              technical
               autoComplete="off"
               spellCheck={false}
               maxLength={4096}

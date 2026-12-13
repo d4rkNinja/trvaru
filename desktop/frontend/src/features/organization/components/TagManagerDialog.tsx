@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { GitMerge, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react"
 
 import {
@@ -91,7 +91,9 @@ export function TagManagerDialog({
   const [editor, setEditor] = useState<EditorState>(null)
   const [merge, setMerge] = useState<MergeState>(null)
   const [remove, setRemove] = useState<RemoveState>(null)
-  const consumedFocus = useRef<string | null>(null)
+  // The focus action consumed for the current opening, as render-adjust
+  // state (see below) rather than a ref read during render.
+  const [consumedFocusKey, setConsumedFocusKey] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -104,29 +106,52 @@ export function TagManagerDialog({
   }, [service])
 
   useEffect(() => {
-    if (open) {
-      setQuery("")
-      void refresh()
+    if (!open) return
+    let cancelled = false
+    void service
+      .tagList()
+      .then((rows) => {
+        if (!cancelled) {
+          setTags(rows)
+          setLoaded(true)
+          setError(null)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled)
+          setError(cause instanceof Error ? cause.message : "Tags could not be loaded.")
+      })
+    return () => {
+      cancelled = true
     }
-  }, [open, refresh])
+  }, [open, service])
+
+  // The search query clears on each opening (render-adjust on the open
+  // flag; sentinel false covers a dialog mounted already-open).
+  const [prevOpen, setPrevOpen] = useState(false)
+  if (prevOpen !== open) {
+    setPrevOpen(open)
+    if (open) setQuery("")
+  }
 
   // A focus action is consumed once per dialog opening against the freshly
   // loaded tag (never a stale revision), so the confirmation dialogs behave
-  // exactly as if the user had engaged the manager row menu.
-  useEffect(() => {
-    if (!open) {
-      consumedFocus.current = null
-      return
+  // exactly as if the user had engaged the manager row menu. Consumption is
+  // a render-adjust: when the dialog is closed the consumed key resets, and
+  // while open the first render that sees the fresh tag opens the matching
+  // confirmation exactly once (the consumed key then blocks re-fires, even
+  // after the user dismisses the confirmation).
+  const focusKey = open && focusAction ? `${focusAction.tag.id}:${focusAction.action}` : null
+  if (!open && consumedFocusKey !== null) {
+    setConsumedFocusKey(null)
+  } else if (focusKey !== null && consumedFocusKey !== focusKey && tags.length > 0) {
+    const fresh = tags.find((tag) => tag.id === focusAction!.tag.id)
+    if (fresh) {
+      setConsumedFocusKey(focusKey)
+      if (focusAction!.action === "merge") setMerge({ source: fresh, target: "", query: "" })
+      else setRemove(fresh)
     }
-    if (!focusAction || tags.length === 0) return
-    const key = `${focusAction.tag.id}:${focusAction.action}`
-    if (consumedFocus.current === key) return
-    const fresh = tags.find((tag) => tag.id === focusAction.tag.id)
-    if (!fresh) return
-    consumedFocus.current = key
-    if (focusAction.action === "merge") setMerge({ source: fresh, target: "", query: "" })
-    else setRemove(fresh)
-  }, [open, focusAction, tags])
+  }
 
   const visibleTags = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -188,7 +213,7 @@ export function TagManagerDialog({
                 placeholder="Search tags…"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                className="pl-7"
+                iconStart
               />
             </div>
             <Button type="button" size="sm" disabled={busy} onClick={() => setEditor({ mode: "create" })}>

@@ -15,7 +15,6 @@ import { PageBody } from "@/components/layout/page"
 import { MetricSummary, type Metric } from "@/components/layout/metric-summary"
 import { formatTimestamp } from "@/lib/format"
 import { executionStatusVariant, recordedOutcomeVariant } from "@/lib/execution-status"
-import { sanitizeDisplayText } from "@/features/onboarding/contracts/validation"
 import { useVisibleRefresh } from "@/hooks/use-visible-refresh"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -76,6 +75,7 @@ import type {
   UsageExecution,
   UsageStats,
 } from "../service"
+import { buildActivityExport, type ActivityExportFormat } from "./activity-export"
 
 const PAGE_SIZE = 10
 const EVENTS_PAGE_SIZE = 50
@@ -96,7 +96,6 @@ type ExecSortKey = "requestedAt" | "projectName" | "executable" | "status" | "du
 type SortDir = "asc" | "desc"
 type ChartMetric = "executions" | "deliveries" | "activity" | "durationMs"
 type OptionalColumn = "started" | "runConfiguration" | "agent" | "source" | "injections"
-export type ActivityExportFormat = "csv" | "json" | "markdown"
 
 const CHART_METRICS: Array<{ id: ChartMetric; label: string }> = [
   { id: "executions", label: "Executions" },
@@ -116,101 +115,6 @@ const EXPLORER_VIEWS: Array<{ id: ExplorerView; label: string }> = [
   { id: "policy", label: "Policy" },
 ]
 
-/**
- * Sanitized metadata export of the currently filtered executions. Rows
- * carry engine metadata only (no values exist in these DTOs); control
- * characters are stripped so exported text cannot smuggle terminal or
- * markdown structure, and CSV cells are quoted/escaped structurally. The
- * coverage note is embedded in every format (comment lines in CSV/JSON,
- * header in Markdown) so an exported file never overclaims completeness.
- */
-export function buildActivityExport(
-  executions: UsageExecution[],
-  format: ActivityExportFormat,
-  meta: { exportedAt: string; vaultId?: string; retentionNote?: string },
-): { fileName: string; mimeType: string; contents: string } {
-  const date = meta.exportedAt.slice(0, 10)
-  const coverageNote =
-    "Recorded managed executions only. Denied attempts rejected before a durable execution context exists, " +
-    "credential reveal/copy, and other unrecorded operations do not appear. Absence of a row " +
-    "is not proof that nothing happened." +
-    (meta.retentionNote ? ` ${meta.retentionNote}` : "")
-  const rows = executions.map((execution) => ({
-    id: execution.id,
-    correlationId: execution.correlationId ?? "",
-    project: execution.projectName,
-    environments: execution.environmentNames.join("; "),
-    executable: sanitizeDisplayText(execution.executable, 512),
-    status: execution.status,
-    requestedAt: execution.requestedAt,
-    startedAt: execution.startedAt ?? "",
-    completedAt: execution.completedAt ?? "",
-    durationMs: execution.durationMs ?? "",
-    exitCode: execution.exitCode ?? "",
-    failureClassification: execution.failureClassification ?? "",
-    runConfigurationId: execution.runConfigurationId ?? "",
-    runConfigurationName: execution.runConfigurationName ?? "",
-    authorizedVariables: execution.authorizedVariableCount ?? "",
-    deliveredVariables: execution.deliveredVariableCount ?? "",
-    credentialReferences: execution.credentialReferenceCount ?? "",
-    conflictStrategy: execution.conflictStrategy ?? "",
-    overriddenVariables: execution.overriddenVariableCount ?? "",
-    agentId: execution.agentId ?? "",
-    requestSource: execution.requestSource ?? "",
-  }))
-  if (format === "json") {
-    return {
-      fileName: `trvaru-runtime-activity-${date}.json`,
-      mimeType: "application/json;charset=utf-8",
-      contents: JSON.stringify(
-        { exportedAt: meta.exportedAt, vaultId: meta.vaultId ?? null, coverage: coverageNote, executions: rows },
-        null,
-        2,
-      ),
-    }
-  }
-  const header = Object.keys(rows[0] ?? { id: "id" })
-  const cell = (value: string | number) => {
-    const text = sanitizeDisplayText(String(value), 1024)
-    return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
-  }
-  if (format === "csv") {
-    const lines = [
-      `# Trvaru Runtime Activity export`,
-      `# Exported: ${meta.exportedAt}`,
-      `# Executions: ${rows.length}`,
-      `# ${coverageNote}`,
-      header.map(cell).join(","),
-    ]
-    for (const row of rows) lines.push(header.map((key) => cell(row[key as keyof typeof row])).join(","))
-    return {
-      fileName: `trvaru-runtime-activity-${date}.csv`,
-      mimeType: "text/csv;charset=utf-8",
-      contents: `${lines.join("\n")}\n`,
-    }
-  }
-  const lines = [
-    "# Trvaru Runtime Activity export",
-    "",
-    `Exported: ${meta.exportedAt}`,
-    `Executions: ${rows.length}`,
-    "",
-    coverageNote,
-    "",
-    `| ${header.join(" | ")} |`,
-    `| ${header.map(() => "---").join(" | ")} |`,
-    ...rows.map(
-      (row) =>
-        `| ${header.map((key) => cell(row[key as keyof typeof row]).replaceAll("|", "\\|")).join(" | ")} |`,
-    ),
-  ]
-  return {
-    fileName: `trvaru-runtime-activity-${date}.md`,
-    mimeType: "text/markdown;charset=utf-8",
-    contents: `${lines.join("\n")}\n`,
-  }
-}
-
 function downloadTextFile(fileName: string, mimeType: string, contents: string): void {
   const blob = new Blob([contents], { type: mimeType })
   const url = URL.createObjectURL(blob)
@@ -226,7 +130,7 @@ function downloadTextFile(fileName: string, mimeType: string, contents: string):
 
 function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
   return (
-    <Badge variant="secondary" className="max-w-64 gap-1 pr-1">
+    <Badge variant="secondary" compact className="max-w-64">
       <span className="truncate">{label}</span>
       <button
         type="button"
@@ -317,6 +221,16 @@ export function UsageScreen({
   const [sortKey, setSortKey] = useState<ExecSortKey>("requestedAt")
   const [sortDir, setSortDir] = useState<SortDir>("desc")
   const [page, setPage] = useState(0)
+  // Clearing the project selection empties the dependent lists in the same
+  // commit (render-adjust; the empty initializers already cover mount).
+  const [prevProjectIdForLists, setPrevProjectIdForLists] = useState(projectId)
+  if (prevProjectIdForLists !== projectId) {
+    setPrevProjectIdForLists(projectId)
+    if (!projectId) {
+      setEnvironments([])
+      setRunConfigurations([])
+    }
+  }
 
   const [events, setEvents] = useState<UsageEvent[]>([])
   const [eventsCursor, setEventsCursor] = useState<string | undefined>(undefined)
@@ -393,11 +307,11 @@ export function UsageScreen({
     }
   }, [service, refreshNonce])
 
+  // No project selected: the environment list is empty by derivation
+  // (render-adjust below), so the effect only fetches when a project is
+  // actually chosen.
   useEffect(() => {
-    if (!projectId) {
-      setEnvironments([])
-      return
-    }
+    if (!projectId) return
     const project = projects.find((item) => item.id === projectId)
     if (!project) return
     let cancelled = false
@@ -512,11 +426,11 @@ export function UsageScreen({
     }
   }
 
+  // No project selected: the run-configuration list is empty by
+  // derivation (render-adjust below), so the effect only fetches when a
+  // project is actually chosen.
   useEffect(() => {
-    if (!projectId) {
-      setRunConfigurations([])
-      return
-    }
+    if (!projectId) return
     const project = projects.find((item) => item.id === projectId)
     if (!project) return
     let cancelled = false
@@ -632,9 +546,13 @@ export function UsageScreen({
     search,
   ])
 
-  useEffect(() => {
+  // The page reset adjusts during render on query-key change (same commit
+  // as the filter change, instead of a post-commit effect render).
+  const [prevExecutionsQueryKey, setPrevExecutionsQueryKey] = useState(executionsQueryKey)
+  if (prevExecutionsQueryKey !== executionsQueryKey) {
+    setPrevExecutionsQueryKey(executionsQueryKey)
     setPage(0)
-  }, [executionsQueryKey])
+  }
 
   const statusOptions = useMemo(() => {
     if (stats) return stats.byStatus.map((item) => item.id)
@@ -723,7 +641,7 @@ export function UsageScreen({
         type="button"
         variant="ghost"
         size="xs"
-        className="-ml-1 gap-1 font-medium"
+        className="-ml-1"
         onClick={() => toggleSort(key)}
       >
         {label}
@@ -1483,7 +1401,7 @@ export function UsageScreen({
               <Tabs
                 value={view}
                 onValueChange={(value) => setView(value as ExplorerView)}
-                className="gap-3"
+                gap="lg"
               >
                 <div className="flex flex-wrap items-end gap-2">
                   <TabsList variant="line" aria-label="Activity views" className="max-w-full overflow-x-auto">
@@ -1544,7 +1462,8 @@ export function UsageScreen({
                         <Input
                           aria-label="Search executions"
                           placeholder="Search executable, project, environment…"
-                          className="pl-7 text-xs"
+                          iconStart
+                          compact
                           value={search}
                           onChange={(event) => setSearch(event.target.value)}
                         />
@@ -1770,13 +1689,13 @@ export function UsageScreen({
                                   {shortId(execution.id)}
                                 </span>
                               </TableCell>
-                              <TableCell className="max-w-40 font-technical text-xs text-muted-foreground tabular-nums">
+                              <TableCell family="technical" tone="muted" numeric className="max-w-40">
                                 <span className="block truncate" title={formatTimestamp(execution.requestedAt)}>
                                   {formatTimestamp(execution.requestedAt)}
                                 </span>
                               </TableCell>
                               {visibleColumns.has("started") ? (
-                                <TableCell className="max-w-40 font-technical text-xs text-muted-foreground tabular-nums">
+                                <TableCell family="technical" tone="muted" numeric className="max-w-40">
                                   <span
                                     className="block truncate"
                                     title={execution.startedAt ? formatTimestamp(execution.startedAt) : undefined}
@@ -1804,7 +1723,8 @@ export function UsageScreen({
                                     type="button"
                                     variant="link"
                                     size="sm"
-                                    className="h-auto max-w-full min-w-0 justify-start truncate p-0 text-left font-mono text-xs"
+                                    technical
+                                    className="max-w-full min-w-0 justify-start text-left"
                                     aria-label={`Open execution details for ${execution.executable}`}
                                     onClick={() => setSelectedExecution(execution.id)}
                                   >
@@ -1817,7 +1737,7 @@ export function UsageScreen({
                                   {execution.status}
                                 </Badge>
                               </TableCell>
-                              <TableCell className="text-right text-xs tabular-nums">
+                              <TableCell numeric className="text-right">
                                 {execution.durationMs !== undefined ? `${execution.durationMs} ms` : "—"}
                               </TableCell>
                               {visibleColumns.has("runConfiguration") ? (
@@ -1835,21 +1755,21 @@ export function UsageScreen({
                                 </TableCell>
                               ) : null}
                               {visibleColumns.has("agent") ? (
-                                <TableCell className="text-xs text-muted-foreground">
+                                <TableCell tone="muted">
                                   {execution.agentId ?? "—"}
                                 </TableCell>
                               ) : null}
                               {visibleColumns.has("injections") ? (
-                                <TableCell className="text-right text-xs tabular-nums" title={`${execution.authorizedVariableCount ?? 0} authorized, ${execution.credentialReferenceCount ?? 0} credential references`}>
+                                <TableCell numeric className="text-right" title={`${execution.authorizedVariableCount ?? 0} authorized, ${execution.credentialReferenceCount ?? 0} credential references`}>
                                   {execution.deliveredVariableCount ?? "—"}
                                 </TableCell>
                               ) : null}
                               {visibleColumns.has("source") ? (
-                                <TableCell className="text-xs text-muted-foreground">
+                                <TableCell tone="muted">
                                   {execution.requestSource ?? "—"}
                                 </TableCell>
                               ) : null}
-                              <TableCell className="text-right text-xs tabular-nums">
+                              <TableCell numeric className="text-right">
                                 {execution.exitCode ?? "—"}
                               </TableCell>
                             </TableRow>
@@ -1949,7 +1869,8 @@ export function UsageScreen({
                                     type="button"
                                     variant="link"
                                     size="sm"
-                                    className="h-auto max-w-full min-w-0 justify-start truncate p-0 text-left font-mono text-xs"
+                                    technical
+                                    className="max-w-full min-w-0 justify-start text-left"
                                     aria-label={`Open execution details for ${row.executable}`}
                                     onClick={() => setSelectedExecution(row.executionId)}
                                   >
@@ -1957,12 +1878,12 @@ export function UsageScreen({
                                   </Button>
                                 </div>
                               </TableCell>
-                              <TableCell className="max-w-40 font-technical text-xs text-muted-foreground tabular-nums">
+                              <TableCell family="technical" tone="muted" numeric className="max-w-40">
                                 <span className="block truncate" title={formatTimestamp(row.startedAt ?? row.requestedAt)}>
                                   {formatTimestamp(row.startedAt ?? row.requestedAt)}
                                 </span>
                               </TableCell>
-                              <TableCell className="text-right text-xs tabular-nums">
+                              <TableCell numeric className="text-right">
                                 {formatDuration(row.ageMs)}
                               </TableCell>
                               <TableCell>
@@ -2003,7 +1924,8 @@ export function UsageScreen({
                                           type="button"
                                           variant="link"
                                           size="sm"
-                                          className="h-auto max-w-full min-w-0 justify-start truncate p-0 text-left font-mono text-xs"
+                                          technical
+                                    className="max-w-full min-w-0 justify-start text-left"
                                           aria-label={`Open execution details for ${execution.executable}`}
                                           onClick={() => setSelectedExecution(execution.id)}
                                         >
@@ -2011,7 +1933,7 @@ export function UsageScreen({
                                         </Button>
                                       </div>
                                     </TableCell>
-                                    <TableCell className="max-w-40 font-technical text-xs text-muted-foreground tabular-nums">
+                                    <TableCell family="technical" tone="muted" numeric className="max-w-40">
                                       <span
                                         className="block truncate"
                                         title={formatTimestamp(execution.startedAt ?? execution.requestedAt)}
@@ -2019,7 +1941,7 @@ export function UsageScreen({
                                         {formatTimestamp(execution.startedAt ?? execution.requestedAt)}
                                       </span>
                                     </TableCell>
-                                    <TableCell className="text-right text-xs tabular-nums">—</TableCell>
+                                    <TableCell numeric className="text-right">—</TableCell>
                                     <TableCell>
                                       <Badge variant="outline">unverified</Badge>
                                     </TableCell>
@@ -2101,12 +2023,12 @@ export function UsageScreen({
                         <TableBody>
                           {events.map((event) => (
                             <TableRow key={event.id}>
-                              <TableCell className="max-w-40 font-technical text-xs text-muted-foreground tabular-nums">
+                              <TableCell family="technical" tone="muted" numeric className="max-w-40">
                                 <span className="block truncate" title={formatTimestamp(event.timestamp)}>
                                   {formatTimestamp(event.timestamp)}
                                 </span>
                               </TableCell>
-                              <TableCell className="max-w-48 font-medium">
+                              <TableCell strong className="max-w-48">
                                 <span className="block truncate" title={event.eventType}>
                                   {event.eventType}
                                 </span>
@@ -2127,8 +2049,8 @@ export function UsageScreen({
                                   <Button
                                     type="button"
                                     variant="link"
-                                    size="sm"
-                                    className="h-auto p-0 font-mono text-xs"
+                                    size="bare"
+                                    technical
                                     aria-label={`Open execution details for event ${event.eventType}`}
                                     onClick={() => setSelectedExecution(event.executionId ?? null)}
                                   >
@@ -2204,7 +2126,7 @@ export function UsageScreen({
                       <TableBody>
                         {credentialAccessRows.map((row, index) => (
                           <TableRow key={`${row.timestamp}-${row.credentialId ?? "none"}-${index}`}>
-                            <TableCell className="max-w-40 font-technical text-xs text-muted-foreground tabular-nums">
+                            <TableCell family="technical" tone="muted" numeric className="max-w-40">
                               <span className="block truncate" title={formatTimestamp(row.timestamp)}>
                                 {formatTimestamp(row.timestamp)}
                               </span>
@@ -2269,11 +2191,11 @@ export function UsageScreen({
                         <TableBody>
                           {recordedAgents.map((agent) => (
                             <TableRow key={agent.agentId ?? agent.label}>
-                              <TableCell className="font-medium">{agent.label}</TableCell>
-                              <TableCell className="text-right tabular-nums">{agent.executions}</TableCell>
-                              <TableCell className="text-right tabular-nums">{agent.deliveries}</TableCell>
-                              <TableCell className="text-right tabular-nums">{agent.denied}</TableCell>
-                              <TableCell className="text-xs text-muted-foreground">
+                              <TableCell strong>{agent.label}</TableCell>
+                              <TableCell numeric className="text-right">{agent.executions}</TableCell>
+                              <TableCell numeric className="text-right">{agent.deliveries}</TableCell>
+                              <TableCell numeric className="text-right">{agent.denied}</TableCell>
+                              <TableCell tone="muted">
                                 {agent.lastRecordedAt ? formatTimestamp(agent.lastRecordedAt) : "—"}
                               </TableCell>
                             </TableRow>
@@ -2304,8 +2226,8 @@ export function UsageScreen({
                         <TableBody>
                           {projectsDashboard.policyDenials.map((group) => (
                             <TableRow key={group.id}>
-                              <TableCell className="font-medium">{group.label}</TableCell>
-                              <TableCell className="text-right tabular-nums">{group.denied}</TableCell>
+                              <TableCell strong>{group.label}</TableCell>
+                              <TableCell numeric className="text-right">{group.denied}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>

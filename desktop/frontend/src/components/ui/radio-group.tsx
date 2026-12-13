@@ -2,11 +2,23 @@ import { Radio as RadioPrimitive } from "@base-ui/react/radio"
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group"
 import { cn } from "cn"
 
-function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
+function RadioGroup({
+  className,
+  gap,
+  ...props
+}: RadioGroupPrimitive.Props & {
+  /** Option stack gap: default 8px, `3`/`4` are the 12/16px steps. */
+  gap?: "3" | "4"
+}) {
   return (
     <RadioGroupPrimitive
       data-slot="radio-group"
-      className={cn("grid w-full gap-2", className)}
+      className={cn(
+        "grid w-full gap-2",
+        gap === "3" && "gap-3",
+        gap === "4" && "gap-4",
+        className
+      )}
       {...props}
     />
   )

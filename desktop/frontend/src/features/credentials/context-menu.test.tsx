@@ -264,8 +264,8 @@ describe("credential row context menu", () => {
       }),
     )
     const moveCall = vi.mocked(invoke).mock.calls.find((call) => call[0] === "credential_bulk_move")
-    expect(moveCall).toBeDefined()
-    expect((moveCall?.[1] as { request: Record<string, unknown> }).request).not.toHaveProperty("targetFolder")
+    if (!moveCall) throw new Error("credential_bulk_move was not invoked")
+    expect((moveCall[1] as { request: Record<string, unknown> }).request).not.toHaveProperty("targetFolder")
   })
 
   it("opens the same shared move dialog as the bulk-action bar", async () => {

@@ -436,7 +436,7 @@ export function CredentialsDashboardScreen({
                   <ul className="flex flex-wrap gap-2">
                     {dashboard.healthDistribution.map((row) => (
                       <li key={row.id}>
-                        <Badge variant="outline" className="capitalize">
+                        <Badge variant="outline" capitalize>
                           {row.label} {row.count}
                         </Badge>
                       </li>
@@ -484,7 +484,7 @@ export function CredentialsDashboardScreen({
                 <TableBody>
                   {dashboard.ranking.map((row) => (
                     <TableRow key={row.credentialId}>
-                      <TableCell className="max-w-40 min-w-0 whitespace-normal text-xs">
+                      <TableCell className="max-w-40 whitespace-normal">
                         {onOpenCredential ? (
                           <button
                             type="button"
@@ -500,8 +500,8 @@ export function CredentialsDashboardScreen({
                           {row.lastRecordedAt ? formatTimestamp(row.lastRecordedAt) : "Not recorded"}
                         </span>
                       </TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">{row.references}</TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">{row.projects}</TableCell>
+                      <TableCell family="mono" numeric className="text-right">{row.references}</TableCell>
+                      <TableCell family="mono" numeric className="text-right">{row.projects}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -731,7 +731,7 @@ export function CredentialsDashboardScreen({
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
             <AlertTitle>Dashboard unavailable</AlertTitle>
-            <AlertDescription className="flex flex-col items-start gap-2">
+            <AlertDescription row className="flex flex-col items-start">
               <span>{resource.error}</span>
               <Button type="button" size="sm" variant="outline" onClick={resource.reload}>
                 Retry

@@ -5,7 +5,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import type { CategoryCount, DistributionRow } from "../contracts"
 import { EmptyAnalytics } from "./EmptyAnalytics"
 import { AXIS_PROPS, GRID_PROPS, SEMANTIC_COLORS, chartConfig } from "./chart-config"
-import { chartSeriesKey } from "./TimeSeriesChart"
+import { chartSeriesKey } from "./time-series-chart-data"
 
 export interface GroupedDistributionSeries {
   id: string

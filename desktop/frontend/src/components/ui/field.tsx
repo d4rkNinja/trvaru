@@ -126,7 +126,14 @@ function FieldTitle({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function FieldDescription({ className, ...props }: React.ComponentProps<"p">) {
+function FieldDescription({
+  className,
+  inline = false,
+  ...props
+}: React.ComponentProps<"p"> & {
+  /** Icon + text row with the tight 4px gap (lock hints). */
+  inline?: boolean
+}) {
   return (
     <p
       data-slot="field-description"
@@ -134,6 +141,7 @@ function FieldDescription({ className, ...props }: React.ComponentProps<"p">) {
         "text-left text-control leading-normal font-normal text-muted-foreground group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-1.5",
         "last:mt-0 nth-last-2:-mt-1",
         "[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+        inline && "flex items-center gap-1",
         className
       )}
       {...props}

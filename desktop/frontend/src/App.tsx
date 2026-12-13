@@ -284,6 +284,13 @@ function AppContent({
   const [forgotOpen, setForgotOpen] = useState(false)
   const [workspaceLanding, setWorkspaceLanding] = useState<VaultMode>("credentials")
   const [checkNonce, setCheckNonce] = useState(0)
+  // A retry re-enters the loading phase: reset the splash exit flag during
+  // render so the restarted splash shows un-faded from the first frame.
+  const [prevCheckNonce, setPrevCheckNonce] = useState(checkNonce)
+  if (prevCheckNonce !== checkNonce) {
+    setPrevCheckNonce(checkNonce)
+    setSplashExiting(false)
+  }
   // Bumped after a successful recovery reset so the unlock form remounts with
   // cleared secret state â€” the old passphrase no longer unlocks the vault.
   const [unlockNonce, setUnlockNonce] = useState(0)
@@ -326,7 +333,6 @@ function AppContent({
       timers.push(window.setTimeout(() => setSplashExiting(true), delays.exit))
       timers.push(window.setTimeout(() => setPhase(next), delays.phase))
     }
-    setSplashExiting(false)
     ;(async () => {
       try {
         // Onboarding state and vault lock state are independent backend
@@ -669,7 +675,10 @@ function UnlockedWorkspace({
   const [requestedEnvironment, setRequestedEnvironment] = useState<string | null>(null)
   const [vaults, setVaults] = useState<VaultSummary[]>([])
   const [pendingVault, setPendingVault] = useState<string | null>(null)
-  const credentialSelection = useRef<string | null>(null)
+  // Last selected credential id, restored when the credentials screen
+  // remounts. State (not a ref) so render stays pure; selection changes
+  // already re-render through the sidebar summary state.
+  const [credentialSelection, setCredentialSelection] = useState<string | null>(null)
   // Sidebar summary of the currently selected credential (id + folder + tags)
   // so folder breadcrumbs can expand/highlight the associated folder without
   // changing the location filter. Metadata only; never secret values.
@@ -747,7 +756,7 @@ function UnlockedWorkspace({
    * highlight, and selecting it never silently falls back to another row.
    */
   function openCredentialFromInsight(credentialId: string) {
-    credentialSelection.current = credentialId
+    setCredentialSelection(credentialId)
     setOrganizationSelection({ kind: "all" })
     setSelectedCredentialSidebar(null)
     setCredentialSection("credentials")
@@ -1205,7 +1214,7 @@ function UnlockedWorkspace({
   return (
     <>
       <Sidebar collapsible="icon" variant="flush">
-        <SidebarHeader className="gap-1 p-2 pb-0">
+        <SidebarHeader compact>
           {/* Product identity: the one brand row. The collapse control lives
               here so it never moves between layouts; in the icon rail the
               wordmark yields and the control centers. */}
@@ -1214,7 +1223,7 @@ function UnlockedWorkspace({
               <div className="flex min-w-0 flex-1 items-center gap-2 group-data-[collapsible=icon]:hidden">
                 <BrandWordmark className="h-4 w-auto shrink-0 text-foreground" />
               </div>
-              <SidebarTrigger className="shrink-0 group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:shrink-0 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:rounded-control group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:text-sidebar-foreground group-data-[collapsible=icon]:ring-sidebar-ring group-data-[collapsible=icon]:outline-hidden group-data-[collapsible=icon]:transition-colors group-data-[collapsible=icon]:duration-(--motion-instant) group-data-[collapsible=icon]:ease-(--ease-enter) group-data-[collapsible=icon]:motion-reduce:transition-none group-data-[collapsible=icon]:hover:bg-hover group-data-[collapsible=icon]:hover:text-selected-foreground group-data-[collapsible=icon]:focus-visible:ring-2 group-data-[collapsible=icon]:focus-visible:ring-offset-0 group-data-[collapsible=icon]:focus-visible:ring-inset group-data-[collapsible=icon]:active:bg-pressed group-data-[collapsible=icon]:active:text-selected-foreground group-data-[collapsible=icon]:disabled:pointer-events-none group-data-[collapsible=icon]:disabled:opacity-50 group-data-[collapsible=icon]:aria-disabled:pointer-events-none group-data-[collapsible=icon]:aria-disabled:opacity-50 group-data-[collapsible=icon]:data-active:bg-selected group-data-[collapsible=icon]:data-active:text-selected-foreground group-data-[collapsible=icon]:[&_svg]:size-[18px] group-data-[collapsible=icon]:[&_svg]:shrink-0 group-data-[collapsible=icon]:[&_svg]:pointer-events-none" />
+              <SidebarTrigger rail className="shrink-0" />
             </div>
           </div>
           {/* Workspace controls: vault identity, then the mode tabs. Both are
@@ -1230,7 +1239,7 @@ function UnlockedWorkspace({
           </div>
           <ModeSwitcher mode={mode} onRequestMode={selectMode} />
         </SidebarHeader>
-        <SidebarContent className={mode === "projects" ? "gap-1 overflow-y-hidden px-1" : "gap-1 px-1"}>
+        <SidebarContent inset className={mode === "projects" ? "overflow-y-hidden" : undefined}>
           {mode === "credentials" ? (
             <div className="flex min-h-0 flex-1 flex-col">
               <OrganizationSidebar
@@ -1286,7 +1295,7 @@ function UnlockedWorkspace({
             />
           )}
         </SidebarContent>
-        <SidebarFooter className="gap-1 p-2 group-data-[collapsible=icon]:items-center">
+        <SidebarFooter compact className="group-data-[collapsible=icon]:items-center">
           <ManagementNavigation active={management} onSelect={selectManagement} inline />
           <SidebarMenu className="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-center">
             <SidebarMenuItem>
@@ -1306,7 +1315,7 @@ function UnlockedWorkspace({
         </SidebarFooter>
         <SidebarRail onPointerDown={sidebarRailProps?.onPointerDown} />
       </Sidebar>
-      <SidebarInset className="min-h-0 bg-transparent">
+      <SidebarInset flat className="min-h-0">
         {/* The one floating workspace surface, owned by the shell (never by
             a page): the integrated flush sidebar shares the continuous
             outer field, and this single ringed `bg-card` panel is
@@ -1366,7 +1375,7 @@ function UnlockedWorkspace({
                       setOrganizationSelection({ kind: "all" })
                       setSelectedCredentialSidebar(null)
                       if (usageCredentialId) {
-                        credentialSelection.current = usageCredentialId
+                        setCredentialSelection(usageCredentialId)
                       }
                       setManagement(null)
                     }}
@@ -1405,9 +1414,9 @@ function UnlockedWorkspace({
                       usageReader={projectsService}
                       createCredentialRequest={createCredentialRequest}
                       onConsumeCreateCredentialRequest={() => setCreateCredentialRequest(null)}
-                      restoreSelectionId={credentialSelection.current ?? undefined}
+                      restoreSelectionId={credentialSelection ?? undefined}
                       onSelectionChange={(id) => {
-                        credentialSelection.current = id
+                        setCredentialSelection(id)
                       }}
                       onSelectedSummaryChange={(summary) => {
                         setSelectedCredentialSidebar(

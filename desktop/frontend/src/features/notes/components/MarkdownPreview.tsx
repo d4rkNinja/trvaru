@@ -29,21 +29,30 @@ function textnode(value: string): string {
 }
 
 function HighlightedCode({ code, language }: { code: string; language: string }) {
-  const [lines, setLines] = useState<React.ReactNode[] | null>(null)
+  // Highlighted lines are tagged with the code+language they were produced
+  // for; anything else (no language, stale tag) derives to the plain block
+  // during render, so the effect only ever publishes async results.
+  const [highlighted, setHighlighted] = useState<{
+    code: string
+    language: string
+    lines: React.ReactNode[][] | null
+  } | null>(null)
 
   useEffect(() => {
+    if (!language) return
     let cancelled = false
-    if (!language) {
-      setLines(null)
-      return
-    }
-    void highlightCode(code, language).then((highlighted) => {
-      if (!cancelled) setLines(highlighted)
+    void highlightCode(code, language).then((lines) => {
+      if (!cancelled) setHighlighted({ code, language, lines })
     })
     return () => {
       cancelled = true
     }
   }, [code, language])
+
+  const lines =
+    language && highlighted && highlighted.code === code && highlighted.language === language
+      ? highlighted.lines
+      : null
 
   if (!lines) {
     return (
@@ -224,7 +233,7 @@ export function MarkdownPreview({ content, className }: { content: string; class
       const full = continuation.length > 0 ? `${body} ${continuation.join(" ")}` : body
       const textPart = task ? task[2] : full
       items.push(
-        <li key={`li-${key}-${itemKey++}`} className="flex gap-2">
+        <li key={`li-${start}-${itemKey++}`} className="flex gap-2">
           {task ? (
             <input
               type="checkbox"
@@ -239,16 +248,16 @@ export function MarkdownPreview({ content, className }: { content: string; class
             <span aria-hidden className="shrink-0">•</span>
           )}
           <span className={cn("min-w-0 flex-1", task && task[1].toLowerCase() === "x" && "text-muted-foreground line-through")}>
-            {renderInline(textPart, `li-${key}-${itemKey}`)}
+            {renderInline(textPart, `li-${start}-${itemKey}`)}
           </span>
         </li>,
       )
     }
     blocks.push(
       ordered ? (
-        <ol key={`ol-${key++}`} className="grid gap-1 pl-1 text-sm leading-6">{items}</ol>
+        <ol key={`ol-${start}`} className="grid gap-1 pl-1 text-sm leading-6">{items}</ol>
       ) : (
-        <ul key={`ul-${key++}`} className="grid gap-1 pl-1 text-sm leading-6">{items}</ul>
+        <ul key={`ul-${start}`} className="grid gap-1 pl-1 text-sm leading-6">{items}</ul>
       ),
     )
     return cursor

@@ -285,7 +285,7 @@ function Showcase() {
         </Section>
 
         <Section title="Accordion & Collapsible (edge-padding regression case)">
-          <Accordion defaultValue={["one"]} className="w-full max-w-xl rounded-surface border">
+          <Accordion framed defaultValue={["one"]} className="w-full max-w-xl">
             <AccordionItem value="one">
               <AccordionTrigger>Advanced configuration</AccordionTrigger>
               <AccordionContent>
@@ -302,12 +302,12 @@ function Showcase() {
               </AccordionContent>
             </AccordionItem>
           </Accordion>
-          <Collapsible defaultOpen className="w-full max-w-xl rounded-surface border p-0">
+          <Collapsible framed defaultOpen className="w-full max-w-xl">
             <CollapsibleTrigger>
               Advanced profile or storage routing
               <ChevronDownIcon />
             </CollapsibleTrigger>
-            <CollapsibleContent className="grid gap-2 px-3 pb-3">
+            <CollapsibleContent framed>
               <p className="text-xs leading-5 text-muted-foreground">
                 Primitive-owned trigger padding (12px sides, 8px top/bottom).
               </p>
@@ -335,7 +335,7 @@ function Showcase() {
             </label>
           </Row>
           <Row label="radio">
-            <RadioGroup defaultValue="one" className="flex gap-4" aria-label="Showcase radio">
+            <RadioGroup gap="4" defaultValue="one" className="flex" aria-label="Showcase radio">
               <label className="flex items-center gap-2 text-sm">
                 <RadioGroupItem value="one" /> Option one
               </label>
@@ -417,7 +417,7 @@ function Showcase() {
                     Header and footer stay pinned; only the body scrolls.
                   </DialogDescription>
                 </DialogHeader>
-                <DialogScroll className="grid gap-3">
+                <DialogScroll gap="3">
                   {Array.from({ length: 8 }, (_, i) => (
                     <p key={i} className="text-sm text-muted-foreground">
                       Scrollable body row {i + 1}. The footer below never
@@ -455,7 +455,7 @@ function Showcase() {
                   <SheetTitle>Sheet title</SheetTitle>
                   <SheetDescription>Body owns the scroll region.</SheetDescription>
                 </SheetHeader>
-                <SheetBody className="grid gap-2">
+                <SheetBody gap="2">
                   <p className="text-sm text-muted-foreground">
                     SheetBody aligns with the header padding (16px).
                   </p>
@@ -508,10 +508,10 @@ function Showcase() {
                 Usage
               </TabsTrigger>
             </TabsList>
-            <TabsContent value="fields" className="pt-3 text-sm text-muted-foreground">
+            <TabsContent muted value="fields">
               Tab panel body.
             </TabsContent>
-            <TabsContent value="notes" className="pt-3 text-sm text-muted-foreground">
+            <TabsContent muted value="notes">
               Notes panel body.
             </TabsContent>
           </Tabs>
@@ -526,14 +526,14 @@ function Showcase() {
             <TableBody>
               <TableRow>
                 <TableCell>Router admin</TableCell>
-                <TableCell className="tabular-nums">12</TableCell>
+                <TableCell numeric>12</TableCell>
                 <TableCell>
                   <Badge>Active</Badge>
                 </TableCell>
               </TableRow>
               <TableRow>
                 <TableCell>Deploy key</TableCell>
-                <TableCell className="tabular-nums">3</TableCell>
+                <TableCell numeric>3</TableCell>
                 <TableCell>
                   <Badge variant="outline">Locked</Badge>
                 </TableCell>
@@ -569,6 +569,10 @@ function Showcase() {
     </TooltipProvider>
   )
 }
+
+// Exported so Fast Refresh treats this dev entry as component-only; the
+// module still mounts itself when loaded by preview.html.
+export { Showcase }
 
 createRoot(document.getElementById("root")!).render(
   <AppearanceProvider>

@@ -346,9 +346,12 @@ export function CredentialFieldRenderer({
             placeholder={placeholder}
             rows={fieldType === "environment-map" ? 5 : 4}
             aria-label={label}
+            mono={isSecretInput}
             className={
               isSecretInput
-                ? `font-mono ${revealed ? "secret-input-revealed" : "secret-input-masked"}`
+                ? revealed
+                  ? "secret-input-revealed"
+                  : "secret-input-masked"
                 : undefined
             }
           />
@@ -364,7 +367,7 @@ export function CredentialFieldRenderer({
             placeholder={placeholder}
             aria-label={label}
             autoComplete="off"
-            className={isSecretInput ? "font-mono" : undefined}
+            mono={isSecretInput}
           />
           {revealToggle}
         </div>

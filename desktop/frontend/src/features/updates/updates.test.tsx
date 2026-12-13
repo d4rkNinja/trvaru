@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { invoke } from "@tauri-apps/api/core"
 
-import { AboutTrvaruScreen, UpdatesProvider, UpdatesSettingsSection, loadUpdatePreferences, useUpdates, type UpdateMetadata, type UpdaterStatus } from "./updates"
+import { AboutTrvaruScreen, UpdatesProvider, UpdatesSettingsSection } from "./updates"
+import { loadUpdatePreferences, type UpdateMetadata, type UpdaterStatus } from "./update-preferences"
+import { useUpdates } from "./updates-context"
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),

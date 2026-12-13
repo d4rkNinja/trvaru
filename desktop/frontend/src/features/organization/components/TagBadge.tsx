@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from "react"
 
 import { Badge } from "@/components/ui/badge"
-import { cn } from "@/lib/utils"
 import type { TagDetails } from "../contracts"
 import { safeCssColor } from "@/components/pickers"
 import { tagBadgeForeground } from "../tag-color"
@@ -22,7 +21,8 @@ export function TagBadge({
   return (
     <Badge
       variant={surfaceColor ? "tag" : selected ? "default" : "outline"}
-      className={cn(selected ? "ring-2 ring-ring/50" : null, className)}
+      ringed={selected}
+      className={className}
       style={
         surfaceColor
           ? ({

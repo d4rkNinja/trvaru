@@ -48,13 +48,22 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
 
 function AlertDescription({
   className,
+  row = false,
+  stack = false,
   ...props
-}: React.ComponentProps<"div">) {
+}: React.ComponentProps<"div"> & {
+  /** Message + action row with the standard 8px gap (retry rows). */
+  row?: boolean
+  /** Stacked message blocks with 12px gaps (multi-paragraph alerts). */
+  stack?: boolean
+}) {
   return (
     <div
       data-slot="alert-description"
       className={cn(
         "text-sm text-balance text-muted-foreground md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
+        row && "gap-2",
+        stack && "grid gap-3",
         className
       )}
       {...props}

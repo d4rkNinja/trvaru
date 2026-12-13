@@ -29,7 +29,7 @@ export function RevisionHistoryDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle icon>
             <History className="size-4" /> Revision history
           </DialogTitle>
           <DialogDescription>
@@ -75,7 +75,7 @@ export function ValidationReportDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="xl" framed>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle icon>
             <ShieldCheck className="size-4" /> Environment validation
           </DialogTitle>
           <DialogDescription>

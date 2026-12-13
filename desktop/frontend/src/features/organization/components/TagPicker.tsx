@@ -15,7 +15,6 @@ import {
   ComboboxList,
   useComboboxAnchor,
 } from "@/components/ui/combobox"
-import { cn } from "@/lib/utils"
 import type { OrganizationService, TagDetails } from "../contracts"
 import { safeCssColor } from "@/components/pickers"
 import { tagBadgeForeground } from "../tag-color"
@@ -129,7 +128,7 @@ export function TagPicker({
       open={open}
       onOpenChange={(next) => setOpen(next)}
     >
-      <ComboboxChips ref={anchor} className={cn(disabled && "opacity-50")}>
+      <ComboboxChips ref={anchor} dimmed={!!disabled}>
         {selected.map((tag) => {
           const details = available.find((item) => item.normalizedName === normalizeTagName(tag))
           const surfaceColor = safeCssColor(details?.color)
@@ -137,7 +136,7 @@ export function TagPicker({
             <ComboboxChip
                 key={tag}
                 showRemove={false}
-                className={surfaceColor ? "tag-badge-surface" : undefined}
+                tagged={!!surfaceColor}
                 style={
                   surfaceColor
                     ? ({
@@ -154,7 +153,8 @@ export function TagPicker({
                   variant="ghost"
                   size="icon-xs"
                   aria-label={`Remove tag ${tag}`}
-                  className="-ml-1 rounded-control opacity-70 hover:bg-transparent hover:opacity-100"
+                  faint
+                  className="-ml-1"
                   onClick={() => remove(tag)}
                 >
                   <X className="size-3" />
@@ -167,7 +167,8 @@ export function TagPicker({
           id={id}
           disabled={disabled || atLimit}
           placeholder={selected.length === 0 ? "Add tags…" : ""}
-          className="h-6 min-w-16 flex-1 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
+          bare
+          className="h-6 min-w-16 flex-1"
           aria-label="Search or create tags"
           onFocus={() => setOpen(true)}
         />
@@ -220,7 +221,7 @@ export function TagPicker({
     ) : null}
     {loadError ? (
       <Alert variant="destructive">
-        <AlertDescription className="flex items-center justify-between gap-2">
+        <AlertDescription row className="flex items-center justify-between">
           <span>Tags could not be loaded. {loadError}</span>
           <Button type="button" variant="outline" size="xs" onClick={() => load()}>
             Retry

@@ -30,6 +30,22 @@ const buttonVariants = cva(
         xs: "h-7 gap-1 rounded-control px-2.5 text-xs in-data-[slot=button-group]:rounded-control has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3.5",
         sm: "h-8 gap-1.5 rounded-control px-3 in-data-[slot=button-group]:rounded-control has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5 [&_svg:not([class*='size-'])]:size-3.5",
         lg: "h-10 gap-2 px-4 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",
+        // Chrome-free geometries: `bare` is a text-only action embedded in a
+        // row that owns its own padding/fill; `bare-inline` keeps one step
+        // of inline padding for prose-embedded actions; `row` is a
+        // full-width list row (parent-free, own padding); `mini` is the
+        // compact inline action (24px); `search` is the command-palette
+        // trigger styled as a muted search field; `identity` is the
+        // sidebar vault-identity row.
+        bare: "h-auto p-0",
+        "bare-inline": "h-auto px-1 py-0",
+        // Text-row disclosure trigger (technical-details toggles): content
+        // height, one step of inline padding, 12px label.
+        "bare-text": "h-auto gap-1 px-1.5 text-xs",
+        row: "h-auto gap-2 px-2 py-2",
+        mini: "h-6 gap-1 px-1 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+        search: "h-7 gap-2 pr-2.5 pl-3 text-muted-foreground [&_svg:not([class*='size-'])]:size-3.5",
+        identity: "h-auto px-2 py-1.5",
         icon: "size-(--density-control)",
         "icon-xs":
           "size-7 rounded-control in-data-[slot=button-group]:rounded-control [&_svg:not([class*='size-'])]:size-3.5",
@@ -51,22 +67,90 @@ const buttonVariants = cva(
   }
 )
 
+/**
+ * Collapsed-rail geometry for controls that also have an expanded form
+ * (vault identity, mode segments, collapse trigger): in the icon rail
+ * (`group-data-[collapsible=icon]`) the control becomes the shared 36px
+ * centered square with the rail button recipe, so expanded and collapsed
+ * forms are the same element. Owned here so every consumer (Button,
+ * TabsTrigger) applies the identical recipe instead of inlining it.
+ */
+export const SIDEBAR_RAIL_GEOMETRY =
+  "group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:size-(--shell-nav-icon-size) group-data-[collapsible=icon]:shrink-0 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:rounded-control group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:text-sidebar-foreground group-data-[collapsible=icon]:ring-sidebar-ring group-data-[collapsible=icon]:outline-hidden group-data-[collapsible=icon]:transition-colors group-data-[collapsible=icon]:duration-(--motion-instant) group-data-[collapsible=icon]:ease-(--ease-enter) group-data-[collapsible=icon]:motion-reduce:transition-none group-data-[collapsible=icon]:hover:bg-hover group-data-[collapsible=icon]:hover:text-selected-foreground group-data-[collapsible=icon]:focus-visible:ring-2 group-data-[collapsible=icon]:focus-visible:ring-offset-0 group-data-[collapsible=icon]:focus-visible:ring-inset group-data-[collapsible=icon]:active:bg-pressed group-data-[collapsible=icon]:active:text-selected-foreground group-data-[collapsible=icon]:disabled:pointer-events-none group-data-[collapsible=icon]:disabled:opacity-50 group-data-[collapsible=icon]:aria-disabled:pointer-events-none group-data-[collapsible=icon]:aria-disabled:opacity-50 group-data-[collapsible=icon]:data-active:bg-selected group-data-[collapsible=icon]:data-active:text-selected-foreground group-data-[collapsible=icon]:[&_svg]:size-[18px] group-data-[collapsible=icon]:[&_svg]:shrink-0 group-data-[collapsible=icon]:[&_svg]:pointer-events-none"
+
 function Button({
   className,
   variant = "default",
   size = "default",
   loading = false,
+  technical = false,
+  selected = false,
+  current = false,
+  plain = false,
+  muted = false,
+  rail = false,
+  primary = false,
+  flush = false,
+  quiet = false,
+  spaced = false,
+  faint = false,
+  ringed = false,
+  round = false,
   children,
   ...props
 }: ButtonPrimitive.Props &
-  VariantProps<typeof buttonVariants> & { loading?: boolean }) {
+  VariantProps<typeof buttonVariants> & {
+    loading?: boolean
+    /** Monospace 12px treatment for identifiers/commands rendered as actions. */
+    technical?: boolean
+    /** Selected fill (`bg-selected`), hover-stable. */
+    selected?: boolean
+    /** Current-value accent fill (`bg-accent`) for option rows. */
+    current?: boolean
+    /** Regular-weight label instead of the medium button weight. */
+    plain?: boolean
+    /** Muted-foreground label (de-emphasized text actions). */
+    muted?: boolean
+    /** Collapsed-sidebar rail geometry (see `SIDEBAR_RAIL_GEOMETRY`). */
+    rail?: boolean
+    /** Primary-colored label at base weight (inline text actions). */
+    primary?: boolean
+    /** Row-embedded ghost: own hit padding is the parent row's, fill and ring suppressed. */
+    flush?: boolean
+    /** List-row inner button: transparent hover/press, no focus ring paint. */
+    quiet?: boolean
+    /** Relaxed 8px icon/text gap (list rows, option rows). */
+    spaced?: boolean
+    /** Faint until hovered (chip remove affordances). */
+    faint?: boolean
+    /** Prominent selection ring with popover offset (swatch pickers). */
+    ringed?: boolean
+    /** Fully rounded swatch geometry. */
+    round?: boolean
+  }) {
   return (
     <ButtonPrimitive
       data-slot="button"
       data-loading={loading || undefined}
       aria-busy={loading || undefined}
       disabled={loading || props.disabled}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(
+        buttonVariants({ variant, size }),
+        technical && "font-mono text-xs",
+        selected && "bg-selected text-selected-foreground hover:bg-selected",
+        current && "bg-accent text-accent-foreground",
+        plain && "font-normal",
+        muted && "text-muted-foreground",
+        primary && "text-primary",
+        flush && "gap-1.5 hover:bg-transparent focus-visible:ring-0",
+        quiet && "hover:bg-transparent active:bg-transparent focus-visible:ring-0",
+        spaced && "gap-2",
+        faint && "opacity-70 hover:bg-transparent hover:opacity-100",
+        ringed && "ring-2 ring-ring/50 ring-offset-2 ring-offset-popover",
+        round && "rounded-full",
+        rail && SIDEBAR_RAIL_GEOMETRY,
+        className,
+      )}
       {...props}
     >
       {loading ? <Spinner aria-hidden="true" /> : null}

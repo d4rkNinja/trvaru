@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { ArrowLeftRight } from "lucide-react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -61,14 +61,18 @@ export function CompareEnvironmentSheet({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  // Each opening starts from a blank comparison (render-adjust on the
+  // open flag; sentinel false covers a sheet mounted already-open).
+  const [prevOpen, setPrevOpen] = useState(false)
+  if (prevOpen !== open) {
+    setPrevOpen(open)
     if (open) {
       setOther("")
       setReport(null)
       setShowSame(false)
       setError(null)
     }
-  }, [open])
+  }
 
   async function compare() {
     if (!environment || !other) return
@@ -110,7 +114,7 @@ export function CompareEnvironmentSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle className="flex items-center gap-2">
+          <SheetTitle icon>
             <ArrowLeftRight className="size-4" /> Compare environments
           </SheetTitle>
           <SheetDescription>
@@ -178,7 +182,7 @@ export function CompareEnvironmentSheet({
               ) : (
               <div className="rounded-surface border text-xs">
                 <Table>
-                  <TableHeader className="sticky top-0 bg-muted">
+                  <TableHeader tone="muted" className="sticky top-0">
                     <TableRow>
                       <TableHead>Variable</TableHead>
                       <TableHead>State</TableHead>
@@ -189,7 +193,7 @@ export function CompareEnvironmentSheet({
                   <TableBody>
                     {visibleEntries.map((entry) => (
                       <TableRow key={entry.variableName}>
-                        <TableCell className="font-mono">{entry.variableName}</TableCell>
+                        <TableCell family="mono">{entry.variableName}</TableCell>
                         <TableCell>
                           <Badge variant={entry.state === "same" ? "outline" : "secondary"}>
                             {stateLabel(entry)}

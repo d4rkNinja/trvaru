@@ -41,7 +41,7 @@ export class AppErrorBoundary extends Component<
           <Alert variant="destructive">
             <TriangleAlert />
             <AlertTitle>Something went wrong displaying this screen.</AlertTitle>
-            <AlertDescription className="grid gap-3">
+            <AlertDescription stack>
               <span>
                 Your vault stays encrypted and locked to the engine; no data was changed by the display
                 failure. {this.props.label ? `${this.props.label} ` : ""}Try again to reload the screen.
