@@ -284,13 +284,16 @@ impl LocalProtectedFileSystem {
         {
             let metadata = fs::symlink_metadata(directory)
                 .map_err(|e| io_failed("reading directory metadata", &e))?;
-            if !metadata.is_dir() {
-                return Err(invalid_path("parent is not a directory"));
-            }
+            // A link to a directory is not a directory itself under
+            // symlink_metadata, so classify the link first: it is an unsafe
+            // destination, not a merely invalid path.
             if metadata.file_type().is_symlink()
                 || crate::infrastructure::windows_acl::is_reparse_point(&metadata)
             {
                 return Err(unsafe_err("write directory is a link"));
+            }
+            if !metadata.is_dir() {
+                return Err(invalid_path("parent is not a directory"));
             }
             Ok(())
         }
@@ -305,11 +308,14 @@ impl LocalProtectedFileSystem {
         {
             let metadata = fs::symlink_metadata(directory)
                 .map_err(|e| io_failed("reading directory metadata", &e))?;
-            if !metadata.is_dir() {
-                return Err(invalid_path("parent is not a directory"));
-            }
+            // A symlink to a directory is not a directory itself under
+            // symlink_metadata, so classify the link first: it is an unsafe
+            // destination, not a merely invalid path.
             if metadata.file_type().is_symlink() {
                 return Err(unsafe_err("write directory is a symlink"));
+            }
+            if !metadata.is_dir() {
+                return Err(invalid_path("parent is not a directory"));
             }
             Ok(())
         }
