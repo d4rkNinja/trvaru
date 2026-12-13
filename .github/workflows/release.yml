@@ -16,16 +16,20 @@ name: Production release
 on:
   push:
     tags: ["v*.*.*"]
+  # Releases are never automatic: merging a pull request never triggers this
+  # workflow. A release starts only from a pushed version tag (manual) or from
+  # this dispatch (prompt-style, from the Actions "Run workflow" button).
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing release tag to resume (e.g. v0.1.0-beta.1)"
+        description: "Release tag to run (e.g. v0.1.0-beta.1). Required."
         required: true
         type: string
       resume_run_id:
-        description: "Release run ID whose retained signed artifacts are reused (must be from release_tag's commit)"
-        required: true
+        description: "Optional: failed release run ID to resume (must be from the same tag commit; reuses its signed artifacts)"
+        required: false
         type: string
+        default: ""
 
 permissions:
   contents: read
@@ -488,6 +492,9 @@ jobs:
   sbom-checksums-attest:
     name: SBOM, checksums, and attestation
     needs: verify
+    # Explicit: a job whose dependency tree contains skipped jobs (resume
+    # mode skips gates/builds) is otherwise skipped even when verify ran.
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -570,6 +577,7 @@ jobs:
   draft-release:
     name: Create draft release
     needs: sbom-checksums-attest
+    if: ${{ !cancelled() && needs.sbom-checksums-attest.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -605,7 +613,21 @@ jobs:
             --version "${{ steps.meta.outputs.version }}" \
             --output release-notes.md
 
+      # A resume may find the release already published; re-running the
+      # draft step would flip it back to draft until the publish job restores
+      # it. Skip the step in that case (publish then no-ops).
+      - name: Detect existing release state
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          state="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || echo missing)"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "release $TAG state: $state"
+
       - name: Create draft GitHub release
+        if: ${{ steps.release.outputs.state != 'false' }}
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -636,6 +658,7 @@ jobs:
   publish:
     name: Publish release
     needs: draft-release
+    if: ${{ !cancelled() && needs.draft-release.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -723,6 +746,7 @@ jobs:
   verify-published:
     name: Verify published downloads
     needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
