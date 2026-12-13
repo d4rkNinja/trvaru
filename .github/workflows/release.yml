@@ -266,6 +266,11 @@ jobs:
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           path: artifacts
+          # Only the signed platform artifacts. A bare download also fetches
+          # the shared frontend dist (and coverage) artifacts of this run,
+          # whose Vite chunks/fonts are neither release assets nor verifiable
+          # under the standardized-name contract.
+          pattern: trvaru-*
 
       - name: Read package version and channel
         id: meta
