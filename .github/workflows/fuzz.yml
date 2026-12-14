@@ -70,7 +70,12 @@ jobs:
       # same Linux system libraries as the test/build jobs (glib-sys etc.).
       - name: Install Linux system dependencies
         run: |
-          sudo apt-get update
+          # Third-party apt sources on runner images can be temporarily
+          # unavailable (for example a forbidden Microsoft feed); they are
+          # unrelated to these Ubuntu libraries, so a failed index refresh
+          # must not fail the fuzz job. The install below still fails hard
+          # if a required package cannot be obtained.
+          sudo apt-get update || echo "::warning::apt index refresh had an unavailable third-party source"
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Install cargo-fuzz

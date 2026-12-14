@@ -265,6 +265,43 @@ impl LocalProtectedFileSystem {
         Ok((canonical_parent.join(name), canonical_parent))
     }
 
+    /// Creates the copy destination without following links, with
+    /// owner-only protection on platforms that can enforce it.
+    fn create_copy_destination(target: &Path) -> Result<fs::File, ProtectionError> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .custom_flags(libc::O_NOFOLLOW)
+                .mode(0o600)
+                .open(target)
+                .map_err(|error| io_failed("creating copy destination", &error))
+        }
+        #[cfg(windows)]
+        {
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)
+                .map_err(|error| io_failed("creating copy destination", &error))?;
+            crate::infrastructure::windows_acl::harden_owner_only(target).map_err(|_| {
+                err(
+                    ProtectionErrorKind::OperationFailed,
+                    "copy destination ACL hardening failed",
+                )
+            })?;
+            Ok(file)
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            Err(unsafe_err(
+                "protected streaming copy is not implemented on this platform",
+            ))
+        }
+    }
+
     /// Validates a directory that will receive protected files.
     ///
     /// The security boundary is the *file object*, not the parent directory:
@@ -830,40 +867,7 @@ impl ProtectedFileSystemPort for LocalProtectedFileSystem {
         let (target, _parent) = Self::resolve_target(destination)?;
         let mut input =
             fs::File::open(source).map_err(|error| io_failed("opening copy source", &error))?;
-        let mut output = (|| -> Result<fs::File, ProtectionError> {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt as _;
-                fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .custom_flags(libc::O_NOFOLLOW)
-                    .mode(0o600)
-                    .open(&target)
-                    .map_err(|error| io_failed("creating copy destination", &error))
-            }
-            #[cfg(windows)]
-            {
-                let file = fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)
-                    .map_err(|error| io_failed("creating copy destination", &error))?;
-                crate::infrastructure::windows_acl::harden_owner_only(&target).map_err(|_| {
-                    err(
-                        ProtectionErrorKind::OperationFailed,
-                        "copy destination ACL hardening failed",
-                    )
-                })?;
-                Ok(file)
-            }
-            #[cfg(not(any(unix, windows)))]
-            {
-                Err(unsafe_err(
-                    "protected streaming copy is not implemented on this platform",
-                ))
-            }
-        })()?;
+        let mut output = Self::create_copy_destination(&target)?;
 
         let copied = (|| -> Result<u64, ProtectionError> {
             let mut hasher = Sha256::new();
