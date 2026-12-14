@@ -99,13 +99,20 @@ function serviceMock(
 }
 
 describe("SecurityScreen", () => {
-  it("renders overview and keeps cryptographic information collapsed by default", async () => {
+  it("leads with the authenticated claim and keeps technical details collapsed by default", async () => {
     render(<SecurityScreen service={serviceMock()} />)
     expect(await screen.findByRole("heading", { name: /security/i })).toBeInTheDocument()
-    expect(await screen.findByText("Owner key")).toBeInTheDocument()
+    // Two separate claims: authenticated vault integrity first, then the
+    // unauthenticated structure summary.
+    expect(await screen.findByText("Vault integrity not verified")).toBeInTheDocument()
+    expect(screen.getByText("Unverified")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Verify integrity" })).toBeEnabled()
+    expect(screen.getByText("Structure looks valid")).toBeInTheDocument()
     expect(screen.getByText(/not proof of verification/i)).toBeInTheDocument()
-    expect(screen.queryByText("Authenticated encryption")).toBeInTheDocument()
-    expect(screen.getByText("Cryptographic information")).toBeInTheDocument()
+    // Paths, identifiers, and KDF parameters are disclosed on request only.
+    expect(screen.getByRole("button", { name: /show technical details/i })).toBeInTheDocument()
+    expect(screen.queryByText(key.keyFile)).not.toBeInTheDocument()
+    expect(screen.queryByText("Argon2id")).not.toBeInTheDocument()
   })
 
   it("shows unavailable structural states without inventing verification", async () => {
@@ -133,24 +140,43 @@ describe("SecurityScreen", () => {
         })}
       />,
     )
-    expect(await screen.findByText("Protection matrix")).toBeInTheDocument()
+    expect(await screen.findByText("Structure is incomplete")).toBeInTheDocument()
     expect(screen.getAllByText("Unprotected").length).toBeGreaterThan(0)
     expect(screen.getAllByText("Unknown").length).toBeGreaterThan(0)
     expect(screen.getAllByText("Missing").length).toBeGreaterThan(0)
     expect(screen.getAllByText("Unreadable").length).toBeGreaterThan(0)
     expect(screen.queryByText(/null/)).not.toBeInTheDocument()
-    expect(screen.getByText("Not yet verified this session")).toBeInTheDocument()
+    expect(screen.getByText("Vault integrity not verified")).toBeInTheDocument()
     expect(screen.getAllByText("database revision anchor is missing")).toHaveLength(1)
-    expect(screen.queryByText("Authenticated verification completed")).not.toBeInTheDocument()
+    expect(screen.queryByText("Vault integrity verified")).not.toBeInTheDocument()
 
     const writeText = vi.fn(async () => undefined)
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
     })
+    await user.click(screen.getByRole("button", { name: /show technical details/i }))
     await user.click(screen.getByRole("button", { name: "Copy Key file path" }))
     expect(writeText).toHaveBeenCalledWith(key.keyFile)
     expect(await screen.findByRole("button", { name: "Key file path copied" })).toBeInTheDocument()
+  })
+
+  it("copies identifiers, paths, and KDF parameters from technical details", async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    render(<SecurityScreen service={serviceMock()} />)
+    await user.click(await screen.findByRole("button", { name: /show technical details/i }))
+
+    await user.click(screen.getByRole("button", { name: "Copy Database identifier" }))
+    expect(writeText).toHaveBeenCalledWith(key.databaseId)
+    await user.click(screen.getByRole("button", { name: "Copy KDF parameters" }))
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("3 passes"))
+    await user.click(screen.getByRole("button", { name: "Copy Revision anchor path" }))
+    expect(writeText).toHaveBeenLastCalledWith(key.anchorFile)
   })
 
   it("records an authenticated session verification only after a verified result", async () => {
@@ -160,9 +186,26 @@ describe("SecurityScreen", () => {
     await user.click(await screen.findByRole("button", { name: "Verify integrity" }))
     await user.type(screen.getByLabelText("Owner key passphrase"), "correct horse passphrase")
     await user.click(screen.getAllByRole("button", { name: "Verify integrity" }).at(-1)!)
-    expect(await screen.findByText("Authenticated verification completed")).toBeInTheDocument()
-    expect(screen.getByText("Verified this session")).toBeInTheDocument()
-    expect(document.body.textContent).toContain("Catalog: verified")
+    expect((await screen.findAllByText("Vault integrity verified")).length).toBeGreaterThan(0)
+    await user.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!)
+    expect(screen.getByText("Vault integrity verified")).toBeInTheDocument()
+    expect(screen.getByText(/Ran .* in this session/)).toBeInTheDocument()
+    expect(screen.getAllByText("Verified").length).toBeGreaterThan(0)
+  })
+
+  it("reports a failed authenticated result even when the engine result word says verified", async () => {
+    const service = serviceMock()
+    vi.mocked(service.verify).mockResolvedValueOnce({ ...verification, catalogVerified: false })
+    const user = userEvent.setup()
+    render(<SecurityScreen service={service} />)
+    await user.click(await screen.findByRole("button", { name: "Verify integrity" }))
+    await user.type(screen.getByLabelText("Owner key passphrase"), "correct horse passphrase")
+    await user.click(screen.getAllByRole("button", { name: "Verify integrity" }).at(-1)!)
+
+    expect((await screen.findAllByText("Vault integrity check failed")).length).toBeGreaterThan(0)
+    expect(screen.queryByText("Vault integrity verified")).not.toBeInTheDocument()
+    expect(screen.getByText("Failed")).toBeInTheDocument()
+    expect(screen.getAllByText("Not verified").length).toBeGreaterThan(0)
   })
 
   it("explains an inspection without owner-key status and retries", async () => {
@@ -172,10 +215,10 @@ describe("SecurityScreen", () => {
     render(<SecurityScreen service={service} />)
 
     expect(await screen.findByText(/did not include owner-key status/)).toBeInTheDocument()
-    expect(screen.queryByText("Owner key")).not.toBeInTheDocument()
+    expect(screen.queryByText("Structure inspection")).not.toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Retry" }))
-    expect(await screen.findByText("Owner key")).toBeInTheDocument()
+    expect(await screen.findByText("Structure looks valid")).toBeInTheDocument()
   })
 
   it("sends verify passphrases only through the typed operation request", async () => {
@@ -189,7 +232,7 @@ describe("SecurityScreen", () => {
       context: {},
       passphrase: "correct horse passphrase",
     }))
-    expect(await screen.findByText("Integrity verified")).toBeInTheDocument()
+    expect((await screen.findAllByText("Vault integrity verified")).length).toBeGreaterThan(0)
     expect(screen.getByLabelText("Owner key passphrase")).toHaveValue("")
     expect(localStorage.getItem("correct horse passphrase")).toBeNull()
     expect(sessionStorage.getItem("correct horse passphrase")).toBeNull()
@@ -214,7 +257,7 @@ describe("SecurityScreen", () => {
       screen.getAllByRole("button", { name: "Verifying…" }).at(-1),
     ).toBeDisabled()
     resolveVerify?.(verification)
-    expect(await screen.findByText("Integrity verified")).toBeInTheDocument()
+    expect((await screen.findAllByText("Vault integrity verified")).length).toBeGreaterThan(0)
   })
 
   it("does not submit verification with Enter when the passphrase is empty", async () => {

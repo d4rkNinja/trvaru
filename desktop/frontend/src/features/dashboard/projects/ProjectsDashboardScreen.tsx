@@ -1,5 +1,5 @@
-import { useMemo, useState, type CSSProperties } from "react"
-import { Settings2, TriangleAlert } from "lucide-react"
+import { Fragment, useMemo, useState, type CSSProperties } from "react"
+import { ChevronRight, Settings2, TriangleAlert } from "lucide-react"
 
 import { PageBody } from "@/components/layout/page"
 import { MetricSummary } from "@/components/layout/metric-summary"
@@ -335,6 +335,15 @@ export function ProjectsDashboardScreen({
   const [dependencyQuery, setDependencyQuery] = useState("")
   const [projectTableQuery, setProjectTableQuery] = useState("")
   const [projectTableSort, setProjectTableSort] = useState<ProjectTableSort>("name")
+  const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(new Set())
+  const toggleProjectDetails = (projectId: string) => {
+    setExpandedProjects((current) => {
+      const next = new Set(current)
+      if (next.has(projectId)) next.delete(projectId)
+      else next.add(projectId)
+      return next
+    })
+  }
 
   const environmentGroupedSeries = useMemo(
     () => [
@@ -730,43 +739,101 @@ export function ProjectsDashboardScreen({
                 action={dashboard.configurations.length > 0 ? <Button type="button" size="sm" variant="outline" onClick={() => setProjectTableQuery("")}>Clear filter</Button> : undefined}
               />
             ) : (
-              <Table wide>
+              <Table>
                 <TableHeader>
                   <TableRow>
+                    <TableHead className="w-8 @min-[62rem]:hidden">
+                      <span className="sr-only">Details</span>
+                    </TableHead>
                     <TableHead>Project</TableHead>
                     <TableHead className="text-right">Environments</TableHead>
                     <TableHead className="text-right">Variables</TableHead>
-                    <TableHead className="text-right">Linked credentials</TableHead>
-                    <TableHead className="text-right">Executions</TableHead>
+                    <TableHead className="hidden text-right @min-[62rem]:table-cell">Linked credentials</TableHead>
+                    <TableHead className="hidden text-right @min-[62rem]:table-cell">Executions</TableHead>
                     <TableHead>Last execution</TableHead>
-                    <TableHead className="text-right">Findings</TableHead>
-                    <TableHead className="text-right">Open</TableHead>
+                    <TableHead className="hidden text-right @min-[62rem]:table-cell">Findings</TableHead>
+                    <TableHead className="hidden text-right @min-[62rem]:table-cell">Open</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {sortedProjectRows.map((row) => (
-                    <TableRow key={row.projectId}>
-                      <TableCell clip className="max-w-44" title={row.name}>
-                        <span className="flex min-w-0 items-center gap-2">
-                          <EntityIcon icon={row.icon} className="size-4" />
-                          <span className="min-w-0 truncate">{row.name}</span>
-                        </span>
-                      </TableCell>
-                      <TableCell family="mono" numeric className="text-right">{row.environments}</TableCell>
-                      <TableCell family="mono" numeric className="text-right">{row.configuredVariables}</TableCell>
-                      <TableCell family="mono" numeric className="text-right">{row.linkedCredentials}</TableCell>
-                      <TableCell family="mono" numeric className="text-right">{row.recordedExecutions}</TableCell>
-                      <TableCell tone="muted">{formatTimestamp(row.lastRecordedAt)}</TableCell>
-                      <TableCell family="mono" numeric className="text-right">
-                        {row.findings > 0 ? <Badge variant="outline">{row.findings}</Badge> : row.findings}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button type="button" variant="ghost" size="sm" disabled={!onOpenProject} onClick={() => onOpenProject?.(row.name)}>
-                          Open
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {sortedProjectRows.map((row) => {
+                    const expanded = expandedProjects.has(row.projectId)
+                    const detailsId = `project-details-${row.projectId}`
+                    return (
+                      <Fragment key={row.projectId}>
+                        <TableRow>
+                          <TableCell className="w-8 @min-[62rem]:hidden">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-expanded={expanded}
+                              aria-controls={detailsId}
+                              aria-label={`${expanded ? "Hide" : "Show"} details for ${row.name}`}
+                              onClick={() => toggleProjectDetails(row.projectId)}
+                            >
+                              <ChevronRight
+                                className={`transition-transform motion-reduce:transition-none${expanded ? " rotate-90" : ""}`}
+                                aria-hidden="true"
+                              />
+                            </Button>
+                          </TableCell>
+                          <TableCell className="min-w-0">
+                            <span className="flex min-w-0 items-center gap-2">
+                              <EntityIcon icon={row.icon} className="size-4 shrink-0" />
+                              <span className="block max-w-44 min-w-0 truncate" title={row.name}>
+                                {row.name}
+                              </span>
+                            </span>
+                          </TableCell>
+                          <TableCell family="mono" numeric className="text-right">{row.environments}</TableCell>
+                          <TableCell family="mono" numeric className="text-right">{row.configuredVariables}</TableCell>
+                          <TableCell family="mono" numeric className="hidden text-right @min-[62rem]:table-cell">{row.linkedCredentials}</TableCell>
+                          <TableCell family="mono" numeric className="hidden text-right @min-[62rem]:table-cell">{row.recordedExecutions}</TableCell>
+                          <TableCell tone="muted">{formatTimestamp(row.lastRecordedAt)}</TableCell>
+                          <TableCell family="mono" numeric className="hidden text-right @min-[62rem]:table-cell">
+                            {row.findings > 0 ? <Badge variant="outline">{row.findings}</Badge> : row.findings}
+                          </TableCell>
+                          <TableCell className="hidden text-right @min-[62rem]:table-cell">
+                            <Button type="button" variant="ghost" size="sm" disabled={!onOpenProject} onClick={() => onOpenProject?.(row.name)}>
+                              Open
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                        {/* Secondary metrics at narrow widths; the primary row keeps
+                            Project, Environments, Variables, and Last execution. */}
+                        <TableRow id={detailsId} hidden={!expanded} className="@min-[62rem]:hidden">
+                          <TableCell colSpan={5}>
+                            <div className="flex flex-wrap items-end justify-between gap-3">
+                              <DetailList columns={3} className="min-w-0 flex-1 text-xs">
+                                <DetailItem
+                                  label="Linked credentials"
+                                  value={<span className="font-mono tabular-nums">{row.linkedCredentials}</span>}
+                                />
+                                <DetailItem
+                                  label="Executions"
+                                  value={<span className="font-mono tabular-nums">{row.recordedExecutions}</span>}
+                                />
+                                <DetailItem
+                                  label="Findings"
+                                  value={row.findings > 0 ? <Badge variant="outline">{row.findings}</Badge> : "0"}
+                                />
+                              </DetailList>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={!onOpenProject}
+                                onClick={() => onOpenProject?.(row.name)}
+                              >
+                                Open project
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      </Fragment>
+                    )
+                  })}
                 </TableBody>
               </Table>
             )}

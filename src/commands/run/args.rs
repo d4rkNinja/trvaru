@@ -10,17 +10,19 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ExecutionRouting],
         options: &[
-            crate::commands::support::repeated_value(
+            crate::commands::support::hidden_repeated_value(
                 "secret",
                 "secret",
                 "mapping",
                 "Destination variable and credential name (MYSECRET=NAME).",
             ),
-            crate::commands::support::repeated_value(
+            crate::commands::support::repeated_value_short_alias(
                 "environment",
                 "environment",
                 "name",
-                "Apply one project-file environment mapping set.",
+                "Layer one project environment in order; repeat for multiple environments.",
+                'e',
+                "env",
             ),
             crate::commands::support::value(
                 "config",
@@ -29,23 +31,24 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "Non-secret project configuration file.",
             ),
             crate::commands::support::flag("no-config", "no-config", "Skip project configuration."),
-            crate::commands::support::repeated_value(
+            crate::commands::support::hidden_repeated_value(
                 "policy",
                 "policy",
                 "id",
                 "Require this stored or project policy for the child.",
             ),
-            crate::commands::support::repeated_value(
+            crate::commands::support::hidden_repeated_value(
                 "grant",
                 "grant",
                 "ref",
                 "Consume a temporary grant by id or credential name.",
             ),
-            crate::commands::support::value(
+            crate::commands::support::value_short(
                 "project",
                 "project",
                 "project",
                 "Project id or exact name.",
+                'p',
             ),
             crate::commands::support::flag(
                 "confirm",
@@ -81,7 +84,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "dry-run",
                 "Preview the resolved execution plan without starting a child or writing usage records.",
             ),
-            crate::commands::support::value(
+            crate::commands::support::hidden_value(
                 "agent",
                 "agent",
                 "id",
@@ -101,15 +104,6 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
 /// option so `-p` can mean project without ambiguity.
 pub(crate) fn command() -> Command {
     crate::commands::support::build_command(&SPEC)
-        .mut_arg("vault", |arg| arg.short('v'))
-        .mut_arg("project", |arg| arg.short('p'))
-        .mut_arg("environment", |arg| arg.short('e').alias("env"))
-        // These flags are still parsed and still fail closed in the adapter;
-        // hiding them keeps help from advertising execution the runner cannot do.
-        .mut_arg("secret", |arg| arg.hide(true))
-        .mut_arg("policy", |arg| arg.hide(true))
-        .mut_arg("grant", |arg| arg.hide(true))
-        .mut_arg("agent", |arg| arg.hide(true))
 }
 
 #[cfg(test)]
@@ -137,5 +131,54 @@ mod tests {
                 "child",
             ])
             .expect("hidden flags remain parseable");
+    }
+
+    #[test]
+    fn short_routing_forms_are_declarative() {
+        let matches = super::command()
+            .try_get_matches_from([
+                "run",
+                "-v",
+                "vault_01234567-89ab-4cde-8f01-23456789abcd",
+                "-p",
+                "Project",
+                "-e",
+                "development",
+                "--",
+                "child",
+            ])
+            .expect("short forms parse");
+        assert_eq!(
+            matches.get_one::<String>("vault").map(String::as_str),
+            Some("vault_01234567-89ab-4cde-8f01-23456789abcd")
+        );
+        assert_eq!(
+            matches.get_one::<String>("project").map(String::as_str),
+            Some("Project")
+        );
+        assert_eq!(
+            matches
+                .get_many::<String>("environment")
+                .map(|values| values.cloned().collect::<Vec<_>>()),
+            Some(vec!["development".to_string()])
+        );
+        let alias = super::command()
+            .try_get_matches_from(["run", "--env", "development", "--", "child"])
+            .expect("environment alias parses");
+        assert_eq!(
+            alias
+                .get_many::<String>("environment")
+                .map(|values| values.cloned().collect::<Vec<_>>()),
+            Some(vec!["development".to_string()])
+        );
+        let layered = super::command()
+            .try_get_matches_from(["run", "-e", "development", "-e", "staging", "--", "child"])
+            .expect("repeated environment flags parse");
+        assert_eq!(
+            layered
+                .get_many::<String>("environment")
+                .map(|values| values.cloned().collect::<Vec<_>>()),
+            Some(vec!["development".to_string(), "staging".to_string()])
+        );
     }
 }

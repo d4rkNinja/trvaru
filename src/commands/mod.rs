@@ -50,6 +50,7 @@ pub(crate) mod update;
 pub(crate) mod usage;
 pub(crate) mod vault;
 pub(crate) mod view;
+pub(crate) mod workspace;
 
 use clap::ArgMatches;
 
@@ -88,6 +89,7 @@ pub(crate) fn root_command() -> clap::Command {
         .subcommand(recovery::command())
         .subcommand(security::command())
         .subcommand(vault::command())
+        .subcommand(workspace::command())
         .subcommand(key::command())
         .subcommand(generate::command())
         .subcommand(run::command())
@@ -190,6 +192,34 @@ pub(crate) enum CommandRoute {
     VaultList,
     /// `trvaru vault status`.
     VaultStatus,
+    /// `trvaru vault export`.
+    VaultExport,
+    /// `trvaru vault import`.
+    VaultImport,
+    /// `trvaru vault verify`.
+    VaultVerify,
+    /// `trvaru workspace create`.
+    WorkspaceCreate,
+    /// `trvaru workspace open`.
+    WorkspaceOpen,
+    /// `trvaru workspace list`.
+    WorkspaceList,
+    /// `trvaru workspace info`.
+    WorkspaceInfo,
+    /// `trvaru workspace verify`.
+    WorkspaceVerify,
+    /// `trvaru workspace switch`.
+    WorkspaceSwitch,
+    /// `trvaru workspace move`.
+    WorkspaceMove,
+    /// `trvaru workspace export`.
+    WorkspaceExport,
+    /// `trvaru workspace import`.
+    WorkspaceImport,
+    /// `trvaru workspace locate-key`.
+    WorkspaceLocateKey,
+    /// `trvaru workspace migrate`.
+    WorkspaceMigrate,
     /// `trvaru key status`.
     KeyStatus,
     /// `trvaru key verify`.
@@ -577,6 +607,23 @@ pub(crate) const EXECUTABLE_ROUTE_CATALOG: &[(CommandRoute, &[&str])] = &[
     (CommandRoute::RecoveryUse, &["recovery", "use"]),
     (CommandRoute::VaultList, &["vault", "list"]),
     (CommandRoute::VaultStatus, &["vault", "status"]),
+    (CommandRoute::VaultExport, &["vault", "export"]),
+    (CommandRoute::VaultImport, &["vault", "import"]),
+    (CommandRoute::VaultVerify, &["vault", "verify"]),
+    (CommandRoute::WorkspaceCreate, &["workspace", "create"]),
+    (CommandRoute::WorkspaceOpen, &["workspace", "open"]),
+    (CommandRoute::WorkspaceList, &["workspace", "list"]),
+    (CommandRoute::WorkspaceInfo, &["workspace", "info"]),
+    (CommandRoute::WorkspaceVerify, &["workspace", "verify"]),
+    (CommandRoute::WorkspaceSwitch, &["workspace", "switch"]),
+    (CommandRoute::WorkspaceMove, &["workspace", "move"]),
+    (CommandRoute::WorkspaceExport, &["workspace", "export"]),
+    (CommandRoute::WorkspaceImport, &["workspace", "import"]),
+    (
+        CommandRoute::WorkspaceLocateKey,
+        &["workspace", "locate-key"],
+    ),
+    (CommandRoute::WorkspaceMigrate, &["workspace", "migrate"]),
     (CommandRoute::KeyStatus, &["key", "status"]),
     (CommandRoute::KeyVerify, &["key", "verify"]),
     (CommandRoute::KeyCopy, &["key", "copy"]),
@@ -883,6 +930,48 @@ pub(crate) fn execute_route(
         }
         CommandRoute::VaultStatus => {
             crate::commands::vault::status::execute(matches, invocation, context)
+        }
+        CommandRoute::VaultExport => {
+            crate::commands::vault::export::execute(matches, invocation, context)
+        }
+        CommandRoute::VaultImport => {
+            crate::commands::vault::import::execute(matches, invocation, context)
+        }
+        CommandRoute::VaultVerify => {
+            crate::commands::vault::verify::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceCreate => {
+            crate::commands::workspace::create::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceOpen => {
+            crate::commands::workspace::open::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceList => {
+            crate::commands::workspace::list::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceInfo => {
+            crate::commands::workspace::info::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceVerify => {
+            crate::commands::workspace::verify::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceSwitch => {
+            crate::commands::workspace::switch::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceMove => {
+            crate::commands::workspace::r#move::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceExport => {
+            crate::commands::workspace::export::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceImport => {
+            crate::commands::workspace::import::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceLocateKey => {
+            crate::commands::workspace::locate_key::execute(matches, invocation, context)
+        }
+        CommandRoute::WorkspaceMigrate => {
+            crate::commands::workspace::migrate::execute(matches, invocation, context)
         }
         CommandRoute::KeyStatus => {
             crate::commands::key::status::execute(matches, invocation, context)
@@ -1337,7 +1426,7 @@ mod tests {
         // 166 existing routes + 25 additive project, environment, and usage
         // routes + 5 additive secure-note history routes (duplicate, restore,
         // history list/show/restore).
-        assert_eq!(EXECUTABLE_ROUTE_CATALOG.len(), 197);
+        assert_eq!(EXECUTABLE_ROUTE_CATALOG.len(), 211);
     }
 
     #[test]

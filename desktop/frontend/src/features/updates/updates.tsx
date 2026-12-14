@@ -8,9 +8,10 @@ import {
 } from "react"
 import { isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
-import { ArrowUpRight, Copy, Download, RefreshCw, RotateCw, ShieldCheck } from "lucide-react"
+import { ArrowUpRight, Check, CircleAlert, Copy, Download, RefreshCw, RotateCw, ShieldCheck } from "lucide-react"
 
 import { BrandIcon } from "@/components/brand"
+import { Badge } from "@/components/ui/badge"
 import { MetadataList, MetadataRow } from "@/components/layout/metadata"
 import { Button } from "@/components/ui/button"
 import {
@@ -22,6 +23,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
+import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { KAVERIX_CHECK_UPDATES_EVENT } from "@/features/workspace/app-lifecycle"
 
@@ -62,6 +64,69 @@ function formatDate(value: string | null, emptyLabel = "Not checked yet"): strin
 function errorMessage(error: unknown): string {
   if (typeof error === "object" && error !== null && "message" in error) return String((error as { message: unknown }).message)
   return error instanceof Error ? error.message : String(error)
+}
+
+function channelLabel(channel: string | undefined): string {
+  switch (channel) {
+    case "beta": return "Beta"
+    case "stable": return "Stable"
+    case "development": return "Development"
+    default: return channel && channel.length > 0 ? channel : "Unknown"
+  }
+}
+
+function checkStateLabel(status: UpdaterStatus | null): string {
+  switch (status?.checkState) {
+    case "checking": return "Checking"
+    case "up-to-date": return "Up to date"
+    case "update-available":
+      return status.update ? `Update available: ${status.update.version}` : "Update available"
+    case "check-failed": return "Check failed"
+    default: return "Not checked"
+  }
+}
+
+function installerKindLabel(kind: string | undefined): string {
+  switch (kind) {
+    case "appimage": return "AppImage"
+    case "deb": return "Debian package"
+    case "rpm": return "RPM package"
+    case "nsis": return "Windows installer"
+    case "msi": return "Windows MSI"
+    case "app": return "macOS application"
+    default: return "unknown installer format"
+  }
+}
+
+function updateFormatNotice(status: UpdaterStatus | null): string | null {
+  if (!status) return null
+  if (!status.selfUpdatable) {
+    return "Trvaru cannot determine a supported installer format for this installation, so in-app updates are unavailable."
+  }
+  if (status.packageCompatible === false) {
+    return `The available update is a ${installerKindLabel(status.updatePackageKind ?? undefined)} but this installation is a ${installerKindLabel(status.installerKind)}. Trvaru never substitutes one installer format for another.`
+  }
+  return null
+}
+
+function UpdateFormatNotice({ status }: { status: UpdaterStatus | null }) {
+  const reason = updateFormatNotice(status)
+  if (!reason) return null
+  return (
+    <div role="status" className="rounded-control bg-muted p-3 text-sm">
+      {reason}{" "}
+      {status?.manualDownloadUrl ? (
+        <a
+          className="underline underline-offset-2"
+          href={status.manualDownloadUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Download the matching package
+        </a>
+      ) : null}
+    </div>
+  )
 }
 
 export function UpdatesProvider({ children }: { children: ReactNode }) {
@@ -105,7 +170,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
       setStatus(next)
       if (next.update) {
         if (manual || next.update.version !== preferences.dismissedVersion) setUpdateOpen(true)
-        if (preferences.automaticallyDownload && !next.downloaded) {
+        if (preferences.automaticallyDownload && next.selfUpdatable !== false && !next.downloaded) {
           try {
             setStatus(await updaterService.download())
           } catch (downloadError) {
@@ -235,6 +300,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
   const busy = status?.phase === "checking" || status?.phase === "downloading" || status?.phase === "installing"
   const automaticInstallerRestart = status?.installerRestartBehavior === "automatic"
   const manualRestartRequired = status?.restartRequired === true && !automaticInstallerRestart
+  const selfUpdatable = status?.selfUpdatable !== false
 
   return (
     <UpdatesContext.Provider value={value}>
@@ -260,6 +326,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
                   Trvaru will close when installation starts and reopen automatically when the verified installer finishes.
                 </div>
               ) : null}
+              <UpdateFormatNotice status={status} />
               {busy || status?.downloaded ? (
                 <div className="space-y-2">
                   <Progress value={percent ?? 0}>
@@ -290,7 +357,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
                 <RotateCw aria-hidden="true" /> Restart Trvaru
               </Button>
             ) : (
-              <Button type="button" onClick={() => void install()} disabled={!update || busy || (status?.activeExecutions ?? 0) > 0}>
+              <Button type="button" onClick={() => void install()} disabled={!update || busy || !selfUpdatable || status?.packageCompatible === false || (status?.activeExecutions ?? 0) > 0}>
                 <Download aria-hidden="true" /> {status?.downloaded ? "Install update" : "Download and install"}
               </Button>
             )}
@@ -323,49 +390,107 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
 export function UpdatesSettingsSection() {
   const { status, preferences, error, check, openUpdateDialog, updatePreferences, preferencesError } = useUpdates()
   const busy = status?.phase === "checking"
-  const availability = status?.update
-    ? `Version ${status.update.version} available`
-    : status?.configured
-      ? "Up to date"
-      : "Updater not configured in this build"
+  const checkState = status?.checkState ?? "not-checked"
+  const detail = error ?? status?.lastError ?? null
+  const checkDisabled = busy || !status?.configured
+  const failed = checkState === "check-failed"
   return (
-    <div className="space-y-5">
-      <MetadataList>
-        <MetadataRow label="Installed version" value={status?.currentVersion ?? "Unavailable"} mono />
-        <MetadataRow label="Update channel" value={status?.releaseChannel ?? "Unknown"} />
-        <MetadataRow label="Last checked" value={formatDate(status?.lastCheckedAt ?? null)} />
-        <MetadataRow label="Availability" value={availability} />
-      </MetadataList>
+    <div className="space-y-4">
+      {/* One compact header: identity on the left, the action on the right. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-sm text-muted-foreground">Installed version</span>
+          <span className="font-mono text-sm font-medium tabular-nums">
+            {status?.currentVersion ?? "Unavailable"}
+          </span>
+          <Badge variant="outline">{channelLabel(status?.releaseChannel)}</Badge>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="ms-auto"
+          disabled={checkDisabled}
+          onClick={() => void check(true)}
+        >
+          {busy ? <Spinner className="size-4" /> : <RefreshCw aria-hidden="true" />}
+          {busy ? "Checking" : "Check for updates"}
+        </Button>
+      </div>
 
-      <section className="space-y-3">
-        <h3 className="text-sm font-medium">Update preferences</h3>
+      {/* Latest result, directly under the action. */}
+      <div className="space-y-1" role="status" aria-live="polite">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {checkState === "up-to-date" ? (
+            <Check className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : null}
+          {checkState === "update-available" ? (
+            <Download className="size-4 shrink-0" aria-hidden="true" />
+          ) : null}
+          {failed ? (
+            <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+          ) : null}
+          <span className={failed ? "font-medium text-destructive" : "font-medium"}>
+            {checkStateLabel(status)}
+          </span>
+          {failed ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={checkDisabled}
+              onClick={() => void check(true)}
+            >
+              <RefreshCw aria-hidden="true" /> Retry
+            </Button>
+          ) : null}
+          {checkState === "update-available" && status?.update ? (
+            <Button type="button" size="sm" variant="outline" onClick={openUpdateDialog}>
+              View update
+            </Button>
+          ) : null}
+        </div>
+        {detail ? (
+          <p
+            className={failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
+            role={failed ? "alert" : undefined}
+          >
+            {detail}
+          </p>
+        ) : null}
+      </div>
+
+      <UpdateFormatNotice status={status} />
+
+      <p className="text-xs text-muted-foreground">
+        Last successful check: {formatDate(status?.lastCheckedAt ?? null, "Never")}
+      </p>
+
+      {/* Preferences are plain divided rows, not a card per field. */}
+      <section aria-label="Update preferences" className="border-t">
         {[
           ["automaticallyCheck", "Automatically check for updates", "Check in the background after startup and periodically while Trvaru is open."],
           ["automaticallyDownload", "Automatically download updates", "Download and verify signed updates in the background; installation still requires your confirmation."],
           ["showReleaseNotes", "Show release notes after updates", "Show the one-time What’s New dialog after an update is installed."],
         ].map(([key, label, description]) => (
-          <label key={key} className="flex items-start justify-between gap-4 rounded-control border border-border px-3 py-2">
-            <span><span className="block text-sm font-medium">{label}</span><span className="block text-xs text-muted-foreground">{description}</span></span>
-            <Switch checked={preferences[key as keyof UpdatePreferences] === true} onCheckedChange={(checked) => updatePreferences({ [key]: checked })} aria-label={label} />
+          <label key={key} className="flex items-center justify-between gap-4 border-b py-2.5 last:border-b-0">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">{label}</span>
+              <span className="block text-xs text-muted-foreground">{description}</span>
+            </span>
+            <Switch
+              checked={preferences[key as keyof UpdatePreferences] === true}
+              onCheckedChange={(checked) => updatePreferences({ [key]: checked })}
+              aria-label={label}
+            />
           </label>
         ))}
-        {preferencesError ? (
-          <div role="status" className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-            {preferencesError}
-          </div>
-        ) : null}
       </section>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={busy || !status?.configured} onClick={() => void check(true)}>
-          <RefreshCw aria-hidden="true" /> Check for updates
-        </Button>
-        {status?.update ? (
-          <Button type="button" size="sm" onClick={openUpdateDialog}>
-            <Download aria-hidden="true" /> View update {status.update.version}
-          </Button>
-        ) : null}
-      </div>
-      {error ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+      {preferencesError ? (
+        <div role="status" className="text-sm text-destructive">
+          {preferencesError}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -373,6 +498,7 @@ export function UpdatesSettingsSection() {
 export function AboutTrvaruScreen() {
   const { status, error, check, openUpdateDialog } = useUpdates()
   const [copied, setCopied] = useState(false)
+  const detail = error ?? status?.lastError ?? null
   const links: Array<[string, string]> = [
     ["Website", "https://trvaru.com/"],
     ["Downloads", "https://trvaru.com/download"],
@@ -385,9 +511,12 @@ export function AboutTrvaruScreen() {
   const copySystemInformation = async () => {
     const lines = [
       `Application: Trvaru ${status?.currentVersion ?? "unknown"}`,
-      `Channel: ${status?.releaseChannel ?? "unknown"} (${status?.buildProfile ?? "unknown"})`,
+      `Channel: ${channelLabel(status?.releaseChannel)} (${status?.buildProfile ?? "unknown"})`,
       `Platform: ${status?.targetOs ?? "unknown"} ${status?.targetArch ?? "unknown"}`,
       `Updater configured: ${status?.configured ? "yes" : "no"}`,
+      `Check status: ${checkStateLabel(status)}`,
+      `Last attempt: ${status?.lastAttemptAt ?? "never"}`,
+      `Last successful check: ${status?.lastCheckedAt ?? "never"}`,
       `Update phase: ${status?.phase ?? "unknown"}`,
       `Active managed executions: ${status?.activeExecutions ?? 0}`,
       `User agent: ${navigator.userAgent}`,
@@ -411,18 +540,17 @@ export function AboutTrvaruScreen() {
           label="Build"
           value={`${status?.buildProfile ?? "unknown"} · ${status?.targetOs ?? "unknown"} ${status?.targetArch ?? ""}`.trim()}
         />
-        <MetadataRow label="Release channel" value={status?.releaseChannel ?? "unknown"} />
-        <MetadataRow
-          label="Update status"
-          value={status?.update ? `Version ${status.update.version} available` : status?.configured ? "No update available" : "Updater not configured"}
-        />
+        <MetadataRow label="Release channel" value={channelLabel(status?.releaseChannel)} />
+        <MetadataRow label="Update status" value={checkStateLabel(status)} />
+        <MetadataRow label="Last attempt" value={formatDate(status?.lastAttemptAt ?? null, "Never")} />
+        <MetadataRow label="Last successful check" value={formatDate(status?.lastCheckedAt ?? null, "Never")} />
       </MetadataList>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={!status?.configured || status?.phase === "checking"} onClick={() => void check(true)}><RefreshCw aria-hidden="true" /> Check for updates</Button>
+        <Button type="button" variant="outline" size="sm" disabled={!status?.configured || status?.phase === "checking"} onClick={() => void check(true)}><RefreshCw aria-hidden="true" /> {status?.checkState === "check-failed" ? "Retry" : "Check for updates"}</Button>
         {status?.update ? <Button type="button" size="sm" onClick={openUpdateDialog}><Download aria-hidden="true" /> View update</Button> : null}
         <Button type="button" variant="outline" size="sm" onClick={() => void copySystemInformation()}><Copy aria-hidden="true" /> {copied ? "Copied" : "Copy system information"}</Button>
       </div>
-      {error ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+      {detail ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{detail}</div> : null}
       <section>
         <h4 className="text-sm font-medium">Resources</h4>
         <div className="mt-2 grid gap-1 @min-[44rem]:grid-cols-2">

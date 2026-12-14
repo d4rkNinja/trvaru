@@ -176,8 +176,14 @@ mod tests {
             "import archive must be hidden"
         );
         assert!(
-            visible_imports.contains(&"env"),
-            "import env must stay visible"
+            !visible_imports.contains(&"env"),
+            "import env must be hidden until credential import is implemented"
+        );
+        let mut import_for_help = import.clone();
+        let import_help = import_for_help.render_help().to_string();
+        assert!(
+            import_help.contains("trvaru env import"),
+            "import help must point at the supported environment import"
         );
     }
 }

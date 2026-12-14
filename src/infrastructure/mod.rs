@@ -47,6 +47,8 @@ mod migration_integration_test;
 mod onboarding_integration_test;
 #[cfg(test)]
 mod security_key_adversarial_test;
+#[cfg(test)]
+mod workspace_integration_test;
 
 /// Fail-closed infrastructure error boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

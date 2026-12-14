@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { DashboardService } from "../service"
 import { ProjectsDashboardScreen } from "./ProjectsDashboardScreen"
@@ -55,5 +56,100 @@ describe("ProjectsDashboardScreen", () => {
     const create = await screen.findByRole("button", { name: /Create first project/i })
     fireEvent.click(create)
     expect(onOpenInventory).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the full project table available and adds one hidden detail row per project", async () => {
+    render(
+      <ProjectsDashboardScreen
+        service={fakeService()}
+        vaultId="vault-1"
+        projects={[]}
+        onOpenExecution={vi.fn()}
+      />,
+    )
+    const toggle = await screen.findByRole("button", { name: "Show details for Checkout" })
+    const table = toggle.closest("table")
+    if (!(table instanceof HTMLTableElement)) throw new Error("toggle is not inside the project table")
+    for (const header of [
+      "Project",
+      "Environments",
+      "Variables",
+      "Linked credentials",
+      "Executions",
+      "Last execution",
+      "Findings",
+      "Open",
+    ]) {
+      expect(within(table).getByRole("columnheader", { name: header })).toBeInTheDocument()
+    }
+    const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "")
+    expect(details).toHaveAttribute("hidden")
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("opens secondary project metrics from the row toggle", async () => {
+    const user = userEvent.setup()
+    const onOpenProject = vi.fn()
+    render(
+      <ProjectsDashboardScreen
+        service={fakeService()}
+        vaultId="vault-1"
+        projects={[]}
+        onOpenExecution={vi.fn()}
+        onOpenProject={onOpenProject}
+      />,
+    )
+    const toggle = await screen.findByRole("button", { name: "Show details for Checkout" })
+    const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "")
+    if (!(details instanceof HTMLTableRowElement)) throw new Error("detail row missing")
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(details).not.toHaveAttribute("hidden")
+    expect(within(details).getByText("Linked credentials")).toBeInTheDocument()
+    expect(within(details).getByText("Executions")).toBeInTheDocument()
+    expect(within(details).getByText("Findings")).toBeInTheDocument()
+
+    await user.click(within(details).getByRole("button", { name: "Open project" }))
+    expect(onOpenProject).toHaveBeenCalledWith("Checkout")
+  })
+
+  it("toggles project details from the keyboard", async () => {
+    const user = userEvent.setup()
+    render(
+      <ProjectsDashboardScreen
+        service={fakeService()}
+        vaultId="vault-1"
+        projects={[]}
+        onOpenExecution={vi.fn()}
+      />,
+    )
+    const toggle = await screen.findByRole("button", { name: "Show details for Checkout" })
+    toggle.focus()
+    await user.keyboard("{Enter}")
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    await user.keyboard(" ")
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("truncates a long project name while keeping the full accessible label", async () => {
+    const longName = "Checkout fulfillment and reconciliation pipeline"
+    const dashboard = {
+      ...projectsDashboard,
+      configurations: [{ ...projectsDashboard.configurations[0], name: longName }],
+    }
+    render(
+      <ProjectsDashboardScreen
+        service={fakeService(dashboard)}
+        vaultId="vault-1"
+        projects={[]}
+        onOpenExecution={vi.fn()}
+      />,
+    )
+    const toggle = await screen.findByRole("button", { name: `Show details for ${longName}` })
+    const name = screen.getByText(longName)
+    expect(name).toHaveClass("truncate", "max-w-44")
+    expect(name).toHaveAttribute("title", longName)
+    expect(toggle).toHaveAccessibleName(`Show details for ${longName}`)
   })
 })

@@ -265,6 +265,43 @@ impl LocalProtectedFileSystem {
         Ok((canonical_parent.join(name), canonical_parent))
     }
 
+    /// Creates the copy destination without following links, with
+    /// owner-only protection on platforms that can enforce it.
+    fn create_copy_destination(target: &Path) -> Result<fs::File, ProtectionError> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .custom_flags(libc::O_NOFOLLOW)
+                .mode(0o600)
+                .open(target)
+                .map_err(|error| io_failed("creating copy destination", &error))
+        }
+        #[cfg(windows)]
+        {
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)
+                .map_err(|error| io_failed("creating copy destination", &error))?;
+            crate::infrastructure::windows_acl::harden_owner_only(target).map_err(|_| {
+                err(
+                    ProtectionErrorKind::OperationFailed,
+                    "copy destination ACL hardening failed",
+                )
+            })?;
+            Ok(file)
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            Err(unsafe_err(
+                "protected streaming copy is not implemented on this platform",
+            ))
+        }
+    }
+
     /// Validates a directory that will receive protected files.
     ///
     /// The security boundary is the *file object*, not the parent directory:
@@ -804,6 +841,81 @@ impl ProtectedFileSystemPort for LocalProtectedFileSystem {
         Self::inspect_one(path.as_path())
     }
 
+    fn copy_owner_only_file(
+        &self,
+        source: &Path,
+        destination: &ProtectedPathBuf,
+    ) -> Result<u64, ProtectionError> {
+        use sha2::{Digest as _, Sha256};
+        use std::io::{Read as _, Write as _};
+
+        let source_metadata = fs::symlink_metadata(source)
+            .map_err(|error| io_failed("inspecting copy source", &error))?;
+        if source_metadata.file_type().is_symlink() || !source_metadata.is_file() {
+            return Err(unsafe_err("copy source is not a regular file"));
+        }
+        match self.inspect_path(destination) {
+            Ok(PathOccupant::Vacant) => {}
+            Ok(_) => {
+                return Err(err(
+                    ProtectionErrorKind::Exists,
+                    "copy destination is occupied",
+                ));
+            }
+            Err(error) => return Err(error),
+        }
+        let (target, _parent) = Self::resolve_target(destination)?;
+        let mut input =
+            fs::File::open(source).map_err(|error| io_failed("opening copy source", &error))?;
+        let mut output = Self::create_copy_destination(&target)?;
+
+        let copied = (|| -> Result<u64, ProtectionError> {
+            let mut hasher = Sha256::new();
+            let mut buffer = vec![0u8; 64 * 1024];
+            let mut written = 0u64;
+            loop {
+                let read = input
+                    .read(&mut buffer)
+                    .map_err(|error| io_failed("reading copy source", &error))?;
+                if read == 0 {
+                    break;
+                }
+                hasher.update(&buffer[..read]);
+                output
+                    .write_all(&buffer[..read])
+                    .map_err(|error| io_failed("writing copy destination", &error))?;
+                written = written.saturating_add(read as u64);
+            }
+            output
+                .sync_all()
+                .map_err(|error| io_failed("syncing copy destination", &error))?;
+            drop(output);
+            let source_digest = hasher.finalize();
+            let mut readback = fs::File::open(&target)
+                .map_err(|error| io_failed("reopening copy destination", &error))?;
+            let mut readback_hasher = Sha256::new();
+            loop {
+                let read = readback
+                    .read(&mut buffer)
+                    .map_err(|error| io_failed("verifying copy destination", &error))?;
+                if read == 0 {
+                    break;
+                }
+                readback_hasher.update(&buffer[..read]);
+            }
+            if source_digest != readback_hasher.finalize() || written != source_metadata.len() {
+                return Err(err(
+                    ProtectionErrorKind::OperationFailed,
+                    "protected copy failed verification",
+                ));
+            }
+            Ok(written)
+        })();
+        if copied.is_err() {
+            let _ = fs::remove_file(&target);
+        }
+        copied
+    }
     fn create_owner_only_file(
         &self,
         path: &ProtectedPathBuf,

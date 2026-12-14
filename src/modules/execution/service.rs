@@ -446,6 +446,14 @@ struct EffectiveInvocation {
     conflict_strategy: ExecutionConflictStrategy,
 }
 
+/// Resolved working-directory display state for an interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WorkingDirectoryStatus {
+    pub path: Option<String>,
+    pub source: Option<&'static str>,
+    pub error: Option<String>,
+}
+
 impl ExecutionService {
     pub(crate) fn new(
         projects: Arc<ProjectService>,
@@ -628,42 +636,122 @@ impl ExecutionService {
         configuration_segment: Option<&str>,
         environment_segments: &[Option<String>],
     ) -> Result<(PathBuf, &'static str), CredentialError> {
+        let profile_present = request
+            .profile_id
+            .as_deref()
+            .is_some_and(|id| !id.is_empty());
+        let project_root = request
+            .profile_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .and_then(|profile_id| {
+                self.roots.project_root(
+                    request.config_dir.as_deref(),
+                    profile_id,
+                    &summary.vault_id,
+                    &summary.id,
+                )
+            });
+        Self::resolve_working_directory_inputs(
+            request.working_directory.as_deref(),
+            configuration_segment,
+            environment_segments,
+            summary.working_directory.as_deref(),
+            project_root.as_deref(),
+            profile_present,
+        )
+    }
+
+    /// Resolves and displays the working directory for an interface without
+    /// starting a child process. This is the same precedence and validation
+    /// the runner uses: one-time override, run configuration, environment,
+    /// then project (joined under the machine-local project root).
+    #[allow(clippy::too_many_arguments)] // One explicit non-secret input per resolution tier.
+    pub(crate) fn working_directory_status(
+        &self,
+        vault_id: &str,
+        project_id: &str,
+        project_segment: Option<&str>,
+        environment_segments: &[Option<String>],
+        override_path: Option<&Path>,
+        profile_id: Option<&str>,
+        config_dir: Option<&str>,
+    ) -> WorkingDirectoryStatus {
+        let profile_present = profile_id.is_some_and(|id| !id.is_empty());
+        let project_root = profile_id
+            .filter(|id| !id.is_empty())
+            .and_then(|profile_id| {
+                self.roots
+                    .project_root(config_dir, profile_id, vault_id, project_id)
+            });
+        match Self::resolve_working_directory_inputs(
+            override_path,
+            None,
+            environment_segments,
+            project_segment,
+            project_root.as_deref(),
+            profile_present,
+        ) {
+            Ok((path, source)) => WorkingDirectoryStatus {
+                path: Some(path.to_string_lossy().into_owned()),
+                source: Some(source),
+                error: None,
+            },
+            Err(CredentialError::Validation(message)) => WorkingDirectoryStatus {
+                path: None,
+                source: None,
+                error: Some(message),
+            },
+            Err(_) => WorkingDirectoryStatus {
+                path: None,
+                source: None,
+                error: Some("the working directory could not be resolved safely".to_owned()),
+            },
+        }
+    }
+
+    /// Precedence and validation shared by execution planning and interface
+    /// display. Kept free of storage so all four resolution tiers are
+    /// testable with synthetic directories.
+    fn resolve_working_directory_inputs(
+        override_path: Option<&Path>,
+        configuration_segment: Option<&str>,
+        environment_segments: &[Option<String>],
+        project_segment: Option<&str>,
+        project_root: Option<&Path>,
+        profile_present: bool,
+    ) -> Result<(PathBuf, &'static str), CredentialError> {
         let (candidate, source): (PathBuf, &'static str) = if let Some(override_path) =
-            &request.working_directory
+            override_path
         {
-            (override_path.clone(), "oneTime")
+            (override_path.to_path_buf(), "oneTime")
         } else {
             let (segment, source) = if let Some(segment) = configuration_segment {
                 (Some(segment.to_owned()), "runConfiguration")
             } else if let Some(segment) = environment_segments.iter().flatten().next() {
                 (Some(segment.clone()), "environment")
             } else {
-                (summary.working_directory.clone(), "project")
+                (project_segment.map(str::to_owned), "project")
             };
             let Some(segment) = segment else {
                 return Err(CredentialError::Validation(
-                        "no working directory is configured for this run; choose one in the run panel or with --working-directory (Trvaru never substitutes its own process directory)"
-                            .into(),
-                    ));
+                    "no working directory is configured for this run; choose one in the run panel or with --working-directory (Trvaru never substitutes its own process directory)"
+                        .into(),
+                ));
             };
-            let Some(profile_id) = request.profile_id.as_deref().filter(|id| !id.is_empty()) else {
+            if !profile_present {
                 return Err(CredentialError::Validation(
-                        "a profile-scoped local working directory cannot be resolved without the active profile id"
-                            .into(),
-                    ));
-            };
-            let Some(root) = self.roots.project_root(
-                request.config_dir.as_deref(),
-                profile_id,
-                &summary.vault_id,
-                &summary.id,
-            ) else {
+                    "a profile-scoped local working directory cannot be resolved without the active profile id"
+                        .into(),
+                ));
+            }
+            let Some(root) = project_root else {
                 return Err(CredentialError::Validation(
-                        "no local project root is mapped on this machine for this project; choose the project directory once and Trvaru will remember it locally"
-                            .into(),
-                    ));
+                    "no local project root is mapped on this machine for this project; choose the project directory once and Trvaru will remember it locally"
+                        .into(),
+                ));
             };
-            let mut joined = root;
+            let mut joined = root.to_path_buf();
             for component in segment.split('/').filter(|part| !part.is_empty()) {
                 joined.push(component);
             }
@@ -687,7 +775,6 @@ impl ExecutionService {
         }
         Ok((working_directory, source))
     }
-
     /// Best-effort encrypted evidence for an authorization refusal. The
     /// refusal itself remains authoritative; recording must never turn it
     /// into a success or a different error. Only errors produced after the
@@ -1178,7 +1265,122 @@ impl FeatureService for ExecutionService {
 mod tests {
     use zeroize::Zeroizing;
 
-    use super::{PlannedVariable, redact_bytes, resolve_executable};
+    use super::{ExecutionService, PlannedVariable, redact_bytes, resolve_executable};
+
+    fn working_directory_root(name: &str) -> std::path::PathBuf {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("trvaru-test-tmp")
+            .join(format!("wd-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create working-directory test root");
+        root
+    }
+
+    #[test]
+    fn working_directory_precedence_reports_the_actual_path_and_source() {
+        let root = working_directory_root("precedence");
+        let override_dir = root.join("override");
+        let environment_dir = root.join("environment").join("nested");
+        let project_dir = root.join("project").join("nested");
+        for directory in [&override_dir, &environment_dir, &project_dir] {
+            std::fs::create_dir_all(directory).expect("create tier directory");
+        }
+
+        let (path, source) = ExecutionService::resolve_working_directory_inputs(
+            Some(&override_dir),
+            Some("run-config-segment"),
+            &[Some("nested".into())],
+            Some("nested"),
+            Some(&root),
+            true,
+        )
+        .expect("override wins");
+        assert_eq!(source, "oneTime");
+        assert_eq!(
+            path,
+            std::fs::canonicalize(&override_dir).expect("canonical override")
+        );
+
+        let (path, source) = ExecutionService::resolve_working_directory_inputs(
+            None,
+            None,
+            &[Some("nested".into())],
+            Some("nested"),
+            Some(&root.join("environment")),
+            true,
+        )
+        .expect("environment resolves");
+        assert_eq!(source, "environment");
+        assert_eq!(
+            path,
+            std::fs::canonicalize(&environment_dir).expect("canonical env")
+        );
+
+        let (path, source) = ExecutionService::resolve_working_directory_inputs(
+            None,
+            None,
+            &[],
+            Some("nested"),
+            Some(&root.join("project")),
+            true,
+        )
+        .expect("project resolves");
+        assert_eq!(source, "project");
+        assert_eq!(
+            path,
+            std::fs::canonicalize(&project_dir).expect("canonical project")
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn working_directory_missing_cases_fail_closed_with_actionable_reasons() {
+        let root = working_directory_root("missing");
+        let error = ExecutionService::resolve_working_directory_inputs(
+            None,
+            None,
+            &[],
+            None,
+            Some(&root),
+            true,
+        )
+        .expect_err("no configured segment");
+        assert!(format!("{error}").contains("no working directory is configured"));
+        let error = ExecutionService::resolve_working_directory_inputs(
+            None,
+            None,
+            &[Some("nested".into())],
+            None,
+            None,
+            true,
+        )
+        .expect_err("no mapped project root");
+        assert!(format!("{error}").contains("no local project root"));
+        let error = ExecutionService::resolve_working_directory_inputs(
+            None,
+            None,
+            &[Some("nested".into())],
+            None,
+            Some(&root),
+            false,
+        )
+        .expect_err("no active profile");
+        assert!(format!("{error}").contains("profile id"));
+        let missing = root.join("does-not-exist");
+        let error = ExecutionService::resolve_working_directory_inputs(
+            Some(&missing),
+            None,
+            &[],
+            None,
+            Some(&root),
+            true,
+        )
+        .expect_err("missing directory");
+        assert!(format!("{error}").contains("does not exist"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn executable_resolution_never_spawns_and_fails_closed() {

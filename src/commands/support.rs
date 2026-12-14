@@ -11,6 +11,8 @@ pub(crate) mod organization_ops;
 pub(crate) mod project_ops;
 pub(crate) mod security_ops;
 pub(crate) mod storage_ops;
+pub(crate) mod vault_transfer_ops;
+pub(crate) mod workspace_ops;
 
 use clap::{Arg, ArgAction, Command};
 
@@ -88,6 +90,9 @@ pub(crate) enum OptionSpec {
         default: Option<&'static str>,
         append: bool,
         validation: ValueValidation,
+        short: Option<char>,
+        alias: Option<&'static str>,
+        hidden: bool,
     },
     OptionalValue {
         id: &'static str,
@@ -148,6 +153,100 @@ pub(crate) const fn value(
         default: None,
         append: false,
         validation: ValueValidation::None,
+        short: None,
+        alias: None,
+        hidden: false,
+    }
+}
+
+/// A value option with an explicit single-character short form.
+pub(crate) const fn value_short(
+    id: &'static str,
+    long: &'static str,
+    value_name: &'static str,
+    help: &'static str,
+    short: char,
+) -> OptionSpec {
+    OptionSpec::Value {
+        id,
+        long,
+        value_name,
+        help,
+        required: false,
+        default: None,
+        append: false,
+        validation: ValueValidation::None,
+        short: Some(short),
+        alias: None,
+        hidden: false,
+    }
+}
+
+/// A repeatable value option with a short form and one hidden long alias.
+pub(crate) const fn repeated_value_short_alias(
+    id: &'static str,
+    long: &'static str,
+    value_name: &'static str,
+    help: &'static str,
+    short: char,
+    alias: &'static str,
+) -> OptionSpec {
+    OptionSpec::Value {
+        id,
+        long,
+        value_name,
+        help,
+        required: false,
+        default: None,
+        append: true,
+        validation: ValueValidation::None,
+        short: Some(short),
+        alias: Some(alias),
+        hidden: false,
+    }
+}
+
+/// A value option that parses but is omitted from help.
+pub(crate) const fn hidden_value(
+    id: &'static str,
+    long: &'static str,
+    value_name: &'static str,
+    help: &'static str,
+) -> OptionSpec {
+    OptionSpec::Value {
+        id,
+        long,
+        value_name,
+        help,
+        required: false,
+        default: None,
+        append: false,
+        validation: ValueValidation::None,
+        short: None,
+        alias: None,
+        hidden: true,
+    }
+}
+
+/// A repeatable value option that parses but is omitted from help.
+pub(crate) const fn hidden_repeated_value(
+    id: &'static str,
+    long: &'static str,
+    value_name: &'static str,
+    help: &'static str,
+) -> OptionSpec {
+    OptionSpec::Value {
+        id,
+        long,
+        value_name,
+        help,
+        required: false,
+        default: None,
+        append: true,
+        validation: ValueValidation::None,
+        short: None,
+        alias: None,
+        hidden: true,
     }
 }
 
@@ -166,6 +265,9 @@ pub(crate) const fn required_value(
         default: None,
         append: false,
         validation: ValueValidation::None,
+        short: None,
+        alias: None,
+        hidden: false,
     }
 }
 
@@ -185,6 +287,9 @@ pub(crate) const fn defaulted_value(
         default: Some(default),
         append: false,
         validation: ValueValidation::None,
+        short: None,
+        alias: None,
+        hidden: false,
     }
 }
 
@@ -203,6 +308,9 @@ pub(crate) const fn repeated_value(
         default: None,
         append: true,
         validation: ValueValidation::None,
+        short: None,
+        alias: None,
+        hidden: false,
     }
 }
 
@@ -221,6 +329,9 @@ pub(crate) const fn positive_value(
         default: None,
         append: false,
         validation: ValueValidation::PositiveInteger,
+        short: None,
+        alias: None,
+        hidden: false,
     }
 }
 
@@ -255,6 +366,9 @@ fn option_arg(spec: &OptionSpec) -> Arg {
             default,
             append,
             validation,
+            short,
+            alias,
+            hidden,
         } => {
             let mut arg = Arg::new(id)
                 .long(long)
@@ -271,6 +385,15 @@ fn option_arg(spec: &OptionSpec) -> Arg {
             }
             if validation == ValueValidation::PositiveInteger {
                 arg = arg.value_parser(positive_integer);
+            }
+            if let Some(short) = short {
+                arg = arg.short(short);
+            }
+            if let Some(alias) = alias {
+                arg = arg.alias(alias);
+            }
+            if hidden {
+                arg = arg.hide(true);
             }
             arg
         }
@@ -471,13 +594,16 @@ fn execution_routing_args(command: Command) -> Command {
             "allow-insecure-transport",
             "Explicitly permit unencrypted transport to a non-local MongoDB (isolated networks only).",
         ))
-        .arg(option_arg(&defaulted_value(
-            "vault",
-            "vault",
-            "id",
-            "Opaque vault identifier holding the credentials.",
-            "default",
-        )))
+        .arg(
+            option_arg(&defaulted_value(
+                "vault",
+                "vault",
+                "id",
+                "Opaque vault identifier holding the credentials.",
+                "default",
+            ))
+            .short('v'),
+        )
 }
 
 fn transfer_routing_args(command: Command) -> Command {

@@ -9,6 +9,8 @@ import json
 import sys
 from pathlib import Path
 
+from updater_formats import validate_entry
+
 DEBUG_SUFFIXES = {".pdb", ".ilk", ".exp", ".lib", ".map", ".debug"}
 errors: list[str] = []
 
@@ -146,6 +148,8 @@ def main() -> int:
                     error(f"{key}: updater artifact {filename} is not in the release directory")
                 if len(signature) < 64:
                     error(f"{key}: updater signature is empty")
+                for problem in validate_entry(key, url):
+                    error(problem)
 
     if errors:
         for message in errors:

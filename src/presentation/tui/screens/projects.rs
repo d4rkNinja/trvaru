@@ -342,9 +342,14 @@ pub(super) fn render_run(frame: &mut Frame, state: &AppState, theme: Theme, run:
         .outcome
         .as_ref()
         .map_or(0, |outcome| outcome.stdout.len() + outcome.stderr.len() + 6);
-    let height = u16::try_from(RunDraft::row_count() + run.arguments.len() + outcome_rows + 8)
-        .unwrap_or(u16::MAX)
-        .min(frame.area().height.saturating_sub(2));
+    let error_rows = run
+        .validation_error
+        .as_ref()
+        .map_or(0, |error| error.lines().count() + 2);
+    let height =
+        u16::try_from(RunDraft::row_count() + run.arguments.len() + outcome_rows + error_rows + 8)
+            .unwrap_or(u16::MAX)
+            .min(frame.area().height.saturating_sub(2));
     let area = centered(frame.area(), 78, height);
     frame.render_widget(Clear, area);
     let project = state
@@ -395,6 +400,12 @@ pub(super) fn render_run(frame: &mut Frame, state: &AppState, theme: Theme, run:
         ),
         theme.hint(),
     )));
+    if let Some(error) = &run.validation_error {
+        lines.push(Line::from(""));
+        for line in error.lines() {
+            lines.push(Line::from(Span::styled(cell(line), theme.danger_style())));
+        }
+    }
     if let Some(outcome) = &run.outcome {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(

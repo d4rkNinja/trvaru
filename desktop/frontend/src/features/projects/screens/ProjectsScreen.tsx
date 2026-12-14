@@ -859,14 +859,14 @@ export function ProjectsScreen({
                           {activeEnvironment.description ? ` · ${activeEnvironment.description}` : ""}
                         </p>
                       </div>
-                      <Button type="button" variant="outline" size="sm" onClick={() => setImportOpen(true)}>
-                        <Import /> Import .env
-                      </Button>
                       <DropdownMenu>
                         <DropdownMenuTrigger render={<Button type="button" variant="outline" size="sm" aria-label="More environment actions" />}>
                           <MoreHorizontal />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-56">
+                          <DropdownMenuItem onClick={() => setImportOpen(true)}>
+                            <Import /> Import .env
+                          </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => setHistoryOpen(true)}>
                             <History /> Revision history
                           </DropdownMenuItem>

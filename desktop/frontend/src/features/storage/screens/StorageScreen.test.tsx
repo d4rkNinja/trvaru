@@ -94,6 +94,27 @@ function makeService(overrides: Partial<StorageService> = {}): StorageService {
     useProfile: vi.fn(async () => profile),
     removeVault: vi.fn(async () => undefined),
     removeProfile: vi.fn(async () => undefined),
+    pickDirectory: vi.fn(async () => null),
+    workspaceActive: vi.fn(async () => null),
+    workspaceList: vi.fn(async () => []),
+    workspaceInfo: vi.fn(async () => {
+      throw new Error("no active workspace")
+    }),
+    workspaceOpen: vi.fn(async () => {
+      throw new Error("not used")
+    }),
+    workspaceVerify: vi.fn(async () => ({ ok: true, unlocked: false, checks: [] })),
+    workspaceSwitch: vi.fn(async () => {
+      throw new Error("not used")
+    }),
+    workspaceExport: vi.fn(async () => ({
+      path: "",
+      workspaceId: "",
+      mode: "encrypted",
+      files: 0,
+      bytes: 0,
+      archiveBytes: 0,
+    })),
     ...overrides,
   } as unknown as StorageService
 }

@@ -40,6 +40,8 @@ function renderTable(props: {
   credentialService?: CredentialService
   credentialNames?: Map<string, string>
   onOpenCredential?: (credentialId: string) => void
+  onAdd?: () => void
+  onImport?: () => void
 }) {
   return render(
     <VariableTable
@@ -47,7 +49,8 @@ function renderTable(props: {
       issues={props.issues ?? new Map()}
       selected={new Set()}
       onSelectedChange={vi.fn()}
-      onAdd={vi.fn()}
+      onAdd={props.onAdd ?? vi.fn()}
+      onImport={props.onImport}
       onEdit={vi.fn()}
       onDuplicate={props.onDuplicate}
       onRemove={vi.fn()}
@@ -176,5 +179,29 @@ describe("VariableTable", () => {
     ])
     renderTable({ issues })
     expect(screen.getByText("required empty")).toBeInTheDocument()
+  })
+
+  it("offers one primary and one secondary action in the empty state without the filter toolbar", async () => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn()
+    const onImport = vi.fn()
+    renderTable({ variables: [], onAdd, onImport })
+
+    expect(screen.getByText("No variables in this environment")).toBeInTheDocument()
+    expect(screen.queryByRole("textbox", { name: "Search variables" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Variable" })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Add variable" }))
+    expect(onAdd).toHaveBeenCalledOnce()
+    await user.click(screen.getByRole("button", { name: "Import .env" }))
+    expect(onImport).toHaveBeenCalledOnce()
+  })
+
+  it("shows the add and filter toolbar only when variables exist", () => {
+    renderTable({})
+
+    expect(screen.getByRole("textbox", { name: "Search variables" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Variable" })).toBeInTheDocument()
+    expect(screen.queryByText("No variables in this environment")).not.toBeInTheDocument()
   })
 })

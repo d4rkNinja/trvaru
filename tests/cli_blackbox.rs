@@ -49,6 +49,71 @@ impl Drop for TestDir {
     }
 }
 
+#[test]
+fn credential_import_help_is_honest_and_invocation_points_to_env_import() {
+    let help = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["import", "--help"])
+        .output()
+        .expect("run import help");
+    assert!(help.status.success());
+    let help_text = String::from_utf8_lossy(&help.stdout);
+    assert!(
+        !help_text.contains("Import a strict .env file as credentials"),
+        "help must not promise credential import: {help_text}"
+    );
+    assert!(
+        help_text.contains("trvaru env import"),
+        "help must point at the supported environment import: {help_text}"
+    );
+
+    let env_help = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["env", "import", "--help"])
+        .output()
+        .expect("run env import help");
+    assert!(env_help.status.success());
+    let env_text = String::from_utf8_lossy(&env_help.stdout);
+    for expected in ["<project>", "<environment>", "<file>"] {
+        assert!(
+            env_text.contains(expected),
+            "env import help must advertise {expected}: {env_text}"
+        );
+    }
+
+    let dir = TestDir::new();
+    let dotenv = dir.path().join("sample.env");
+    std::fs::write(
+        &dotenv,
+        "DATABASE_URL=postgres://localhost/example
+",
+    )
+    .expect("dotenv");
+    let invocation = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["import", "env", "--file", dotenv.to_str().expect("utf8")])
+        .output()
+        .expect("run import env");
+    assert_eq!(invocation.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&invocation.stderr);
+    assert!(stderr.contains("unavailable"), "{stderr}");
+    assert!(stderr.contains("trvaru env import"), "{stderr}");
+    assert!(stderr.contains("not credentials"), "{stderr}");
+
+    let archive = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "import",
+            "archive",
+            "--file",
+            dotenv.to_str().expect("utf8"),
+        ])
+        .output()
+        .expect("run import archive");
+    assert_eq!(archive.status.code(), Some(2));
+    let archive_stderr = String::from_utf8_lossy(&archive.stderr);
+    assert!(
+        archive_stderr.contains("workspace import"),
+        "{archive_stderr}"
+    );
+}
+
 struct InitChild {
     child: Option<Child>,
 }

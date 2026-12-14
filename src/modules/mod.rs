@@ -25,3 +25,4 @@ pub(crate) mod session;
 pub(crate) mod transfer;
 pub(crate) mod utility;
 pub(crate) mod vault;
+pub(crate) mod workspace;

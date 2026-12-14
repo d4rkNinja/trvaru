@@ -68,6 +68,90 @@ export type RegisterProfileInput = {
   configDir?: string | null
 }
 
+export type ActiveWorkspace = {
+  workspaceId: string
+  path: string
+  label: string
+}
+
+export type WorkspaceListEntry = {
+  workspaceId: string
+  label: string
+  path: string
+  active: boolean
+  exists: boolean
+  ownerKeyPresent?: boolean | null
+  lastOpenedAt: string
+}
+
+export type WorkspaceInfo = {
+  path: string
+  workspaceId: string
+  label: string
+  formatVersion: number
+  createdAt: string
+  updatedAt: string
+  active: boolean
+  ownerKeyMode: string
+  ownerKeyPath?: string | null
+  ownerKeyPresent: boolean
+  ownerKeyStatus: string
+  profileId?: string | null
+  databaseId?: string | null
+  databaseRevision?: number | null
+  vaultCount?: number | null
+  storagePresent: boolean
+  anchorPresent: boolean
+  corrupted: boolean
+  fileCount: number
+  totalBytes: number
+}
+
+export type WorkspaceSummary = {
+  path: string
+  workspaceId: string
+  label: string
+  formatVersion: number
+  profileId?: string | null
+  databaseId?: string | null
+  ownerKeyMode: string
+  ownerKeyPath?: string | null
+  ownerKeyPresent: boolean
+  unlocked: boolean
+  active: boolean
+}
+
+export type WorkspaceCheck = {
+  name: string
+  status: string
+  detail: string
+}
+
+export type WorkspaceVerification = {
+  ok: boolean
+  workspaceId?: string | null
+  ownerKey?: string | null
+  unlocked: boolean
+  checks: WorkspaceCheck[]
+}
+
+export type WorkspaceExport = {
+  path: string
+  workspaceId: string
+  mode: string
+  files: number
+  bytes: number
+  archiveBytes: number
+}
+
+export type WorkspaceOpenInput = {
+  path: string
+  keyPath?: string | null
+  passphrase?: string | null
+  vaultId?: string | null
+  activate?: boolean | null
+}
+
 export interface StorageService {
   listProfiles(): Promise<ProfileSummary[]>
   profileStatus(profileId?: string | null): Promise<ProfileSummary>
@@ -81,4 +165,17 @@ export interface StorageService {
   useVault(vaultId: string): Promise<void>
   renameVault(vaultId: string, newName: string): Promise<void>
   removeVault(vaultId: string, confirmationName: string, expectedRevision: number): Promise<void>
+  pickDirectory(): Promise<string | null>
+  workspaceActive(): Promise<ActiveWorkspace | null>
+  workspaceList(): Promise<WorkspaceListEntry[]>
+  workspaceInfo(path?: string | null): Promise<WorkspaceInfo>
+  workspaceOpen(input: WorkspaceOpenInput): Promise<WorkspaceSummary>
+  workspaceVerify(path?: string | null, passphrase?: string | null): Promise<WorkspaceVerification>
+  workspaceSwitch(workspaceId: string): Promise<WorkspaceSummary>
+  workspaceExport(input: {
+    workspace?: string | null
+    output: string
+    mode?: string
+    overwrite?: boolean
+  }): Promise<WorkspaceExport>
 }

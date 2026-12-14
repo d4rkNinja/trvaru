@@ -20,7 +20,7 @@ archives, and checksum files:
 
 - Downloads page: <https://trvaru.com/download>
 - All releases: <https://github.com/d4rkNinja/trvaru/releases>
-- Latest beta: <https://github.com/d4rkNinja/trvaru/releases/tag/v0.1.0-beta.1>
+- Latest beta: <https://github.com/d4rkNinja/trvaru/releases/tag/v0.1.0-beta.3>
 
 | Platform | Installer | CLI |
 | --- | --- | --- |
@@ -113,3 +113,15 @@ evidence and are not implied by this foundation gate.
 ## License
 
 MIT — see `LICENSE`.
+
+<!-- BEGIN SUBQ CONTEXTMAXXING -->
+## How I used SubQ Savant to build Trvaru
+
+I used SubQ Savant 1.4 as a coding subagent in Factory Droid throughout Trvaru’s development. Its role was project-wide, including the move from the original Node.js implementation to a shared Rust engine with three interfaces: a Tauri desktop app, a CLI, and a TUI.
+
+I configured Droid with a 4M-token context window because much of the work spanned the repository. For example, runtime secret injection has to behave consistently whether someone starts a command from the desktop, the CLI, or the TUI. The interfaces handle input and confirmation differently, but they share the engine that resolves the project environment and launches the process. Reviewing the engine alone wouldn’t tell me whether all three interfaces agreed on defaults, errors, or what to show before a run.
+
+That’s where I found long context useful: I could work through changes at the level of the whole product, with the architecture, the migration constraints, and the three interfaces in view, instead of treating each surface as a separate project.
+
+Savant was part of my development workflow. Trvaru does not call Savant at runtime, and users don’t need a SubQ account or API key to use it.
+<!-- END SUBQ CONTEXTMAXXING -->

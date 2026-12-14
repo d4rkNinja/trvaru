@@ -123,6 +123,50 @@ enum UpdaterPhase {
     Error,
 }
 
+/// Exactly one check outcome rendered by every interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CheckState {
+    NotChecked,
+    Checking,
+    UpToDate,
+    UpdateAvailable,
+    CheckFailed,
+}
+
+impl CheckState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::NotChecked => "not-checked",
+            Self::Checking => "checking",
+            Self::UpToDate => "up-to-date",
+            Self::UpdateAvailable => "update-available",
+            Self::CheckFailed => "check-failed",
+        }
+    }
+}
+
+/// Derives the single user-visible check state. A failed attempt wins over a
+/// stale successful check; an available update remains visible when a later
+/// download or install (not check) fails.
+fn check_state(
+    phase: UpdaterPhase,
+    check_failed: bool,
+    has_update: bool,
+    last_checked_at: Option<&str>,
+) -> CheckState {
+    if phase == UpdaterPhase::Checking {
+        CheckState::Checking
+    } else if check_failed {
+        CheckState::CheckFailed
+    } else if has_update {
+        CheckState::UpdateAvailable
+    } else if last_checked_at.is_some() {
+        CheckState::UpToDate
+    } else {
+        CheckState::NotChecked
+    }
+}
+
 impl UpdaterPhase {
     fn as_str(self) -> &'static str {
         match self {
@@ -151,7 +195,13 @@ struct UpdaterInner {
     phase: UpdaterPhase,
     update: Option<Update>,
     downloaded: Option<DownloadedUpdate>,
+    /// Completion time of the most recent check attempt, successful or not.
+    last_attempt_at: Option<String>,
+    /// Completion time of the most recent successful check only.
     last_checked_at: Option<String>,
+    /// Whether the most recent check attempt failed. Operation failures
+    /// (download/install) do not set this.
+    check_failed: bool,
     last_error: Option<String>,
     downloaded_bytes: u64,
     total_bytes: Option<u64>,
@@ -163,7 +213,9 @@ impl Default for UpdaterInner {
             phase: UpdaterPhase::Idle,
             update: None,
             downloaded: None,
+            last_attempt_at: None,
             last_checked_at: None,
+            check_failed: false,
             last_error: None,
             downloaded_bytes: 0,
             total_bytes: None,
@@ -198,6 +250,110 @@ fn now_timestamp() -> String {
         .unwrap_or_else(|| "1970-01-01T00:00:00.000Z".into())
 }
 
+/// Update channel derived from the installed version. Any semver
+/// prerelease suffix reads the Beta feed; a plain release reads Stable.
+/// The two feeds are never mixed, so a Beta build cannot silently skip to an
+/// unrelated stable manifest and a stable build cannot be moved onto a beta.
+fn update_channel(version: &str) -> &'static str {
+    if version.contains('-') {
+        "beta"
+    } else {
+        "stable"
+    }
+}
+
+/// Non-secret updater endpoints declared in the compiled configuration.
+fn configured_endpoints(app: &AppHandle) -> Vec<tauri::Url> {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|config| config.get("endpoints"))
+        .and_then(Value::as_array)
+        .map(|endpoints| {
+            endpoints
+                .iter()
+                .filter_map(Value::as_str)
+                .filter_map(|url| tauri::Url::parse(url).ok())
+                .filter(|url| url.scheme() == "https")
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Selects the one feed for this installation's channel. Every check -
+/// startup, periodic, Settings, and the application menu - goes through this
+/// function through the single `updater_check` IPC command.
+fn resolve_updater_endpoint(
+    version: &str,
+    endpoints: &[tauri::Url],
+) -> Result<tauri::Url, IpcError> {
+    let channel = update_channel(version);
+    let marker = format!("updater-{channel}/");
+    endpoints
+        .iter()
+        .find(|endpoint| endpoint.as_str().contains(&marker))
+        .cloned()
+        .ok_or_else(|| {
+            ipc_error_named(
+                "configuration",
+                format!("no update feed is configured for the {channel} channel"),
+            )
+        })
+}
+
+/// Installer format of this running bundle, named exactly like the updater
+/// target suffix so manifest lookup and UI wording share one vocabulary.
+#[allow(clippy::needless_pass_by_value)] // Mirrors the platform API's returned value.
+fn installer_kind(bundle: Option<tauri::utils::config::BundleType>) -> &'static str {
+    use tauri::utils::config::BundleType;
+    match bundle {
+        Some(BundleType::AppImage) => "appimage",
+        Some(BundleType::Deb) => "deb",
+        Some(BundleType::Rpm) => "rpm",
+        Some(BundleType::Nsis) => "nsis",
+        Some(BundleType::Msi) => "msi",
+        Some(BundleType::App) => "app",
+        _ => "unknown",
+    }
+}
+
+/// Whether in-app installation is supported for this bundle format.
+fn installer_self_updatable(kind: &str) -> bool {
+    matches!(kind, "appimage" | "deb" | "rpm" | "nsis" | "msi" | "app")
+}
+
+/// Bundle type named by an updater artifact URL. A URL that names no known
+/// format is never assumed to match an installed format.
+fn package_kind(url: &str) -> Option<&'static str> {
+    fn has_suffix(value: &str, suffixes: &[&str]) -> bool {
+        suffixes
+            .iter()
+            .any(|suffix| value.strip_suffix(suffix).is_some())
+    }
+    let lower = url.to_ascii_lowercase();
+    if has_suffix(&lower, &[".appimage", ".appimage.tar.gz"]) {
+        Some("appimage")
+    } else if has_suffix(&lower, &[".deb"]) {
+        Some("deb")
+    } else if has_suffix(&lower, &[".rpm"]) {
+        Some("rpm")
+    } else if has_suffix(&lower, &[".nsis.zip", ".exe"]) {
+        Some("nsis")
+    } else if has_suffix(&lower, &[".msi", ".msi.zip"]) {
+        Some("msi")
+    } else if has_suffix(&lower, &[".app.tar.gz"]) {
+        Some("app")
+    } else {
+        None
+    }
+}
+
+/// Never substitute one installer format for another.
+fn package_matches_installer(installer: &str, url: &str) -> bool {
+    package_kind(url) == Some(installer)
+}
+
 fn update_metadata(update: &Update) -> Value {
     let download_size = update
         .raw_json
@@ -230,7 +386,7 @@ fn update_metadata(update: &Update) -> Value {
     })
 }
 
-fn updater_configured(app: &AppHandle) -> bool {
+fn updater_configured(app: &AppHandle, version: &str) -> bool {
     let Some(config) = app.config().plugins.0.get("updater") else {
         return false;
     };
@@ -238,18 +394,7 @@ fn updater_configured(app: &AppHandle) -> bool {
         .get("pubkey")
         .and_then(Value::as_str)
         .is_some_and(|value| !value.trim().is_empty());
-    let endpoint_configured = config
-        .get("endpoints")
-        .and_then(Value::as_array)
-        .is_some_and(|endpoints| {
-            !endpoints.is_empty()
-                && endpoints.iter().all(|endpoint| {
-                    endpoint
-                        .as_str()
-                        .is_some_and(|url| url.starts_with("https://"))
-                })
-        });
-    pubkey_configured && endpoint_configured
+    pubkey_configured && resolve_updater_endpoint(version, &configured_endpoints(app)).is_ok()
 }
 
 fn status_json(
@@ -259,16 +404,51 @@ fn status_json(
 ) -> Result<Value, IpcError> {
     let inner = lock_inner(state)?;
     let package = app.package_info();
+    let current_version = package.version.to_string();
+    let prerelease = current_version.contains('-');
+    let installer = installer_kind(tauri::utils::platform::bundle_type());
+    let self_updatable = installer_self_updatable(installer);
+    let (update_package_kind, package_compatible) =
+        inner.update.as_ref().map_or((None, true), |update| {
+            let kind = package_kind(update.download_url.as_str());
+            (kind, kind == Some(installer))
+        });
+    let manual_download_url = (!package_compatible || !self_updatable)
+        .then_some("https://github.com/d4rkNinja/trvaru/releases");
+    let update_feed = resolve_updater_endpoint(&current_version, &configured_endpoints(app))
+        .ok()
+        .map(|url| url.to_string());
+    let configured = updater_configured(app, &current_version);
     Ok(json!({
-        "currentVersion": package.version.to_string(),
+        "currentVersion": current_version,
         "applicationName": package.name,
         "identifier": app.config().identifier,
-        "releaseChannel": if cfg!(debug_assertions) { "development" } else { "stable" },
+        "releaseChannel": if cfg!(debug_assertions) {
+            "development"
+        } else if prerelease {
+            "beta"
+        } else {
+            "stable"
+        },
         "buildProfile": if cfg!(debug_assertions) { "debug" } else { "release" },
         "targetOs": std::env::consts::OS,
         "targetArch": std::env::consts::ARCH,
-        "configured": updater_configured(app),
+        "installerKind": installer,
+        "selfUpdatable": self_updatable,
+        "updatePackageKind": update_package_kind,
+        "packageCompatible": package_compatible,
+        "manualDownloadUrl": manual_download_url,
+        "configured": configured,
+        "updateFeed": update_feed,
         "phase": inner.phase.as_str(),
+        "checkState": check_state(
+            inner.phase,
+            inner.check_failed,
+            inner.update.is_some(),
+            inner.last_checked_at.as_deref(),
+        )
+        .as_str(),
+        "lastAttemptAt": inner.last_attempt_at,
         "lastCheckedAt": inner.last_checked_at,
         "lastError": inner.last_error,
         "update": inner.update.as_ref().map(update_metadata),
@@ -351,6 +531,19 @@ fn begin_download(state: &DesktopUpdaterState) -> Result<Update, IpcError> {
         .update
         .clone()
         .ok_or_else(|| ipc_error_named("validation", "no available update has been checked"))?;
+    let installer = installer_kind(tauri::utils::platform::bundle_type());
+    if !installer_self_updatable(installer) {
+        return Err(ipc_error_named(
+            "unsupported",
+            "in-app updates are not supported for this installation format; download the release manually",
+        ));
+    }
+    if !package_matches_installer(installer, update.download_url.as_str()) {
+        return Err(ipc_error_named(
+            "unsupported",
+            "the available update package does not match this installation format; download the matching installer manually",
+        ));
+    }
     inner.phase = UpdaterPhase::Downloading;
     inner.last_error = None;
     inner.downloaded_bytes = 0;
@@ -380,9 +573,17 @@ fn fail_operation(
 
 fn updater_error(error: &UpdaterError) -> IpcError {
     let (category, message): (&str, String) = match error {
+        UpdaterError::Reqwest(error) if error.is_timeout() => (
+            "network",
+            "the update check timed out; retry when the connection is available".to_owned(),
+        ),
+        UpdaterError::Reqwest(error) if error.is_connect() => (
+            "network",
+            "the update server could not be reached".to_owned(),
+        ),
         UpdaterError::Network(_) | UpdaterError::Reqwest(_) | UpdaterError::Http(_) => (
             "network",
-            "the update server or download could not be reached".to_owned(),
+            "the update request failed; retry when the connection is available".to_owned(),
         ),
         UpdaterError::Minisign(_)
         | UpdaterError::Base64(_)
@@ -418,7 +619,7 @@ fn updater_error(error: &UpdaterError) -> IpcError {
         ),
         UpdaterError::ReleaseNotFound => (
             "network",
-            "the update server did not return a valid release".to_owned(),
+            "no update manifest was published for this channel at the configured feed".to_owned(),
         ),
         _ => (
             "update",
@@ -449,7 +650,8 @@ pub(crate) async fn updater_check(
 ) -> Result<Value, IpcError> {
     begin_operation(&state, UpdaterPhase::Checking)?;
     emit_progress(&app_handle, json!({"phase":"checking","state":"started"}));
-    if !updater_configured(&app_handle) {
+    let version = app_handle.package_info().version.to_string();
+    if !updater_configured(&app_handle, &version) {
         let error = ipc_error_named(
             "configuration",
             "signed updater support is not configured for this build",
@@ -457,7 +659,18 @@ pub(crate) async fn updater_check(
         fail_operation(&state, &app_handle, UpdaterPhase::Checking, &error);
         return Err(error);
     }
-    let Ok(updater) = app_handle.updater() else {
+    let endpoint = match resolve_updater_endpoint(&version, &configured_endpoints(&app_handle)) {
+        Ok(endpoint) => endpoint,
+        Err(error) => {
+            fail_operation(&state, &app_handle, UpdaterPhase::Checking, &error);
+            return Err(error);
+        }
+    };
+    let Ok(updater) = app_handle
+        .updater_builder()
+        .endpoints(vec![endpoint])
+        .and_then(tauri_plugin_updater::UpdaterBuilder::build)
+    else {
         let error = ipc_error_named(
             "configuration",
             "signed updater support is not configured for this build",
@@ -479,7 +692,9 @@ pub(crate) async fn updater_check(
                 }
                 inner.update = Some(update.clone());
                 inner.phase = UpdaterPhase::UpdateAvailable;
+                inner.last_attempt_at = Some(timestamp.clone());
                 inner.last_checked_at = Some(timestamp);
+                inner.check_failed = false;
                 inner.last_error = None;
             }
             emit_progress(
@@ -493,7 +708,9 @@ pub(crate) async fn updater_check(
                 inner.update = None;
                 inner.downloaded = None;
                 inner.phase = UpdaterPhase::Idle;
+                inner.last_attempt_at = Some(timestamp.clone());
                 inner.last_checked_at = Some(timestamp);
+                inner.check_failed = false;
                 inner.last_error = None;
                 inner.downloaded_bytes = 0;
                 inner.total_bytes = None;
@@ -505,7 +722,14 @@ pub(crate) async fn updater_check(
         }
         Err(error) => {
             if let Ok(mut inner) = lock_inner(&state) {
-                inner.last_checked_at = Some(now_timestamp());
+                // The attempt is recorded, the last successful check is not
+                // overwritten, and stale update metadata is discarded.
+                inner.last_attempt_at = Some(now_timestamp());
+                inner.check_failed = true;
+                inner.update = None;
+                inner.downloaded = None;
+                inner.downloaded_bytes = 0;
+                inner.total_bytes = None;
             }
             let error = updater_error(&error);
             fail_operation(&state, &app_handle, UpdaterPhase::Checking, &error);
@@ -703,8 +927,9 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use super::{
-        DesktopExecutionActivity, DesktopUpdaterState, UpdaterPhase, begin_download,
-        validate_download_start,
+        CheckState, DesktopExecutionActivity, DesktopUpdaterState, UpdaterPhase, begin_download,
+        check_state, installer_kind, installer_self_updatable, package_matches_installer,
+        resolve_updater_endpoint, validate_download_start,
     };
 
     #[test]
@@ -730,6 +955,92 @@ mod tests {
         assert!(UpdaterPhase::Installing.busy());
         assert!(!UpdaterPhase::UpdateAvailable.busy());
         assert!(!UpdaterPhase::Downloaded.busy());
+    }
+
+    fn endpoint(url: &str) -> tauri::Url {
+        tauri::Url::parse(url).expect("test endpoint URL")
+    }
+
+    #[test]
+    fn check_state_is_single_and_failure_wins_over_stale_success() {
+        assert_eq!(
+            check_state(UpdaterPhase::Idle, false, false, None),
+            CheckState::NotChecked
+        );
+        assert_eq!(
+            check_state(UpdaterPhase::Checking, false, false, None),
+            CheckState::Checking
+        );
+        assert_eq!(
+            check_state(UpdaterPhase::Idle, false, false, Some("t")),
+            CheckState::UpToDate
+        );
+        assert_eq!(
+            check_state(UpdaterPhase::UpdateAvailable, false, true, Some("t")),
+            CheckState::UpdateAvailable
+        );
+        assert_eq!(
+            check_state(UpdaterPhase::Error, true, false, Some("t")),
+            CheckState::CheckFailed
+        );
+        // A download/install failure with a known update is not a check
+        // failure, so the update stays actionable.
+        assert_eq!(
+            check_state(UpdaterPhase::Error, false, true, Some("t")),
+            CheckState::UpdateAvailable
+        );
+    }
+
+    #[test]
+    fn channel_resolution_never_crosses_feeds() {
+        let beta = "https://github.com/d4rkNinja/trvaru/releases/download/updater-beta/latest.json";
+        let stable =
+            "https://github.com/d4rkNinja/trvaru/releases/download/updater-stable/latest.json";
+        let endpoints = vec![endpoint(beta), endpoint(stable)];
+        assert_eq!(
+            resolve_updater_endpoint("0.1.0-beta.2", &endpoints)
+                .expect("beta feed")
+                .as_str(),
+            beta
+        );
+        assert_eq!(
+            resolve_updater_endpoint("0.1.0", &endpoints)
+                .expect("stable feed")
+                .as_str(),
+            stable
+        );
+        // A Beta build must fail closed when only Stable is configured, and
+        // the reverse, instead of reading the other channel.
+        assert!(resolve_updater_endpoint("0.1.0-beta.2", &endpoints[1..]).is_err());
+        assert!(resolve_updater_endpoint("0.1.0", &endpoints[..1]).is_err());
+    }
+
+    #[test]
+    fn installer_format_and_package_format_must_match() {
+        use tauri::utils::config::BundleType;
+        assert_eq!(installer_kind(Some(BundleType::Deb)), "deb");
+        assert_eq!(installer_kind(Some(BundleType::AppImage)), "appimage");
+        assert_eq!(installer_kind(Some(BundleType::Nsis)), "nsis");
+        assert_eq!(installer_kind(Some(BundleType::Msi)), "msi");
+        assert_eq!(installer_kind(Some(BundleType::App)), "app");
+        assert_eq!(installer_kind(None), "unknown");
+        assert!(installer_self_updatable("deb"));
+        assert!(!installer_self_updatable("unknown"));
+        let url =
+            |name: &str| format!("https://github.com/d4rkNinja/trvaru/releases/download/v1/{name}");
+        assert!(package_matches_installer("deb", &url("trvaru.deb")));
+        assert!(!package_matches_installer("deb", &url("trvaru.AppImage")));
+        assert!(package_matches_installer(
+            "appimage",
+            &url("trvaru.AppImage")
+        ));
+        assert!(!package_matches_installer("appimage", &url("trvaru.deb")));
+        assert!(package_matches_installer("nsis", &url("trvaru-setup.exe")));
+        assert!(!package_matches_installer("nsis", &url("trvaru.msi")));
+        assert!(package_matches_installer("msi", &url("trvaru.msi.zip")));
+        assert!(package_matches_installer("app", &url("trvaru.app.tar.gz")));
+        assert!(!package_matches_installer("app", &url("trvaru.dmg")));
+        assert!(!package_matches_installer("deb", &url("trvaru.unknown")));
     }
 
     #[test]

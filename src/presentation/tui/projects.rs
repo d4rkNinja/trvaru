@@ -119,6 +119,10 @@ pub(crate) struct RunDraft {
     pub(crate) arguments: Vec<String>,
     pub(crate) environment_ids: BTreeSet<String>,
     pub(crate) working_directory: String,
+    /// Engine resolution of the effective working directory and its source.
+    pub(crate) working_directory_status: Option<crate::modules::execution::WorkingDirectoryStatus>,
+    /// Why the builder refused to start, rendered in full inside the builder.
+    pub(crate) validation_error: Option<String>,
     pub(crate) timeout_ms: Option<u64>,
     pub(crate) focus: usize,
     pub(crate) outcome: Option<RunOutcome>,
@@ -148,6 +152,8 @@ impl RunDraft {
             arguments: Vec::new(),
             environment_ids,
             working_directory: String::new(),
+            working_directory_status: None,
+            validation_error: None,
             timeout_ms: Some(30_000),
             focus: 0,
             outcome: None,
@@ -194,11 +200,10 @@ impl RunDraft {
             } else {
                 self.environment_ids.len().to_string()
             },
-            if self.working_directory.is_empty() {
-                "<process default>".to_owned()
-            } else {
-                self.working_directory.clone()
-            },
+            working_directory_display(
+                self.working_directory_status.as_ref(),
+                &self.working_directory,
+            ),
             self.timeout_ms.map_or_else(
                 || "disabled".to_owned(),
                 |milliseconds| format!("{}s", milliseconds / 1000),
@@ -208,6 +213,73 @@ impl RunDraft {
             "always (TUI)".to_owned(),
             "press Enter to run".to_owned(),
         ]
+    }
+}
+
+fn working_directory_source_label(source: &str) -> &'static str {
+    match source {
+        "oneTime" => "override",
+        "runConfiguration" => "run configuration",
+        "environment" => "environment",
+        "project" => "project root",
+        _ => "resolved",
+    }
+}
+
+/// One-line working-directory summary: the actual resolved path and where it
+/// came from, or an explicit unconfigured state. Never claims a process
+/// default, because the runner never uses one.
+fn working_directory_display(
+    status: Option<&crate::modules::execution::WorkingDirectoryStatus>,
+    override_value: &str,
+) -> String {
+    if let Some(status) = status {
+        if let Some(path) = &status.path {
+            return format!(
+                "{path} ({})",
+                status
+                    .source
+                    .map_or("resolved", working_directory_source_label)
+            );
+        }
+        return "Not configured".to_owned();
+    }
+    if override_value.trim().is_empty() {
+        "Not configured".to_owned()
+    } else {
+        override_value.to_owned()
+    }
+}
+
+/// Recomputes the effective working directory through the shared execution
+/// service (never a TUI-local precedence copy) and caches it on the draft.
+pub(crate) fn refresh_run_working_directory(org: &OrgServices, state: &mut AppState) {
+    let Some(project) = project(state) else {
+        return;
+    };
+    let Some(run) = state.projects.run.as_ref() else {
+        return;
+    };
+    let environment_segments = state
+        .projects
+        .environments
+        .iter()
+        .filter(|environment| run.environment_ids.contains(&environment.id))
+        .map(|environment| environment.working_directory.clone())
+        .collect::<Vec<_>>();
+    let override_path = (!run.working_directory.trim().is_empty())
+        .then(|| PathBuf::from(run.working_directory.trim()));
+    let status = org.execution.working_directory_status(
+        &project.vault_id,
+        &project.id,
+        project.working_directory.as_deref(),
+        &environment_segments,
+        override_path.as_deref(),
+        org.key_context.profile_id.as_deref(),
+        org.key_context.config_dir.as_deref(),
+    );
+    if let Some(run) = state.projects.run.as_mut() {
+        run.working_directory_status = Some(status);
     }
 }
 
@@ -434,7 +506,7 @@ fn select_environment(state: &mut AppState, id: &str) {
 #[allow(clippy::too_many_lines)] // Flat workspace key router; each arm is one workflow.
 pub(crate) fn handle_key(org: &OrgServices, state: &mut AppState, key: KeyEvent) {
     if state.projects.run.is_some() {
-        handle_run_key(state, key);
+        handle_run_key(org, state, key);
         return;
     }
     if !state.projects.report_lines.is_empty() {
@@ -487,7 +559,7 @@ pub(crate) fn handle_key(org: &OrgServices, state: &mut AppState, key: KeyEvent)
         KeyCode::Char('v') => validate_environment(org, state),
         KeyCode::Char('h') => show_history(state),
         KeyCode::Char('s') => set_default_environment(org, state),
-        KeyCode::Char('x') => start_run(state),
+        KeyCode::Char('x') => start_run(org, state),
         KeyCode::Char('/') => open_text(
             state,
             "Filter projects (empty clears)",
@@ -969,12 +1041,13 @@ fn set_default_environment(org: &OrgServices, state: &mut AppState) {
     }
 }
 
-fn start_run(state: &mut AppState) {
+fn start_run(org: &OrgServices, state: &mut AppState) {
     let Some(environment) = environment(state) else {
         state.set_status("Select an environment before running.", true);
         return;
     };
     state.projects.run = Some(RunDraft::new(Some(&environment.id)));
+    refresh_run_working_directory(org, state);
 }
 
 /// One builder key resolved before mutating dialog state, so the run draft
@@ -993,7 +1066,7 @@ enum RunKeyAction {
 }
 
 #[allow(clippy::too_many_lines)] // Flat builder key router; each row action is explicit.
-fn handle_run_key(state: &mut AppState, key: KeyEvent) {
+fn handle_run_key(org: &OrgServices, state: &mut AppState, key: KeyEvent) {
     if key.code == KeyCode::Esc {
         state.projects.run = None;
         return;
@@ -1104,7 +1177,7 @@ fn handle_run_key(state: &mut AppState, key: KeyEvent) {
                 false,
             );
         }
-        RunKeyAction::OpenConfirm => open_run_confirm(state),
+        RunKeyAction::OpenConfirm => open_run_confirm(org, state),
         RunKeyAction::PopArgument => {
             if let Some(run) = state.projects.run.as_mut() {
                 run.arguments.pop();
@@ -1151,108 +1224,56 @@ fn open_run_environment_picker(state: &mut AppState) {
     );
 }
 
-/// Where a managed run's working directory will come from. The order is the
-/// execution service's: one-time override, run configuration, environment,
-/// then project. The TUI never sets a run configuration, so it is absent here.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum WorkingDirectoryPlan {
-    /// One-time value typed in the run builder.
-    Explicit(String),
-    /// Stored segment on one of the selected environments.
-    Environment,
-    /// Stored segment on the project.
-    Project,
-}
-
-/// Picks the working directory source without touching the filesystem. The
-/// runner never falls back to the Trvaru process directory, so neither does
-/// the builder: no configured source is a blocking validation error.
-fn plan_working_directory(
-    explicit: &str,
-    environment_configured: bool,
-    project_configured: bool,
-) -> Result<WorkingDirectoryPlan, &'static str> {
-    let explicit = explicit.trim();
-    if !explicit.is_empty() {
-        return Ok(WorkingDirectoryPlan::Explicit(explicit.to_owned()));
-    }
-    if environment_configured {
-        return Ok(WorkingDirectoryPlan::Environment);
-    }
-    if project_configured {
-        return Ok(WorkingDirectoryPlan::Project);
-    }
-    Err(
-        "No working directory is configured for this run: set one in the run builder. Trvaru never substitutes its own process directory.",
-    )
-}
-
-/// Checks a one-time working directory the way the runner will: the path must
-/// exist as a directory. Relative paths stay relative to the invoking
-/// directory, exactly as the execution service resolves an explicit override.
-fn validate_explicit_working_directory(path: &str) -> Result<PathBuf, String> {
-    let candidate = PathBuf::from(path);
-    match std::fs::metadata(&candidate) {
-        Ok(metadata) if metadata.is_dir() => Ok(candidate),
-        _ => Err(format!(
-            "Working directory {} does not exist or is not a directory.",
-            candidate.display()
-        )),
-    }
-}
-
-fn working_directory_line(
-    state: &AppState,
-    run: &RunDraft,
-    project: &ProjectSummary,
-) -> Result<String, String> {
-    let environment_configured = state
-        .projects
-        .environments
-        .iter()
-        .filter(|environment| run.environment_ids.contains(&environment.id))
-        .any(|environment| environment.working_directory.is_some());
-    let plan = plan_working_directory(
-        &run.working_directory,
-        environment_configured,
-        project.working_directory.is_some(),
-    )?;
-    Ok(match plan {
-        WorkingDirectoryPlan::Explicit(path) => format!(
-            "Working directory: {} (one-time override)",
-            validate_explicit_working_directory(&path)?.display()
-        ),
-        WorkingDirectoryPlan::Environment => {
-            "Working directory: environment setting (resolved by the execution service)".to_owned()
-        }
-        WorkingDirectoryPlan::Project => {
-            "Working directory: project setting (resolved by the execution service)".to_owned()
-        }
-    })
-}
-
-fn open_run_confirm(state: &mut AppState) {
+fn open_run_confirm(org: &OrgServices, state: &mut AppState) {
     let Some(project) = project(state) else {
         state.set_status("No project selected.", true);
         return;
     };
-    let Some(run) = state.projects.run.as_ref() else {
-        return;
-    };
-    if run.executable.trim().is_empty() {
-        state.set_status("Set an executable before running.", true);
-        return;
-    }
-    if run.environment_ids.is_empty() {
-        state.set_status("Select at least one environment before running.", true);
-        return;
-    }
-    let working_directory = match working_directory_line(state, run, &project) {
-        Ok(line) => line,
-        Err(message) => {
-            state.set_status(message, true);
+    {
+        let Some(run) = state.projects.run.as_ref() else {
+            return;
+        };
+        if run.executable.trim().is_empty() {
+            state.set_status("Set an executable before running.", true);
             return;
         }
+        if run.environment_ids.is_empty() {
+            state.set_status("Select at least one environment before running.", true);
+            return;
+        }
+    }
+    refresh_run_working_directory(org, state);
+    let Some(status) = state
+        .projects
+        .run
+        .as_ref()
+        .and_then(|run| run.working_directory_status.clone())
+    else {
+        return;
+    };
+    let working_directory = if let Some(path) = &status.path {
+        format!(
+            "Working directory: {path} ({})",
+            status
+                .source
+                .map_or("resolved", working_directory_source_label)
+        )
+    } else {
+        let reason = status
+            .error
+            .unwrap_or_else(|| "No working directory is configured for this run.".to_owned());
+        if let Some(run) = state.projects.run.as_mut() {
+            run.validation_error = Some(format!(
+                "{reason}\nHow to fix: press w to set a working directory, select an environment that defines one, or map this project's root directory."
+            ));
+        }
+        return;
+    };
+    if let Some(run) = state.projects.run.as_mut() {
+        run.validation_error = None;
+    }
+    let Some(run) = state.projects.run.as_ref() else {
+        return;
     };
     let environment_names: Vec<String> = state
         .projects
@@ -1991,6 +2012,7 @@ pub(crate) fn submit_text(
             if let Some(run) = state.projects.run.as_mut() {
                 buffer.trim().clone_into(&mut run.working_directory);
             }
+            refresh_run_working_directory(org, state);
             None
         }
         TextAction::RunTimeout => {
@@ -2339,6 +2361,7 @@ pub(crate) fn submit_picker(
             {
                 run.environment_ids.insert(value.to_owned());
             }
+            refresh_run_working_directory(org, state);
             open_run_environment_picker(state);
             true
         }
@@ -2534,14 +2557,14 @@ pub(crate) fn history_rows() -> usize {
 mod tests {
     use super::super::state::{AppState, Dialog, Mode, TextAction};
     use super::{
-        ProjectFocus, RunCompletion, RunDraft, RunOutcome, VariableDraft, WorkingDirectoryPlan,
-        apply_environment_details, clamp, open_text, open_text_with_error, plan_working_directory,
-        poll_run_completion, project_name_error, reconcile_project_counts,
-        reopen_project_name_dialog, step, validate_explicit_working_directory,
-        validate_project_name_input, validate_variable_identifier,
+        ProjectFocus, RunCompletion, RunDraft, RunOutcome, VariableDraft,
+        apply_environment_details, clamp, open_text, open_text_with_error, poll_run_completion,
+        project_name_error, reconcile_project_counts, reopen_project_name_dialog, step,
+        validate_project_name_input, validate_variable_identifier, working_directory_display,
     };
     use crate::modules::credential::domain::CredentialError;
     use crate::modules::environment::{EnvironmentSummary, EnvironmentVariableDetails};
+    use crate::modules::execution::WorkingDirectoryStatus;
     use crate::modules::project::ProjectSummary;
 
     fn project_summary(environment_count: usize, variable_count: usize) -> ProjectSummary {
@@ -2937,40 +2960,36 @@ mod tests {
     }
 
     #[test]
-    fn working_directory_precedence_matches_the_runner() {
+    fn working_directory_row_shows_the_resolved_path_and_source() {
+        let status = |path: Option<&str>, source: Option<&'static str>| WorkingDirectoryStatus {
+            path: path.map(str::to_owned),
+            source,
+            error: None,
+        };
         assert_eq!(
-            plan_working_directory("relative/dir", true, true),
-            Ok(WorkingDirectoryPlan::Explicit("relative/dir".to_owned()))
-        );
-        assert_eq!(
-            plan_working_directory("  C:\\work  ", false, false),
-            Ok(WorkingDirectoryPlan::Explicit("C:\\work".to_owned()))
-        );
-        assert_eq!(
-            plan_working_directory("", true, true),
-            Ok(WorkingDirectoryPlan::Environment)
+            working_directory_display(Some(&status(Some("C:\\work"), Some("oneTime"))), ""),
+            "C:\\work (override)"
         );
         assert_eq!(
-            plan_working_directory("", false, true),
-            Ok(WorkingDirectoryPlan::Project)
+            working_directory_display(Some(&status(Some("/srv/app"), Some("environment"))), ""),
+            "/srv/app (environment)"
         );
-        assert!(
-            plan_working_directory("", false, false).is_err(),
-            "no configured directory must block before confirmation"
+        assert_eq!(
+            working_directory_display(Some(&status(Some("/srv/project"), Some("project"))), ""),
+            "/srv/project (project root)"
         );
-    }
-
-    #[test]
-    fn explicit_working_directory_must_exist_as_a_directory() {
-        assert!(validate_explicit_working_directory(".").is_ok());
-        let cwd = std::env::current_dir().expect("current directory");
-        assert!(validate_explicit_working_directory(&cwd.to_string_lossy()).is_ok());
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
-        assert!(validate_explicit_working_directory(file).is_err());
-        let missing = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/target/trvaru-test-tmp/missing-tui-working-directory"
+        assert_eq!(
+            working_directory_display(
+                Some(&WorkingDirectoryStatus {
+                    path: None,
+                    source: None,
+                    error: Some("no working directory is configured".to_owned()),
+                }),
+                "",
+            ),
+            "Not configured"
         );
-        assert!(validate_explicit_working_directory(missing).is_err());
+        assert_eq!(working_directory_display(None, ""), "Not configured");
+        assert_eq!(working_directory_display(None, "D:\\typed"), "D:\\typed");
     }
 }

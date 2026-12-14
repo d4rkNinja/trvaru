@@ -198,6 +198,31 @@ pub trait ProtectedFileSystemPort: Send + Sync {
         maximum_bytes: u64,
     ) -> Result<Vec<u8>, ProtectionError>;
 
+    /// Copies one existing regular file to a new protected destination
+    /// without loading it into memory, verifying the copy before returning.
+    ///
+    /// The source must be a regular file (links are rejected), the
+    /// destination must be vacant, and the published file must carry
+    /// owner-only protection. Implementations must fail closed and remove a
+    /// partial destination on error. The default is an honest unsupported
+    /// failure: adapters that cannot provide a verified protected copy must
+    /// not pretend to.
+    ///
+    /// # Errors
+    /// Returns [`ProtectionError`] with kind `Exists` when the destination is
+    /// occupied, `Unsafe` for validation failure, or `OperationFailed` for
+    /// I/O or verification failure.
+    fn copy_owner_only_file(
+        &self,
+        _source: &Path,
+        _destination: &ProtectedPathBuf,
+    ) -> Result<u64, ProtectionError> {
+        Err(ProtectionError::new(
+            ProtectionErrorKind::OperationFailed,
+            "protected streaming copy is not supported by this adapter",
+        ))
+    }
+
     /// Ensures a directory exists, creating it with owner-only permissions
     /// (0700 on POSIX, hardened DACL on Windows) when absent.
     ///

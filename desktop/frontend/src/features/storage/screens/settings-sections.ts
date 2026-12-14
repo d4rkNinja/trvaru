@@ -1,4 +1,4 @@
-import { Database, Download, Folder, Info, Palette, UserRound } from "lucide-react"
+import { Database, Download, Folder, HardDrive, Info, Palette, UserRound } from "lucide-react"
 import type { SettingsSectionId } from "@/features/settings-navigation"
 
 /**
@@ -20,6 +20,7 @@ export type SettingsSection = {
  */
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "database", label: "Storage & Database", icon: Database },
+  { id: "workspace", label: "Workspace & Storage", icon: HardDrive },
   { id: "profiles", label: "Profiles", icon: UserRound },
   { id: "settings-vaults", label: "Vault Management", icon: Folder },
   { id: "settings-appearance", label: "Appearance", icon: Palette },

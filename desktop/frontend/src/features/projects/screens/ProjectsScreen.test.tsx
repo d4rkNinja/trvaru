@@ -138,6 +138,22 @@ describe("projects workspace screen", () => {
     expect(await screen.findByText("No variables in this environment")).toBeInTheDocument()
   })
 
+  it("keeps the environment header to identity and the actions menu", async () => {
+    const user = userEvent.setup()
+    renderProjects(makeService())
+    await screen.findByText("API_TOKEN")
+
+    await user.click(screen.getByRole("button", { name: "More environment actions" }))
+    expect(await screen.findByRole("menuitem", { name: "Import .env" })).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+
+    await user.click(screen.getByRole("tab", { name: /prod/ }))
+    expect(await screen.findByText("No variables in this environment")).toBeInTheDocument()
+    // The empty state is the only visible place offering import.
+    expect(screen.getAllByRole("button", { name: "Import .env" })).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Add variable" })).toBeInTheDocument()
+  })
+
   it("falls back to the first environment when the active tab is not in the list", async () => {
     const service = makeService()
     const user = userEvent.setup()
