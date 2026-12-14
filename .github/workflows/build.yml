@@ -97,7 +97,7 @@ jobs:
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          sudo apt-get update || echo "::warning::apt index refresh had an unavailable third-party source"
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       # The package lives at the repo root, but Tauri expects the config
