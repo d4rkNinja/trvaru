@@ -1,13 +1,4 @@
-import {
-  ArrowUpDown,
-  Check,
-  List,
-  ListChecks,
-  MoreHorizontal,
-  Plus,
-  RefreshCw,
-  Rows3,
-} from "lucide-react"
+import { ArrowUpDown, Check, List, ListChecks, Plus, RefreshCw, Rows3 } from "lucide-react"
 
 import { PageHeader } from "@/components/layout/page"
 import { Button } from "@/components/ui/button"
@@ -72,18 +63,30 @@ export function CredentialToolbar({
   onDensityChange?: (density: CredentialListDensity) => void
 }) {
   return (
-    <PageHeader title={title}>
+    // Same page inset at every width: the shared PageHeader owns the
+    // gutter, so this toolbar never adds its own margin. Narrow widths
+    // stack secondary controls under the title row; the vault identity
+    // stays in the sidebar and is never repeated here.
+    <PageHeader title={title} className="@max-[28rem]:px-2">
       <SearchInput
         ariaLabel="Search credentials"
         placeholder="Search credentials"
         value={query}
         onValueChange={onQueryChange}
-        className="basis-48 sm:max-w-64"
+        compact
+        className="min-w-40 flex-1 basis-48"
       />
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button type="button" variant="outline" aria-label="Sort credentials" />}
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label="Sort credentials"
+              />
+            }
           >
             <ArrowUpDown aria-hidden="true" />
             <span className="hidden sm:inline">Sort</span>
@@ -105,9 +108,17 @@ export function CredentialToolbar({
         </DropdownMenu>
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button type="button" variant="outline" size="icon" aria-label="More credential actions" />}
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label="More credential actions"
+              />
+            }
           >
-            <MoreHorizontal aria-hidden="true" />
+            <ListChecks aria-hidden="true" />
+            <span className="hidden sm:inline">Bulk actions</span>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
             <DropdownMenuItem onClick={onRefresh} disabled={refreshing}>
@@ -141,7 +152,7 @@ export function CredentialToolbar({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button type="button" onClick={onCreate}>
+        <Button type="button" size="sm" onClick={onCreate}>
           <Plus aria-hidden="true" />
           New credential
         </Button>

@@ -138,7 +138,7 @@ describe("projects workspace screen", () => {
     expect(await screen.findByText("No variables in this environment")).toBeInTheDocument()
   })
 
-  it("keeps the environment header to identity and the actions menu", async () => {
+  it("keeps one Add variable action in the environment header", async () => {
     const user = userEvent.setup()
     renderProjects(makeService())
     await screen.findByText("API_TOKEN")
@@ -147,11 +147,15 @@ describe("projects workspace screen", () => {
     expect(await screen.findByRole("menuitem", { name: "Import .env" })).toBeInTheDocument()
     await user.keyboard("{Escape}")
 
+    // The single Add variable action lives in the panel header next to the
+    // environment selector, on both populated and empty environments.
+    expect(screen.getByRole("button", { name: "Add variable" })).toBeInTheDocument()
+
     await user.click(screen.getByRole("tab", { name: /prod/ }))
     expect(await screen.findByText("No variables in this environment")).toBeInTheDocument()
-    // The empty state is the only visible place offering import.
-    expect(screen.getAllByRole("button", { name: "Import .env" })).toHaveLength(1)
-    expect(screen.getByRole("button", { name: "Add variable" })).toBeInTheDocument()
+    // The empty state keeps only the secondary import path: no second Add.
+    expect(screen.getByRole("button", { name: "Import .env" })).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Add variable" })).toHaveLength(1)
   })
 
   it("falls back to the first environment when the active tab is not in the list", async () => {
@@ -203,7 +207,7 @@ describe("projects workspace screen", () => {
     const user = userEvent.setup()
     renderProjects(makeService())
     await screen.findByText("API_TOKEN")
-    await user.click(screen.getByRole("button", { name: "Variable" }))
+    await user.click(screen.getByRole("button", { name: "Add variable" }))
     const dialog = await screen.findByRole("dialog", { name: "Add environment variable" })
     await user.type(within(dialog).getByLabelText("Name"), "NEW_VAR")
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
@@ -212,11 +216,11 @@ describe("projects workspace screen", () => {
     expect(screen.getByRole("dialog", { name: "Add environment variable" })).toBeInTheDocument()
   })
 
-  it("opens the reusable variable editor from the table", async () => {
+  it("opens the reusable variable editor from the header action", async () => {
     const user = userEvent.setup()
     renderProjects(makeService())
     await screen.findByText("API_TOKEN")
-    await user.click(screen.getByRole("button", { name: "Variable" }))
+    await user.click(screen.getByRole("button", { name: "Add variable" }))
     expect(await screen.findByRole("dialog", { name: "Add environment variable" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Direct value" })).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("button", { name: "Credential reference" })).toHaveAttribute("aria-pressed", "false")

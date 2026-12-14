@@ -29,15 +29,26 @@ sidebar-to-content distance is the 12px shell gap plus the 16px page inset
 
 ## Density tokens
 
-Interface density changes control dimensions and rhythm, never layout
-structure. Every value is consumed from shared tokens in `index.css`:
+Interface density changes data rhythm (row heights, form gaps, table
+padding), never control geometry. Control heights are fixed so toolbars
+align on shared baselines: regular controls are always 36px (`h-9`),
+compact toolbar controls are always 32px (`h-8`, `size="sm"` on
+Button/Select,
+`compact` on SearchInput), `xs` is 28px, `lg` is 40px, and icon-only
+controls match the row they sit in (`size="icon"` 36px, `size="icon-sm"`
+32px). The `default` size never follows the density preference; only
+the tokens below do.
 
 | Token | Compact | Comfortable | Spacious | Consumed by |
 | --- | --- | --- | --- | --- |
 | `--density-pad` | 8px | 12px | 16px | Standard and advanced table cells |
-| `--density-control` | 32px | 36px | 40px | Buttons, inputs, select/native-select triggers, toggles, input groups (default size) |
-| `--density-form-gap` | 6px | 10px | 12px | Field and field-group spacing |
 | `--density-row` | 36px | 40px | 48px | Table head/`density-cell` row height |
+| `--density-form-gap` | 6px | 10px | 12px | Field and field-group spacing |
+
+`--density-control` is retired: earlier revisions drove button/input/
+select heights from it, which meant the same toolbar row could render
+at 32/36/40px depending on preference. Grep must find no
+`density-control` consumer in `components/ui`.
 
 Sidebar navigation rows deliberately do not follow density
 (`--shell-nav-height`, 36px at every density) so collapsed/expanded
@@ -48,10 +59,39 @@ navigation, hide content, or change which actions exist.
 
 ## Controls
 
-- Button/input/select height: density-driven default (36px comfortable),
-  32px small, 40px large. `xs` (28px) and `sm` (32px) sizes are
-  intentionally below the comfortable default - they mark secondary inline
-  actions, not primary targets.
+- Button/input/select height: fixed 36px regular, 32px compact toolbar
+  variant (`size="sm"` on Button/Select/NativeSelect, `compact` on
+  SearchInput), 40px `lg`. `xs` (28px) and the chrome-free geometries
+  (`bare`, `mini`, `search`, icon-only) are intentionally below the
+  regular height — they mark secondary inline actions, not primary
+  targets. Toolbars pick one row height and use it for every control in
+  the row: either all regular (36px search + default button + default
+  select) or all compact (compact search + `sm` buttons/selects).
+- Icons: regular controls use `size-4` icons and `text-control` (13px)
+  labels; compact controls use `size-3.5` icons and `text-xs` labels.
+  Corner radius is `rounded-control` on every control; gap is 8px
+  regular (`gap-2`) and 6px compact (`gap-1.5`).
+- Primary action: solid `default` variant (one per row). Secondary:
+  quiet `outline`. `ghost` is reserved for in-row navigation and
+  dismissals, `destructive` for confirmations. Icon-only buttons are
+  restricted to familiar actions (sort, search, overflow, clear,
+  close) and always carry an `aria-label`; descriptive icon-only
+  buttons get a visible label or a Tooltip instead of a bare icon.
+- Class merging: every primitive imports `cn` from `@/lib/utils`, never
+  from the `cn` package directly. The project wrapper registers the
+  design-system `text-*` font-size tokens (`control`, `micro`,
+  `page-title`, `section-title`, `panel-title`, `metric`) under the
+  `text` theme scale, so they merge as font-size: a foreground color
+  (`text-primary-foreground`, `text-muted-foreground`) always survives
+  alongside `text-control`, and `text-sm`/`text-control` resolve to one
+  size. Importing the package `cn` skips that registration and silently
+  drops the color (white-on-white primary buttons).
+- Hover never moves or resizes: state changes are color fills
+  (`hover`/`pressed`/`highlight` tokens) plus the focus treatment
+  below. Disabled is `opacity-50` with `cursor-not-allowed` (never a
+  color-only change). Focus is the single `ring-2 ring-ring/50`
+  treatment owned by the primitive — screens never add their own
+  focus classes.
 - Minimum pointer target: 40x40px, or 44x44 on touch layouts.
 - Icon-only buttons always have `aria-label` and a tooltip.
 - The mode switcher is a density-driven segmented tablist (36px at the
@@ -64,6 +104,11 @@ navigation, hide content, or change which actions exist.
   `--motion-exit` (140ms), `--motion-normal` (200ms), `--motion-layout`
   (240ms); easings consume `--ease-enter`, `--ease-exit`, `--ease-standard`,
   `--ease-in-out`. No component retypes a duration or curve.
+- Open/close motion is opacity-only: `fade-in-0`/`fade-out-0` with the
+  instant/exit durations above. No slide, no zoom, no press scale —
+  hover and press change surface fills, never position or size. Motion
+  longer than 200ms is reserved for sheet/drawer travel and the
+  workspace switch fade.
 - Overlay stacking consumes `--layer-popover` and `--layer-modal` (both 50;
   portal/DOM order decides above/below, as before). Add a layer token only
   together with its first consumer.
