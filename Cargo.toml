@@ -52,7 +52,7 @@ base64 = "=0.22.1"
 chacha20poly1305 = "=0.10.1"
 dialoguer = "=0.12.0"
 getrandom = "=0.2.17"
-hkdf = "=0.12.4"
+hkdf = "=0.13.0"
 hmac = "=0.13.0"
 mongodb = { version = "=3.10.2", features = ["sync"] }
 sha2 = "=0.11.3"
