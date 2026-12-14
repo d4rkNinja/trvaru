@@ -147,8 +147,8 @@ impl CryptoPrimitives for RustCryptoPrimitives {
     }
 
     fn hmac_sha256(&self, key: &[u8], message: &[u8]) -> Result<[u8; 32], CryptoError> {
-        let mut mac =
-            <Hmac<Sha256> as Mac>::new_from_slice(key).map_err(|_| CryptoError::OperationFailed)?;
+        let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key)
+            .map_err(|_| CryptoError::OperationFailed)?;
         mac.update(message);
         let bytes = mac.finalize().into_bytes();
         let mut output = [0u8; 32];
