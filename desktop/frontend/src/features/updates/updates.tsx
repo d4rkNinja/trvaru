@@ -122,7 +122,7 @@ function UpdateFormatNotice({ status }: { status: UpdaterStatus | null }) {
           target="_blank"
           rel="noreferrer"
         >
-          Download the matching package
+          Download installer
         </a>
       ) : null}
     </div>
@@ -387,19 +387,46 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
   )
 }
 
-export function UpdatesSettingsSection() {
-  const { status, preferences, error, check, openUpdateDialog, updatePreferences, preferencesError } = useUpdates()
+function UpdatesStatusIcon({ checkState, className }: { checkState: UpdaterStatus["checkState"] | undefined; className?: string }) {
+  if (checkState === "up-to-date") {
+    return <Check className={className ?? "size-4 shrink-0 text-muted-foreground"} aria-hidden="true" />
+  }
+  if (checkState === "update-available") {
+    return <Download className={className ?? "size-4 shrink-0"} aria-hidden="true" />
+  }
+  if (checkState === "check-failed") {
+    return <CircleAlert className={className ?? "size-4 shrink-0 text-destructive"} aria-hidden="true" />
+  }
+  if (checkState === "checking") {
+    return <Spinner className={className ?? "size-4 shrink-0"} />
+  }
+  return null
+}
+
+/**
+ * Compact Updates summary for the top of Settings: installed version,
+ * channel, and one clear status with the check/retry action beside it.
+ * The Updates section below keeps only supporting detail (failure text,
+ * manual-install guidance, preferences) so the status, the action, and
+ * the timestamps each appear exactly once. Every value derives from the
+ * engine's `checkState`, so a failed request can never render "Up to
+ * date".
+ */
+export function UpdatesSummaryPanel() {
+  const { status, check, openUpdateDialog } = useUpdates()
   const busy = status?.phase === "checking"
   const checkState = status?.checkState ?? "not-checked"
-  const detail = error ?? status?.lastError ?? null
-  const checkDisabled = busy || !status?.configured
   const failed = checkState === "check-failed"
+  const checkDisabled = busy || !status?.configured
   return (
-    <div className="space-y-4">
-      {/* One compact header: identity on the left, the action on the right. */}
+    <div className="rounded-surface border p-3">
+      {/* One compact title row: identity on the left, the single action
+          beside it. The label switches to Retry after a failure instead
+          of adding a second control. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-sm text-muted-foreground">Installed version</span>
+          <Download className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="text-sm text-muted-foreground">Updates</span>
           <span className="font-mono text-sm font-medium tabular-nums">
             {status?.currentVersion ?? "Unavailable"}
           </span>
@@ -414,57 +441,69 @@ export function UpdatesSettingsSection() {
           onClick={() => void check(true)}
         >
           {busy ? <Spinner className="size-4" /> : <RefreshCw aria-hidden="true" />}
-          {busy ? "Checking" : "Check for updates"}
+          {busy ? "Checking" : failed ? "Retry" : "Check for updates"}
         </Button>
       </div>
-
-      {/* Latest result, directly under the action. */}
-      <div className="space-y-1" role="status" aria-live="polite">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          {checkState === "up-to-date" ? (
-            <Check className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          ) : null}
-          {checkState === "update-available" ? (
-            <Download className="size-4 shrink-0" aria-hidden="true" />
-          ) : null}
-          {failed ? (
-            <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
-          ) : null}
+      <div className="mt-1.5" role="status" aria-live="polite">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+          <UpdatesStatusIcon checkState={checkState} />
           <span className={failed ? "font-medium text-destructive" : "font-medium"}>
             {checkStateLabel(status)}
           </span>
-          {failed ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={checkDisabled}
-              onClick={() => void check(true)}
-            >
-              <RefreshCw aria-hidden="true" /> Retry
-            </Button>
-          ) : null}
           {checkState === "update-available" && status?.update ? (
             <Button type="button" size="sm" variant="outline" onClick={openUpdateDialog}>
               View update
             </Button>
           ) : null}
         </div>
-        {detail ? (
-          <p
-            className={failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
-            role={failed ? "alert" : undefined}
-          >
-            {detail}
-          </p>
-        ) : null}
       </div>
+      {status && !status.configured ? (
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          Signed updater support is not configured for this build.{" "}
+          {status.manualDownloadUrl ? (
+            <a
+              className="underline underline-offset-2"
+              href={status.manualDownloadUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Download installer
+            </a>
+          ) : null}
+        </p>
+      ) : null}
+      {/* Last failed attempt stays beside the last success so a failed
+          request can never read as the current state. */}
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        Last successful check: {formatDate(status?.lastCheckedAt ?? null, "Never")}
+        {status?.lastAttemptAt && status.lastAttemptAt !== status.lastCheckedAt ? (
+          <> · Last attempt: {formatDate(status.lastAttemptAt, "Never")}</>
+        ) : null}
+      </p>
+    </div>
+  )
+}
+
+export function UpdatesSettingsSection() {
+  const { status, error, preferences, updatePreferences, preferencesError } = useUpdates()
+  const failed = (status?.checkState ?? "not-checked") === "check-failed"
+  const detail = error ?? status?.lastError ?? null
+  return (
+    <div className="space-y-4">
+      {/* Detail section: the summary panel above already shows version,
+          channel, status, timestamps, and the check action, so this
+          section keeps only the full failure text, the manual-install
+          guidance, and the preferences. */}
+      {detail ? (
+        <p
+          className={failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
+          role={failed ? "alert" : undefined}
+        >
+          {detail}
+        </p>
+      ) : null}
 
       <UpdateFormatNotice status={status} />
-
-      <p className="text-xs text-muted-foreground">
-        Last successful check: {formatDate(status?.lastCheckedAt ?? null, "Never")}
-      </p>
 
       {/* Preferences are plain divided rows, not a card per field. */}
       <section aria-label="Update preferences" className="border-t">

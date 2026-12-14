@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { invoke } from "@tauri-apps/api/core"
 
-import { AboutTrvaruScreen, UpdatesProvider, UpdatesSettingsSection } from "./updates"
+import { AboutTrvaruScreen, UpdatesProvider, UpdatesSettingsSection, UpdatesSummaryPanel } from "./updates"
 import { loadUpdatePreferences, type UpdateMetadata, type UpdaterStatus } from "./update-preferences"
 import { useUpdates } from "./updates-context"
 import { KAVERIX_CHECK_UPDATES_EVENT } from "@/features/workspace/app-lifecycle"
@@ -92,6 +92,22 @@ async function renderOpenedUpdateDialog(status: UpdaterStatus) {
   )
   await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
   await user.click(screen.getByRole("button", { name: "Open update" }))
+  return user
+}
+
+/**
+ * The real Settings composition: the compact summary panel on top, the
+ * detail section below. Tests that exercise the check action or the
+ * status text render both, exactly as SettingsScreen mounts them.
+ */
+function renderSettingsUpdates() {
+  const user = userEvent.setup()
+  render(
+    <UpdatesProvider>
+      <UpdatesSummaryPanel />
+      <UpdatesSettingsSection />
+    </UpdatesProvider>,
+  )
   return user
 }
 
@@ -286,7 +302,7 @@ describe("UpdatesProvider update presentation", () => {
       lastCheckedAt: null,
       lastError: "no update manifest was published for this channel at the configured feed",
     }))
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    render(<UpdatesProvider><UpdatesSummaryPanel /><UpdatesSettingsSection /></UpdatesProvider>)
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
     expect(await screen.findByText("Check failed")).toBeInTheDocument()
     expect(screen.queryByText("Up to date")).not.toBeInTheDocument()
@@ -299,8 +315,7 @@ describe("UpdatesProvider update presentation", () => {
       if (command === "updater_check") return updaterStatus({ lastCheckedAt: "2026-12-11T03:00:00Z" })
       throw new Error(`unexpected IPC command in check-routing test: ${command}`)
     })
-    const user = userEvent.setup()
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    const user = renderSettingsUpdates()
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
 
     await user.click(screen.getByRole("button", { name: /check for updates/i }))
@@ -314,7 +329,7 @@ describe("UpdatesProvider update presentation", () => {
   it("shows one accurate initial state and the real Beta channel", async () => {
     window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
     mockUpdaterIpc(updaterStatus({ releaseChannel: "beta" }))
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    renderSettingsUpdates()
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
     expect(await screen.findByText("Not checked")).toBeInTheDocument()
     expect(screen.getByText("Beta")).toBeInTheDocument()
@@ -329,7 +344,7 @@ describe("UpdatesProvider update presentation", () => {
       checkState: "up-to-date",
       lastCheckedAt: "2026-12-11T04:00:00Z",
     }))
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    renderSettingsUpdates()
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
 
     const version = await screen.findByText("0.1.0-beta.1")
@@ -367,8 +382,7 @@ describe("UpdatesProvider update presentation", () => {
       }
       throw new Error(`unexpected IPC command: ${command}`)
     })
-    const user = userEvent.setup()
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    const user = renderSettingsUpdates()
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
     await user.click(screen.getByRole("button", { name: /check for updates/i }))
     expect(await screen.findByText("Check failed")).toBeInTheDocument()
@@ -396,8 +410,7 @@ describe("UpdatesProvider update presentation", () => {
       }
       throw new Error(`unexpected IPC command: ${command}`)
     })
-    const user = userEvent.setup()
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    const user = renderSettingsUpdates()
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
     await user.click(screen.getByRole("button", { name: /check for updates/i }))
     expect(await screen.findByText("Check failed")).toBeInTheDocument()
@@ -424,8 +437,7 @@ describe("UpdatesProvider update presentation", () => {
       }
       throw new Error(`unexpected IPC command: ${command}`)
     })
-    const user = userEvent.setup()
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    const user = renderSettingsUpdates()
     await user.click(await screen.findByRole("button", { name: /retry/i }))
     expect(await screen.findByText("Up to date")).toBeInTheDocument()
     expect(screen.queryByText("Check failed")).not.toBeInTheDocument()
@@ -440,7 +452,7 @@ describe("UpdatesProvider update presentation", () => {
       lastAttemptAt: "2026-12-11T04:00:00Z",
       lastCheckedAt: "2026-12-11T04:00:00Z",
     }))
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    render(<UpdatesProvider><UpdatesSummaryPanel /></UpdatesProvider>)
     expect(await screen.findByText("Up to date")).toBeInTheDocument()
     expect(screen.queryByText(/check failed/i)).not.toBeInTheDocument()
   })
@@ -452,7 +464,7 @@ describe("UpdatesProvider update presentation", () => {
       checkState: "update-available",
       update: updateMetadata(),
     }))
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    render(<UpdatesProvider><UpdatesSummaryPanel /></UpdatesProvider>)
     expect(await screen.findByText("Update available: 0.2.0")).toBeInTheDocument()
     expect(screen.queryByText("Up to date")).not.toBeInTheDocument()
   })
@@ -465,8 +477,7 @@ describe("UpdatesProvider update presentation", () => {
       if (command === "updater_check") return pending
       throw new Error(`unexpected IPC command: ${command}`)
     })
-    const user = userEvent.setup()
-    render(<UpdatesProvider><UpdatesSettingsSection /></UpdatesProvider>)
+    const user = renderSettingsUpdates()
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
     const button = screen.getByRole("button", { name: /check for updates/i })
     await user.click(button)
@@ -489,7 +500,7 @@ describe("UpdatesProvider update presentation", () => {
       }),
     }))
     expect(await screen.findByText(/never substitutes one installer format/i)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: /download the matching package/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /download installer/i })).toHaveAttribute(
       "href",
       "https://github.com/d4rkNinja/trvaru/releases",
     )
@@ -526,6 +537,157 @@ describe("UpdatesProvider update presentation", () => {
       }),
     }))
     expect(await screen.findByText(/never substitutes one installer format/i)).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /download installer/i })).toHaveAttribute(
+      "href",
+      "https://github.com/d4rkNinja/trvaru/releases",
+    )
     expect(screen.getByRole("button", { name: /download and install/i })).toBeDisabled()
+  })
+})
+
+describe("UpdatesSummaryPanel compact states", () => {
+  it("shows version, channel, and one status with the check action beside it", async () => {
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    mockUpdaterIpc(updaterStatus({
+      releaseChannel: "beta",
+      checkState: "up-to-date",
+      lastCheckedAt: "2026-12-11T04:00:00Z",
+    }))
+    render(<UpdatesProvider><UpdatesSummaryPanel /></UpdatesProvider>)
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
+
+    const version = await screen.findByText("0.1.0-beta.1")
+    const channel = screen.getByText("Beta")
+    const check = screen.getByRole("button", { name: /check for updates/i })
+    const result = screen.getByRole("status")
+
+    // Document order is the layout contract: identity and action first,
+    // then the single status result.
+    const follows = (first: Element, second: Element) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(version, check)).toBe(true)
+    expect(follows(channel, check)).toBe(true)
+    expect(follows(check, result)).toBe(true)
+
+    expect(screen.getByText("Up to date")).toBeInTheDocument()
+    expect(screen.queryByText(/check failed/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/Last successful check:/)).toBeInTheDocument()
+  })
+
+  it("shows the checking state while a check is in flight", async () => {
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    // The engine reports phase/checkState "checking" while a request is in
+    // flight; the panel must surface that instead of any settled result.
+    mockUpdaterIpc(updaterStatus({
+      releaseChannel: "beta",
+      phase: "checking",
+      checkState: "checking",
+    }))
+    render(<UpdatesProvider><UpdatesSummaryPanel /></UpdatesProvider>)
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
+
+    expect((await screen.findAllByText("Checking")).length).toBeGreaterThan(0)
+    expect(screen.getByRole("button", { name: /checking/i })).toBeDisabled()
+    expect(screen.queryByText("Up to date")).not.toBeInTheDocument()
+    expect(screen.queryByText("Check failed")).not.toBeInTheDocument()
+  })
+
+  it("shows Check failed with Retry after a failure and never Up to date", async () => {
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    const failure = "no update manifest was published for this channel at the configured feed"
+    let current = updaterStatus({ releaseChannel: "beta" })
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "updater_status") return current
+      if (command === "updater_check") {
+        current = updaterStatus({
+          releaseChannel: "beta",
+          checkState: "check-failed",
+          lastAttemptAt: "2026-12-11T02:00:00Z",
+          lastError: failure,
+        })
+        throw { message: failure }
+      }
+      throw new Error(`unexpected IPC command in panel failure test: ${command}`)
+    })
+    const user = renderSettingsUpdates()
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
+
+    await user.click(screen.getByRole("button", { name: /check for updates/i }))
+    expect(await screen.findByText("Check failed")).toBeInTheDocument()
+    // The full failure text lives once in the detail section below.
+    expect(screen.getByText(failure)).toBeInTheDocument()
+    expect(screen.queryByText("Up to date")).not.toBeInTheDocument()
+    // The failed attempt is recorded separately and must not read as a
+    // successful check.
+    expect(screen.getByText(/Last successful check: Never/i)).toBeInTheDocument()
+    expect(screen.getByText(/Last attempt:/)).toBeInTheDocument()
+
+    // Retry fires the same updater command as the initial manual check.
+    invokeMock.mockClear()
+    await user.click(screen.getByRole("button", { name: /^retry$/i }))
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_check"))
+  })
+
+  it("replaces the failure with Up to date after a successful retry", async () => {
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "updater_status") {
+        return updaterStatus({
+          releaseChannel: "beta",
+          checkState: "check-failed",
+          lastError: "the update check timed out; retry when the connection is available",
+        })
+      }
+      if (command === "updater_check") {
+        return updaterStatus({
+          releaseChannel: "beta",
+          checkState: "up-to-date",
+          lastAttemptAt: "2026-12-11T03:00:00Z",
+          lastCheckedAt: "2026-12-11T03:00:00Z",
+        })
+      }
+      throw new Error(`unexpected IPC command in panel retry test: ${command}`)
+    })
+    const user = renderSettingsUpdates()
+    expect(await screen.findByText("Check failed")).toBeInTheDocument()
+
+    await user.click(await screen.findByRole("button", { name: /^retry$/i }))
+    expect(await screen.findByText("Up to date")).toBeInTheDocument()
+    expect(screen.queryByText("Check failed")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^retry$/i })).not.toBeInTheDocument()
+  })
+
+  it("shows the available update without claiming to be up to date", async () => {
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    mockUpdaterIpc(updaterStatus({
+      releaseChannel: "beta",
+      checkState: "update-available",
+      update: updateMetadata(),
+    }))
+    render(<UpdatesProvider><UpdatesSummaryPanel /></UpdatesProvider>)
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
+
+    expect(await screen.findByText("Update available: 0.2.0")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /view update/i })).toBeInTheDocument()
+    expect(screen.queryByText("Up to date")).not.toBeInTheDocument()
+  })
+
+  it("labels a manual upgrade Download installer, never Update now", async () => {
+    window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({ automaticallyCheck: false }))
+    mockUpdaterIpc(updaterStatus({
+      releaseChannel: "beta",
+      configured: false,
+      manualDownloadUrl: "https://github.com/d4rkNinja/trvaru/releases",
+    }))
+    render(<UpdatesProvider><UpdatesSummaryPanel /></UpdatesProvider>)
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("updater_status"))
+
+    expect(await screen.findByRole("link", { name: /download installer/i })).toHaveAttribute(
+      "href",
+      "https://github.com/d4rkNinja/trvaru/releases",
+    )
+    expect(screen.getByText("Not checked")).toBeInTheDocument()
+    expect(screen.queryByText("Up to date")).not.toBeInTheDocument()
+    expect(screen.queryByText(/update now/i)).not.toBeInTheDocument()
   })
 })
