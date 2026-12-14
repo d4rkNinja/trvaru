@@ -10,6 +10,12 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import {
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu"
 import type { CredentialSummary } from "../contracts"
 import type { CredentialActionKind } from "./CredentialActionDialog"
 
@@ -42,31 +48,25 @@ export interface CredentialRowMenuActions {
 }
 
 /**
- * Wraps a credential list row with its context menu. The trigger renders as
- * the row element itself, so no wrapper elements alter the list layout and
- * drag-and-drop behavior is preserved. Browsers synthesize `contextmenu`
- * events for the platform keyboard shortcut (ContextMenu key / Shift+F10)
- * on the focused row, so keyboard invocation is inherited from the platform.
+ * Shared row operation set, rendered once for each menu host. The
+ * right-click wrapper uses the `ContextMenu*` items; the per-row button
+ * menu uses the `DropdownMenu*` items — same callbacks, same disabled
+ * rules, same order, so the two paths can never drift apart.
  */
-export function CredentialRowContextMenu({
+export function CredentialRowMenuItems({
   item,
   actions,
-  row,
+  host = "dropdown",
 }: {
   item: CredentialSummary
   actions: CredentialRowMenuActions
-  row: ReactElement
+  host?: "context" | "dropdown"
 }) {
   const targets = actions.targetsFor(item)
   const multi = targets.length > 1
-  return (
-    <ContextMenu
-      onOpenChange={(open) => {
-        if (open) actions.onMenuOpen(item)
-      }}
-    >
-      <ContextMenuTrigger render={row} />
-      <ContextMenuContent>
+  if (host === "context") {
+    return (
+      <>
         {multi ? (
           <>
             <ContextMenuGroup>
@@ -122,6 +122,95 @@ export function CredentialRowContextMenu({
             </ContextMenuItem>
           </>
         )}
+      </>
+    )
+  }
+  return (
+    <>
+      {multi ? (
+        <>
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{targets.length} credentials selected</DropdownMenuLabel>
+          </DropdownMenuGroup>
+          <DropdownMenuItem onClick={() => actions.onMoveToFolder(targets)}>
+            <FolderInput /> Move to folder…
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={targets.every((target) => !target.folderId)}
+            onClick={() => actions.onMoveToRoot(targets)}
+          >
+            <FolderOutput /> Move to vault root
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => actions.onAddTags(targets)}>
+            <Tag /> Add tags…
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => actions.onRemoveTags(targets)}>
+            <Tag /> Remove tags…
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => actions.onClearSelection()}>Clear selection</DropdownMenuItem>
+        </>
+      ) : (
+        <>
+          <DropdownMenuItem onClick={() => actions.onOpen(item)}>Open</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => actions.onEdit(item)}>
+            <Pencil /> Edit fields…
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => actions.onAction("rename", item)}>
+            <Pencil /> Rename…
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => actions.onAction("duplicate", item)}>
+            <Copy /> Duplicate…
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => actions.onMoveToFolder([item])}>
+            <FolderInput /> Move to folder…
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!item.folderId} onClick={() => actions.onMoveToRoot([item])}>
+            <FolderOutput /> Move to vault root
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => actions.onAddTags([item])}>
+            <Tag /> Add tags…
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={item.tags.length === 0} onClick={() => actions.onRemoveTags([item])}>
+            <Tag /> Remove tags…
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onClick={() => actions.onAction("remove", item)}>
+            <Trash2 /> Remove…
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
+  )
+}
+
+/**
+ * Wraps a credential list row with its context menu. The trigger renders as
+ * the row element itself, so no wrapper elements alter the list layout and
+ * drag-and-drop behavior is preserved. Browsers synthesize `contextmenu`
+ * events for the platform keyboard shortcut (ContextMenu key / Shift+F10)
+ * on the focused row, so keyboard invocation is inherited from the platform.
+ */
+export function CredentialRowContextMenu({
+  item,
+  actions,
+  row,
+}: {
+  item: CredentialSummary
+  actions: CredentialRowMenuActions
+  row: ReactElement
+}) {
+  return (
+    <ContextMenu
+      onOpenChange={(open) => {
+        if (open) actions.onMenuOpen(item)
+      }}
+    >
+      <ContextMenuTrigger render={row} />
+      <ContextMenuContent>
+        <CredentialRowMenuItems item={item} actions={actions} host="context" />
       </ContextMenuContent>
     </ContextMenu>
   )

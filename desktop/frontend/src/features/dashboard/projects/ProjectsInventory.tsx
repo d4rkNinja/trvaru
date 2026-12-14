@@ -1,6 +1,6 @@
 import { Plus, Star } from "lucide-react"
 
-import { PageBody } from "@/components/layout/page"
+import { PageBody, PageHeader } from "@/components/layout/page"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -33,18 +33,20 @@ export function ProjectsInventory({
   onCreate: () => void
 }) {
   return (
-    <PageBody flush className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-panel-title font-semibold">All Projects</h2>
-          <p className="text-xs text-muted-foreground">
-            Every project in this vault with its recorded environments and variables.
-          </p>
-        </div>
-        <Button type="button" size="sm" onClick={onCreate}>
-          <Plus aria-hidden="true" /> New project
-        </Button>
-      </div>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <PageHeader
+        title="All Projects"
+        description="Every project in this vault with its recorded environments and variables."
+        actions={
+          <Button type="button" size="sm" onClick={onCreate}>
+            <Plus aria-hidden="true" /> New project
+          </Button>
+        }
+        className="@max-[28rem]:px-2"
+      />
+      {/* Flush body sits inside this screen's own inset: restoring the page
+          gutter on this pane keeps the table aligned with the title row. */}
+      <PageBody flush className="min-w-0 flex-1 overflow-x-clip overflow-y-auto px-(--spacing-page-x) @max-[28rem]:px-2">
       {loading ? (
         <div className="grid gap-2" aria-busy="true">
           <Skeleton className="h-10 w-full" />
@@ -61,24 +63,34 @@ export function ProjectsInventory({
           }
         />
       ) : (
-        <div className="min-w-0 overflow-hidden rounded-surface border">
+        // Fixed rhythm rows (one density row + hairline border): name +
+        // description line, counts right-aligned tabular numerals, state
+        // color reserved for status. Narrow keeps Project, Environments,
+        // Variables; Updated hides first, then counts wrap under the name.
+        <div className="min-w-0 rounded-surface border">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Project</TableHead>
-                <TableHead className="text-right">Environments</TableHead>
-                <TableHead className="text-right">Variables</TableHead>
-                <TableHead>Updated</TableHead>
-                <TableHead className="text-right">Open</TableHead>
+                <TableHead className="w-28 text-right">Environments</TableHead>
+                <TableHead className="w-24 text-right">Variables</TableHead>
+                <TableHead className="hidden w-36 @min-[48rem]:table-cell">Updated</TableHead>
+                <TableHead className="w-20 text-right">Open</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {projects.map((project) => (
-                <TableRow key={project.id}>
-                  <TableCell className="max-w-64">
-                    <span className="flex items-center gap-1.5">
-                      <EntityIcon icon={project.icon} color={project.color} className="size-3.5" />
-                      <span className="truncate font-medium">{project.name}</span>
+                // Fixed-h row rhythm: the header is one density-row; body
+                // rows are one density-row (py included in the height) plus
+                // the hairline bottom border, so rows stay uniform at every
+                // width without measuring content.
+                <TableRow key={project.id} className="h-(--density-row)">
+                  <TableCell className="min-w-0">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <EntityIcon icon={project.icon} color={project.color} className="size-3.5 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate font-medium text-sm leading-5" title={project.name}>
+                        {project.name}
+                      </span>
                       {project.defaultEnvironmentId ? (
                         <Star
                           className="size-3 shrink-0 fill-current text-muted-foreground"
@@ -87,19 +99,25 @@ export function ProjectsInventory({
                       ) : null}
                     </span>
                     {project.description ? (
-                      <span className="block truncate text-muted-foreground">{project.description}</span>
-                    ) : null}
+                      <span className="block truncate text-xs text-muted-foreground" title={project.description}>
+                        {project.description}
+                      </span>
+                    ) : (
+                      <span className="block truncate text-xs text-muted-foreground" aria-hidden="true">
+                        {project.environmentCount} environments · {project.variableCount} variables
+                      </span>
+                    )}
                   </TableCell>
-                  <TableCell family="mono" numeric className="text-right">
+                  <TableCell family="mono" numeric className="w-28 text-right">
                     {project.environmentCount}
                   </TableCell>
-                  <TableCell family="mono" numeric className="text-right">
+                  <TableCell family="mono" numeric className="w-24 text-right">
                     {project.variableCount}
                   </TableCell>
-                  <TableCell tone="muted">
+                  <TableCell tone="muted" className="hidden w-36 @min-[48rem]:table-cell">
                     {formatTimestamp(project.updatedAt)}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="w-20 text-right">
                     <Button type="button" variant="ghost" size="sm" onClick={() => onOpenProject(project.name)}>
                       Open
                     </Button>
@@ -110,6 +128,7 @@ export function ProjectsInventory({
           </Table>
         </div>
       )}
-    </PageBody>
+      </PageBody>
+    </div>
   )
 }

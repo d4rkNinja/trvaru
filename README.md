@@ -20,7 +20,7 @@ archives, and checksum files:
 
 - Downloads page: <https://trvaru.com/download>
 - All releases: <https://github.com/d4rkNinja/trvaru/releases>
-- Latest beta: <https://github.com/d4rkNinja/trvaru/releases/tag/v0.1.0-beta.3>
+- Latest beta: <https://github.com/d4rkNinja/trvaru/releases/tag/v0.1.0-beta.4>
 
 | Platform | Installer | CLI |
 | --- | --- | --- |

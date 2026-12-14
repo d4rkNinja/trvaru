@@ -34,7 +34,9 @@ export function DashboardHeader({
       description={description}
       className={className}
       meta={
-        <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+        // Wraps under the title on its own full-width row (see PageHeader):
+        // never truncated, never squeezed beside the h1.
+        <p className="min-w-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">
           {vaultLabel ? <span className="mr-2 font-technical">{vaultLabel}</span> : null}
           Updated {formatTimestamp(updatedAt)}
         </p>
