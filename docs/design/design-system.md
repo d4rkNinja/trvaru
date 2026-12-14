@@ -246,7 +246,9 @@ the workspace panel in `App.tsx` owns the float:
   restrained shadow and hairline ring — never a muddy gray panel.
 - Internal composition, top to bottom: product identity (Trvaru mark +
   wordmark + collapse control), workspace controls (vault selector, then
-  mode tabs — both flat rows, no bordered boxes), scrolling navigation
+  mode tabs — both flat rows, no bordered boxes; a hairline separates these
+  scope controls from page navigation below, so switching vault or
+  workspace never reads as another page link), scrolling navigation
   (mode-specific groups + Management), footer (Management actions, then
   Lock vault). Only the central explorer region scrolls; the footer stays
   anchored. The sidebar owns the wordmark; the titlebar carries the mark
@@ -261,10 +263,11 @@ the workspace panel in `App.tsx` owns the float:
   navigation carries no selected state (`routeSuppressed`), and vice
   versa. Folder/tag rows keep their filter highlight only; filter state
   is not route state.
-- The selected navigation row carries a 2x2 Dot Matrix mark in the accent
-  plus a `bg-sidebar-accent` fill — the shell's single signature detail.
-  The mark is decorative (`aria-hidden`); the row already announces
-  `aria-current="page"`.
+- The selected navigation row carries a slim accent indicator at the row's
+  leading edge (`h-4 w-0.5`, `bg-primary`, `aria-hidden`) plus a quiet
+  `bg-selected` tinted fill — never a large pill or button-shaped fill.
+  The indicator is decorative; the row already announces
+  `aria-current="page"`. The same recipe serves the Settings section rail.
 - The collapse preference persists in vault-independent localStorage under
   `Trvaru.sidebar.v1` and the drag width under `Trvaru.sidebar-width.v1`,
   both read before first paint (no cookie — unreadable in the Tauri
@@ -273,9 +276,15 @@ the workspace panel in `App.tsx` owns the float:
   (`useIsMobile` and the `min-[48rem]` display gates move together); the
   Tauri minimum window is 760x600, so 760-767px windows run in sheet mode
   with a full-width workspace.
-- The workspace header is a breadcrumb location label plus the command
-  palette button; each page owns its single `h1` inside `PageHeader`.
-  Onboarding, unlock, and error layouts stay separate but share tokens.
+- The workspace header is a compact h-9 breadcrumb location label plus the
+  command palette control; each page owns its single `h1` inside
+  `PageHeader`. The title block is two rows (heading + description on one
+  baseline, meta/action row below) so actions never paint over the h1 at
+  narrow widths; page gutters step down below the 28rem container band
+  before secondary controls stack, keeping the current workspace/vault
+  identity visible. All page responsiveness keys off the workspace panel
+  width (container queries), never the window width. Onboarding, unlock,
+  and error layouts stay separate but share tokens.
 
 ## Iconography
 

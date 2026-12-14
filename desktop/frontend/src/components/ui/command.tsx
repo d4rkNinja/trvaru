@@ -1,6 +1,6 @@
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 import {
   Dialog,
@@ -55,7 +55,7 @@ function CommandDialog({
         className={cn(
           // Keyboard-initiated surface (Ctrl/Cmd+K): fade only, no zoom —
           // it is opened hundreds of times a day.
-          "top-1/3 translate-y-0 overflow-hidden rounded-overlay! p-0 data-open:zoom-in-100 data-closed:zoom-out-100",
+          "top-1/3 translate-y-0 overflow-hidden rounded-overlay! p-0",
           className
         )}
         showCloseButton={showCloseButton}

@@ -45,6 +45,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   SidebarGroupLabel,
+  SidebarMenuButton,
   SidebarRailButton,
   SidebarTreeCount,
   SidebarTreeDisclosure,
@@ -426,7 +427,7 @@ export function OrganizationSidebar({
           size="bare-inline"
           flush
           className="min-w-0 flex-1 justify-start text-left"
-          aria-current={selected ? true : undefined}
+          aria-current={selected ? "page" : undefined}
           aria-label={associated ? `${folder.name} (folder of the selected credential)` : undefined}
           title={associated ? `${folder.name} — folder of the selected credential` : undefined}
           onClick={() => {
@@ -816,19 +817,23 @@ export function OrganizationSidebar({
         }}
       >
         <SidebarGroupLabel roomy className="mb-1">Workspace</SidebarGroupLabel>
+        {/* Expanded workspace rows share the shell nav signature: quiet
+            tinted fill, slim leading indicator, fixed row height — the same
+            geometry as page nav, grouped above it under "Workspace" so scope
+            controls never read as page links. */}
         <div className="grid gap-0.5">
-          <Button type="button" variant={!routeSuppressed && section === "dashboard" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start" aria-current={!routeSuppressed && section === "dashboard" ? "page" : undefined} title="Dashboard" onClick={() => onSectionChange("dashboard")}>
-            <LayoutDashboard className="size-[18px] shrink-0" aria-hidden="true" /> <span className="truncate">Dashboard</span>
-          </Button>
-          <Button type="button" variant={!routeSuppressed && selection.kind === "all" && section === "credentials" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start" aria-current={!routeSuppressed && selection.kind === "all" && section === "credentials" ? "page" : undefined} title="All Credentials" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "all" }) }}>
-            <KeyRound className="size-[18px] shrink-0" aria-hidden="true" /> <span className="truncate">All Credentials</span>
-          </Button>
-          <Button type="button" variant={!routeSuppressed && selection.kind === "unfiled" && section === "credentials" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start" aria-current={!routeSuppressed && selection.kind === "unfiled" && section === "credentials" ? "page" : undefined} title="Unfiled" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "unfiled" }) }}>
-            <Inbox className="size-[18px] shrink-0" aria-hidden="true" /> <span className="truncate">Unfiled</span>
-          </Button>
-          <Button type="button" variant={!routeSuppressed && section === "notes" ? "secondary" : "ghost"} size="default" className="h-(--shell-nav-height) justify-start" aria-current={!routeSuppressed && section === "notes" ? "page" : undefined} title="Secure Notes" onClick={() => onSectionChange("notes")}>
-            <NotebookText className="size-[18px] shrink-0" aria-hidden="true" /> <span className="truncate">Secure Notes</span>
-          </Button>
+          <SidebarMenuButton isActive={!routeSuppressed && section === "dashboard"} aria-current={!routeSuppressed && section === "dashboard" ? "page" : undefined} title="Dashboard" onClick={() => onSectionChange("dashboard")}>
+            <LayoutDashboard /> <span>Dashboard</span>
+          </SidebarMenuButton>
+          <SidebarMenuButton isActive={!routeSuppressed && selection.kind === "all" && section === "credentials"} aria-current={!routeSuppressed && selection.kind === "all" && section === "credentials" ? "page" : undefined} title="All Credentials" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "all" }) }}>
+            <KeyRound /> <span>All Credentials</span>
+          </SidebarMenuButton>
+          <SidebarMenuButton isActive={!routeSuppressed && selection.kind === "unfiled" && section === "credentials"} aria-current={!routeSuppressed && selection.kind === "unfiled" && section === "credentials" ? "page" : undefined} title="Unfiled" onClick={() => { onSectionChange("credentials"); onSelect({ kind: "unfiled" }) }}>
+            <Inbox /> <span>Unfiled</span>
+          </SidebarMenuButton>
+          <SidebarMenuButton isActive={!routeSuppressed && section === "notes"} aria-current={!routeSuppressed && section === "notes" ? "page" : undefined} title="Secure Notes" onClick={() => onSectionChange("notes")}>
+            <NotebookText /> <span>Secure Notes</span>
+          </SidebarMenuButton>
         </div>
       </div>
       {error ? (

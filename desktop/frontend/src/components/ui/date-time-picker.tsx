@@ -10,7 +10,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 /**
  * Shared date/time selection built on the shadcn `Calendar` (react-day-picker)
@@ -188,7 +188,7 @@ export function DateTimePicker({
               variant="outline"
               disabled={disabled}
               aria-label={ariaLabel}
-              className="h-(--density-control) flex-1 justify-start font-normal"
+              className="h-9 flex-1 justify-start font-normal"
             />
           }
         >

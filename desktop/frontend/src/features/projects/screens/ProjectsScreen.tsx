@@ -703,81 +703,82 @@ export function ProjectsScreen({
             )
           ) : (
             <>
-              <PageHeader>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+              <PageHeader
+                title={
+                  <span className="flex min-w-0 items-center gap-2">
                     <ProjectIdentity project={activeProject} />
-                    <h1 title={activeProject.name} className="truncate text-page-title font-semibold tracking-tight text-balance">{activeProject.name}</h1>
-                  </div>
-                  {activeProject.description ? (
-                    <p className="mt-1 truncate text-sm text-muted-foreground">
-                      {activeProject.description}
-                    </p>
-                  ) : null}
-                  <p className="mt-1 truncate text-xs text-muted-foreground">
-                    {activeProject.environmentCount} environment{activeProject.environmentCount === 1 ? "" : "s"}
-                    {" · "}
-                    {activeProject.variableCount} variable{activeProject.variableCount === 1 ? "" : "s"}
-                    {activeProject.workingDirectory ? ` · dir ${activeProject.workingDirectory}` : ""}
-                    {projectRoot ? " · " : ""}
-                    {projectRoot ? <span className="font-mono">{projectRoot}</span> : null}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button type="button" size="sm" onClick={() => setRunOpen(true)}>
-                    <Play /> Run
-                  </Button>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={!activeEnvironment}
-                          onClick={() => {
-                            if (!activeEnvironment) return
-                            openAgentInstructions(activeProject, activeEnvironment)
-                          }}
-                        />
-                      }
-                    >
-                      <Bot /> Copy agent instructions
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {activeEnvironment
-                        ? `Copy a setup prompt for ${activeEnvironment.name}`
-                        : "Select an environment first"}
-                    </TooltipContent>
-                  </Tooltip>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setProjectDialog({ kind: "edit", project: activeProject })}>
-                    <Pencil /> Edit
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger render={<Button type="button" variant="outline" size="icon-sm" aria-label="More project actions" />}>
-                      <MoreHorizontal />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-56">
-                      <DropdownMenuItem onClick={() => setProjectDetailsOpen(true)}>
-                        <FolderGit2 /> Project details
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => onOpenUsage?.(activeProject.id)}>
-                        <Activity /> Project usage
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setProjectDialog({ kind: "duplicate", project: activeProject })}>
-                        <Copy /> Duplicate project
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setProjectDialog({ kind: "default-environment", project: activeProject })}>
-                        <Star /> Default environment
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" onClick={() => setProjectDialog({ kind: "remove", project: activeProject })}>
-                        <Trash2 /> Remove project
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </PageHeader>
+                    <span title={activeProject.name} className="truncate">
+                      {activeProject.name}
+                    </span>
+                  </span>
+                }
+                description={
+                  [
+                    `${activeProject.environmentCount} environment${activeProject.environmentCount === 1 ? "" : "s"}`,
+                    `${activeProject.variableCount} variable${activeProject.variableCount === 1 ? "" : "s"}`,
+                    activeProject.workingDirectory ? `dir ${activeProject.workingDirectory}` : null,
+                    activeProject.description ?? null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || undefined
+                }
+                actions={
+                  <>
+                    <Button type="button" size="sm" onClick={() => setRunOpen(true)}>
+                      <Play /> Run
+                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!activeEnvironment}
+                            onClick={() => {
+                              if (!activeEnvironment) return
+                              openAgentInstructions(activeProject, activeEnvironment)
+                            }}
+                          />
+                        }
+                      >
+                        <Bot /> Copy agent instructions
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {activeEnvironment
+                          ? `Copy a setup prompt for ${activeEnvironment.name}`
+                          : "Select an environment first"}
+                      </TooltipContent>
+                    </Tooltip>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setProjectDialog({ kind: "edit", project: activeProject })}>
+                      <Pencil /> Edit
+                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger render={<Button type="button" variant="outline" size="icon-sm" aria-label="More project actions" />}>
+                        <MoreHorizontal />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-56">
+                        <DropdownMenuItem onClick={() => setProjectDetailsOpen(true)}>
+                          <FolderGit2 /> Project details
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onOpenUsage?.(activeProject.id)}>
+                          <Activity /> Project usage
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setProjectDialog({ kind: "duplicate", project: activeProject })}>
+                          <Copy /> Duplicate project
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setProjectDialog({ kind: "default-environment", project: activeProject })}>
+                          <Star /> Default environment
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem variant="destructive" onClick={() => setProjectDialog({ kind: "remove", project: activeProject })}>
+                          <Trash2 /> Remove project
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </>
+                }
+              />
 
               <Tabs
                 value={section}
@@ -805,21 +806,6 @@ export function ProjectsScreen({
                 </TabsContent>
 
                 <TabsContent value="environments" className="flex min-h-0 flex-1 flex-col">
-              <EnvironmentTabs
-                environments={environments}
-                activeId={activeEnvironment?.id}
-                actions={{
-                  onSelect: (environment) => void openEnvironment(activeProject.name, environment.name),
-                  onCreate: () => setEnvironmentDialog({ kind: "create" }),
-                  onRename: (environment) => setEnvironmentDialog({ kind: "rename", environment }),
-                  onClone: (environment) => setEnvironmentDialog({ kind: "clone", environment }),
-                  onRemove: (environment) => setEnvironmentDialog({ kind: "remove", environment }),
-                  onSetDefault: (environment) => void setDefaultEnvironment(environment),
-                  onAgentInstructions: (environment) => {
-                    openAgentInstructions(activeProject, environment)
-                  },
-                }}
-              />
 
               {!activeEnvironment ? (
                 <Empty className="m-4 flex-1">
@@ -840,8 +826,18 @@ export function ProjectsScreen({
                     aria-labelledby={`environment-tab-${activeEnvironment.id}`}
                     className="flex min-h-0 min-w-0 flex-1 flex-col max-xl:shrink-0"
                   >
-                    <Toolbar className="border-b-0">
-                      <div className="min-w-0 w-full sm:w-auto sm:flex-1">
+                    {/*
+                      One aligned header row: title, environment selector, primary
+                      action. The tab strip is the selector (per-environment menus
+                      included); Add variable moves here so the row below keeps
+                      only secondary filter controls and empty states show one
+                      Add button. Fixed h-8 controls match the tab pills.
+                    */}
+                    <Toolbar className="gap-1 border-b-0">
+                      {/* Fixed title: never shrinks away, so the current
+                          environment identity stays visible; the tab strip
+                          beside it owns the flexible shrinking. */}
+                      <div className="w-24 shrink-0">
                         <div className="flex items-center gap-1.5">
                           <h2 className="truncate text-panel-title font-semibold">{activeEnvironment.name}</h2>
                           {activeEnvironment.isDefault ? (
@@ -859,6 +855,25 @@ export function ProjectsScreen({
                           {activeEnvironment.description ? ` · ${activeEnvironment.description}` : ""}
                         </p>
                       </div>
+                      <EnvironmentTabs
+                        bare
+                        environments={environments}
+                        activeId={activeEnvironment?.id}
+                        actions={{
+                          onSelect: (environment) => void openEnvironment(activeProject.name, environment.name),
+                          onCreate: () => setEnvironmentDialog({ kind: "create" }),
+                          onRename: (environment) => setEnvironmentDialog({ kind: "rename", environment }),
+                          onClone: (environment) => setEnvironmentDialog({ kind: "clone", environment }),
+                          onRemove: (environment) => setEnvironmentDialog({ kind: "remove", environment }),
+                          onSetDefault: (environment) => void setDefaultEnvironment(environment),
+                          onAgentInstructions: (environment) => {
+                            openAgentInstructions(activeProject, environment)
+                          },
+                        }}
+                      />
+                      <Button type="button" size="sm" disabled={loadingEnvironment} onClick={() => setVariableEditor({ open: true })}>
+                        <Plus /> Add variable
+                      </Button>
                       <DropdownMenu>
                         <DropdownMenuTrigger render={<Button type="button" variant="outline" size="sm" aria-label="More environment actions" />}>
                           <MoreHorizontal />
@@ -902,7 +917,6 @@ export function ProjectsScreen({
                         issues={issuesByVariable}
                         selected={selectedVariableIds}
                         onSelectedChange={setSelectedVariableIds}
-                        onAdd={() => setVariableEditor({ open: true })}
                         onImport={() => setImportOpen(true)}
                         onEdit={(variable) => setVariableEditor({ open: true, variable })}
                         onDuplicate={openDuplicate}

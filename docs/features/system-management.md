@@ -55,8 +55,15 @@ Implemented for the Tauri desktop shell:
 - update preferences are local non-secret interface state: automatic checks
   default on, automatic download defaults off, and post-update release notes
   default on. Automatic startup/periodic checks run in the background without
-  blocking onboarding, unlock, or workspace initialization. The interface
-  exposes last-check state and a manual check;
+  blocking onboarding, unlock, or workspace initialization. Settings opens
+  with one compact Updates panel at the top: installed version, release
+  channel, and one status line derived only from the engine `checkState`
+  (so a failed request never reads "Up to date"), with Check for updates /
+  Retry beside it. The panel separates "Last successful check" from the
+  failed "Last attempt" and labels a manual upgrade "Download installer".
+  The Updates section below keeps only the full failure text, the
+  installer-format guidance, and the update preferences, so status, action,
+  and timestamps each appear exactly once;
 - the update dialog shows current/available versions, release date/size when
   present, release notes, real download/verification progress, typed failure
   state, active-execution blocking, changelog link, and platform-appropriate

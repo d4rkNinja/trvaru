@@ -34,7 +34,7 @@ shared `WorkspaceService`.
 Interface status:
 
 - CLI: `trvaru workspace create|open|list|info|verify|switch|move|export|import|locate-key|migrate` and `trvaru vault export|import|verify` are registered. Both command groups are hidden from help, and every route maps arguments onto the shared service.
-- Desktop: twelve Rust IPC commands are registered (`workspace_list`, `workspace_active`, `workspace_info`, `workspace_create`, `workspace_open`, `workspace_verify`, `workspace_switch`, `workspace_export`, `workspace_import`, `workspace_move`, `workspace_locate_key`, `workspace_migrate`) and a Workspace & Storage settings section exists in the React frontend. Desktop onboarding was not redesigned.
+- Desktop: twelve Rust IPC commands are registered (`workspace_list`, `workspace_active`, `workspace_info`, `workspace_create`, `workspace_open`, `workspace_verify`, `workspace_switch`, `workspace_export`, `workspace_import`, `workspace_move`, `workspace_locate_key`, `workspace_migrate`) and the Workspace & Storage settings section leads with the active workspace name + location, groups Switch + Verify near it, Import + Export under Transfer, and Move + Migrate under Advanced. Move and Import show source + destination before confirmation, stay open on recoverable errors, and report what changed on success. Desktop onboarding was not redesigned.
 - TUI: three workspace palette actions exist with keybindings H (status), J (verify), and K (export). Create, open, import, move, switch, and recovery flows are planned.
 - Vault transfer: CLI only. It is not exposed in the TUI or the desktop UI.
 
