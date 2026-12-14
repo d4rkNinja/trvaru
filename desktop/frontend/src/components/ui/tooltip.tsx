@@ -1,7 +1,7 @@
 "use client"
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 function TooltipProvider({
   // 300ms shell-wide: tooltips are confirmation affordances for dense icon
@@ -75,7 +75,7 @@ function TooltipContent({
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            "z-(--layer-popover) inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-control bg-foreground px-3 py-1.5 text-xs text-background duration-(--motion-instant) ease-(--ease-enter) has-data-[slot=kbd]:pr-1.5 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-(--layer-popover) **:data-[slot=kbd]:rounded-control-inset data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit) data-instant:duration-0",
+            "z-(--layer-popover) inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-control bg-foreground px-3 py-1.5 text-xs text-background duration-(--motion-instant) ease-(--ease-enter) has-data-[slot=kbd]:pr-1.5 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-(--layer-popover) **:data-[slot=kbd]:rounded-control-inset data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit) data-instant:duration-0",
             pretty && "text-pretty",
             className
           )}

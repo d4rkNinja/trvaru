@@ -144,6 +144,44 @@ export type WorkspaceExport = {
   archiveBytes: number
 }
 
+/** Secret-free import receipt shared by the import UI. */
+export type WorkspaceImportReceipt = {
+  path: string
+  workspaceId: string
+  files: number
+  bytes: number
+  ownerKeyPresent: boolean
+  opened: boolean
+}
+
+/** Secret-free relocation receipt shared by the move UI. */
+export type WorkspaceRelocationReceipt = {
+  workspaceId: string
+  source: string
+  destination: string
+  files: number
+  bytes: number
+  verified: boolean
+  sourceRemoved: boolean
+}
+
+/** Secret-free migration receipt shared by the migrate UI. */
+export type WorkspaceMigrationReceipt = {
+  workspaceId: string
+  path: string
+  profileId: string
+  databaseId: string
+  vaults: number
+  keyCopied: boolean
+  anchorCopied: boolean
+  recoveryCopied: boolean
+  backupPath: string
+  migrated: boolean
+  alreadyMigrated: boolean
+  sourcePreserved: boolean
+  opened: boolean
+}
+
 export type WorkspaceOpenInput = {
   path: string
   keyPath?: string | null
@@ -178,4 +216,29 @@ export interface StorageService {
     mode?: string
     overwrite?: boolean
   }): Promise<WorkspaceExport>
+  workspaceImport(input: {
+    archive: string
+    destination: string
+    keyPath?: string | null
+    openAfter?: boolean
+  }): Promise<WorkspaceImportReceipt>
+  workspaceMove(input: {
+    source?: string | null
+    destination: string
+    removeSource?: boolean
+    confirmed?: boolean
+  }): Promise<WorkspaceRelocationReceipt>
+  workspaceLocateKey(input: {
+    workspace?: string | null
+    keyPath: string
+  }): Promise<{ workspaceId: string; location: string; databaseId: string; matchesWorkspace: boolean }>
+  workspaceMigrate(input: {
+    legacyConfigDir?: string | null
+    workspacePath: string
+    profileId?: string | null
+    mongoUri?: string | null
+    allowInsecureTransport?: boolean
+    recoveryPath?: string | null
+    openAfter?: boolean
+  }): Promise<WorkspaceMigrationReceipt>
 }

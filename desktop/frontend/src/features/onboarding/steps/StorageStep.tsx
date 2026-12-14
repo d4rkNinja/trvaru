@@ -192,7 +192,7 @@ export function StorageStep({
             label="MongoDB connection URI"
             value={mongoUri}
             onChange={onMongoUriChange}
-            placeholder="mongodb+srv://â€¦"
+            placeholder="mongodb+srv://…"
             disabled={disabled}
             autoComplete="off"
             error={mongoUriIssue?.message ?? null}

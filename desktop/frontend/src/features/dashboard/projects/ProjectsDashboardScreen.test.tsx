@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { DashboardService } from "../service"
+import { PROJECTS_LAYOUT_KEY } from "../shared"
 import { ProjectsDashboardScreen } from "./ProjectsDashboardScreen"
 import { projectsDashboard } from "../__fixtures__/dashboard"
 
@@ -151,5 +152,48 @@ describe("ProjectsDashboardScreen", () => {
     expect(name).toHaveClass("truncate", "max-w-44")
     expect(name).toHaveAttribute("title", longName)
     expect(toggle).toHaveAccessibleName(`Show details for ${longName}`)
+  })
+
+  it("renders outcome and success shares as animated distribution bars", async () => {
+    const dashboard = {
+      ...projectsDashboard,
+      outcomes: [
+        { id: "completed", label: "Completed", count: 7, active: false },
+        { id: "failed", label: "Failed", count: 2, active: false },
+        { id: "denied", label: "Denied", count: 1, active: false },
+      ],
+      overview: {
+        ...projectsDashboard.overview,
+        successfulExecutions: 7,
+        failedExecutions: 3,
+        finishedExecutions: 10,
+        successRate: 0.7,
+      },
+    }
+    // Success rate is hidden by default; unhide it so its bar renders.
+    const stored = JSON.parse(localStorage.getItem(PROJECTS_LAYOUT_KEY) ?? "{}") as {
+      hidden?: string[]
+      order?: string[]
+    }
+    localStorage.setItem(
+      PROJECTS_LAYOUT_KEY,
+      JSON.stringify({ ...stored, hidden: (stored.hidden ?? []).filter((id) => id !== "success-rate") }),
+    )
+    render(
+      <ProjectsDashboardScreen
+        service={fakeService(dashboard)}
+        vaultId="vault-1"
+        projects={[]}
+        onOpenExecution={vi.fn()}
+      />,
+    )
+    // Outcomes widget: one strip, shares of the 10 recorded executions.
+    const outcomes = await screen.findByRole("img", { name: /Distribution of execution outcomes/ })
+    expect(outcomes.getAttribute("aria-label")).toContain("Completed: 7 (70%)")
+    expect(outcomes.getAttribute("aria-label")).toContain("Denied: 1 (10%)")
+    // Success-rate widget: shares divide the finished total, not the row sum.
+    const success = await screen.findByRole("img", { name: /Success rate: 70%/ })
+    expect(success.getAttribute("aria-label")).toContain("Successful: 7 (70%)")
+    expect(success.getAttribute("aria-label")).toContain("Not successful: 3 (30%)")
   })
 })

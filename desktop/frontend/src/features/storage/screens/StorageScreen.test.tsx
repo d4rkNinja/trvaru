@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest"
 import { APPEARANCE_STORAGE_KEY } from "@/features/appearance/config"
 import { AppearanceProvider } from "@/features/appearance/provider"
 import type { DatabaseStatus, ProfileSummary, StorageService, VaultMetadata } from "../contracts"
+import type { WorkspaceInfo, WorkspaceListEntry } from "../contracts"
 import { UpdatesProvider } from "@/features/updates/updates"
 import { StorageScreen } from "./StorageScreen"
 
@@ -82,6 +83,62 @@ const vault: VaultMetadata = {
 }
 
 const activeVault: VaultMetadata = { ...vault, id: "vault_2", name: "Personal", active: true, default: true }
+
+const workspaceInfo: WorkspaceInfo = {
+  path: "D:\\Work\\Trvaru",
+  workspaceId: "ws_1",
+  label: "Work",
+  formatVersion: 1,
+  createdAt: NOW,
+  updatedAt: NOW,
+  active: true,
+  ownerKeyMode: "workspace",
+  ownerKeyPath: null,
+  ownerKeyPresent: true,
+  ownerKeyStatus: "present",
+  profileId: "default",
+  databaseId: "db-1",
+  databaseRevision: 7,
+  vaultCount: 2,
+  storagePresent: true,
+  anchorPresent: true,
+  corrupted: false,
+  fileCount: 12,
+  totalBytes: 4096,
+}
+
+const workspaceEntry: WorkspaceListEntry = {
+  workspaceId: "ws_1",
+  label: "Work",
+  path: "D:\\Work\\Trvaru",
+  active: true,
+  exists: true,
+  ownerKeyPresent: true,
+  lastOpenedAt: NOW,
+}
+
+const otherWorkspace: WorkspaceListEntry = {
+  workspaceId: "ws_2",
+  label: "Archive",
+  path: "E:\\Archive\\Trvaru",
+  active: false,
+  exists: true,
+  ownerKeyPresent: true,
+  lastOpenedAt: NOW,
+}
+
+function workspaceService(overrides: Partial<StorageService> = {}): StorageService {
+  return makeService({
+    workspaceActive: vi.fn(async () => ({ workspaceId: "ws_1", path: "D:\\Work\\Trvaru", label: "Work" })),
+    workspaceList: vi.fn(async () => [workspaceEntry, otherWorkspace]),
+    workspaceInfo: vi.fn(async () => workspaceInfo),
+    ...overrides,
+  })
+}
+
+async function openWorkspaceSection(user: ReturnType<typeof userEvent.setup>) {
+  await openTab(user, "Workspace & Storage")
+}
 
 function makeService(overrides: Partial<StorageService> = {}): StorageService {
   return {
@@ -374,6 +431,304 @@ describe("settings screen", () => {
     await user.click(screen.getByRole("button", { name: "Retry" }))
     expect(await screen.findByText("Work")).toBeInTheDocument()
     expect(screen.queryByText(/vault listing unavailable/)).not.toBeInTheDocument()
+  })
+
+  it("leads the Workspace section with the active workspace name and location", async () => {
+    const user = userEvent.setup()
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={workspaceService()}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={vi.fn()}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
+    await openWorkspaceSection(user)
+
+    // Active name and location lead; Switch/Verify act on it, Transfer and
+    // Advanced name their own targets.
+    expect(await screen.findByText("Active workspace")).toBeInTheDocument()
+    expect(screen.getAllByText("Work").length).toBeGreaterThan(0)
+    expect(screen.getByText("Verify active workspace")).toBeInTheDocument()
+    expect(screen.getByText("Back up active workspace")).toBeInTheDocument()
+    expect(screen.getByText("Move workspace")).toBeInTheDocument()
+    expect(screen.getByText("Migrate legacy installation")).toBeInTheDocument()
+  })
+
+  it("switches workspaces only after naming the selected workspace, and cancel changes nothing", async () => {
+    const user = userEvent.setup()
+    const workspaceSwitch = vi.fn(async () => ({
+      path: "E:\\Archive\\Trvaru",
+      workspaceId: "ws_2",
+      label: "Archive",
+      formatVersion: 1,
+      ownerKeyMode: "workspace",
+      ownerKeyPath: null,
+      ownerKeyPresent: true,
+      unlocked: true,
+      active: true,
+    }))
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={workspaceService({ workspaceSwitch })}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={vi.fn()}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    await openWorkspaceSection(user)
+    // Scoped to the Archive row: "(active)" also annotates the active entry.
+    const row = (await screen.findByText("Archive")).closest("li")
+    if (!row) throw new Error("Archive workspace row missing")
+    await user.click(within(row).getByRole("button", { name: "Switch" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText(/Switch to “Archive”/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/only the active pointer changes/)).toBeInTheDocument()
+    expect(workspaceSwitch).not.toHaveBeenCalled()
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(workspaceSwitch).not.toHaveBeenCalled()
+  })
+
+  it("switch confirmation stays open on failure and reports the new active workspace on success", async () => {
+    const user = userEvent.setup()
+    const workspaceSwitch = vi
+      .fn<StorageService["workspaceSwitch"]>()
+      .mockRejectedValueOnce(new Error("switch unavailable"))
+      .mockResolvedValueOnce({
+        path: "E:\\Archive\\Trvaru",
+        workspaceId: "ws_2",
+        label: "Archive",
+        formatVersion: 1,
+        ownerKeyMode: "workspace",
+        ownerKeyPath: null,
+        ownerKeyPresent: true,
+        unlocked: true,
+        active: true,
+      })
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={workspaceService({ workspaceSwitch })}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={vi.fn()}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    await openWorkspaceSection(user)
+    const row = (await screen.findByText("Archive")).closest("li")
+    if (!row) throw new Error("Archive workspace row missing")
+    await user.click(within(row).getByRole("button", { name: "Switch" }))
+    let dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("button", { name: "Switch workspace" }))
+    // Recoverable: the dialog stays open with the named workspace.
+    expect(await within(dialog).findByText("Switch failed")).toBeInTheDocument()
+    expect(within(dialog).getByText("switch unavailable")).toBeInTheDocument()
+    expect(workspaceSwitch).toHaveBeenCalledTimes(1)
+
+    await user.click(within(dialog).getByRole("button", { name: "Switch workspace" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    dialog = screen.queryByRole("dialog") as never
+    expect(dialog).toBeNull()
+    expect(await screen.findByText(/now the active workspace/)).toBeInTheDocument()
+  })
+
+  it("move previews source and destination, stays open on existing destination, and reports what changed", async () => {
+    const user = userEvent.setup()
+    const workspaceMove = vi
+      .fn<StorageService["workspaceMove"]>()
+      .mockRejectedValueOnce(new Error("relocation destination already exists; nothing was overwritten"))
+      .mockResolvedValueOnce({
+        workspaceId: "ws_1",
+        source: "D:\\Work\\Trvaru",
+        destination: "E:\\Portable\\Trvaru",
+        files: 12,
+        bytes: 4096,
+        verified: true,
+        sourceRemoved: false,
+      })
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={workspaceService({ workspaceMove })}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={vi.fn()}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    await openWorkspaceSection(user)
+    await user.click(await screen.findByRole("button", { name: "Move workspace" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText(/copies “Work” to a new directory/)).toBeInTheDocument()
+    // Both names appear in the dialog description and the From/To preview.
+    expect(within(dialog).getAllByText(/D:\\Work\\Trvaru/).length).toBeGreaterThan(0)
+
+    await user.type(within(dialog).getByLabelText(/Destination directory/), "E:\\Portable\\Trvaru")
+    await user.click(within(dialog).getByRole("button", { name: "Move workspace" }))
+    // Recoverable existing destination: the dialog stays open with both
+    // paths intact and names what was preserved.
+    expect(await within(dialog).findByText("Move failed")).toBeInTheDocument()
+    expect(within(dialog).getByText(/nothing was overwritten/)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/Destination directory/)).toHaveValue("E:\\Portable\\Trvaru")
+    expect(workspaceMove).toHaveBeenCalledWith({
+      source: "D:\\Work\\Trvaru",
+      destination: "E:\\Portable\\Trvaru",
+      removeSource: false,
+      confirmed: false,
+    })
+
+    await user.click(within(dialog).getByRole("button", { name: "Move workspace" }))
+    expect(await within(dialog).findByText("Move complete.")).toBeInTheDocument()
+    expect(within(dialog).getByText(/kept at D:\\Work\\Trvaru/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Done" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(await screen.findByText(/the original is still at/)).toBeInTheDocument()
+  })
+
+  it("move requires explicit confirmation before removing the original", async () => {
+    const user = userEvent.setup()
+    const workspaceMove = vi.fn(async () => ({
+      workspaceId: "ws_1",
+      source: "D:\\Work\\Trvaru",
+      destination: "E:\\Portable\\Trvaru",
+      files: 12,
+      bytes: 4096,
+      verified: true,
+      sourceRemoved: true,
+    }))
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={workspaceService({ workspaceMove })}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={vi.fn()}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    await openWorkspaceSection(user)
+    await user.click(await screen.findByRole("button", { name: "Move workspace" }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText(/Destination directory/), "E:\\Portable\\Trvaru")
+    // The engine demands both flags for removal; the UI keeps them separate
+    // so removal is never implied by the move itself.
+    await user.click(within(dialog).getByRole("checkbox", { name: /Remove the original after the copy verifies/ }))
+    await user.click(within(dialog).getByRole("button", { name: "Move and remove original" }))
+    await waitFor(() =>
+      expect(workspaceMove).toHaveBeenCalledWith({
+        source: "D:\\Work\\Trvaru",
+        destination: "E:\\Portable\\Trvaru",
+        removeSource: true,
+        confirmed: false,
+      }),
+    )
+  })
+
+  it("import shows the archive and vacant destination, keeps both on failure, and cancels cleanly", async () => {
+    const user = userEvent.setup()
+    const workspaceImport = vi.fn(async () => ({
+      path: "D:\\Portable\\Trvaru",
+      workspaceId: "ws_9",
+      files: 12,
+      bytes: 4096,
+      ownerKeyPresent: false,
+      opened: false,
+    }))
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={workspaceService({ workspaceImport })}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={vi.fn()}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    await openWorkspaceSection(user)
+    await user.click(await screen.findByRole("button", { name: "Import workspace archive" }))
+    let dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText(/must not exist yet; nothing is overwritten/)).toBeInTheDocument()
+
+    await user.type(within(dialog).getByLabelText("Archive file"), "D:\\Backups\\trvaru-ws.zip")
+    await user.type(within(dialog).getByLabelText(/Destination directory/), "D:\\Portable\\Trvaru")
+    // Cancel before submitting: nothing was called, dialog closes.
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(workspaceImport).not.toHaveBeenCalled()
+
+    await user.click(await screen.findByRole("button", { name: "Import workspace archive" }))
+    dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText("Archive file"), "D:\\Backups\\trvaru-ws.zip")
+    await user.type(within(dialog).getByLabelText(/Destination directory/), "D:\\Portable\\Trvaru")
+    await user.click(within(dialog).getByRole("button", { name: "Import workspace" }))
+    expect(await within(dialog).findByText("Import complete.")).toBeInTheDocument()
+    expect(within(dialog).getByText("unchanged")).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Done" }))
+    await waitFor(() =>
+      expect(workspaceImport).toHaveBeenCalledWith({
+        archive: "D:\\Backups\\trvaru-ws.zip",
+        destination: "D:\\Portable\\Trvaru",
+        openAfter: false,
+      }),
+    )
+  })
+
+  it("export targets the active workspace explicitly and blocks accidental overwrite", async () => {
+    const user = userEvent.setup()
+    const workspaceExport = vi.fn(async () => ({
+      path: "D:\\Work\\Trvaru\\exports\\trvaru-workspace-2026-12-14.zip",
+      workspaceId: "ws_1",
+      mode: "encrypted",
+      files: 12,
+      bytes: 4096,
+      archiveBytes: 2048,
+    }))
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={workspaceService({ workspaceExport })}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={vi.fn()}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    await openWorkspaceSection(user)
+    await user.click(await screen.findByRole("button", { name: "Back up active workspace" }))
+    const dialog = await screen.findByRole("dialog")
+    // Scope is explicit: the active workspace name and path, not a chooser.
+    expect(within(dialog).getByText(/exports “Work” at/)).toBeInTheDocument()
+    const outputInput = within(dialog).getByLabelText("Archive output path")
+    expect((outputInput as HTMLInputElement).value).toContain("exports/trvaru-workspace-")
+    await user.click(within(dialog).getByRole("button", { name: "Back up workspace" }))
+    await waitFor(() => expect(workspaceExport).toHaveBeenCalledTimes(1))
+    const exportCall = (workspaceExport as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]?.[0] as {
+      workspace: string
+      output: string
+      mode: string
+      overwrite: boolean
+    }
+    expect(exportCall.workspace).toBe("D:\\Work\\Trvaru")
+    expect(exportCall.output).toContain("exports/trvaru-workspace-")
+    expect(exportCall.mode).toBe("encrypted")
+    expect(exportCall.overwrite).toBe(false)
+    expect(await within(dialog).findByText("Export complete.")).toBeInTheDocument()
+  })
+
+  it("migrate keeps the legacy source preserved and reports what was copied", async () => {
+    const user = userEvent.setup()
+    const workspaceMigrate = vi.fn(async () => ({
+      workspaceId: "ws_3",
+      path: "D:\\Portable\\Trvaru",
+      profileId: "default",
+      databaseId: "db-1",
+      vaults: 2,
+      keyCopied: true,
+      anchorCopied: true,
+      recoveryCopied: false,
+      backupPath: "C:\\Users\\test\\AppData\\Trvaru",
+      migrated: true,
+      alreadyMigrated: false,
+      sourcePreserved: true,
+      opened: false,
+    }))
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={workspaceService({ workspaceMigrate })}
+        onProfileChanged={vi.fn()}
+        onVaultChanged={vi.fn()}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    await openWorkspaceSection(user)
+    await user.click(await screen.findByRole("button", { name: "Migrate legacy installation" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText(/never deletes it/)).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText("New workspace directory"), "D:\\Portable\\Trvaru")
+    await user.click(within(dialog).getByRole("button", { name: "Migrate installation" }))
+    expect(await within(dialog).findByText("Migration complete.")).toBeInTheDocument()
+    expect(within(dialog).getByText(/preserved — nothing was deleted/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/2 vault\(s\), owner key, revision anchor/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Done" }))
+    expect(await screen.findByText(/the legacy installation is preserved/)).toBeInTheDocument()
   })
 
   it("applies appearance choices immediately, persists them, and resets to defaults", async () => {

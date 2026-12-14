@@ -2,6 +2,51 @@
 
 Audit date: 2026-12-05. Scope: `desktop/frontend/src` and `src/presentation/tui`.
 
+Update 2026-12-14 (animated distribution bars):
+
+- New shared `DistributionBar`
+  (`features/dashboard/shared/DistributionBar.tsx` +
+  `distribution-bar.module.css`): one composition strip for part-to-whole
+  questions with a Total header and a legend carrying the exact count and
+  share per row. Wired into the projects dashboard (execution outcomes,
+  success rate), the credentials dashboard (access sources, expiry and
+  rotation buckets), and the Usage screen (execution outcomes). Shares
+  always divide the stated `total` (success rate divides finished
+  executions, not all executions; sources divide recorded executions);
+  category lists longer than six segments group the tail into
+  `Other (n)`. Segment widths animate on the layout token when the
+  underlying records change (e.g. a range switch); reduced/off motion
+  snaps via the global data-motion rules plus the strip's
+  `motion-reduce` guard. In-bar labels are enhancement-only — the legend
+  always carries label, count, and share at full contrast (AS-009).
+- Replaces `DonutChart` for outcomes/success-rate and
+  `DistributionRowsChart` for sources/expiry/rotation where the question
+  is shares of one total. `DonutChart` remains for small part-to-whole
+  panels elsewhere; ranked comparisons with different bases stay on
+  `DistributionChart`/`DistributionRowsChart`/`GroupedDistributionChart`,
+  and tables/heatmaps are untouched.
+
+Update 2026-12-14 (detail-view redesign, beta 3):
+
+- One detail composition layer (`components/layout/detail.tsx`):
+  `DetailHeader` (one name, one status line, primary action), `DetailColumns`
+  (main ~2/3 + secondary ~1/3, full-width bottom panel; single column in DOM
+  reading order below the 40rem container band), `DetailBlock` (heading, no
+  card), `DetailMetaRow` (muted label, readable value, wrap + copy for long
+  technical values), `DetailTechnical` (ids/paths disclosed on request),
+  `DetailStatusBadge`. Credential detail pane and project Overview share it;
+  the bottom panel renders only when there is content (usage/history), never
+  an empty card. Mask/reveal/copy, reorder, relabel, rotation, and usage
+  behavior are unchanged.
+- `CopyValue` moved from feature-local copies (storage SettingsSections,
+  security screen) to `components/ui/copy-value.tsx`; remaining imports
+  updated, no behavior change. Metadata lists keep reusing
+  `DetailList`/`DetailItem` outside detail views.
+- Evidence: `tsc -b` clean, oxlint 0 warnings / 0 errors on 386 files,
+  vitest 91 files / 772 tests passed, `vite build` ok. Preview probes:
+  no page-level horizontal overflow at desktop pane width; served CSS
+  confirms the 40rem container query gates the two-column tracks.
+
 Update 2026-12-13 (oxlint no-restyle migration, 671 → 0 warnings):
 
 - The `shadcn/no-restyle` rule is now satisfied at every call site (the
