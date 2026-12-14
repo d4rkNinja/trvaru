@@ -1,0 +1,17 @@
+/**
+ * Segmented share-bar transition. The width follows the recorded share via
+ * the per-segment `--segment-width` custom property; the transition runs on
+ * the standard layout token so a range change reads as one state change and
+ * never as ambient motion. Reduced/off motion and the OS preference snap
+ * instead through the global data-motion rules in index.css.
+ */
+.distribution-segment {
+  width: var(--segment-width);
+  transition: width var(--motion-normal) var(--ease-in-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .distribution-segment {
+    transition: none;
+  }
+}

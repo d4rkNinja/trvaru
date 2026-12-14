@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/select"
 import { AppearanceScreen } from "@/features/appearance/screens/AppearanceScreen"
 import type { SettingsSectionId } from "@/features/settings-navigation"
-import { AboutTrvaruScreen, UpdatesSettingsSection } from "@/features/updates/updates"
+import { AboutTrvaruScreen, UpdatesSettingsSection, UpdatesSummaryPanel } from "@/features/updates/updates"
 import type { ProfileSummary, StorageService, VaultMetadata } from "../contracts"
 import {
   NameVaultDialog,
@@ -219,6 +219,13 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
               </div>
             ) : null}
 
+            {/* One compact Updates panel, always on top: installed version,
+                channel, and one clear status with the check/retry action
+                beside it. Detail (preferences, manual-install guidance)
+                stays in the Updates section below. Not a scroll-spy target:
+                it is persistent context, not a navigable section. */}
+            <UpdatesSummaryPanel />
+
             <div ref={registerSection("database")} className="scroll-mt-4">
               <StorageDatabaseSection data={data} />
             </div>
@@ -281,6 +288,9 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
         </div>
 
         <PageInset className="sticky top-0 hidden w-48 shrink-0 py-3 @min-[62rem]:block">
+        {/* Settings rail: quiet tinted row plus the shared slim indicator,
+            not a pill. Vault/profile switching lives above in VaultSelector
+            and WorkspaceSection — this rail is page nav only. */}
         <nav
           aria-label="Settings sections"
           className="flex flex-col gap-0.5 self-start"
@@ -292,14 +302,20 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
               <button
                 key={section.id}
                 type="button"
-                aria-current={active ? "true" : undefined}
+                aria-current={active ? "page" : undefined}
                 onClick={() => jumpToSection(section.id)}
                 className={
                   active
-                    ? "flex items-center gap-2 rounded-control bg-selected px-3 py-2 text-left text-control font-medium text-selected-foreground outline-hidden transition-colors duration-(--motion-instant) focus-visible:ring-2 focus-visible:ring-ring/50"
-                    : "flex items-center gap-2 rounded-control px-3 py-2 text-left text-control text-muted-foreground transition-colors duration-(--motion-instant) outline-hidden hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:bg-pressed"
+                    ? "relative flex items-center gap-2 overflow-hidden rounded-control bg-selected px-3 py-2 text-left text-control font-medium text-selected-foreground outline-hidden transition-colors duration-(--motion-instant) focus-visible:ring-2 focus-visible:ring-ring/50"
+                    : "relative flex items-center gap-2 overflow-hidden rounded-control px-3 py-2 text-left text-control text-muted-foreground transition-colors duration-(--motion-instant) outline-hidden hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:bg-pressed"
                 }
               >
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1/2 left-1 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary"
+                  />
+                ) : null}
                 <Icon aria-hidden="true" className="size-4 shrink-0" />
                 <span className="truncate">{section.label}</span>
               </button>
