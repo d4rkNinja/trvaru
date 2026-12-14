@@ -524,7 +524,7 @@ jobs:
         run: mkdir -p sbom
 
       - name: Generate repository SBOM (SPDX)
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           format: spdx-json
           output-file: sbom/trvaru.spdx.json
@@ -533,7 +533,7 @@ jobs:
           upload-release-assets: false
 
       - name: Generate per-directory SBOMs
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: release-assets
           format: spdx-json
