@@ -20,6 +20,8 @@ pub mod storage;
 pub mod tauri;
 #[cfg(feature = "desktop")]
 pub mod updater;
+#[cfg(feature = "desktop")]
+pub mod workspace;
 
 #[cfg(all(test, feature = "desktop"))]
 mod probe_tests;

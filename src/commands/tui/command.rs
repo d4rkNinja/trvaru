@@ -190,6 +190,9 @@ pub(crate) fn execute(
             .clone(),
         keys,
         security,
+        workspace: context
+            .services()
+            .workspace_service::<crate::modules::workspace::WorkspaceService>()?,
         projects: context
             .services()
             .project_service::<crate::modules::project::ProjectService>()?,

@@ -24,8 +24,16 @@ export type UpdaterStatus = {
   buildProfile: string
   targetOs: string
   targetArch: string
+  installerKind: string
+  selfUpdatable: boolean
+  updatePackageKind?: string | null
+  packageCompatible?: boolean
+  manualDownloadUrl?: string | null
   configured: boolean
+  updateFeed?: string | null
   phase: "idle" | "checking" | "available" | "downloading" | "downloaded" | "installing" | "restart-required" | "error"
+  checkState: "not-checked" | "checking" | "up-to-date" | "update-available" | "check-failed"
+  lastAttemptAt: string | null
   lastCheckedAt: string | null
   lastError: string | null
   update: UpdateMetadata | null

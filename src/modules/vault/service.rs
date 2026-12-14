@@ -360,6 +360,28 @@ fn build_empty_vault_document(
     database_root: &[u8; KEY_BYTES],
     timestamp: &str,
 ) -> Result<VaultDocument, CredentialError> {
+    let payload = empty_vault_payload(vault_id, timestamp);
+    build_vault_document(
+        service,
+        database,
+        vault_id,
+        database_root,
+        timestamp,
+        timestamp,
+        &payload,
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // The document binding is explicit and auditable.
+fn build_vault_document(
+    service: &CredentialService,
+    database: &DatabaseDocument,
+    vault_id: &str,
+    database_root: &[u8; KEY_BYTES],
+    created_at: &str,
+    updated_at: &str,
+    payload: &Value,
+) -> Result<VaultDocument, CredentialError> {
     let random = service
         .crypto
         .random_bytes(KEY_BYTES)
@@ -370,8 +392,7 @@ fn build_empty_vault_document(
     let mut root = [0u8; KEY_BYTES];
     root.copy_from_slice(random.expose_secret());
     let vault_root = Zeroizing::new(root);
-    let payload = empty_vault_payload(vault_id, timestamp);
-    let payload_bytes = canonical_json(&payload)
+    let payload_bytes = canonical_json(payload)
         .map_err(|_| CredentialError::Internal)?
         .into_bytes();
     let metadata = json!({
@@ -382,8 +403,8 @@ fn build_empty_vault_document(
         "currentKeyVersion": 1,
         "databaseRevision": database.revision,
         "revision": 0,
-        "createdAt": timestamp,
-        "updatedAt": timestamp,
+        "createdAt": created_at,
+        "updatedAt": updated_at,
     });
     let digest = metadata_digest(
         service.crypto.as_ref(),
@@ -443,8 +464,8 @@ fn build_empty_vault_document(
         wrapped_vault_root: wrapped,
         encrypted_payload,
         payload_metadata_digest: digest,
-        created_at: timestamp.to_owned(),
-        updated_at: timestamp.to_owned(),
+        created_at: created_at.to_owned(),
+        updated_at: updated_at.to_owned(),
     })
 }
 
@@ -464,6 +485,26 @@ struct DestroyStateSnapshot {
     key_file: String,
     data_file: String,
     config_dir: Option<String>,
+}
+
+/// Encrypted single-vault transfer export.
+pub(crate) struct VaultTransferExport {
+    pub vault_id: String,
+    pub label: String,
+    pub items: usize,
+    pub path: String,
+}
+
+/// Non-secret verification summary of a sealed transfer package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct VaultTransferVerification {
+    pub vault_id: String,
+    pub label: String,
+    pub created_at: String,
+    pub items: usize,
+    pub folders: usize,
+    pub tags: usize,
+    pub notes: usize,
 }
 
 impl VaultService {
@@ -742,6 +783,253 @@ impl VaultService {
         )
     }
 
+    /// Exports one vault as a transfer package sealed with a dedicated
+    /// passphrase. The package contains the structured payload (which carries
+    /// secret values), so it is encrypted before leaving the process.
+    pub(crate) fn export_transfer(
+        &self,
+        vault_id_or_name: &str,
+        transfer_passphrase: &crate::security::secrets::SecretString,
+        output: &std::path::Path,
+        overwrite: bool,
+    ) -> Result<VaultTransferExport, CredentialError> {
+        let guard = self
+            .credentials
+            .state
+            .lock()
+            .map_err(|_| CredentialError::Internal)?;
+        let state = guard.as_ref().ok_or(CredentialError::Locked)?;
+        let mut store = self.credentials.open_store_independent(&state.routing)?;
+        let database = store
+            .read_database(&state.database_id)
+            .map_err(CredentialError::from_store)?
+            .ok_or(CredentialError::Authentication)?;
+        let catalog = open_catalog(&self.credentials, &database, &state.database_root)?;
+        let entry = Self::resolve_catalog_entry(&catalog.entries, vault_id_or_name)?;
+        let vault = store
+            .read_vault(&database.id, &entry.id)
+            .map_err(CredentialError::from_store)?
+            .ok_or(CredentialError::NotFound)?;
+        verify_catalog(
+            self.credentials.crypto.as_ref(),
+            &database,
+            &vault,
+            &state.database_root,
+        )
+        .map_err(|_| CredentialError::Authentication)?;
+        let (_root, plaintext) = verify_and_open_vault(
+            self.credentials.crypto.as_ref(),
+            &database,
+            &vault,
+            &state.database_root,
+        )
+        .map_err(|_| CredentialError::Authentication)?;
+        let payload: Value = serde_json::from_slice(plaintext.expose_secret())
+            .map_err(|_| CredentialError::Malformed)?;
+        let parsed = parse_structured_payload(&payload)?;
+        let timestamp = now_string(self.credentials.clock.as_ref());
+        let package = super::transfer::package_bytes(
+            &entry.id,
+            &entry.label,
+            &vault.created_at,
+            &timestamp,
+            &payload,
+        )?;
+        let bytes = super::transfer::protect(
+            self.credentials.crypto.as_ref(),
+            &package,
+            transfer_passphrase,
+        )?;
+        self.write_transfer_archive(output, &bytes, overwrite)?;
+        Ok(VaultTransferExport {
+            vault_id: entry.id,
+            label: entry.label,
+            items: parsed
+                .items
+                .iter()
+                .filter(|item| item.deleted_at.is_none())
+                .count(),
+            path: output.to_string_lossy().into_owned(),
+        })
+    }
+
+    fn read_transfer_archive(&self, archive: &std::path::Path) -> Result<Vec<u8>, CredentialError> {
+        let path = ProtectedPathBuf::new(archive.to_path_buf())
+            .map_err(|_| CredentialError::Validation("transfer archive path is invalid".into()))?;
+        match self.credentials.fs.inspect_path(&path) {
+            Ok(crate::security::protection::PathOccupant::ProtectedFile { .. }) => self
+                .credentials
+                .fs
+                .read_owner_only_file(&path, super::transfer::TRANSFER_MAX_BYTES)
+                .map_err(|_| CredentialError::Storage),
+            Ok(crate::security::protection::PathOccupant::Vacant) => Err(CredentialError::NotFound),
+            _ => Err(CredentialError::Storage),
+        }
+    }
+
+    fn write_transfer_archive(
+        &self,
+        output: &std::path::Path,
+        bytes: &[u8],
+        overwrite: bool,
+    ) -> Result<(), CredentialError> {
+        let path = ProtectedPathBuf::new(output.to_path_buf())
+            .map_err(|_| CredentialError::Validation("transfer archive path is invalid".into()))?;
+        match self.credentials.fs.inspect_path(&path) {
+            Ok(crate::security::protection::PathOccupant::Vacant) => self
+                .credentials
+                .fs
+                .create_owner_only_file(&path, bytes)
+                .map_err(|_| CredentialError::Storage),
+            Ok(crate::security::protection::PathOccupant::ProtectedFile { .. }) if overwrite => {
+                self.credentials
+                    .fs
+                    .replace_owner_only_file(&path, bytes)
+                    .map_err(|_| CredentialError::Storage)
+            }
+            Ok(crate::security::protection::PathOccupant::ProtectedFile { .. }) => {
+                Err(CredentialError::Conflict)
+            }
+            _ => Err(CredentialError::Storage),
+        }
+    }
+
+    /// Verifies and summarizes a sealed transfer package without touching any
+    /// stored vault.
+    pub(crate) fn verify_transfer(
+        &self,
+        archive: &std::path::Path,
+        transfer_passphrase: &crate::security::secrets::SecretString,
+    ) -> Result<VaultTransferVerification, CredentialError> {
+        let bytes = self.read_transfer_archive(archive)?;
+        let plaintext = super::transfer::unprotect(
+            self.credentials.crypto.as_ref(),
+            &bytes,
+            transfer_passphrase,
+        )?;
+        let package = super::transfer::parse_package(&plaintext, validate_vault_name)?;
+        let parsed = parse_structured_payload(&package.payload)?;
+        Ok(VaultTransferVerification {
+            vault_id: package.vault_id,
+            label: package.label,
+            created_at: package.created_at,
+            items: parsed
+                .items
+                .iter()
+                .filter(|item| item.deleted_at.is_none())
+                .count(),
+            folders: parsed.folders.len(),
+            tags: parsed.tag_definitions.len(),
+            notes: parsed.secure_notes.len(),
+        })
+    }
+
+    /// Imports a sealed transfer package as a new vault. The caller must have
+    /// unlocked the destination database first. The vault identifier and
+    /// payload are preserved; the vault root is newly generated and sealed
+    /// under the destination database root, so the package is portable across
+    /// workspaces owned by the same or a different installation.
+    pub(crate) fn import_transfer(
+        &self,
+        archive: &std::path::Path,
+        transfer_passphrase: &crate::security::secrets::SecretString,
+        name_override: Option<&str>,
+        select: bool,
+    ) -> Result<VaultMutationReceipt, CredentialError> {
+        let bytes = self.read_transfer_archive(archive)?;
+        let plaintext = super::transfer::unprotect(
+            self.credentials.crypto.as_ref(),
+            &bytes,
+            transfer_passphrase,
+        )?;
+        let package = super::transfer::parse_package(&plaintext, validate_vault_name)?;
+        let label = name_override.unwrap_or(&package.label).to_owned();
+        validate_vault_name(&label)?;
+        let timestamp = now_string(self.credentials.clock.as_ref());
+        let mut guard = self
+            .credentials
+            .state
+            .lock()
+            .map_err(|_| CredentialError::Internal)?;
+        let state = guard.as_mut().ok_or(CredentialError::Locked)?;
+        let _transition_lock = self
+            .credentials
+            .acquire_revision_transition_lock(&state.routing, &state.key_file)?;
+        let mut store = self.credentials.open_store(&state.routing)?;
+        let database = store
+            .read_database(&state.database_id)
+            .map_err(CredentialError::from_store)?
+            .ok_or(CredentialError::Authentication)?;
+        let mut catalog = open_catalog(&self.credentials, &database, &state.database_root)?;
+        if catalog
+            .entries
+            .iter()
+            .any(|entry| entry.id == package.vault_id)
+        {
+            return Err(CredentialError::Conflict);
+        }
+        if catalog.entries.iter().any(|entry| entry.label == label) {
+            return Err(CredentialError::DuplicateName);
+        }
+        catalog.entries.push(VaultCatalogEntry {
+            id: package.vault_id.clone(),
+            label: label.clone(),
+            created_at: package.created_at.clone(),
+        });
+        let next_database = reencrypt_catalog(
+            &self.credentials,
+            &database,
+            &state.database_root,
+            &catalog,
+            &timestamp,
+        )?;
+        let vault = build_vault_document(
+            &self.credentials,
+            &next_database,
+            &package.vault_id,
+            &state.database_root,
+            &package.created_at,
+            &timestamp,
+            &package.payload,
+        )?;
+        let commit = store
+            .create_vault_transactional(&next_database, database.revision, &vault)
+            .map_err(CredentialError::from_store);
+        if let Err(commit_error) = commit {
+            drop(store);
+            if matches!(commit_error, CredentialError::StorageAmbiguous) {
+                *guard = None;
+            }
+            return Err(commit_error);
+        }
+        let anchor_result = self
+            .credentials
+            .publish_anchor_after_commit(state, &mut store);
+        if anchor_result.is_err() {
+            drop(store);
+            *guard = None;
+            return Err(CredentialError::StorageAmbiguous);
+        }
+        if select {
+            let (vault_root, opened) = verify_and_open_vault(
+                self.credentials.crypto.as_ref(),
+                &next_database,
+                &vault,
+                &state.database_root,
+            )
+            .map_err(|_| CredentialError::Authentication)?;
+            let value: Value = serde_json::from_slice(opened.expose_secret())
+                .map_err(|_| CredentialError::Malformed)?;
+            parse_structured_payload(&value)?;
+            state.vault_id.clone_from(&vault.id);
+            state.vault_root = vault_root;
+        }
+        Ok(VaultMutationReceipt {
+            vault_id: vault.id.clone(),
+            database_revision: next_database.revision,
+            vault_revision: Some(vault.revision),
+        })
+    }
     fn resolve_catalog_entry(
         entries: &[VaultCatalogEntry],
         id_or_name: &str,

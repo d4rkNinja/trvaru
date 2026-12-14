@@ -799,7 +799,7 @@ const KEY_STATUS = {
 const SECURITY_STATUS = {
   crypto: CRYPTO,
   key: KEY_STATUS,
-  integrityVerification: "verified",
+  integrityVerification: "not-run",
   warnings: [],
 }
 
@@ -1510,7 +1510,7 @@ const handlers: Record<string, Handler> = {
   }),
   security_crypto_information: () => CRYPTO,
   security_integrity_status: () => ({
-    integrityVerification: "verified",
+    integrityVerification: "not-run",
     keyFile: KEY_STATUS.keyFile,
     armorValid: true,
     databaseBindingMatchesProfile: true,

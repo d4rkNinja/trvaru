@@ -1499,6 +1499,24 @@ pub(crate) fn credential_organization_invoke_handler<R: tauri::Runtime>()
     ]
 }
 
+fn workspace_invoke_handler()
+-> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        super::workspace::workspace_list,
+        super::workspace::workspace_active,
+        super::workspace::workspace_info,
+        super::workspace::workspace_create,
+        super::workspace::workspace_open,
+        super::workspace::workspace_verify,
+        super::workspace::workspace_switch,
+        super::workspace::workspace_export,
+        super::workspace::workspace_import,
+        super::workspace::workspace_move,
+        super::workspace::workspace_locate_key,
+        super::workspace::workspace_migrate,
+    ]
+}
+
 fn onboarding_invoke_handler()
 -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -1531,17 +1549,25 @@ fn onboarding_invoke_handler()
 fn desktop_invoke_handler()
 -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     let credential_organization = credential_organization_invoke_handler();
+    let workspace = workspace_invoke_handler();
     let onboarding = onboarding_invoke_handler();
     move |invoke| {
         // `Invoke` is not cloneable as a whole, but every field is cloneable.
-        // The fallback clone is only used when the first router reports that
+        // A fallback clone is only used when the previous router reports that
         // the command is not registered and therefore has not responded.
-        let fallback = tauri::ipc::Invoke {
+        let workspace_fallback = tauri::ipc::Invoke {
             message: invoke.message.clone(),
             resolver: invoke.resolver.clone(),
             acl: invoke.acl.clone(),
         };
-        credential_organization(invoke) || onboarding(fallback)
+        let onboarding_fallback = tauri::ipc::Invoke {
+            message: invoke.message.clone(),
+            resolver: invoke.resolver.clone(),
+            acl: invoke.acl.clone(),
+        };
+        credential_organization(invoke)
+            || workspace(workspace_fallback)
+            || onboarding(onboarding_fallback)
     }
 }
 
@@ -1555,6 +1581,7 @@ fn desktop_invoke_handler()
 fn run(
     onboarding: Arc<OnboardingService>,
     credential: Arc<CredentialService>,
+    workspace: Arc<crate::modules::workspace::WorkspaceService>,
     profile: Arc<ProfileService>,
     database: Arc<DatabaseService>,
     vault: Arc<VaultService>,
@@ -1571,6 +1598,7 @@ fn run(
     notes: NoteService,
 ) -> Result<(), IpcError> {
     let onboarding_state = DesktopOnboardingState::new(onboarding);
+    let workspace_state = super::workspace::DesktopWorkspaceState::new(workspace);
     let organization_state =
         super::organization::DesktopOrganizationState::new(folders, tags, notes);
     let storage_state =
@@ -1592,6 +1620,7 @@ fn run(
     let app = tauri::Builder::default()
         .manage(DesktopCloseState::new())
         .manage(onboarding_state)
+        .manage(workspace_state)
         .manage(credential_state)
         .manage(organization_state)
         .manage(storage_state)
@@ -1650,6 +1679,7 @@ fn run(
 pub struct TauriDesktopLauncher {
     onboarding: Arc<OnboardingService>,
     credential: Arc<CredentialService>,
+    workspace: Arc<crate::modules::workspace::WorkspaceService>,
     profile: Arc<ProfileService>,
     database: Arc<DatabaseService>,
     vault: Arc<VaultService>,
@@ -1672,6 +1702,7 @@ impl TauriDesktopLauncher {
     pub(crate) fn new(
         onboarding: Arc<OnboardingService>,
         credential: Arc<CredentialService>,
+        workspace: Arc<crate::modules::workspace::WorkspaceService>,
         profile: Arc<ProfileService>,
         database: Arc<DatabaseService>,
         vault: Arc<VaultService>,
@@ -1690,6 +1721,7 @@ impl TauriDesktopLauncher {
         Self {
             onboarding,
             credential,
+            workspace,
             profile,
             database,
             vault,
@@ -1713,6 +1745,7 @@ impl crate::core::contracts::DesktopLauncher for TauriDesktopLauncher {
         run(
             self.onboarding.clone(),
             self.credential.clone(),
+            self.workspace.clone(),
             self.profile.clone(),
             self.database.clone(),
             self.vault.clone(),

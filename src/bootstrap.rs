@@ -24,6 +24,7 @@ use crate::modules::migration::MigrationService;
 use crate::modules::note::NoteService;
 use crate::modules::onboarding::application::OnboardingService;
 use crate::modules::project::{ProjectService, RunConfigurationService};
+use crate::modules::workspace::{LocalWorkspaceRegistry, WorkspaceService};
 use crate::modules::{
     agent::AgentService, audit::AuditService, backup::BackupService, credential::CredentialService,
     database::DatabaseService, execution::ExecutionService, grant::GrantService, key::KeyService,
@@ -171,6 +172,21 @@ pub fn bootstrap() -> AppContext {
         .with_profile_service(profile.clone())
         .with_database_service(database.clone())
         .with_onboarding_service(onboarding.clone());
+    let workspace = Arc::new(WorkspaceService::new(
+        filesystem.clone(),
+        locking.clone(),
+        crypto.clone(),
+        stores.clone(),
+        clock.clone(),
+        onboarding.clone(),
+        credential.clone(),
+        LocalWorkspaceRegistry::new(
+            filesystem.clone(),
+            locking.clone(),
+            crate::modules::profile::access::default_config_dir(),
+        ),
+    ));
+    let registry = registry.with_workspace_service(workspace.clone());
 
     // The CLI-only build has no Tauri surface. Without a composed launcher,
     // `trvaru desktop` fails with the typed "not composed" service error.
@@ -178,6 +194,7 @@ pub fn bootstrap() -> AppContext {
     let registry = registry.with_desktop_launcher(Arc::new(TauriDesktopLauncher::new(
         onboarding,
         credential.clone(),
+        workspace.clone(),
         profile.clone(),
         database.clone(),
         vault_service.clone(),

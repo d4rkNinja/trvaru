@@ -595,6 +595,61 @@ mod tests {
     }
 
     #[test]
+    fn unsafe_artifact_directory_is_named_with_a_manual_correction_and_left_untouched() {
+        let dir = test_dir();
+        prepare_config(&dir);
+        let crypto = RustCryptoPrimitives::new();
+        let fs = LocalProtectedFileSystem::new();
+        let locking = LocalLocking::new();
+        let stores = LocalDatabaseStoreFactory::new();
+        let clock = crate::core::types::time::SystemClock;
+        let engine = engine(&crypto, &fs, &locking, &stores, &clock);
+
+        // A regular file where the key's parent directory must be is an
+        // unsafe destination on every platform without relying on link
+        // creation privileges. It must be reported, never replaced.
+        let blocked = dir.join("blocked");
+        std::fs::write(&blocked, b"operator-owned").expect("blocked path");
+        let mut request = local_request(&dir);
+        request.key_file = blocked.join("trvaru.key").to_string_lossy().into_owned();
+
+        let failure = engine
+            .onboarding_initialize(&request, &NeverCancelled, None)
+            .expect_err("an unsafe artifact directory must fail closed");
+
+        assert_eq!(
+            failure.category,
+            crate::modules::onboarding::service::FailureCategory::UnsafeDestination
+        );
+        assert!(
+            failure.message.contains(&blocked.display().to_string()),
+            "failure must name the exact unsafe path: {}",
+            failure.message
+        );
+        assert!(
+            failure.message.contains("not a real directory"),
+            "failure must state why the path is unsafe: {}",
+            failure.message
+        );
+        assert!(
+            failure.message.contains("chmod 700")
+                && failure.message.contains("icacls")
+                && failure.message.contains("did not modify"),
+            "failure must carry a manual correction and the no-change guarantee: {}",
+            failure.message
+        );
+        // The unsafe occupant and the surrounding destinations are unchanged.
+        assert_eq!(
+            std::fs::read(&blocked).expect("blocked path retained"),
+            b"operator-owned"
+        );
+        assert!(!blocked.join("trvaru.key").exists());
+        assert!(!dir.join("trvaru.vault").exists());
+        assert!(!dir.join("trvaru.recovery").exists());
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
     fn cancellation_before_datastore_mutation_removes_only_invocation_key_artifact() {
         let dir = test_dir();
         prepare_config(&dir);

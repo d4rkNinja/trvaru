@@ -42,6 +42,7 @@ use crate::modules::note::{
 };
 use crate::modules::project::ProjectService;
 use crate::modules::security::SecurityService;
+use crate::modules::workspace::{ExportMode, WorkspaceExportRequest, WorkspaceService};
 use crate::security::secrets::SecretString;
 
 use crate::core::errors::AppError;
@@ -104,6 +105,7 @@ pub(crate) struct OrgServices {
     pub(crate) notes: NoteService,
     pub(crate) keys: Arc<KeyService>,
     pub(crate) security: Arc<SecurityService>,
+    pub(crate) workspace: Arc<WorkspaceService>,
     pub(crate) projects: Arc<ProjectService>,
     pub(crate) environments: Arc<EnvironmentService>,
     pub(crate) usage: Arc<UsageService>,
@@ -796,6 +798,22 @@ fn handle_normal_key(
         handle_security_key(service, org, state, key);
         return;
     }
+    // Workspace operations are available from every normal-mode view.
+    match key.code {
+        KeyCode::Char('H') => {
+            dispatch(service, org, state, TuiAction::WorkspaceStatus);
+            return;
+        }
+        KeyCode::Char('J') => {
+            dispatch(service, org, state, TuiAction::WorkspaceVerify);
+            return;
+        }
+        KeyCode::Char('K') => {
+            dispatch(service, org, state, TuiAction::WorkspaceExport);
+            return;
+        }
+        _ => {}
+    }
     // Pane cycling belongs to the credential workspace; project, usage, and
     // notes views own their Tab semantics and must receive the event.
     if state.org.view == View::Credentials {
@@ -1182,6 +1200,103 @@ fn dispatch(
             KeyFlowKind::CreateShareKey,
             KeyFlowStep::DestinationPath,
         ),
+        TuiAction::WorkspaceStatus => match org.workspace.info(None) {
+            Ok(info) => state.set_status(
+                format!(
+                    "Workspace {} ({}): key {}, database {}, revision {}, vaults {}.",
+                    info.label,
+                    info.path,
+                    info.owner_key_status,
+                    info.database_id.as_deref().unwrap_or("unknown"),
+                    info.database_revision
+                        .map_or_else(|| "unknown".to_owned(), |value| value.to_string()),
+                    info.vault_count
+                        .map_or_else(|| "unknown".to_owned(), |value| value.to_string()),
+                ),
+                false,
+            ),
+            Err(error) => state.set_status(
+                format!(
+                    "Workspace status failed: {} ({}).",
+                    error.message(),
+                    error.kind().as_str()
+                ),
+                true,
+            ),
+        },
+        TuiAction::WorkspaceVerify => match org.workspace.verify(None, None) {
+            Ok(report) => {
+                let failed = report
+                    .checks
+                    .iter()
+                    .filter(|check| check.status == "fail")
+                    .count();
+                let warned = report
+                    .checks
+                    .iter()
+                    .filter(|check| check.status == "warn")
+                    .count();
+                state.set_status(
+                    format!(
+                        "Workspace verification {}: {} checks, {} failed, {} warnings.",
+                        if report.ok { "passed" } else { "failed" },
+                        report.checks.len(),
+                        failed,
+                        warned,
+                    ),
+                    !report.ok,
+                );
+            }
+            Err(error) => state.set_status(
+                format!(
+                    "Workspace verification failed: {} ({}).",
+                    error.message(),
+                    error.kind().as_str()
+                ),
+                true,
+            ),
+        },
+        TuiAction::WorkspaceExport => match org.workspace.active_workspace() {
+            Ok(Some(active)) => {
+                let timestamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |duration| duration.as_secs());
+                let output = std::path::PathBuf::from(&active.path)
+                    .join("exports")
+                    .join(format!("trvaru-workspace-{timestamp}.zip"));
+                match org.workspace.export(&WorkspaceExportRequest {
+                    workspace: Some(std::path::PathBuf::from(&active.path)),
+                    output,
+                    mode: ExportMode::Encrypted,
+                    overwrite: false,
+                }) {
+                    Ok(receipt) => state.set_status(
+                        format!(
+                            "Workspace exported: {} ({} files, {} bytes).",
+                            receipt.path, receipt.files, receipt.bytes
+                        ),
+                        false,
+                    ),
+                    Err(error) => state.set_status(
+                        format!(
+                            "Workspace export failed: {} ({}).",
+                            error.message(),
+                            error.kind().as_str()
+                        ),
+                        true,
+                    ),
+                }
+            }
+            Ok(None) => state.set_status("No workspace is active on this machine.", true),
+            Err(error) => state.set_status(
+                format!(
+                    "Workspace state is unavailable: {} ({}).",
+                    error.message(),
+                    error.kind().as_str()
+                ),
+                true,
+            ),
+        },
         TuiAction::StartSearch => {
             state.query.clear();
             state.mode = Mode::Search;

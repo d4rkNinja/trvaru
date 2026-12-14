@@ -2,6 +2,46 @@
 
 All notable Trvaru release changes are documented here. Versions use semantic versioning and entries are written for users, not as internal commit summaries.
 
+## [0.1.0-beta.3] - Unreleased
+
+Not yet published. This section prepares the next Beta; no tag or release exists for this version.
+
+### Added
+
+- **Portable workspaces.** A workspace owns its manifest, profile registry, encrypted data file, optional owner key, recovery material, audits, and backups so it can move between machines and drives. Manage it with `trvaru workspace create|open|list|info|verify|switch|move|export|import|locate-key|migrate`, the Desktop **Settings → Workspace & Storage** panel, or the TUI palette (status, verify, export).
+- **Workspace export and import.** Exports are ZIP archives indexed by `trvaru-export.json` with a SHA-256 digest per file. Import is hostile-input safe: it accepts only portable relative paths and manifest-listed entries, rejects links, duplicates, and oversized entries, verifies every digest, stages on the destination volume, and never overwrites an existing workspace.
+- **Workspace migration.** Resumable staged migration from the existing storage layout with a verified pre-migration backup, preserved originals, and idempotent re-runs.
+- **Vault transfer.** `trvaru vault export|import|verify` seals a vault package under a dedicated transfer passphrase; import preserves the vault identity and re-seals it under the destination database.
+- **Channel-aware desktop updates.** Beta and Stable builds read separate signed feeds. Manifests list bundle-qualified artifacts (AppImage, deb, rpm, NSIS, MSI, macOS app), and the desktop refuses a package whose installer format differs from the running build, offering a manual download instead.
+- **Workspace & Storage settings** in the desktop app: list, active workspace, inspect, verify, switch, export, import, move, locate key, and migrate.
+- **Reorganized Security Control Center.** The authenticated result, when it ran, and **Verify integrity** lead the page; structural validity is a separate unauthenticated claim; identifiers, paths, KDF parameters, and the cryptographic suite sit behind one **Technical details** disclosure with copy controls.
+- **Compact Updates settings panel.** Installed version, channel badge, and check action share one row; the result (with Retry) sits directly beneath; last successful check and the three preferences follow without per-field cards.
+- **Structured run confirmation.** Executable, argv, working directory, and environments render as separate rows, with one wrapping token per argument.
+- **Responsive Project overview.** Narrow windows keep Project, Environments, Variables, and Last execution visible and move the remaining metrics into keyboard-operable row details; wide windows keep the full table.
+
+### Changed
+
+- Settings → Updates is now a compact panel rather than a tall metadata page, and the updater exposes one derived check state with the last attempt kept separate from the last successful check.
+- The Environment view shows one primary **Add variable** and one secondary **Import .env** action in a compact empty state, and renders the add/filter toolbar only once variables exist.
+- The Security Control Center never presents structural inspection as vault proof: "Structure looks valid" is labelled unauthenticated, while "Vault integrity verified" requires the owner-passphrase result.
+- The run confirmation pins Cancel and Confirm & Run in the footer and scrolls only the body.
+
+### Fixed
+
+- Beta update checks no longer fail with 404: the compiled `/releases/latest` endpoint, which ignores prereleases, was replaced by channel-specific feeds resolved from the installed version.
+- Unsafe artifact-directory failures now name the exact path and offer a manual correction, and never chmod, replace, or delete the existing object.
+- Secret-bearing command arguments are no longer routed into a logging or panic path (CodeQL cleartext-logging alerts).
+- The TUI run confirmation shows the resolved working directory and its source, and refuses to start a process when no directory resolves.
+- The Project overview no longer scrolls horizontally at narrow widths or clips the rightmost execution details.
+- Long run arguments no longer wrap into their neighbours.
+
+### Known limitations
+
+- Native signed A→B updater install, restart, version readback, and vault reopen have not yet been verified on any platform: the release signing key exists only in CI, and this work was validated on Windows. See `docs/testing/updater-verification-matrix.md`.
+- MongoDB-backed workspace operations require a live transaction-capable server.
+- Workspace management parity remains partial: the TUI exposes status, verify, and export, while the desktop exposes the full command set through Settings.
+- External-drive disconnection, very long or Unicode archive paths, and multi-interface concurrency beyond the lock-conflict test remain unverified.
+
 ## [0.1.0-beta.2] - 2026-12-14
 
 ### Fixed

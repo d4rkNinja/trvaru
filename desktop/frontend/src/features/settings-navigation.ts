@@ -8,6 +8,7 @@
  */
 export type SettingsSectionId =
   | "database"
+  | "workspace"
   | "profiles"
   | "settings-vaults"
   | "settings-appearance"
@@ -19,6 +20,7 @@ export type SettingsNavigationTab = SettingsSectionId
 
 const SECTION_IDS: readonly SettingsSectionId[] = [
   "database",
+  "workspace",
   "profiles",
   "settings-vaults",
   "settings-appearance",

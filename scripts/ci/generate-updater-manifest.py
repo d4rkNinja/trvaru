@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+from updater_formats import bundle_type
+
 PLATFORM_KEYS = {
     "windows-x86_64": ["windows-x86_64"],
     "windows-aarch64": ["windows-aarch64"],
@@ -20,21 +22,6 @@ PLATFORM_KEYS = {
     "linux-aarch64": ["linux-aarch64"],
 }
 
-PREFERENCE = {
-    "windows": (".exe", ".msi.zip", ".msi"),
-    "macos": (".app.tar.gz",),
-    "linux": (".AppImage.tar.gz", ".AppImage"),
-}
-
-
-def choose(artifacts: list[dict[str, str]], platform: str) -> dict[str, str] | None:
-    family = platform.split("-", 1)[0]
-    preferences = PREFERENCE.get(family, ())
-    for suffix in preferences:
-        for artifact in artifacts:
-            if artifact["file"].endswith(suffix):
-                return artifact
-    return artifacts[0] if artifacts else None
 
 
 def main() -> int:
@@ -78,29 +65,49 @@ def main() -> int:
         if metadata.get("version") != args.version:
             print(f"error: {directory.name} has version {metadata.get('version')}, expected {args.version}", file=sys.stderr)
             return 1
-        artifact = choose(metadata.get("updater_artifacts", []), platform)
-        if artifact is None:
-            print(f"error: {platform} has no updater artifact", file=sys.stderr)
-            return 1
-        artifact_path = directory / artifact["file"]
-        signature_path = directory / artifact["signature_file"]
-        if not artifact_path.is_file() or not signature_path.is_file():
-            print(f"error: {platform} updater artifact or signature is missing", file=sys.stderr)
-            return 1
-        signature = signature_path.read_text(encoding="utf-8").strip()
-        if len(signature) < 64:
-            print(f"error: {platform} updater signature is empty", file=sys.stderr)
-            return 1
-        url = (
-            f"https://github.com/{args.repository}/releases/download/"
-            f"{quote(args.tag)}/{quote(artifact['file'])}"
-        )
         keys = PLATFORM_KEYS.get(platform)
         if not keys:
             print(f"error: unknown artifact platform {platform}", file=sys.stderr)
             return 1
-        for key in keys:
-            platforms[key] = {"signature": signature, "url": url}
+        artifacts = metadata.get("updater_artifacts", [])
+        if not artifacts:
+            print(f"error: {platform} has no updater artifact", file=sys.stderr)
+            return 1
+        seen: dict[str, str] = {}
+        for artifact in artifacts:
+            kind = bundle_type(artifact["file"])
+            if kind is None:
+                print(
+                    f"error: {platform} updater artifact {artifact['file']} has no recognized bundle type",
+                    file=sys.stderr,
+                )
+                return 1
+            if kind in seen:
+                print(
+                    f"error: {platform} has multiple updater artifacts for {kind}: "
+                    f"{seen[kind]} and {artifact['file']}",
+                    file=sys.stderr,
+                )
+                return 1
+            seen[kind] = artifact["file"]
+            artifact_path = directory / artifact["file"]
+            signature_path = directory / artifact["signature_file"]
+            if not artifact_path.is_file() or not signature_path.is_file():
+                print(
+                    f"error: {platform} {kind} updater artifact or signature is missing",
+                    file=sys.stderr,
+                )
+                return 1
+            signature = signature_path.read_text(encoding="utf-8").strip()
+            if len(signature) < 64:
+                print(f"error: {platform} {kind} updater signature is empty", file=sys.stderr)
+                return 1
+            url = (
+                f"https://github.com/{args.repository}/releases/download/"
+                f"{quote(args.tag)}/{quote(artifact['file'])}"
+            )
+            for key in keys:
+                platforms[f"{key}-{kind}"] = {"signature": signature, "url": url}
 
     if not platforms:
         print("error: no platforms were found for the updater manifest", file=sys.stderr)

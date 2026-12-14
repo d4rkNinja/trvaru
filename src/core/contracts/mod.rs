@@ -331,6 +331,7 @@ pub struct ServiceRegistry {
     usage_service: Option<Arc<dyn Any + Send + Sync>>,
     execution_service: Option<Arc<dyn Any + Send + Sync>>,
     migration_service: Option<Arc<dyn Any + Send + Sync>>,
+    workspace_service: Option<Arc<dyn Any + Send + Sync>>,
     desktop_launcher: Option<Arc<dyn DesktopLauncher>>,
 }
 
@@ -366,6 +367,7 @@ impl ServiceRegistry {
             usage_service: None,
             execution_service: None,
             migration_service: None,
+            workspace_service: None,
             desktop_launcher: None,
         }
     }
@@ -530,6 +532,30 @@ impl ServiceRegistry {
             .clone()
             .and_then(|service| service.downcast::<T>().ok())
             .ok_or_else(|| AppError::internal("The migration service is not composed."))
+    }
+
+    /// Injects the typed portable-workspace service.
+    #[must_use]
+    pub fn with_workspace_service<T>(mut self, service: Arc<T>) -> Self
+    where
+        T: Send + Sync + 'static,
+    {
+        self.workspace_service = Some(service);
+        self
+    }
+
+    /// Returns the typed portable-workspace service.
+    ///
+    /// # Errors
+    /// Returns an internal error when the exact service type was not composed.
+    pub fn workspace_service<T>(&self) -> Result<Arc<T>, AppError>
+    where
+        T: Send + Sync + 'static,
+    {
+        self.workspace_service
+            .clone()
+            .and_then(|service| service.downcast::<T>().ok())
+            .ok_or_else(|| AppError::internal("The workspace service is not composed."))
     }
 
     /// Injects the typed profile service.

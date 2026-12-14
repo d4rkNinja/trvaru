@@ -797,12 +797,15 @@ export function RunEnvironmentSheet({
           ) : null}
         </SheetFooter>
 
+        {/* The review shows the engine-resolved plan, not the raw form text.
+            It receives names and counts only, never variable values. */}
         <ExecutionReviewDialog
           open={reviewOpen}
           onOpenChange={setReviewOpen}
           project={project}
-          environments={selected}
-          command={command}
+          environments={preview?.environmentNames ?? selected}
+          executable={preview?.resolvedExecutable ?? preview?.executable ?? ""}
+          arguments={preview?.arguments ?? []}
           workingDirectory={preview?.workingDirectory}
           variableCount={preview?.authorizedVariableCount}
           onConfirm={() => void run()}

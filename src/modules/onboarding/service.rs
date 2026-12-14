@@ -8,7 +8,7 @@
 // consistency are part of the application-service contract.
 #![allow(clippy::unused_self)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
@@ -110,6 +110,33 @@ fn destination_validation_error(
     } else {
         onb_error(FailureCategory::UnsafeDestination, message)
     }
+}
+
+/// Manual correction appended to unsafe-directory failures: Trvaru never
+/// changes permissions, replaces, or deletes an existing object it did not
+/// create, so the operator performs the repair.
+const UNSAFE_DIRECTORY_CORRECTION: &str = concat!(
+    "Make it an owner-only directory (macOS/Linux: chmod 700 <path>; ",
+    "Windows: icacls <path> /inheritance:r) or move it aside, then retry"
+);
+
+/// Names the exact unsafe destination, why it was rejected, and the manual
+/// correction. The path is always included: an operator cannot repair a
+/// destination the message hides, and this failure is deliberately not
+/// self-healing.
+fn unsafe_destination_error(
+    label: &str,
+    path: &Path,
+    reason: &str,
+    correction: &str,
+) -> OnboardingError {
+    onb_error(
+        FailureCategory::UnsafeDestination,
+        format!(
+            "{label} {} is unsafe: {reason}. {correction}. Trvaru did not modify it",
+            path.display()
+        ),
+    )
 }
 
 /// Guidance appended to every post-mutation failure. The wording is definite
@@ -1932,10 +1959,12 @@ impl OnboardingEngine<'_> {
         {
             self.fs
                 .ensure_owner_only_directory(&directory)
-                .map_err(|_| {
-                    onb_error(
-                        FailureCategory::UnsafeDestination,
-                        format!("configuration directory {} is unsafe", parent.display()),
+                .map_err(|error| {
+                    unsafe_destination_error(
+                        "configuration directory",
+                        parent,
+                        error.message(),
+                        UNSAFE_DIRECTORY_CORRECTION,
                     )
                 })?;
         }
@@ -2034,10 +2063,12 @@ impl OnboardingEngine<'_> {
             {
                 self.fs
                     .ensure_owner_only_directory(&directory)
-                    .map_err(|_| {
-                        onb_error(
-                            FailureCategory::UnsafeDestination,
-                            "artifact directory is unsafe",
+                    .map_err(|error| {
+                        unsafe_destination_error(
+                            "artifact directory",
+                            parent,
+                            error.message(),
+                            UNSAFE_DIRECTORY_CORRECTION,
                         )
                     })?;
             }
@@ -2073,10 +2104,12 @@ impl OnboardingEngine<'_> {
             {
                 self.fs
                     .ensure_owner_only_directory(&directory)
-                    .map_err(|_| {
-                        onb_error(
-                            FailureCategory::UnsafeDestination,
-                            "storage directory is unsafe",
+                    .map_err(|error| {
+                        unsafe_destination_error(
+                            "storage directory",
+                            parent,
+                            error.message(),
+                            UNSAFE_DIRECTORY_CORRECTION,
                         )
                     })?;
             }
@@ -2473,10 +2506,12 @@ impl OnboardingEngine<'_> {
         {
             self.fs
                 .ensure_owner_only_directory(&directory)
-                .map_err(|_| {
-                    onb_error(
-                        FailureCategory::UnsafeDestination,
-                        format!("configuration directory {} is unsafe", parent.display()),
+                .map_err(|error| {
+                    unsafe_destination_error(
+                        "configuration directory",
+                        parent,
+                        error.message(),
+                        UNSAFE_DIRECTORY_CORRECTION,
                     )
                 })?;
         }
@@ -2555,9 +2590,11 @@ impl OnboardingEngine<'_> {
                         onb_error(FailureCategory::Ambiguous, "registry publication conflict")
                     })?,
                 _ => {
-                    return Err(onb_error(
-                        FailureCategory::UnsafeDestination,
-                        "profile registry path is unsafe",
+                    return Err(unsafe_destination_error(
+                        "profile registry path",
+                        registry_path.as_path(),
+                        "it is neither a vacant path nor a protected regular file",
+                        "move it aside, then retry",
                     ));
                 }
             }

@@ -25,6 +25,7 @@ import {
   SwitchVaultDialog,
   VaultsSection,
 } from "./SettingsSections"
+import { WorkspaceSection } from "./WorkspaceSection"
 import { useSettingsData } from "./settings-data"
 
 type Props = {
@@ -220,6 +221,13 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
 
             <div ref={registerSection("database")} className="scroll-mt-4">
               <StorageDatabaseSection data={data} />
+            </div>
+            <div ref={registerSection("workspace")} className="scroll-mt-4">
+              <WorkspaceSection
+                service={service}
+                divided
+                onWorkspaceChanged={onProfileChanged}
+              />
             </div>
             <div ref={registerSection("profiles")} className="scroll-mt-4">
               <ProfilesSection

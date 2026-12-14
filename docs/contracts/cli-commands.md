@@ -33,7 +33,7 @@ trvaru agent run|exec
 trvaru session enable|revoke
 trvaru activity
 trvaru backup create|restore
-trvaru import env
+trvaru env import <project> <environment> <file>
 trvaru export
 trvaru doctor
 trvaru tui
@@ -52,12 +52,15 @@ succeed.
   Backup is not a substitute for password recovery: it cannot restore access
   after a lost passphrase or key material, and no working backup-based recovery
   path is exposed in this beta.
-- `export` (including `--structured`) and `import archive` are unavailable in
-  this beta. Credential archive transfer is deferred, so both routes fail closed
-  with a typed `UNIMPLEMENTED` error and are hidden from help. This is separate
-  from database backup: `backup` seals one local-file database container, while
-  `export`/`import archive` would move credentials between vaults. `import env`
-  is unaffected and remains available and visible.
+- `export` (including `--structured`), `import archive`, and `import env` are
+  unavailable in this beta. Credential transfer is deferred, so these routes
+  are hidden from help and direct invocation returns a clear unavailable
+  message instead of a bare `UNIMPLEMENTED` failure. This is separate from
+  database backup: `backup` seals one local-file database container, while
+  these routes would move credentials between vaults. For project environment
+  variables use `trvaru env import <project> <environment> <file>`; that is a
+  distinct operation, not credential import. For portable workspace archives
+  use `trvaru workspace import <archive> --destination <directory>`.
 - `status` is unavailable; use `trvaru auth status` for authentication and
   unlock state.
 - `doctor` and `doctor health` are unavailable; use `trvaru security verify`
@@ -68,7 +71,7 @@ succeed.
 
 These are proposals, not implemented contracts. Each must map to a legacy-compatible operation or be recorded as a deliberate enhancement. Advanced legacy namespaces remain available. The evidence-bound operational status is maintained in `docs/testing/interface-parity-matrix.md`; this proposal list must never be interpreted as proof that a route is implemented.
 
-Current implementation note (2026-12-12): implemented shared-engine subsets include credential CRUD/fields/templates, organization folders/tags, secure notes, migration preview/apply, projects, environments and variables, dotenv import validation, run configurations, machine-local project roots, managed `run` and dry-run previews, usage listing/statistics/detail, onboarding initialization, public and compatibility key lifecycle routes, security inspection, and hidden authenticated file-backed destruction. `policy`, `grant`, brokered `agent`/`session`, backup/transfer, standalone recovery-kit maintenance, `generate`, and several compatibility routes still fail closed with typed `UNIMPLEMENTED` errors. The `status`, `doctor`, `backup`, `export`, and `import archive` surfaces and the unsupported `run` execution flags are hidden from help for the same reason. Desktop startup is intentionally not a CLI route under ADR 0010; the windowed `trvaru-desktop` executable ships beside `trvaru`.
+Current implementation note (2026-12-12): implemented shared-engine subsets include credential CRUD/fields/templates, organization folders/tags, secure notes, migration preview/apply, projects, environments and variables, dotenv import validation, run configurations, machine-local project roots, managed `run` and dry-run previews, usage listing/statistics/detail, onboarding initialization, public and compatibility key lifecycle routes, security inspection, and hidden authenticated file-backed destruction. `policy`, `grant`, brokered `agent`/`session`, backup/transfer, standalone recovery-kit maintenance, `generate`, and several compatibility routes still fail closed with typed `UNIMPLEMENTED` errors. The `status`, `doctor`, `backup`, `export`, `import archive`, and `import env` surfaces and the unsupported `run` execution flags are hidden from help for the same reason. Desktop startup is intentionally not a CLI route under ADR 0010; the windowed `trvaru-desktop` executable ships beside `trvaru`.
 
 ## Input/output contract
 

@@ -351,6 +351,12 @@ pub(crate) enum TuiAction {
     RevealField,
     /// Copy the selected field's value to the clipboard.
     CopyField,
+    /// Show portable workspace status.
+    WorkspaceStatus,
+    /// Verify the active portable workspace.
+    WorkspaceVerify,
+    /// Export the active portable workspace.
+    WorkspaceExport,
     /// Show the next page of credentials.
     NextPage,
     /// Show the previous page of credentials.
@@ -506,6 +512,24 @@ pub(crate) const PALETTE_ENTRIES: &[PaletteEntry] = &[
         title: "Open usage and executions",
         keywords: "usage activity executions events history",
         key_hint: "4",
+    },
+    PaletteEntry {
+        action: TuiAction::WorkspaceStatus,
+        title: "Show portable workspace status",
+        key_hint: "H",
+        keywords: "workspace storage location owner key database vaults",
+    },
+    PaletteEntry {
+        action: TuiAction::WorkspaceVerify,
+        title: "Verify portable workspace integrity",
+        key_hint: "J",
+        keywords: "workspace verify integrity manifest anchor key",
+    },
+    PaletteEntry {
+        action: TuiAction::WorkspaceExport,
+        title: "Export portable workspace",
+        key_hint: "K",
+        keywords: "workspace export backup archive transfer",
     },
     PaletteEntry {
         action: TuiAction::CreateCredential,
@@ -933,7 +957,10 @@ pub(crate) fn action_available(state: &AppState, action: TuiAction) -> bool {
         TuiAction::Quit
         | TuiAction::LockAndExit
         | TuiAction::ShowHelp
-        | TuiAction::OpenDashboard => true,
+        | TuiAction::OpenDashboard
+        | TuiAction::WorkspaceStatus
+        | TuiAction::WorkspaceVerify
+        | TuiAction::WorkspaceExport => true,
         TuiAction::SwitchToCredentialsMode => state.needs_credentials_reset(),
         TuiAction::SwitchToProjectsMode => state.org.view != View::Projects,
         TuiAction::SwitchToNotesMode => state.org.view != View::Notes,

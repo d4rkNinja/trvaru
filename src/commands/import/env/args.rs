@@ -5,8 +5,8 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "env",
-        about: "Import a strict .env file as credentials in the selected database vault.",
-        hidden: false,
+        about: "Unavailable: credential import from .env files is not implemented in this build.",
+        hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::TransferRouting],
         options: &[

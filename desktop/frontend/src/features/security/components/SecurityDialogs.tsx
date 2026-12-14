@@ -161,6 +161,17 @@ export function VerifySecurityDialog({
   // Guards overlapping submissions before React commits `busy`: a repeated
   // Enter press must never start a second verification.
   const busyRef = useRef(false)
+  // The engine's `result` word alone is not enough: every authenticated
+  // sub-check must also agree before the UI repeats a verified claim.
+  const resultVerified =
+    result !== null &&
+    result.result === "verified" &&
+    result.catalogVerified &&
+    result.vaultsVerified &&
+    result.revisionAnchorVerified &&
+    result.key.passphraseAuthenticated &&
+    result.key.bindingVerified &&
+    result.key.databaseAccessVerified
 
   const clearSecrets = () => {
     setPassphrase("")
@@ -225,10 +236,10 @@ export function VerifySecurityDialog({
           <ContextFields idPrefix="security-verify" value={context} onChange={setContext} disabled={busy} />
           <OperationError message={error} />
           {result ? (
-            <Alert>
-              <AlertTitle>Integrity verified</AlertTitle>
+            <Alert variant={resultVerified ? undefined : "destructive"}>
+              <AlertTitle>{resultVerified ? "Vault integrity verified" : "Vault integrity check failed"}</AlertTitle>
               <AlertDescription>
-                {result.key.vaultCount} vault(s), database revision {result.key.databaseRevision}. Catalog:{" "}
+                {result.key.vaultCount} vault{result.key.vaultCount === 1 ? "" : "s"}, database revision {result.key.databaseRevision}. Catalog:{" "}
                 {result.catalogVerified ? "verified" : "not verified"}. Revision anchor:{" "}
                 {result.revisionAnchorVerified ? "verified" : "not verified"}. Vaults:{" "}
                 {result.vaultsVerified ? "verified" : "not verified"}.

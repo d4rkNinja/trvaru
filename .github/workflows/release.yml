@@ -95,9 +95,13 @@ jobs:
           if tauri.get("identifier") != "app.trvaru.desktop":
               sys.exit(f"error: Tauri identifier is {tauri.get('identifier')!r}, expected 'app.trvaru.desktop'")
           endpoints = tauri.get("plugins", {}).get("updater", {}).get("endpoints", [])
-          expected = "https://github.com/d4rkNinja/trvaru/releases/latest/download/latest.json"
-          if expected not in endpoints:
-              sys.exit(f"error: updater endpoints {endpoints!r} do not include {expected}")
+          expected = {
+              "https://github.com/d4rkNinja/trvaru/releases/download/updater-beta/latest.json",
+              "https://github.com/d4rkNinja/trvaru/releases/download/updater-stable/latest.json",
+          }
+          missing = expected - set(endpoints)
+          if missing:
+              sys.exit(f"error: updater endpoints {endpoints!r} are missing {sorted(missing)!r}")
 
           changelog = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
           if not any(line.startswith(f"## [{version}]") for line in changelog):
@@ -112,6 +116,13 @@ jobs:
           print(f"release tag {tag} validated")
           PY
 
+      # The README must already point at this Beta before it is published;
+      # GitHub's /releases/latest route would silently stay on the last stable.
+      - name: Check README release links
+        run: |
+          python -B scripts/ci/check-readme-release-links.py \
+            --readme README.md \
+            --tag "${{ inputs.release_tag || github.ref_name }}"
       # Resume mode reuses another run's retained artifacts, so that run must
       # provably be a release run for this exact tag commit. Anything else
       # (another commit, another workflow, an unfinished run) is rejected.
@@ -682,6 +693,53 @@ jobs:
             echo "release $TAG is already published; nothing to do"
           fi
 
+      # GitHub's /releases/latest endpoint deliberately ignores prereleases,
+      # so each channel has its own rolling manifest release. The feed is
+      # published only after every signed artifact URL in this manifest is
+      # publicly reachable, and it never moves backwards.
+      - name: Publish rolling channel feed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          mkdir -p rolling-feed/existing
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern latest.json --dir rolling-feed --clobber
+          channel="$(python -B scripts/ci/publish-updater-feed.py \
+            --manifest rolling-feed/latest.json \
+            --repository "$GITHUB_REPOSITORY" --print-channel)"
+          feed="updater-$channel"
+          if gh release view "$feed" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download "$feed" --repo "$GITHUB_REPOSITORY" \
+              --pattern latest.json --dir rolling-feed/existing --clobber
+            python -B scripts/ci/publish-updater-feed.py \
+              --manifest rolling-feed/latest.json \
+              --existing rolling-feed/existing/latest.json \
+              --repository "$GITHUB_REPOSITORY" \
+              --output rolling-feed/plan.json
+          else
+            python -B scripts/ci/publish-updater-feed.py \
+              --manifest rolling-feed/latest.json \
+              --repository "$GITHUB_REPOSITORY" \
+              --output rolling-feed/plan.json
+          fi
+          if jq -e '.upload == false' rolling-feed/plan.json >/dev/null; then
+            echo "$feed already carries this version; nothing to publish"
+            exit 0
+          fi
+          if ! gh release view "$feed" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$feed" --repo "$GITHUB_REPOSITORY" \
+              --target "$TAG" --prerelease \
+              --title "Updater feed ($channel)" \
+              --notes "Rolling $channel updater manifest. This is not an installable release."
+          fi
+          gh release upload "$feed" rolling-feed/latest.json \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          mkdir -p rolling-feed/verify
+          gh release download "$feed" --repo "$GITHUB_REPOSITORY" \
+            --pattern latest.json --dir rolling-feed/verify --clobber
+          cmp rolling-feed/latest.json rolling-feed/verify/latest.json
+          echo "$feed verified for $(jq -r .version rolling-feed/verify/latest.json)"
       - name: Write job summary
         if: always()
         run: |

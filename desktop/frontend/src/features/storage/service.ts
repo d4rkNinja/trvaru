@@ -101,5 +101,34 @@ export function createTauriStorageService(): StorageService {
         },
       })
     },
+    pickDirectory: () => invoke<string | null>("onboarding_pick_directory"),
+    workspaceActive: () => invoke("workspace_active"),
+    workspaceList: () => invoke("workspace_list"),
+    workspaceInfo: (path) => invoke("workspace_info", { request: { path: path ?? null } }),
+    workspaceOpen: (input) =>
+      invoke("workspace_open", {
+        request: {
+          path: input.path,
+          keyPath: input.keyPath ?? null,
+          passphrase: input.passphrase ?? null,
+          vaultId: input.vaultId ?? null,
+          activate: input.activate ?? null,
+        },
+      }),
+    workspaceVerify: (path, passphrase) =>
+      invoke("workspace_verify", {
+        request: { path: path ?? null, passphrase: passphrase ?? null },
+      }),
+    workspaceSwitch: (workspaceId) =>
+      invoke("workspace_switch", { request: { workspaceId } }),
+    workspaceExport: (input) =>
+      invoke("workspace_export", {
+        request: {
+          workspace: input.workspace ?? null,
+          output: input.output,
+          mode: input.mode ?? "encrypted",
+          overwrite: input.overwrite ?? false,
+        },
+      }),
   }
 }

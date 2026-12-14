@@ -7,6 +7,7 @@ import {
   Copy,
   CopyPlus,
   ExternalLink,
+  Import,
   KeyRound,
   ListChecks,
   LockKeyhole,
@@ -21,7 +22,7 @@ import { Toolbar } from "@/components/layout/section"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { SearchInput } from "@/components/ui/search-input"
 import {
   DropdownMenu,
@@ -286,96 +287,95 @@ export function VariableTable({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar className="border-b-0">
-        <SearchInput
-          ariaLabel="Search variables"
-          placeholder="Search variables…"
-          value={query}
-          onValueChange={setQuery}
-          className="basis-48 sm:max-w-72"
-        />
-        <Select
-          value={sourceFilter}
-          onValueChange={(value) => setSourceFilter((value as SourceFilter | undefined) ?? "all")}
-        >
-          <SelectTrigger aria-label="Filter by source" className="w-36 max-w-full min-w-0">
-            <SelectValue>
-              {sourceFilter === "all"
-                ? "All sources"
-                : sourceFilter === "direct"
-                  ? "Direct values"
-                  : "Credential references"}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All sources</SelectItem>
-            <SelectItem value="direct">Direct values</SelectItem>
-            <SelectItem value="credentialReference">Credential references</SelectItem>
-          </SelectContent>
-        </Select>
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Checkbox
-            checked={requiredOnly}
-            onCheckedChange={(checked) => setRequiredOnly(checked === true)}
+      {variables.length > 0 ? (
+        <Toolbar className="border-b-0">
+          <SearchInput
+            ariaLabel="Search variables"
+            placeholder="Search variables…"
+            value={query}
+            onValueChange={setQuery}
+            className="basis-48 sm:max-w-72"
           />
-          Required only
-        </label>
-        <span className="text-xs text-muted-foreground">
-          {filtered.length === variables.length
-            ? `${variables.length} variable${variables.length === 1 ? "" : "s"}`
-            : `${filtered.length} of ${variables.length}`}
-        </span>
-        <div className="flex-1" />
-        {selectionMode ? (
-          <>
-            <span className="text-xs text-muted-foreground">{selected.size} selected</span>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              disabled={disabled || selectedVariables.length === 0}
-              onClick={() => onBulkRemove(selectedVariables)}
-            >
-              <Trash2 /> Remove
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={exitSelection}>
-              Done
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button type="button" variant="outline" size="sm" onClick={() => setSelectionMode(true)}>
-              <ListChecks /> Select
-            </Button>
-            <Button type="button" size="sm" disabled={disabled} onClick={onAdd}>
-              <Plus /> Variable
-            </Button>
-          </>
-        )}
-      </Toolbar>
+          <Select
+            value={sourceFilter}
+            onValueChange={(value) => setSourceFilter((value as SourceFilter | undefined) ?? "all")}
+          >
+            <SelectTrigger aria-label="Filter by source" className="w-36 max-w-full min-w-0">
+              <SelectValue>
+                {sourceFilter === "all"
+                  ? "All sources"
+                  : sourceFilter === "direct"
+                    ? "Direct values"
+                    : "Credential references"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All sources</SelectItem>
+              <SelectItem value="direct">Direct values</SelectItem>
+              <SelectItem value="credentialReference">Credential references</SelectItem>
+            </SelectContent>
+          </Select>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Checkbox
+              checked={requiredOnly}
+              onCheckedChange={(checked) => setRequiredOnly(checked === true)}
+            />
+            Required only
+          </label>
+          <span className="text-xs text-muted-foreground">
+            {filtered.length === variables.length
+              ? `${variables.length} variable${variables.length === 1 ? "" : "s"}`
+              : `${filtered.length} of ${variables.length}`}
+          </span>
+          <div className="flex-1" />
+          {selectionMode ? (
+            <>
+              <span className="text-xs text-muted-foreground">{selected.size} selected</span>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={disabled || selectedVariables.length === 0}
+                onClick={() => onBulkRemove(selectedVariables)}
+              >
+                <Trash2 /> Remove
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={exitSelection}>
+                Done
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button type="button" variant="outline" size="sm" onClick={() => setSelectionMode(true)}>
+                <ListChecks /> Select
+              </Button>
+              <Button type="button" size="sm" disabled={disabled} onClick={onAdd}>
+                <Plus /> Variable
+              </Button>
+            </>
+          )}
+        </Toolbar>
+      ) : null}
       <div className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
         {variables.length === 0 ? (
-          <Empty className="m-3">
-            <EmptyMedia variant="icon">
-              <KeyRound aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyHeader>
-              <EmptyTitle>No variables in this environment</EmptyTitle>
-              <EmptyDescription>
+          <div className="grid gap-2 p-3">
+            <div className="grid gap-0.5">
+              <p className="text-sm font-medium">No variables in this environment</p>
+              <p className="text-xs text-muted-foreground">
                 Add a direct encrypted value or a reference to an existing credential field.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent className="flex-row justify-center">
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" onClick={onAdd}>
-                <Plus /> Add the first variable
+                <Plus /> Add variable
               </Button>
               {onImport ? (
                 <Button type="button" variant="outline" size="sm" onClick={onImport}>
-                  Import .env
+                  <Import /> Import .env
                 </Button>
               ) : null}
-            </EmptyContent>
-          </Empty>
+            </div>
+          </div>
         ) : filtered.length === 0 ? (
           <Empty className="m-3">
             <EmptyHeader>

@@ -1,6 +1,7 @@
 //! Vault feature module.
 
 mod service;
+mod transfer;
 
 pub mod payload;
 
