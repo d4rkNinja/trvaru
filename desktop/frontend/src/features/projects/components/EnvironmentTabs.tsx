@@ -14,7 +14,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs as BaseTabs } from "@base-ui/react/tabs"
 import { cn } from "@/lib/utils"
 import type { EnvironmentSummary } from "../service"
 
@@ -38,11 +39,18 @@ export function EnvironmentTabs({
   activeId,
   actions,
   disabled,
+  bare = false,
 }: {
   environments: EnvironmentSummary[]
   activeId?: string
   actions: EnvironmentTabActions
   disabled?: boolean
+  /**
+   * Render the strip without its own bordered toolbar so a host header can
+   * own the single aligned row (title, selector, primary action). The tab
+   * list, overflow search, and create button are unchanged.
+   */
+  bare?: boolean
 }) {
   const [overflowQuery, setOverflowQuery] = useState("")
   const overflowing = environments.length > 5
@@ -96,8 +104,13 @@ export function EnvironmentTabs({
     )
   }
 
-  return (
-    <Toolbar className="gap-1">
+  // One flex item per role so the host header keeps title, selector, and
+  // primary action on a single row: the strip owns the flexible middle
+  // (tabs scroll internally), the overflow search and create button are
+  // fixed trailing items. In bare mode the fragment children are the
+  // host's direct flex items; otherwise the toolbar wraps them as before.
+  const content = (
+    <>
       <Tabs
         value={activeId ?? ""}
         onValueChange={(value) => {
@@ -105,12 +118,11 @@ export function EnvironmentTabs({
           if (environment) actions.onSelect(environment)
         }}
         gap="none"
-        className="min-w-0 flex-1"
+        className="min-w-0 flex-1 basis-40"
       >
-        <TabsList
+        <BaseTabs.List
           aria-label="Environments"
-          inset="none"
-          className="min-w-0 flex-1 justify-start overflow-x-auto"
+          className="flex h-8 min-w-0 flex-1 items-center justify-start gap-0.5 self-center overflow-x-auto rounded-surface bg-muted p-0 text-muted-foreground"
         >
           {environments.map((environment) => {
             const active = environment.id === activeId
@@ -118,7 +130,7 @@ export function EnvironmentTabs({
               <div
                 key={environment.id}
                 className={cn(
-                  "flex shrink-0 items-center rounded-control border text-sm transition-colors motion-reduce:transition-none",
+                  "flex h-8 shrink-0 items-center rounded-control border text-sm transition-colors motion-reduce:transition-none",
                   active
                     ? "border-border bg-selected text-selected-foreground"
                     : "border-transparent text-muted-foreground",
@@ -134,7 +146,7 @@ export function EnvironmentTabs({
                 >
                   {environment.isDefault ? (
                     <Star
-                      className="size-3 shrink-0 fill-current text-muted-foreground"
+                      className="size-3 shrink-0 fill-current"
                       aria-label="Default environment"
                     />
                   ) : null}
@@ -147,7 +159,7 @@ export function EnvironmentTabs({
           {environments.length === 0 ? (
             <span className="px-2 text-xs text-muted-foreground">No environments yet.</span>
           ) : null}
-        </TabsList>
+        </BaseTabs.List>
       </Tabs>
       {overflowing ? (
         <Popover>
@@ -169,10 +181,11 @@ export function EnvironmentTabs({
                     variant={environment.id === activeId ? "secondary" : "ghost"}
                     size="sm"
                     className="min-w-0 flex-1 justify-start"
+                    aria-current={environment.id === activeId ? "page" : undefined}
                     onClick={() => actions.onSelect(environment)}
                   >
                     <span className="truncate">{environment.name}</span>
-                    {environment.isDefault ? <Star className="ml-auto size-3 fill-current" /> : null}
+                    {environment.isDefault ? <Star className="ml-auto size-3.5 shrink-0 fill-current" aria-label="Default environment" /> : null}
                   </Button>
                   {menu(environment)}
                 </div>
@@ -187,6 +200,17 @@ export function EnvironmentTabs({
       <Button type="button" size="sm" disabled={disabled} onClick={actions.onCreate}>
         <Plus /> Environment
       </Button>
+    </>
+  )
+
+  // Bare mode drops the bordered toolbar so a host header can own the
+  // single aligned row (title, selector, primary action). The strip,
+  // overflow search, and create button are unchanged.
+  if (bare) return content
+
+  return (
+    <Toolbar className="gap-1">
+      {content}
     </Toolbar>
   )
 }

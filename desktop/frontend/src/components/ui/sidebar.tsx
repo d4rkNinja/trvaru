@@ -1,8 +1,8 @@
-﻿import * as React from "react"
+import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 import { useIsMobile } from "@/hooks/use-mobile"
 import { Button } from "@/components/ui/button"
@@ -29,10 +29,10 @@ const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3.375rem"
 
 /**
- * Collapsed-rail button recipe â€” one geometry for every icon-only control
+ * Collapsed-rail button recipe — one geometry for every icon-only control
  * in the rail (destinations, mode segments, vault identity, footer):
  * a 36px square (`--shell-nav-icon-size`, the same 36 the expanded rows
- * use), `rounded-control`, icon optically centered â€” the 18px glyph sits
+ * use), `rounded-control`, icon optically centered — the 18px glyph sits
  * in a 36px box with 9px breathing room on every side, and flex centering
  * keeps it dead-center in both axes. Resting state is borderless and
  * shadowless; hover is the flat `bg-hover` step, pressed `bg-pressed`,
@@ -44,7 +44,7 @@ const SIDEBAR_WIDTH_ICON = "3.375rem"
  * Consumed via the `group-data-[collapsible=icon]:` prefix so expanded
  * controls keep their own recipes. Callers needing the rail geometry on
  * a control that also has an expanded form (vault button, mode tabs,
- * collapse trigger) inline the same literal classes with that prefix â€”
+ * collapse trigger) inline the same literal classes with that prefix —
  * the design lint requires static class strings it can check.
  */
 const SIDEBAR_RAIL_BUTTON =
@@ -405,7 +405,7 @@ function SidebarInput({
     <Input
       data-slot="sidebar-input"
       data-sidebar="input"
-      className={cn("h-(--density-control) w-full bg-background shadow-none", className)}
+      className={cn("h-9 w-full bg-background shadow-none", className)}
       {...props}
     />
   )
@@ -517,7 +517,7 @@ function SidebarGroup({
  * The one sidebar section-header recipe, shared by every mode: sentence-case
  * 12px medium label at the muted level, with the trailing action cluster the
  * caller renders as children (create/more buttons at `icon-sm`). There is no
- * separate action component â€” the header row owns the geometry so the label
+ * separate action component — the header row owns the geometry so the label
  * and its actions can never drift apart. Folders set the reference: muted
  * sentence case, never the oversized uppercase treatment.
  */
@@ -602,7 +602,7 @@ function SidebarTreeRow({
  * Disclosure button for a tree row: fixed `size-5` hit area, `size-3` chevron
  * swapped (not rotated) between expanded/collapsed, and a same-size
  * placeholder for leaf rows so labels align across depths. The row owns the
- * hover/focus fills â€” this button never paints its own.
+ * hover/focus fills — this button never paints its own.
  */
 function SidebarTreeDisclosure({
   expanded,
@@ -637,7 +637,7 @@ function SidebarTreeDisclosure({
 
 /**
  * Count shown at a tree row's trailing edge. Always right-aligned on the
- * shared inset (`ml-auto pr-1`), muted tabular numerals â€” never directly
+ * shared inset (`ml-auto pr-1`), muted tabular numerals — never directly
  * after the name. Renders empty when there is nothing to count so the
  * trailing edge stays put.
  */
@@ -723,22 +723,17 @@ const sidebarMenuButtonVariants = cva(
 )
 
 /**
- * The single selected-route signature: a 2x2 Dot Matrix mark in the accent,
- * shown only on the active navigation row. It carries no meaning on its own
- * (the row already says `aria-current="page"`); it is the one deliberate
- * brand detail in the sidebar chrome, per the Unslop direction.
+ * The single selected-route signature: a slim accent indicator at the
+ * row's leading edge, shown only on the active navigation row. The row
+ * already says `aria-current="page"`; the indicator is decorative
+ * (aria-hidden) and never carries state on its own.
  */
 function SidebarActiveMark() {
   return (
     <span
       aria-hidden="true"
-      className="absolute start-1 top-1/2 grid size-2 -translate-y-1/2 grid-cols-2 gap-px group-data-[collapsible=icon]:hidden"
-    >
-      <span className="size-0.5 bg-primary" />
-      <span className="size-0.5 bg-primary" />
-      <span className="size-0.5 bg-primary" />
-      <span className="size-0.5 bg-primary" />
-    </span>
+      className="absolute top-1/2 left-1 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary group-data-[collapsible=icon]:hidden"
+    />
   )
 }
 
@@ -818,7 +813,7 @@ function SidebarMenuButton({
  * destination in both modes (see `SIDEBAR_RAIL_BUTTON`). Callers pass
  * `isActive` for the shared selected fill and `tooltip` for the
  * right-side label that appears only in the rail; in the expanded
- * sidebar this renders nothing new â€” it is a rail-only control, so
+ * sidebar this renders nothing new — it is a rail-only control, so
  * callers branch on `useSidebarCollapsed()` and render expanded rows
  * with `SidebarMenuButton` instead.
  */

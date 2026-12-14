@@ -13,7 +13,6 @@ import {
   LockKeyhole,
   MoreHorizontal,
   Pencil,
-  Plus,
   Trash2,
   TriangleAlert,
 } from "lucide-react"
@@ -62,14 +61,15 @@ type SortDirection = "asc" | "desc"
  * cell. Rows carry the variable name, masked/empty indicator, source with
  * the referenced credential name and field key, sensitivity/required
  * markers, and engine validation findings. Sorting and filtering are
- * presentation-only over metadata the engine already projects.
+ * presentation-only over metadata the engine already projects. The panel
+ * header above owns the single Add variable action; this table renders only
+ * secondary filter controls plus the honest empty and filtered-empty states.
  */
 export function VariableTable({
   variables,
   issues,
   selected,
   onSelectedChange,
-  onAdd,
   onImport,
   onEdit,
   onDuplicate,
@@ -84,7 +84,6 @@ export function VariableTable({
   issues: Map<string, ValidationIssue[]>
   selected: ReadonlySet<string>
   onSelectedChange: (next: ReadonlySet<string>) => void
-  onAdd: () => void
   /** Opens the authoritative .env import flow for this environment. */
   onImport?: () => void
   onEdit: (variable: EnvironmentVariable) => void
@@ -288,19 +287,23 @@ export function VariableTable({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {variables.length > 0 ? (
+        // Secondary filter controls only: the panel header owns the primary
+        // Add variable action, and empty states point at it instead of
+        // repeating a second add button here.
         <Toolbar className="border-b-0">
           <SearchInput
             ariaLabel="Search variables"
             placeholder="Search variables…"
             value={query}
             onValueChange={setQuery}
+            compact
             className="basis-48 sm:max-w-72"
           />
           <Select
             value={sourceFilter}
             onValueChange={(value) => setSourceFilter((value as SourceFilter | undefined) ?? "all")}
           >
-            <SelectTrigger aria-label="Filter by source" className="w-36 max-w-full min-w-0">
+            <SelectTrigger size="sm" aria-label="Filter by source" className="w-36 max-w-full min-w-0">
               <SelectValue>
                 {sourceFilter === "all"
                   ? "All sources"
@@ -345,19 +348,17 @@ export function VariableTable({
               </Button>
             </>
           ) : (
-            <>
-              <Button type="button" variant="outline" size="sm" onClick={() => setSelectionMode(true)}>
-                <ListChecks /> Select
-              </Button>
-              <Button type="button" size="sm" disabled={disabled} onClick={onAdd}>
-                <Plus /> Variable
-              </Button>
-            </>
+            <Button type="button" variant="outline" size="sm" onClick={() => setSelectionMode(true)}>
+              <ListChecks /> Select
+            </Button>
           )}
         </Toolbar>
       ) : null}
       <div className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
         {variables.length === 0 ? (
+          // One Add variable button lives in the panel header above; the
+          // empty state keeps only the secondary import path so the action
+          // never appears twice.
           <div className="grid gap-2 p-3">
             <div className="grid gap-0.5">
               <p className="text-sm font-medium">No variables in this environment</p>
@@ -365,16 +366,13 @@ export function VariableTable({
                 Add a direct encrypted value or a reference to an existing credential field.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" onClick={onAdd}>
-                <Plus /> Add variable
-              </Button>
-              {onImport ? (
+            {onImport ? (
+              <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="outline" size="sm" onClick={onImport}>
                   <Import /> Import .env
                 </Button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
         ) : filtered.length === 0 ? (
           <Empty className="m-3">
@@ -451,8 +449,8 @@ export function VariableTable({
                       </TableCell>
                     ) : null}
                     <TableCell className="max-w-72">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="min-w-0 truncate font-mono text-xs font-medium" title={variable.name}>{variable.name}</span>
+                      <div className="flex min-w-0 items-baseline gap-1.5">
+                        <span className="min-w-0 flex-1 font-mono text-xs font-medium break-all">{variable.name}</span>
                         {worst ? (
                           <Tooltip>
                             {/* Color lives on an inert wrapper: the trigger owns its color. */}
@@ -488,7 +486,7 @@ export function VariableTable({
                         ) : null}
                       </div>
                       {variable.description ? (
-                        <div className="max-w-64 truncate text-xs text-muted-foreground" title={variable.description}>
+                        <div className="mt-0.5 max-w-64 text-xs break-words">
                           {variable.description}
                         </div>
                       ) : null}
@@ -520,12 +518,7 @@ export function VariableTable({
                             Reference
                           </span>
                           <span
-                            className="block truncate text-xs text-muted-foreground"
-                            title={
-                              credentialName
-                                ? `${credentialName} · ${variable.fieldKey ?? "field"}`
-                                : (variable.fieldKey ?? "field")
-                            }
+                            className="block text-xs break-words"
                           >
                             {onOpenCredential && variable.credentialId ? (
                               <button
