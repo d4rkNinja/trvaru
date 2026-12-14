@@ -182,8 +182,8 @@ pub(crate) const fn value_short(
     }
 }
 
-/// A value option with a short form and one hidden long alias.
-pub(crate) const fn value_short_alias(
+/// A repeatable value option with a short form and one hidden long alias.
+pub(crate) const fn repeated_value_short_alias(
     id: &'static str,
     long: &'static str,
     value_name: &'static str,
@@ -198,7 +198,7 @@ pub(crate) const fn value_short_alias(
         help,
         required: false,
         default: None,
-        append: false,
+        append: true,
         validation: ValueValidation::None,
         short: Some(short),
         alias: Some(alias),

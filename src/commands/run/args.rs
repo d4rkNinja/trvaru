@@ -16,11 +16,11 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "mapping",
                 "Destination variable and credential name (MYSECRET=NAME).",
             ),
-            crate::commands::support::value_short_alias(
+            crate::commands::support::repeated_value_short_alias(
                 "environment",
                 "environment",
                 "name",
-                "Apply one project-file environment mapping set.",
+                "Layer one project environment in order; repeat for multiple environments.",
                 'e',
                 "env",
             ),
@@ -157,15 +157,28 @@ mod tests {
             Some("Project")
         );
         assert_eq!(
-            matches.get_one::<String>("environment").map(String::as_str),
-            Some("development")
+            matches
+                .get_many::<String>("environment")
+                .map(|values| values.cloned().collect::<Vec<_>>()),
+            Some(vec!["development".to_string()])
         );
         let alias = super::command()
             .try_get_matches_from(["run", "--env", "development", "--", "child"])
             .expect("environment alias parses");
         assert_eq!(
-            alias.get_one::<String>("environment").map(String::as_str),
-            Some("development")
+            alias
+                .get_many::<String>("environment")
+                .map(|values| values.cloned().collect::<Vec<_>>()),
+            Some(vec!["development".to_string()])
+        );
+        let layered = super::command()
+            .try_get_matches_from(["run", "-e", "development", "-e", "staging", "--", "child"])
+            .expect("repeated environment flags parse");
+        assert_eq!(
+            layered
+                .get_many::<String>("environment")
+                .map(|values| values.cloned().collect::<Vec<_>>()),
+            Some(vec!["development".to_string(), "staging".to_string()])
         );
     }
 }
