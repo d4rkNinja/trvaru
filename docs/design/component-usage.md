@@ -15,11 +15,11 @@ already exists, no local reimplementation of a library component.
 | Boolean setting | `Switch`, `Checkbox` | two buttons |
 | Confirmation | `AlertDialog` | Dialog with red text |
 | Focused form / short decision | `Dialog` | inline expanding panel |
-| Entity details | `Sheet` / `Drawer` | full-page navigation for one row |
+| Entity details | `Sheet` / `Drawer` composed from `layout/detail` (`DetailHeader`, `DetailColumns`, `DetailBlock`, `DetailMetaRow`, `DetailTechnical`) | full-page navigation for one row |
 | Row actions | `ContextMenu` + `DropdownMenu` | hidden hover-only icons |
 | Data table | `Table` + `Pagination` | grid of cards |
 | Long list / log | `ScrollArea` + `Item` | nested scroll divs |
-| Metadata pairs | `Field` / label-value rows | definition lists styled as cards |
+| Metadata pairs | `Field` / label-value rows (`DetailMetaRow` inside detail views; ids/paths copyable via shared `CopyValue`, disclosed under `DetailTechnical`) | definition lists styled as cards |
 | Status | `Badge` (text + variant), `Alert` | color-only dots |
 | Empty | `Empty` | blank space |
 | Loading | `Spinner`, `Skeleton` (list placeholders only) | fake rows |
@@ -28,8 +28,28 @@ already exists, no local reimplementation of a library component.
 | Help | `Tooltip` (icon buttons), `HoverCard` (rich) | title attributes only |
 | Command access | `Command` palette | duplicated menus |
 
+## Analytics visualizations
+
+| Question | Canonical | Do not use |
+| --- | --- | --- |
+| Shares of one total (execution outcomes, success rate, access sources, expiry/rotation buckets) | `DistributionBar` (segmented strip + Total + legend with exact count and share) | donut or row chart for the same question |
+| Ranked comparison with different bases | `DistributionChart`, `DistributionRowsChart`, `GroupedDistributionChart` | a share bar (shares would not divide one total) |
+| Activity over time | `TimeSeriesChart`, `Sparkline`, `StackedOutcomeChart` | a second breakdown duplicating the same series |
+
+`DistributionBar` rules: shares always divide the stated `total`; lists
+longer than six segments group the tail into `Other (n)`; segment widths
+animate on the layout token when the records change and snap under reduced
+motion; in-bar labels are enhancement-only — the legend always carries
+label, count, and share at full contrast.
+
 ## Composition rules
 
+- Button/search/select heights: regular row 36px (`SearchInput` default,
+  `Button`/`SelectTrigger`/`NativeSelect` default, `icon`), compact
+  toolbar row 32px (`SearchInput compact`, `size="sm"`, `icon-sm`).
+  One row uses one height. Full contract (icon sizes, label scale,
+  primary/secondary rules, motion budget) lives in
+  `docs/design/spacing-and-sizing.md` § Controls.
 - Prefer composition over new variants: `Button` + icon + tooltip instead of
   `IconButton`; `Field` + `Input` instead of `LabeledInput`.
 - A feature component must express product behavior, not restyle a primitive.

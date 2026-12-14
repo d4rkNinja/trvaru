@@ -41,8 +41,8 @@ import {
   DashboardFilterSelect,
   DashboardHeader,
   DashboardRangeFilter,
+  DistributionBar,
   DistributionChart,
-  DonutChart,
   EmptyAnalytics,
   ExecutionTable,
   ForecastChart,
@@ -514,11 +514,11 @@ export function ProjectsDashboardScreen({
                 <span className="font-mono text-sm tabular-nums">{nonZeroOutcomes[0].count}</span>
               </div>
             ) : (
-              <DonutChart
+              <DistributionBar
                 rows={nonZeroOutcomes}
                 colors={OUTCOME_COLORS}
-                centerLabel="executions"
-                centerLabelSingular="execution"
+                unit="executions"
+                unitSingular="execution"
                 ariaLabel="Distribution of execution outcomes in the selected period"
               />
             )}
@@ -544,14 +544,14 @@ export function ProjectsDashboardScreen({
                 description="Success rate appears once executions finish in this period."
               />
             ) : (
-              <DonutChart
+              <DistributionBar
                 rows={[
                   { id: "successful", label: "Successful", count: dashboard.overview.successfulExecutions },
                   { id: "failed", label: "Not successful", count: dashboard.overview.failedExecutions },
                 ].filter((row) => row.count > 0)}
                 colors={{ successful: SEMANTIC_COLORS.recorded, failed: SEMANTIC_COLORS.denied }}
-                centerLabel="finished"
-                centerLabelSingular="finished"
+                total={dashboard.overview.finishedExecutions}
+                unit="finished"
                 ariaLabel={`Success rate: ${successRate}% of ${dashboard.overview.finishedExecutions} finished executions succeeded`}
               />
             )}

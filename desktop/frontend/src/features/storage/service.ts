@@ -130,5 +130,42 @@ export function createTauriStorageService(): StorageService {
           overwrite: input.overwrite ?? false,
         },
       }),
+    workspaceImport: (input) =>
+      invoke("workspace_import", {
+        request: {
+          archive: input.archive,
+          destination: input.destination,
+          openAfter: input.openAfter ?? false,
+          keyPath: input.keyPath ?? null,
+        },
+      }),
+    workspaceMove: (input) =>
+      invoke("workspace_move", {
+        request: {
+          source: input.source ?? null,
+          destination: input.destination,
+          removeSource: input.removeSource ?? false,
+          confirmed: input.confirmed ?? false,
+        },
+      }),
+    workspaceLocateKey: (input) =>
+      invoke("workspace_locate_key", {
+        request: {
+          workspace: input.workspace ?? null,
+          keyPath: input.keyPath,
+        },
+      }),
+    workspaceMigrate: (input) =>
+      invoke("workspace_migrate", {
+        request: {
+          legacyConfigDir: input.legacyConfigDir ?? null,
+          workspacePath: input.workspacePath,
+          profileId: input.profileId ?? null,
+          mongoUri: input.mongoUri ?? null,
+          allowInsecureTransport: input.allowInsecureTransport ?? false,
+          recoveryPath: input.recoveryPath ?? null,
+          openAfter: input.openAfter ?? false,
+        },
+      }),
   }
 }

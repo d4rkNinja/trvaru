@@ -50,8 +50,8 @@ import {
   DashboardFilterSelect,
   DashboardHeader,
   DashboardRangeFilter,
+  DistributionBar,
   DistributionChart,
-  DonutChart,
   EmptyAnalytics,
   OUTCOME_COLORS,
   SEMANTIC_COLORS,
@@ -849,14 +849,13 @@ export function UsageScreen({
           }
         />
       ) : (
-        <DonutChart
+        <DistributionBar
           rows={outcomes
             .filter((outcome) => outcome.count > 0)
             .map((outcome) => ({ id: outcome.id, label: outcome.label, count: outcome.count }))}
           colors={OUTCOME_COLORS}
-          centerLabel="executions"
-          centerLabelSingular="execution"
-          height={220}
+          unit="executions"
+          unitSingular="execution"
           ariaLabel="Executions by recorded outcome"
         />
       )}
