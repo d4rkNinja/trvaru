@@ -1,8 +1,6 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import {
-  Check,
   ChevronDown,
-  Copy,
   Database,
   Folder,
   Search,
@@ -54,37 +52,7 @@ import type { DatabaseStatus, ProfileSummary, VaultMetadata } from "../contracts
 import { defaultVaultSwitchDescription } from "../vault-switch-copy"
 import type { SettingsData } from "./settings-data"
 
-/** Copy affordance for non-secret metadata (paths and identifiers only). */
-export function CopyValue({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 2000)
-    return () => clearTimeout(timer)
-  }, [copied])
-  return (
-    <span className="inline-flex max-w-full items-start gap-1">
-      <span className="min-w-0 font-mono text-xs break-all">{value}</span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label={copied ? `${label} copied` : `Copy ${label}`}
-        className="mt-px shrink-0"
-        onClick={() => {
-          void navigator.clipboard?.writeText(value)
-            .then(() => setCopied(true))
-            .catch(() => undefined)
-        }}
-      >
-        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      </Button>
-      <span aria-live="polite" className="sr-only">
-        {copied ? `${label} copied` : ""}
-      </span>
-    </span>
-  )
-}
+import { CopyValue } from "@/components/ui/copy-value"
 
 function backendLabel(backend: string): string {
   if (backend === "file" || backend === "local") return "Local file"

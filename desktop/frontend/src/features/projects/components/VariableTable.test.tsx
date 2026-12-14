@@ -40,7 +40,6 @@ function renderTable(props: {
   credentialService?: CredentialService
   credentialNames?: Map<string, string>
   onOpenCredential?: (credentialId: string) => void
-  onAdd?: () => void
   onImport?: () => void
 }) {
   return render(
@@ -49,7 +48,6 @@ function renderTable(props: {
       issues={props.issues ?? new Map()}
       selected={new Set()}
       onSelectedChange={vi.fn()}
-      onAdd={props.onAdd ?? vi.fn()}
       onImport={props.onImport}
       onEdit={vi.fn()}
       onDuplicate={props.onDuplicate}
@@ -181,27 +179,27 @@ describe("VariableTable", () => {
     expect(screen.getByText("required empty")).toBeInTheDocument()
   })
 
-  it("offers one primary and one secondary action in the empty state without the filter toolbar", async () => {
+  it("offers only the secondary import action in the empty state, without the filter toolbar", async () => {
     const user = userEvent.setup()
-    const onAdd = vi.fn()
     const onImport = vi.fn()
-    renderTable({ variables: [], onAdd, onImport })
+    renderTable({ variables: [], onImport })
 
     expect(screen.getByText("No variables in this environment")).toBeInTheDocument()
     expect(screen.queryByRole("textbox", { name: "Search variables" })).not.toBeInTheDocument()
+    // The single Add variable action lives in the panel header above this
+    // table: no add button here, only the secondary import path.
     expect(screen.queryByRole("button", { name: "Variable" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add variable" })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Add variable" }))
-    expect(onAdd).toHaveBeenCalledOnce()
     await user.click(screen.getByRole("button", { name: "Import .env" }))
     expect(onImport).toHaveBeenCalledOnce()
   })
 
-  it("shows the add and filter toolbar only when variables exist", () => {
+  it("shows the filter toolbar without an add action when variables exist", async () => {
     renderTable({})
 
     expect(screen.getByRole("textbox", { name: "Search variables" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Variable" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Variable" })).not.toBeInTheDocument()
     expect(screen.queryByText("No variables in this environment")).not.toBeInTheDocument()
   })
 })

@@ -2,6 +2,34 @@
 
 All notable Trvaru release changes are documented here. Versions use semantic versioning and entries are written for users, not as internal commit summaries.
 
+## [0.1.0-beta.4] - 2026-12-14
+
+### Added
+
+- **Animated share bars on dashboards and Usage.** Execution outcomes, project success rate, credential access sources, expiry and rotation buckets, and per-project outcomes now render as one segmented composition bar: a Total row, proportional segments that widen or shrink when the period changes, and a legend with the exact count and share per row. Shares always divide the stated total, and lists longer than six segments group the tail into `Other (n)`.
+- **Detail-view redesign.** Credential details and the project overview share one composition layer (`DetailHeader`, `DetailColumns`, `DetailBlock`, `DetailMetaRow`, `DetailTechnical`): one name, one status line, main + secondary columns that collapse to a single reading order on narrow panels, and technical identifiers disclosed on request. Copy flows go through one shared `CopyValue`.
+- **Desktop shell polish.** One sidebar recipe in both modes (36px rail button, tooltip labels, lock row in the footer), one environment header redesign, an Updates panel that leads with installed version/channel/check action, and long-form Settings as a single scrolling page with a sticky section rail.
+- **Vault switcher retest.** The switcher is covered by search/keyboard regression tests (case-insensitive partial match, clear-to-show-both, arrow-key selection, filtered-empty state).
+- **Workspace & Storage panel polish.** Shared secret-free receipts for import, relocation, and migration (paths, counts, what changed), and a storage screen covered by honest state/confirmation/error tests.
+- **Credentials and Projects list polish.** Shared `cn` foreground fix so design-system `text-*` size tokens no longer swallow foreground colors, plus updated row/context-menu coverage.
+
+### Fixed
+
+- Distribution widgets where the engine returns shares of one total no longer show donut charts or row lists for the same question; the bar is the one representation.
+- Selected navigation no longer paints a large pill fill: a slim accent indicator plus a quiet selected tint.
+- Page headers keep a two-row title block so actions never paint over the heading at narrow widths; responsiveness keys off the workspace panel, not the window.
+- The shared component registry gained an analytics-visualization rule (share bar vs ranked chart vs trend) so the one-bar representation cannot silently regress.
+
+### Changed
+
+- `docs/design/component-usage.md` and `docs/engineering/ui-component-consolidation.md` record the new `DistributionBar` usage rule.
+
+### Known limitations
+
+- Native signed A→B updater install, restart, version readback, and vault reopen have not yet been verified on any platform: the release signing keys live only in CI. See `docs/testing/updater-verification-matrix.md`.
+- MongoDB-backed workspace operations require a live transaction-capable server.
+- One Beta build has been published on this tag family only after the PR merged to `main`; the rolling beta updater feed advances from the signed publish job, not from this changelog.
+
 ## [0.1.0-beta.3] - 2026-12-14
 
 ### Added
