@@ -73,7 +73,7 @@ def main() -> int:
         if not artifacts:
             print(f"error: {platform} has no updater artifact", file=sys.stderr)
             return 1
-        seen: dict[str, str] = {}
+        seen_kinds: dict[str, str] = {}
         for artifact in artifacts:
             kind = bundle_type(artifact["file"])
             if kind is None:
@@ -82,14 +82,14 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 1
-            if kind in seen:
+            if kind in seen_kinds:
                 print(
                     f"error: {platform} has multiple updater artifacts for {kind}: "
-                    f"{seen[kind]} and {artifact['file']}",
+                    f"{seen_kinds[kind]} and {artifact['file']}",
                     file=sys.stderr,
                 )
                 return 1
-            seen[kind] = artifact["file"]
+            seen_kinds[kind] = artifact["file"]
             artifact_path = directory / artifact["file"]
             signature_path = directory / artifact["signature_file"]
             if not artifact_path.is_file() or not signature_path.is_file():
