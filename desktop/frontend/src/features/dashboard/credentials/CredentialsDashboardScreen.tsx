@@ -40,6 +40,7 @@ import {
   DashboardCustomizeDialog,
   DashboardHeader,
   DashboardRangeFilter,
+  DistributionBar,
   DistributionRowsChart,
   EmptyAnalytics,
   OPERATION_COLORS,
@@ -522,9 +523,10 @@ export function CredentialsDashboardScreen({
                 description="No managed execution was recorded in this period, so no source can be attributed."
               />
             ) : (
-              <DistributionRowsChart
+              <DistributionBar
                 rows={sourceRows}
                 unit="executions"
+                unitSingular="execution"
                 total={dashboard.series.totals.executions}
                 ariaLabel="Executions by recorded source"
               />
@@ -589,9 +591,10 @@ export function CredentialsDashboardScreen({
             {expiryRows.length === 0 ? (
               <EmptyAnalytics title="No active credentials" description="Expiry buckets appear once credentials exist." />
             ) : (
-              <DistributionRowsChart
+              <DistributionBar
                 rows={expiryRows}
                 unit="credentials"
+                unitSingular="credential"
                 total={dashboard.expiry.total}
                 ariaLabel="Active credentials by expiry bucket"
               />
@@ -612,9 +615,10 @@ export function CredentialsDashboardScreen({
             {rotationRows.length === 0 ? (
               <EmptyAnalytics title="No active credentials" description="Rotation buckets appear once credentials exist." />
             ) : (
-              <DistributionRowsChart
+              <DistributionBar
                 rows={rotationRows}
                 unit="credentials"
+                unitSingular="credential"
                 total={dashboard.rotation.total}
                 ariaLabel="Rotation readiness"
               />

@@ -78,9 +78,11 @@ export function Toolbar({
   className?: string
 }) {
   return (
+    // Narrow container: gutters step down before secondary controls stack,
+    // so the strip never hides the current filter or primary action.
     <div
       className={cn(
-        "flex shrink-0 flex-wrap items-center gap-2 border-b px-(--spacing-page-x) py-2",
+        "flex shrink-0 flex-wrap items-center gap-2 border-b px-(--spacing-page-x) py-2 @max-[28rem]:px-2",
         className,
       )}
     >

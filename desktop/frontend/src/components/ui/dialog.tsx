@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
@@ -62,7 +62,7 @@ function DialogContent({
         data-size={size}
         data-framed={framed || undefined}
         className={cn(
-          "fixed top-1/2 left-1/2 z-(--layer-modal) grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-x-clip overflow-y-auto rounded-overlay bg-popover p-4 text-sm text-popover-foreground shadow-(--shadow-overlay) ring-1 ring-foreground/10 duration-(--motion-instant) ease-(--ease-enter) outline-none data-[size=sm]:sm:max-w-xs data-[size=default]:sm:max-w-sm data-[size=md]:sm:max-w-md data-[size=lg]:sm:max-w-lg data-[size=xl]:sm:max-w-xl data-[size=2xl]:sm:max-w-2xl data-[size=3xl]:sm:max-w-3xl data-[size=full]:sm:max-w-[calc(100vw-4rem)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)",
+          "fixed top-1/2 left-1/2 z-(--layer-modal) grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-x-clip overflow-y-auto rounded-overlay bg-popover p-4 text-sm text-popover-foreground shadow-(--shadow-overlay) ring-1 ring-foreground/10 duration-(--motion-instant) ease-(--ease-enter) outline-none data-[size=sm]:sm:max-w-xs data-[size=default]:sm:max-w-sm data-[size=md]:sm:max-w-md data-[size=lg]:sm:max-w-lg data-[size=xl]:sm:max-w-xl data-[size=2xl]:sm:max-w-2xl data-[size=3xl]:sm:max-w-3xl data-[size=full]:sm:max-w-[calc(100vw-4rem)] data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)",
           framed && "flex max-h-[85vh] flex-col overflow-hidden data-[size=full]:max-h-[calc(100dvh-2rem)] data-[size=3xl]:max-h-[calc(100dvh-2rem)]",
           className
         )}
@@ -137,10 +137,12 @@ function DialogFooter({
   showCloseButton?: boolean
 }) {
   return (
+    // Same wrap contract as the alert-dialog footer: actions wrap onto a
+    // second row rather than clipping, and stretch when stacked.
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-4 -mb-4 flex shrink-0 flex-col-reverse gap-2 rounded-b-overlay border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
+        "-mx-4 -mb-4 flex shrink-0 flex-wrap justify-end gap-2 rounded-b-overlay border-t bg-muted/50 p-4 [&>button]:min-w-fit [&>button]:flex-1 sm:[&>button]:flex-none",
         className
       )}
       {...props}

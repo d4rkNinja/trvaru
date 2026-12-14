@@ -1,4 +1,4 @@
-﻿import { useState } from "react"
+import { useState } from "react"
 import {
   CircleCheck,
   FolderKanban,
@@ -39,7 +39,7 @@ export function CompletionStep({
     try {
       const status = await service.status()
       setActionMessage(
-        `Backend status: ${status.state}${status.message ? ` â€” ${sanitizeDisplayText(status.message, 240)}` : ""}`,
+        `Backend status: ${status.state}${status.message ? ` — ${sanitizeDisplayText(status.message, 240)}` : ""}`,
       )
     } catch (error) {
       setActionMessage(normalizeOnboardingError(error).message)

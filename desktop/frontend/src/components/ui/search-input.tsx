@@ -9,12 +9,14 @@ import {
 import { cn } from "@/lib/utils"
 
 /**
- * The one search-field recipe for every surface: density-control height,
- * `size-4` search icon in the inline-start addon, standard control
- * typography, and an inline-end clear button while a query is active.
+ * The one search-field recipe for every surface: regular height (h-9, 36px)
+ * with `size-4` search icon in the inline-start addon, control typography
+ * (13px), and an inline-end clear button while a query is active.
  * Escape clears the query, matching the sidebar list pattern. The wrapper
  * is `min-w-0 flex-1` by default so a toolbar controls the width; pass
- * `className` to cap it (for example `sm:max-w-64`).
+ * `className` to cap it (for example `sm:max-w-64`). Toolbars use the
+ * 32px compact height through `compact` so the field aligns with `sm`
+ * buttons and selects.
  */
 function SearchInput({
   value,
@@ -25,6 +27,7 @@ function SearchInput({
   className,
   inputClassName,
   autoFocus,
+  compact = false,
 }: {
   value: string
   onValueChange: (value: string) => void
@@ -35,13 +38,15 @@ function SearchInput({
   className?: string
   inputClassName?: string
   autoFocus?: boolean
+  /** 32px toolbar height (matches `sm` buttons/selects); default is 36px. */
+  compact?: boolean
 }) {
   const clear = () => {
     onValueChange("")
     onClear?.()
   }
   return (
-    <InputGroup className={cn("min-w-0 flex-1 bg-input-surface hover:bg-input-surface-hover", className)}>
+    <InputGroup className={cn("h-9 min-w-0 shrink-0 flex-1 bg-input-surface hover:bg-input-surface-hover", compact && "h-8 [&_input]:text-xs", className)}>
       <InputGroupAddon>
         <Search aria-hidden="true" className="size-4" />
       </InputGroupAddon>

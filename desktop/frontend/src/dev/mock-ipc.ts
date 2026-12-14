@@ -1479,6 +1479,178 @@ const handlers: Record<string, Handler> = {
   vault_admin_use: () => null,
   vault_admin_rename: () => null,
   vault_admin_remove: () => null,
+  onboarding_pick_directory: () => null,
+
+  // Preview-only workspace fixtures so the Workspace & Storage section can
+  // be exercised in the browser. Long paths mirror the truncation probes;
+  // the import/move/migrate/export receipts exercise the stay-open error
+  // and changed-what dialogs honestly against a named source/destination.
+  workspace_active: () => ({
+    workspaceId: "ws_preview_alpha",
+    path: "/Users/preview/workspaces/alpha",
+    label: "Alpha",
+  }),
+  workspace_list: () => [
+    {
+      workspaceId: "ws_preview_alpha",
+      label: "Alpha",
+      path: "/Users/preview/workspaces/alpha",
+      active: true,
+      exists: true,
+      ownerKeyPresent: true,
+      lastOpenedAt: NOW,
+    },
+    {
+      workspaceId: "ws_preview_archive",
+      label: "Archive",
+      path: "/Users/preview/workspaces/archive",
+      active: false,
+      exists: true,
+      ownerKeyPresent: true,
+      lastOpenedAt: NOW,
+    },
+  ],
+  workspace_info: () => ({
+    path: "/Users/preview/workspaces/alpha",
+    workspaceId: "ws_preview_alpha",
+    label: "Alpha",
+    formatVersion: 1,
+    createdAt: NOW,
+    updatedAt: NOW,
+    active: true,
+    ownerKeyMode: "workspace",
+    ownerKeyPath: null,
+    ownerKeyPresent: true,
+    ownerKeyStatus: "present",
+    profileId: "default",
+    databaseId: DATABASE,
+    databaseRevision: 7,
+    vaultCount: 2,
+    storagePresent: true,
+    anchorPresent: true,
+    corrupted: false,
+    fileCount: 12,
+    totalBytes: 4096,
+  }),
+  workspace_open: (args) => {
+    const req = request(args)
+    const path = String(req.path ?? "/Users/preview/workspaces/alpha")
+    return {
+      path,
+      workspaceId: "ws_preview_alpha",
+      label: "Alpha",
+      formatVersion: 1,
+      profileId: "default",
+      databaseId: DATABASE,
+      ownerKeyMode: "workspace",
+      ownerKeyPath: null,
+      ownerKeyPresent: true,
+      unlocked: false,
+      active: true,
+    }
+  },
+  workspace_verify: () => ({
+    ok: true,
+    workspaceId: "ws_preview_alpha",
+    ownerKey: "present",
+    unlocked: false,
+    checks: [
+      { name: "manifest", status: "pass", detail: "Canonical manifest validates." },
+      { name: "container", status: "pass", detail: "Encrypted container is structurally readable." },
+    ],
+  }),
+  workspace_switch: (args) => {
+    const req = request(args)
+    const id = String(req.workspaceId ?? "ws_preview_archive")
+    if (id === "ws_preview_missing") {
+      throw { category: "not-found", message: "The requested workspace is not known on this machine." }
+    }
+    const active = id === "ws_preview_alpha"
+    return {
+      path: active ? "/Users/preview/workspaces/alpha" : "/Users/preview/workspaces/archive",
+      workspaceId: id,
+      label: active ? "Alpha" : "Archive",
+      formatVersion: 1,
+      profileId: "default",
+      databaseId: DATABASE,
+      ownerKeyMode: "workspace",
+      ownerKeyPath: null,
+      ownerKeyPresent: true,
+      unlocked: false,
+      active: true,
+    }
+  },
+  workspace_export: (args) => {
+    const req = request(args)
+    const output = String(req.output ?? "")
+    if (output.includes("existing-archive")) {
+      throw { category: "conflict", message: "export destination already exists; pass overwrite to replace it" }
+    }
+    return {
+      path: output || "/Users/preview/workspaces/alpha/exports/trvaru-workspace-preview.zip",
+      workspaceId: "ws_preview_alpha",
+      mode: "encrypted",
+      files: 12,
+      bytes: 4096,
+      archiveBytes: 2048,
+    }
+  },
+  workspace_import: (args) => {
+    const req = request(args)
+    const destination = String(req.destination ?? "")
+    if (!destination || destination === "/Users/preview/workspaces/alpha") {
+      throw { category: "conflict", message: "import destination already exists; nothing was overwritten" }
+    }
+    return {
+      path: destination,
+      workspaceId: "ws_preview_imported",
+      files: 12,
+      bytes: 4096,
+      ownerKeyPresent: false,
+      opened: req.openAfter === true,
+    }
+  },
+  workspace_move: (args) => {
+    const req = request(args)
+    const destination = String(req.destination ?? "")
+    if (!destination || destination === "/Users/preview/workspaces/alpha") {
+      throw { category: "conflict", message: "relocation destination already exists; nothing was overwritten" }
+    }
+    if (req.removeSource === true && req.confirmed !== true) {
+      throw { category: "validation", message: "removing the original workspace requires explicit confirmation" }
+    }
+    return {
+      workspaceId: "ws_preview_alpha",
+      source: "/Users/preview/workspaces/alpha",
+      destination,
+      files: 12,
+      bytes: 4096,
+      verified: true,
+      sourceRemoved: req.removeSource === true && req.confirmed === true,
+    }
+  },
+  workspace_migrate: (args) => {
+    const req = request(args)
+    const workspacePath = String(req.workspacePath ?? "")
+    if (!workspacePath) {
+      throw { category: "validation", message: "a workspace path is required to migrate an installation" }
+    }
+    return {
+      workspaceId: "ws_preview_migrated",
+      path: workspacePath,
+      profileId: "default",
+      databaseId: DATABASE,
+      vaults: 2,
+      keyCopied: true,
+      anchorCopied: true,
+      recoveryCopied: false,
+      backupPath: "/Users/preview/.Trvaru",
+      migrated: true,
+      alreadyMigrated: false,
+      sourcePreserved: true,
+      opened: req.openAfter === true,
+    }
+  },
 
   security_status: () => SECURITY_STATUS,
   security_inspect: () => ({
