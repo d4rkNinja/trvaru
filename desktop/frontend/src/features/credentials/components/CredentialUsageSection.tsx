@@ -83,7 +83,7 @@ export function CredentialUsageSection({
   }, [credentialId, reader])
 
   return (
-    <section aria-label="Credential usage" className="border-t pt-4">
+    <section aria-label="Credential usage" role="region" className="border-t pt-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Activity className="size-4 text-muted-foreground" aria-hidden="true" />

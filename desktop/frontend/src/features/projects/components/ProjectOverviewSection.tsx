@@ -1,6 +1,11 @@
 import { Star } from "lucide-react"
 
-import { DetailItem, DetailList } from "@/components/layout/section"
+import {
+  DetailBlock,
+  DetailColumns,
+  DetailMetaRow,
+  DetailTechnical,
+} from "@/components/layout/detail"
 import { formatTimestamp } from "@/lib/format"
 import type {
   EnvironmentDetails,
@@ -32,105 +37,121 @@ export function ProjectOverviewSection({
   /** Navigate to a referenced credential in the credentials workspace. */
   onOpenCredential?: (credentialId: string) => void
 }) {
-  const defaultEnvironment = environments.find(
-    (item) => item.id === project.defaultEnvironmentId,
-  )
   const referencedCredentials = referencedCredentialSummary(
     environmentDetails?.variables ?? [],
     credentialNames,
   )
 
+  // No DetailHeader here: the page header already names the project with
+  // its counts and actions. The tab content starts at the columns so the
+  // name is never repeated inside the view.
   return (
-    <div className="grid gap-3 p-4">
-      <DetailList columns={3} className="text-xs">
-        <DetailItem mono label="Environments" value={project.environmentCount} />
-        <DetailItem mono label="Variables across environments" value={project.variableCount} />
-        <DetailItem label="Default environment" value={defaultEnvironment?.name ?? "none"} />
-        <DetailItem mono label="Working directory segment" value={project.workingDirectory ?? "project root"} />
-        <DetailItem mono label="Machine-local root" value={projectRoot ?? "not mapped"} />
-        <DetailItem mono label="Revision" value={project.revision} />
-        <DetailItem mono label="Created" value={formatTimestamp(project.createdAt)} />
-        <DetailItem mono label="Updated" value={formatTimestamp(project.updatedAt)} />
-        <DetailItem label="Last used" value={project.lastUsedAt ? formatTimestamp(project.lastUsedAt) : "never"} />
-      </DetailList>
-
-      <div className="grid gap-1.5">
-        <h2 className="text-section-title font-semibold">Environments</h2>
-        {environments.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No environments yet.</p>
-        ) : (
-          <ul className="border-t">
-            {environments.map((environment) => (
-              <li
-                key={environment.id}
-                className="flex flex-wrap items-center gap-2 border-b py-3 text-sm"
-              >
-                <span className="font-medium">{environment.name}</span>
-                {environment.isDefault ? (
-                  <Star className="size-3.5 fill-current text-muted-foreground" aria-label="Default environment" />
-                ) : null}
-                <span className="text-xs text-muted-foreground">
-                  {environment.variableCount} variable{environment.variableCount === 1 ? "" : "s"}
-                  {environment.sensitiveCount > 0
-                    ? ` · ${environment.sensitiveCount} sensitive`
-                    : ""}
-                  {environment.workingDirectory ? ` · dir ${environment.workingDirectory}` : ""}
-                </span>
-                {environment.description ? (
-                  <span className="min-w-0 truncate text-xs text-muted-foreground">
-                    {environment.description}
-                  </span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {environmentDetails ? (
-        <div className="grid gap-1.5">
-          <h2 className="text-section-title font-semibold">
-            Dependencies in {environmentDetails.environment.name}
-          </h2>
-          {referencedCredentials.count === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No credential references in this environment; every variable is stored directly.
-            </p>
-          ) : (
-            <div className="grid gap-1">
-              <p className="text-sm text-muted-foreground">
-                {referencedCredentials.count} referenced credential
-                {referencedCredentials.count === 1 ? "" : "s"}:
-              </p>
-              <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                {referencedCredentials.entries.map((entry) => (
-                  <li key={entry.id}>
-                    {onOpenCredential ? (
-                      <button
-                        type="button"
-                        className="rounded-control underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
-                        aria-label={`Open credential ${entry.name}`}
-                        onClick={() => onOpenCredential(entry.id)}
-                      >
-                        {entry.name}
-                      </button>
-                    ) : (
-                      entry.name
-                    )}
-                    <span className="text-xs text-muted-foreground">
-                      {" "}
-                      ({entry.variableCount} variable{entry.variableCount === 1 ? "" : "s"})
+    <div className="grid min-w-0 gap-4 p-4">
+      <DetailColumns
+        main={
+          <DetailBlock title={`Environments (${environments.length})`}>
+            {environments.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No environments yet.</p>
+            ) : (
+              <ul className="divide-y border-t">
+                {environments.map((environment) => (
+                  <li
+                    key={environment.id}
+                    className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 py-2.5"
+                  >
+                    <span className="min-w-0 flex-1 text-sm font-medium break-words">
+                      {environment.name}
                     </span>
+                    {environment.isDefault ? (
+                      <Star className="size-3.5 shrink-0 fill-current text-muted-foreground" aria-label="Default environment" />
+                    ) : null}
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {environment.variableCount} variable{environment.variableCount === 1 ? "" : "s"}
+                      {environment.sensitiveCount > 0
+                        ? ` · ${environment.sensitiveCount} sensitive`
+                        : ""}
+                      {environment.workingDirectory ? ` · dir ${environment.workingDirectory}` : ""}
+                    </span>
+                    {environment.description ? (
+                      <span className="w-full min-w-0 text-xs break-words">
+                        {environment.description}
+                      </span>
+                    ) : null}
                   </li>
                 ))}
               </ul>
-              <p className="text-xs text-muted-foreground">
-                A broken reference blocks execution and is reported by validation.
-              </p>
-            </div>
-          )}
-        </div>
-      ) : null}
+            )}
+          </DetailBlock>
+        }
+        secondary={
+          <DetailBlock title="Project">
+            <dl className="divide-y border-t">
+              <DetailMetaRow label="Working directory" mono copyValue={project.workingDirectory ?? "project root"} copyLabel="working directory">
+                {project.workingDirectory ?? "project root"}
+              </DetailMetaRow>
+              <DetailMetaRow label="Machine-local root" mono copyValue={projectRoot ?? "not mapped"} copyLabel="machine-local root">
+                {projectRoot ?? "not mapped"}
+              </DetailMetaRow>
+              <DetailMetaRow label="Revision">{String(project.revision)}</DetailMetaRow>
+              <DetailMetaRow label="Created">{formatTimestamp(project.createdAt)}</DetailMetaRow>
+              <DetailMetaRow label="Last used">
+                {project.lastUsedAt ? formatTimestamp(project.lastUsedAt) : "never"}
+              </DetailMetaRow>
+            </dl>
+            <DetailTechnical>
+              <DetailMetaRow label="Project ID" mono copyValue={project.id} copyLabel="project ID">
+                {project.id}
+              </DetailMetaRow>
+              <DetailMetaRow label="Vault ID" mono copyValue={project.vaultId} copyLabel="vault ID">
+                {project.vaultId}
+              </DetailMetaRow>
+            </DetailTechnical>
+          </DetailBlock>
+        }
+        bottom={
+          environmentDetails ? (
+            <DetailBlock title={`Dependencies in ${environmentDetails.environment.name}`}>
+              {referencedCredentials.count === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No credential references in this environment; every variable is stored directly.
+                </p>
+              ) : (
+                <div className="grid gap-1">
+                  <p className="text-sm text-muted-foreground">
+                    {referencedCredentials.count} referenced credential
+                    {referencedCredentials.count === 1 ? "" : "s"}:
+                  </p>
+                  <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                    {referencedCredentials.entries.map((entry) => (
+                      <li key={entry.id}>
+                        {onOpenCredential ? (
+                          <button
+                            type="button"
+                            className="rounded-control underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+                            aria-label={`Open credential ${entry.name}`}
+                            onClick={() => onOpenCredential(entry.id)}
+                          >
+                            {entry.name}
+                          </button>
+                        ) : (
+                          entry.name
+                        )}
+                        <span className="text-xs text-muted-foreground">
+                          {" "}
+                          ({entry.variableCount} variable{entry.variableCount === 1 ? "" : "s"})
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-xs text-muted-foreground">
+                    A broken reference blocks execution and is reported by validation.
+                  </p>
+                </div>
+              )}
+            </DetailBlock>
+          ) : undefined
+        }
+      />
     </div>
   )
 }

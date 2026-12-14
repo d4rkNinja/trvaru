@@ -167,6 +167,43 @@ describe("credentials screens", () => {
     expect(onCreate).not.toHaveBeenCalled()
   })
 
+  it("keeps one fixed row height with name/state first and truncates long names", () => {
+    const longName = "Production database administrator service account for nightly reconciliation"
+    render(
+      <CredentialList
+        items={[{ ...summary, name: longName }]}
+        loading={false}
+        selectedId={summary.id}
+        onSelect={() => {}}
+      />,
+    )
+    const name = screen.getByText(longName)
+    const row = name.closest("div[class*='h-1']")
+    if (!row) throw new Error("credential name is not inside a fixed-height row")
+    // Comfortable density: name + folder/tags lines share one h-14 rhythm.
+    expect(row.className).toContain("h-14")
+    // Name first with the full text available; expiry state never pushes
+    // the name out of the row.
+    expect(name).toHaveClass("truncate")
+    expect(name).toHaveAttribute("title", longName)
+  })
+
+  it("uses the compact row height when density is compact", () => {
+    render(
+      <CredentialList
+        items={[summary]}
+        loading={false}
+        density="compact"
+        selectedId={summary.id}
+        onSelect={() => {}}
+      />,
+    )
+    const name = screen.getByText("Router admin")
+    const row = name.closest("div[class*='h-1']")
+    if (!row) throw new Error("credential name is not inside a fixed-height row")
+    expect(row.className).toContain("h-12")
+  })
+
   it("SensitiveValue renders masked value with reveal and copy actions", () => {
     render(
       <SensitiveValue
@@ -587,9 +624,65 @@ describe("credentials screens", () => {
     )
     expect(screen.queryByRole("button", { name: /Edit label/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Remove field/ })).not.toBeInTheDocument()
-    expect(
-      document.querySelector("[title*='fixed by the stored template schema']"),
-    ).not.toBeNull()
+    // Template ownership is expressed by the absence of the custom-field
+    // controls, not a hover-only tooltip.
+  })
+
+  it("CredentialDetailsPane lays out header, fields, organization, and usage in reading order", async () => {
+    const user = userEvent.setup()
+    const service = makeService()
+    const usageReader = { listCredentialUsage: vi.fn(async () => []) }
+    render(
+      <CredentialDetailsPane
+        credential={details}
+        loading={false}
+        service={service}
+        usageReader={usageReader as never}
+        folders={[{ id: "folder_1", name: "Home", path: "Home", revision: 1, createdAt: "", updatedAt: "" }] as never}
+        tags={[{ id: "tag_home", name: "home", normalizedName: "home", revision: 1, createdAt: "", updatedAt: "" }] as never}
+        vaultLabel="Personal"
+        onChanged={() => {}}
+        onEdit={() => {}}
+        onCredentialAction={() => {}}
+      />,
+    )
+    // One header: the name once, one status line, one primary action.
+    const headings = screen.getAllByRole("heading", { name: "Router admin" })
+    expect(headings).toHaveLength(1)
+    expect(screen.getByText("Edit fields")).toBeInTheDocument()
+    // Fields are aligned label/value rows with reveal/copy preserved.
+    expect(screen.getByRole("list", { name: "Fields" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Reveal value" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Copy value" })).toBeInTheDocument()
+    // Metadata sits in the secondary panel; ids hide under Technical
+    // details on the Details tab.
+    expect(screen.getByText("Location")).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Details" }))
+    expect(screen.getByText("Technical details")).toBeInTheDocument()
+    await user.click(screen.getByText("Technical details"))
+    expect(screen.getByText("item_1")).toBeInTheDocument()
+    // Usage renders as a full-width bottom panel (Fields tab) with an
+    // honest empty state, and the reader is actually queried.
+    await user.click(screen.getByRole("tab", { name: "Fields" }))
+    expect(screen.getByText("No recorded usage references this credential.")).toBeInTheDocument()
+    expect(usageReader.listCredentialUsage).toHaveBeenCalledWith("item_1", 5)
+  })
+
+  it("CredentialDetailsPane omits the bottom usage panel when no reader is available", () => {
+    render(
+      <CredentialDetailsPane
+        credential={details}
+        loading={false}
+        service={makeService()}
+        onChanged={() => {}}
+        onEdit={() => {}}
+        onCredentialAction={() => {}}
+      />,
+    )
+    // The Fields tab completes without a bottom card; the Usage tab still
+    // names the unavailable state honestly.
+    expect(screen.queryByText("No recorded usage references this credential.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Usage metadata is unavailable in this window.")).not.toBeInTheDocument()
   })
 
   it("CredentialFieldRepeater forces inherently sensitive types to sensitive with an explanation", async () => {
@@ -1500,7 +1593,7 @@ describe("credentials screens", () => {
     expect(lastRequest.tagMatch).toBe("all")
   })
 
-  it("CredentialDetailsPane keeps internal keys behind Advanced", async () => {
+  it("CredentialDetailsPane keeps internal keys behind Technical details", async () => {
     const user = userEvent.setup()
     render(
       <CredentialDetailsPane
@@ -1514,7 +1607,7 @@ describe("credentials screens", () => {
     )
     await user.click(screen.getByRole("tab", { name: "Details" }))
     expect(screen.queryByText(/api_token/)).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: /Advanced/ }))
+    await user.click(screen.getByRole("button", { name: /Technical details/ }))
     expect(await screen.findByText(/api_token/)).toBeInTheDocument()
   })
 

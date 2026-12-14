@@ -72,4 +72,40 @@ describe("CredentialsDashboardScreen", () => {
     expect(await screen.findByText(/locked/i)).toBeInTheDocument()
     expect(screen.queryByText("API key")).not.toBeInTheDocument()
   })
+
+  it("renders expiry, rotation, and source shares as distribution bars", async () => {
+    const dashboard = {
+      ...credentialsDashboard,
+      sources: [
+        { id: "desktop", label: "Desktop", executions: 6, deliveries: 6, denied: 0, references: 6 },
+        { id: "agent", label: "Agent", executions: 3, deliveries: 3, denied: 0, references: 3 },
+        { id: "unattributed", label: "Unattributed", executions: 1, deliveries: 0, denied: 0, references: 1 },
+      ],
+      series: {
+        ...credentialsDashboard.series,
+        totals: { ...credentialsDashboard.series.totals, executions: 10 },
+      },
+      expiry: { expired: 1, within7Days: 2, within30Days: 0, within90Days: 3, later: 0, noExpiry: 4, total: 10 },
+      rotation: { overdue: 2, dueSoon: 1, current: 5, noInterval: 2, total: 10, intervalBased: true },
+    }
+    render(
+      <CredentialsDashboardScreen
+        service={fakeService({
+          credentialsDashboard: vi.fn(async () => dashboard) as never,
+        })}
+        vaultId="vault-1"
+      />,
+    )
+    // Sources: shares of the 10 recorded executions.
+    const sources = await screen.findByRole("img", { name: /Executions by recorded source/ })
+    expect(sources.getAttribute("aria-label")).toContain("Desktop: 6 (60%)")
+    expect(sources.getAttribute("aria-label")).toContain("Unattributed: 1 (10%)")
+    // Expiry buckets are inventory state: shares of the 10 active credentials.
+    const expiry = await screen.findByRole("img", { name: /Active credentials by expiry bucket/ })
+    expect(expiry.getAttribute("aria-label")).toContain("No expiry: 4 (40%)")
+    expect(expiry.getAttribute("aria-label")).toContain("Expired: 1 (10%)")
+    // Rotation readiness likewise divides the credential total.
+    const rotation = await screen.findByRole("img", { name: /Rotation readiness/ })
+    expect(rotation.getAttribute("aria-label")).toContain("Current: 5 (50%)")
+  })
 })

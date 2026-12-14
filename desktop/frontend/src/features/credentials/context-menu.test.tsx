@@ -409,4 +409,90 @@ describe("credential row context menu", () => {
     fireEvent.dragStart(row, { dataTransfer })
     expect(data.get("application/x-trvaru-credential-id")).toBe("item_1")
   })
+
+  it("exposes one always-visible menu button per row that opens the same operation set by mouse", async () => {
+    const user = userEvent.setup()
+    await renderScreen([summary("item_1", "Router admin")])
+    // The per-row button (never hover-only) reaches the shared menu host.
+    const trigger = screen.getByRole("button", { name: "Actions for Router admin" })
+    expect(trigger).toBeVisible()
+    await user.click(trigger)
+    await waitFor(() => expect(screen.getByRole("menu")).toBeInTheDocument())
+    for (const label of [
+      "Open",
+      "Edit fields…",
+      "Rename…",
+      "Duplicate…",
+      "Move to folder…",
+      "Add tags…",
+      "Remove…",
+    ]) {
+      expect(screen.getByRole("menuitem", { name: label })).toBeInTheDocument()
+    }
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+  })
+
+  it("row menu button is keyboard reachable: Tab reaches it, Enter opens, Escape closes", async () => {
+    const user = userEvent.setup()
+    const items = [summary("item_1", "Router admin"), summary("item_2", "Switch admin")]
+    await renderScreen(items)
+    // Tab order: the active row, then its always-visible menu button.
+    rowOf("Router admin").focus()
+    await user.tab()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Actions for Router admin" })).toHaveFocus(),
+    )
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(screen.getByRole("menu")).toBeInTheDocument())
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+  })
+
+  it("arrow keys move row selection (roving tab order follows the selected row)", async () => {
+    const user = userEvent.setup()
+    const service = await renderScreen([
+      summary("item_1", "Router admin"),
+      summary("item_2", "Switch admin"),
+    ])
+    // The seeded selection (first row) already loaded its details on
+    // mount, so clear that call: the next service.get must come from the
+    // arrow-key selection change, not initial mount.
+    vi.mocked(service.get).mockClear()
+    rowOf("Router admin").focus()
+    await user.keyboard("{ArrowDown}")
+    await waitFor(() =>
+      expect(service.get).toHaveBeenCalledWith(
+        expect.objectContaining({ reference: { id: "item_2" } }),
+      ),
+    )
+  })
+
+  it("roving menu tab stop is on the selected row's button only", async () => {
+    await renderScreen([
+      summary("item_1", "Router admin"),
+      summary("item_2", "Switch admin"),
+    ])
+    // The first row is selected on load, so its menu button is the tab
+    // stop; the inactive row's button stays reachable via the roving row.
+    expect(
+      screen.getByRole("button", { name: "Actions for Router admin" }),
+    ).not.toHaveAttribute("tabindex", "-1")
+    expect(
+      screen.getByRole("button", { name: "Actions for Switch admin" }),
+    ).toHaveAttribute("tabindex", "-1")
+  })
+
+  it("selected, hovered, and focused rows are visually distinct treatments", async () => {
+    await renderScreen([summary("item_1", "Router admin"), summary("item_2", "Switch admin")])
+    const selected = rowOf("Router admin").closest("div") as HTMLElement
+    const unselected = rowOf("Switch admin").closest("div") as HTMLElement
+    // Selected: tinted fill; unselected: no fill until hover. Focus is a
+    // ring on the row, not a fill change — all three never look alike.
+    expect(selected.className).toContain("bg-selected")
+    expect(unselected.className).not.toContain("bg-selected")
+    expect(unselected.className).toContain("hover:bg-hover")
+    expect(selected.className).toContain("has-focus-visible:ring-2")
+    expect(unselected.className).toContain("has-focus-visible:ring-2")
+  })
 })
