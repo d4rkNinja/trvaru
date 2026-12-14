@@ -728,8 +728,9 @@ jobs:
             exit 0
           fi
           if ! gh release view "$feed" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # target_commitish accepts a branch or commit SHA, never a tag.
             gh release create "$feed" --repo "$GITHUB_REPOSITORY" \
-              --target "$TAG" --prerelease \
+              --target "$(git rev-parse "$TAG^{commit}")" --prerelease \
               --title "Updater feed ($channel)" \
               --notes "Rolling $channel updater manifest. This is not an installable release."
           fi
