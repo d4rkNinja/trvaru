@@ -58,7 +58,7 @@ mongodb = { version = "=3.10.2", features = ["sync"] }
 sha2 = "=0.10.9"
 time = { version = "=0.3.55", features = ["formatting", "parsing"] }
 tauri = { version = "=2.13.0", features = [], optional = true }
-rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"], optional = true }
+rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"], optional = true }
 clap = { version = "=4.6.9", default-features = false, features = [
     "std",
     "help",
