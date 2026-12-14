@@ -1,6 +1,6 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 import { Spinner } from "@/components/ui/spinner"
 
@@ -8,7 +8,7 @@ const buttonVariants = cva(
   // No aria-invalid red here: buttons are not validatable controls, so an
   // invalid marker must never paint a red ring on an action. Validation
   // red lives only on input-bearing primitives and the destructive variant.
-  "group/button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-control border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-(--motion-instant) ease-(--ease-enter) outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 active:not-aria-[haspopup]:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[loading=true]:pointer-events-none",
+  "group/button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-control border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity] duration-(--motion-instant) ease-(--ease-enter) outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[loading=true]:pointer-events-none",
   {
     variants: {
       variant: {
@@ -25,11 +25,14 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
+        // Regular controls are 36px (h-9, text-control 13px); the compact
+        // toolbar variant is 32px (sm, 12px). Icon-only controls match the
+        // row height they sit in: icon follows default, icon-sm follows sm.
         default:
-          "h-(--density-control) gap-2 px-3 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5",
+          "h-9 gap-2 px-3 text-control has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5 [&_svg:not([class*='size-'])]:size-4",
         xs: "h-7 gap-1 rounded-control px-2.5 text-xs in-data-[slot=button-group]:rounded-control has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3.5",
-        sm: "h-8 gap-1.5 rounded-control px-3 in-data-[slot=button-group]:rounded-control has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5 [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-10 gap-2 px-4 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",
+        sm: "h-8 gap-1.5 rounded-control px-3 text-xs in-data-[slot=button-group]:rounded-control has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5 [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-10 gap-2 px-4 text-sm has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3 [&_svg:not([class*='size-'])]:size-4",
         // Chrome-free geometries: `bare` is a text-only action embedded in a
         // row that owns its own padding/fill; `bare-inline` keeps one step
         // of inline padding for prose-embedded actions; `row` is a
@@ -46,11 +49,11 @@ const buttonVariants = cva(
         mini: "h-6 gap-1 px-1 text-xs [&_svg:not([class*='size-'])]:size-3.5",
         search: "h-7 gap-2 pr-2.5 pl-3 text-muted-foreground [&_svg:not([class*='size-'])]:size-3.5",
         identity: "h-auto px-2 py-1.5",
-        icon: "size-(--density-control)",
+        icon: "size-9",
         "icon-xs":
           "size-7 rounded-control in-data-[slot=button-group]:rounded-control [&_svg:not([class*='size-'])]:size-3.5",
         "icon-sm":
-          "size-8 rounded-control in-data-[slot=button-group]:rounded-control",
+          "size-8 rounded-control in-data-[slot=button-group]:rounded-control [&_svg:not([class*='size-'])]:size-4",
         "icon-lg": "size-10",
       },
     },

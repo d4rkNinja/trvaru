@@ -1,8 +1,13 @@
 import { useRef } from "react"
-import { CalendarClock, Folder, KeyRound, Plus } from "lucide-react"
+import { CalendarClock, Folder, KeyRound, MoreHorizontal, Plus } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 
 import { Badge } from "@/components/ui/badge"
 import {
@@ -19,7 +24,11 @@ import type { FolderDetails, TagDetails } from "@/features/organization/contract
 import { TagBadge } from "@/features/organization/components/TagBadge"
 import type { CredentialSummary } from "../contracts"
 import type { CredentialListDensity } from "../workspace-layout"
-import { CredentialRowContextMenu, type CredentialRowMenuActions } from "./CredentialRowContextMenu"
+import {
+  CredentialRowContextMenu,
+  CredentialRowMenuItems,
+  type CredentialRowMenuActions,
+} from "./CredentialRowContextMenu"
 
 function isExpiringSoon(iso: string | undefined): boolean {
   if (!iso) return false
@@ -27,6 +36,60 @@ function isExpiringSoon(iso: string | undefined): boolean {
   if (!Number.isFinite(when)) return false
   const horizon = Date.now() + 30 * 24 * 60 * 60 * 1000
   return when <= horizon
+}
+
+/**
+ * Per-row action menu. A real button beside the row (never hover-only), so
+ * mouse and keyboard users reach every row action without discovering it
+ * by hover. Content is the shared `CredentialRowMenuItems` set, reused for
+ * the right-click menu; opening it applies the same selection
+ * standardization as the context menu.
+ */
+function CredentialRowMenuButton({
+  item,
+  actions,
+  tabStop,
+}: {
+  item: CredentialSummary
+  actions: CredentialRowMenuActions
+  /** Roving-tabindex participation: the row owns tab order, so only the
+      active row's menu button is tabbable; the rest stay reachable by
+      arrow keys through the row, then Tab from the active button. */
+  tabStop: boolean
+}) {
+  // The dropdown trigger `render` prop replaces the trigger element, so
+  // stopPropagation rides on the rendered button itself (a wrapper span
+  // would break `render={row}` adoption on ContextMenuTrigger). The row
+  // button owns selection; the menu button never toggles it on its own —
+  // onMenuOpen standardizes it instead. A real button in tab order
+  // (never hover-only), so keyboard users discover every row action
+  // without hover.
+  return (
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) actions.onMenuOpen(item)
+      }}
+    >
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            tabIndex={tabStop ? undefined : -1}
+            aria-label={`Actions for ${item.name}`}
+            onClick={(event) => event.stopPropagation()}
+            className="shrink-0"
+          />
+        }
+      >
+        <MoreHorizontal aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <CredentialRowMenuItems item={item} actions={actions} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 function isExpired(iso: string | undefined): boolean {
@@ -45,6 +108,7 @@ export function CredentialListItem({
   tagsById,
   tabIndex,
   rowRef,
+  menuTabStop = true,
   onToggleChecked,
   onSelect,
   menuActions,
@@ -58,6 +122,8 @@ export function CredentialListItem({
   tagsById?: Map<string, TagDetails>
   tabIndex?: number
   rowRef?: (node: HTMLButtonElement | null) => void
+  /** Whether this row's menu button participates in tab order (roving). */
+  menuTabStop?: boolean
   onToggleChecked?: (checked: boolean) => void
   onSelect: () => void
   menuActions?: CredentialRowMenuActions
@@ -74,14 +140,14 @@ export function CredentialListItem({
   const expired = isExpired(item.expiresAt)
   const expiringSoon = !expired && isExpiringSoon(item.expiresAt)
 
-  const row = (
-    <div
-      className={cn(
-        "flex w-full items-center gap-2 rounded-control px-2 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring/50 motion-reduce:transition-none",
-        compact ? "py-1" : "py-1.5",
-        selected ? "bg-selected text-selected-foreground" : "hover:bg-hover active:bg-pressed",
-      )}
-    >
+  const rowClass = cn(
+    "flex w-full items-center gap-2 overflow-hidden rounded-control px-2 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring/50 motion-reduce:transition-none",
+    compact ? "h-12" : "h-14",
+    selected ? "bg-selected text-selected-foreground" : "hover:bg-hover active:bg-pressed",
+  )
+
+  const inner = (
+    <>
       {selectionMode && onToggleChecked ? (
         <Checkbox
           aria-label={`Select ${item.name} for bulk actions`}
@@ -101,7 +167,8 @@ export function CredentialListItem({
           event.dataTransfer.setData("application/x-trvaru-credential-id", item.id)
           event.dataTransfer.effectAllowed = "move"
         }}
-        aria-current={selected ? "true" : undefined}
+        onContextMenu={() => menuActions?.onMenuOpen(item)}
+        aria-current={selected ? "page" : undefined}
         size="bare"
         plain
         quiet
@@ -115,9 +182,24 @@ export function CredentialListItem({
         <span className="flex h-5 shrink-0 items-center">
           <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
         </span>
+        {/* Name first, expiry state beside it; folder line below. Long
+            names truncate with a title; the badge never wraps or pushes
+            the name out of the row. */}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm leading-5" title={item.name}>{item.name}</span>
-          <span className="mt-1 flex h-5 min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate text-sm leading-5" title={item.name}>{item.name}</span>
+            {expired ? (
+              <Badge variant="destructive" className="shrink-0" title={`Expired ${item.expiresAt}`}>
+                <CalendarClock className="size-3" aria-hidden="true" /> expired
+              </Badge>
+            ) : expiringSoon ? (
+              <Badge variant="secondary" className="shrink-0" title={`Expires ${item.expiresAt}`}>
+                <CalendarClock className="size-3" aria-hidden="true" /> expiring
+              </Badge>
+            ) : null}
+            {item.deletedAt ? <Badge variant="secondary" className="shrink-0">removed</Badge> : null}
+          </span>
+          <span className="mt-0.5 flex h-5 min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground">
             <span className="flex min-w-0 items-center gap-1" title={folderLabel}>
               <Folder className="size-3 shrink-0" aria-hidden="true" />
               <span className="min-w-0 truncate">{folderLabel}</span>
@@ -141,26 +223,42 @@ export function CredentialListItem({
             ) : null}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-2">
-          {expired ? (
-            <Badge variant="destructive" title={`Expired ${item.expiresAt}`}>
-              <CalendarClock className="size-3" aria-hidden="true" /> expired
-            </Badge>
-          ) : expiringSoon ? (
-            <Badge variant="secondary" title={`Expires ${item.expiresAt}`}>
-              <CalendarClock className="size-3" aria-hidden="true" /> expiring
-            </Badge>
-          ) : null}
-          {item.deletedAt ? <Badge variant="secondary">removed</Badge> : null}
-          <span className="hidden text-right text-xs text-muted-foreground sm:block">
-            <span className="font-technical tabular-nums">{formatTimestamp(item.updatedAt)}</span>
-          </span>
+        <span className="hidden shrink-0 text-right text-xs text-muted-foreground sm:block">
+          <span className="font-technical tabular-nums">{formatTimestamp(item.updatedAt)}</span>
         </span>
+        {/* Per-row actions: a real button beside the row (never hover-only),
+            so mouse and keyboard users reach every row action without
+            discovering it by hover. The menu never duplicates selection —
+            the row itself selects. The Button `render` prop replaces the
+            trigger element, so pass stopPropagation through it rather than
+            wrapping (a wrapper span would break `render={row}` adoption).
+            The trigger `render` element keeps the row layout (shrink-0). */}
       </Button>
-    </div>
+      {menuActions ? (
+        <CredentialRowMenuButton item={item} actions={menuActions} tabStop={menuTabStop} />
+      ) : null}
+    </>
   )
-  if (!menuActions) return row
-  return <CredentialRowContextMenu item={item} actions={menuActions} row={row} />
+
+  // Fixed-h rows keep the list on one rhythm at every width and density:
+  // comfortable h-14 (name + folder/tags lines), compact h-12
+  // (name + folder line only). Fill states: selected is the tinted
+  // bg-selected (hover-stable), hover is bg-hover, keyboard focus is the
+  // has-focus-visible ring — three visibly different treatments.
+  // The context-menu trigger renders as this row element (right-click
+  // and Shift+F10/ContextMenu key work on the focused row); the per-row
+  // menu button is the always-visible equivalent for mouse users and Tab
+  // navigation — the same items, no hover needed.
+  const row = menuActions ? (
+    <CredentialRowContextMenu
+      item={item}
+      actions={menuActions}
+      row={<div className={rowClass}>{inner}</div>}
+    />
+  ) : (
+    <div className={rowClass}>{inner}</div>
+  )
+  return row
 }
 
 export function CredentialList({
@@ -250,28 +348,22 @@ export function CredentialList({
     focusRow(item.id)
   }
 
-  function moveSelection(delta: number) {
-    const currentIndex = listItems.findIndex((item) => item.id === selectedId)
-    const nextIndex =
-      currentIndex === -1
-        ? delta > 0
-          ? 0
-          : listItems.length - 1
-        : Math.min(listItems.length - 1, Math.max(0, currentIndex + delta))
-    selectRow(listItems[nextIndex])
-  }
-
   return (
     <ul
       className="grid gap-1 p-2"
       aria-label="Credentials"
       onKeyDown={(event) => {
-        if (event.key === "ArrowDown") {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault()
-          moveSelection(1)
-        } else if (event.key === "ArrowUp") {
-          event.preventDefault()
-          moveSelection(-1)
+          const delta = event.key === "ArrowDown" ? 1 : -1;
+          const currentIndex = listItems.findIndex((item) => item.id === selectedId)
+          const nextIndex =
+            currentIndex === -1
+              ? delta > 0
+                ? 0
+                : listItems.length - 1
+              : Math.min(listItems.length - 1, Math.max(0, currentIndex + delta))
+          selectRow(listItems[nextIndex])
         } else if (event.key === "Home") {
           event.preventDefault()
           selectRow(listItems[0])
@@ -290,6 +382,7 @@ export function CredentialList({
             foldersById={foldersById}
             tagsById={tagsById}
             tabIndex={index === tabbableIndex ? 0 : -1}
+            menuTabStop={index === tabbableIndex}
             rowRef={(node) => {
               if (node) rowRefs.current.set(item.id, node)
               else rowRefs.current.delete(item.id)

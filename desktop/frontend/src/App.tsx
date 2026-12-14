@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { CSSProperties } from "react"
 import {
   Activity,
@@ -294,7 +294,7 @@ function AppContent({
     setSplashExiting(false)
   }
   // Bumped after a successful recovery reset so the unlock form remounts with
-  // cleared secret state â€” the old passphrase no longer unlocks the vault.
+  // cleared secret state — the old passphrase no longer unlocks the vault.
   const [unlockNonce, setUnlockNonce] = useState(0)
 
   const lockTimer = useRef<number | null>(null)
@@ -316,7 +316,7 @@ function AppContent({
   function transitionToLockedWithBeat(extra?: { vaultId?: string }) {
     // The engine lock is synchronous; the beat exists only so the exit
     // reads as a deliberate reverse of unlock. Content is gone the moment
-    // this runs â€” the unlocked shell never renders during it.
+    // this runs — the unlocked shell never renders during it.
     setPhase({ kind: "locked", vaultId: extra?.vaultId, locking: true })
     lockTimer.current = window.setTimeout(() => {
       void transitionToLockedNow(extra)
@@ -776,7 +776,7 @@ function UnlockedWorkspace({
 
   /**
    * Cross-mode deep-link from a project variable reference. Mirrors the
-   * usage â†’ project path: with unsaved editor state the switch is deferred
+   * usage → project path: with unsaved editor state the switch is deferred
    * behind the same confirmation, and the pending selection is applied
    * only when the operator confirms switching.
    */
@@ -1285,9 +1285,11 @@ function UnlockedWorkspace({
               <SidebarTrigger rail className="shrink-0" />
             </div>
           </div>
-          {/* Workspace controls: vault identity, then the mode tabs. Both are
-              flat rows on the integrated sidebar field â€” no bordered boxes;
-              the active mode segment carries the only fill. */}
+          {/* Vault and workspace scope: vault identity, then the mode tabs.
+              Both are flat rows on the integrated sidebar field (no bordered boxes);
+              the active mode segment carries the only fill. A hairline separates
+              these scope controls from page navigation below, so switching vault
+              or workspace never reads as another page link. */}
           <div className="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center">
             <VaultSelector
               vaults={vaults}
@@ -1296,7 +1298,9 @@ function UnlockedWorkspace({
               onRequestSwitch={setPendingVault}
             />
           </div>
-          <ModeSwitcher mode={mode} onRequestMode={selectMode} />
+          <div className="border-t border-sidebar-border pt-1 group-data-[collapsible=icon]:border-t-0 group-data-[collapsible=icon]:pt-0">
+            <ModeSwitcher mode={mode} onRequestMode={selectMode} />
+          </div>
         </SidebarHeader>
         <SidebarContent inset className={mode === "projects" ? "overflow-y-hidden" : undefined}>
           {mode === "credentials" ? (
@@ -1366,7 +1370,7 @@ function UnlockedWorkspace({
                 >
                   <Lock aria-hidden="true" />
                   <span className="group-data-[collapsible=icon]:sr-only">
-                    {locking ? "Lockingâ€¦" : "Lock vault"}
+                    {locking ? "Locking…" : "Lock vault"}
                   </span>
                 </SidebarMenuButton>
             </SidebarMenuItem>

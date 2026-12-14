@@ -114,6 +114,27 @@ describe("project overview section", () => {
     expect(screen.getByText("/work/demo")).toBeInTheDocument()
     expect(screen.getAllByText("dev").length).toBeGreaterThan(0)
   })
+
+  it("lays out environments, project metadata, and technical ids in reading order", async () => {
+    const user = userEvent.setup()
+    render(
+      <ProjectOverviewSection
+        project={project}
+        environments={environments}
+        environmentDetails={null}
+        projectRoot="/work/demo"
+      />,
+    )
+    // No repeated project title: the page header already names it.
+    expect(screen.queryByRole("heading", { name: "Demo" })).not.toBeInTheDocument()
+    // Main column lists environments with counts; secondary names the
+    // machine root; ids hide under Technical details.
+    expect(screen.getByRole("heading", { name: "Environments (2)" })).toBeInTheDocument()
+    expect(screen.getByText("Machine-local root")).toBeInTheDocument()
+    expect(screen.queryByText("project_1")).not.toBeInTheDocument()
+    await user.click(screen.getByText("Technical details"))
+    expect(screen.getByText("project_1")).toBeInTheDocument()
+  })
 })
 
 describe("project settings section", () => {

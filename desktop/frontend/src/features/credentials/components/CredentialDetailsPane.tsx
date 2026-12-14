@@ -1,7 +1,14 @@
 import { useMemo, useState } from "react"
-import { ArrowDown, ArrowUp, ChevronDown, Copy, FolderInput, MoreHorizontal, Pencil, Plus, Tag as TagIcon, Trash2 } from "lucide-react"
+import { ArrowDown, ArrowUp, Copy, FolderInput, MoreHorizontal, Pencil, Plus, Tag as TagIcon, Trash2 } from "lucide-react"
 
-import { DetailItem, DetailList } from "@/components/layout/section"
+import {
+  DetailBlock,
+  DetailColumns,
+  DetailHeader,
+  DetailMetaRow,
+  DetailStatusBadge,
+  DetailTechnical,
+} from "@/components/layout/detail"
 import { formatTimestamp } from "@/lib/format"
 import {
   AlertDialog,
@@ -40,7 +47,6 @@ import {
 } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { FolderDetails, TagDetails } from "@/features/organization/contracts"
@@ -235,42 +241,42 @@ export function CredentialField({
   }
 
   return (
-    <div role="listitem" className="border-b py-3 last:border-0">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="text-sm font-medium">{field.label}</span>
-          <span
-            className="text-xs text-muted-foreground"
-            title={
-              field.origin === "template"
-                ? "This field's label is fixed by the stored template schema and cannot be edited."
-                : undefined
-            }
-          >
-            {[
-              FIELD_TYPE_LABELS[field.fieldType] ?? field.fieldType,
-              field.sensitive ? "sensitive" : null,
-              field.required ? "required" : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-        </div>
-        {field.description ? (
-          <p className="mt-0.5 text-xs text-muted-foreground">{field.description}</p>
-        ) : null}
+    <div role="listitem" className="grid min-w-0 gap-1.5 py-3">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span className="min-w-0 flex-1 text-sm font-medium break-words">{field.label}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {[
+            FIELD_TYPE_LABELS[field.fieldType] ?? field.fieldType,
+            field.sensitive ? "sensitive" : null,
+            field.required ? "required" : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <SensitiveValue
-          field={field}
-          reference={{ id: credential.id }}
-          vaultId={credential.vaultId}
-          service={service}
-          autoClearSeconds={30}
-        />
-        <div className="flex-1" />
+      {field.description ? (
+        <p className="text-xs break-words">{field.description}</p>
+      ) : null}
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className="min-w-0 flex-1">
+          <SensitiveValue
+            field={field}
+            reference={{ id: credential.id }}
+            vaultId={credential.vaultId}
+            service={service}
+            autoClearSeconds={30}
+          />
+        </div>
+        {field.origin === "custom" ? (
+          <EditFieldLabelDialog
+            field={field}
+            credential={credential}
+            service={service}
+            onChanged={onChanged}
+          />
+        ) : null}
         {onMove && (canMoveUp || canMoveDown) ? (
-          <span className="flex gap-0.5">
+          <span className="flex shrink-0 gap-0.5">
             {canMoveUp ? (
               <Button
                 type="button"
@@ -298,25 +304,17 @@ export function CredentialField({
           </span>
         ) : null}
         {field.origin === "custom" ? (
-          <>
-            <EditFieldLabelDialog
-              field={field}
-              credential={credential}
-              service={service}
-              onChanged={onChanged}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setError(null)
-                setConfirmingRemove(true)
-              }}
-            >
-              <Trash2 className="size-3.5" /> Remove field
-            </Button>
-          </>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setError(null)
+              setConfirmingRemove(true)
+            }}
+          >
+            <Trash2 className="size-3.5" /> Remove field
+          </Button>
         ) : null}
       </div>
       <AlertDialog open={confirmingRemove} onOpenChange={setConfirmingRemove}>
@@ -638,78 +636,35 @@ export function CredentialDetailsPane({
   )
 
   return (
-    <div className="grid w-full gap-3 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid min-w-0 gap-1">
-          <div className="min-w-0">
-            <h2 className="break-words text-panel-title font-semibold">
-              {credential.name}
-            </h2>
-            <CredentialBreadcrumb
-              vaultLabel={vaultLabel}
-              folders={folders}
-              folderId={credential.folderId ?? null}
-              credentialName={credential.name}
-              onOpenFolder={(folder) => onOpenFolder?.(folder)}
+    <div className="grid w-full min-w-0 gap-4 p-4">
+      <DetailHeader
+        name={credential.name}
+        status={`${credential.templateId} · Updated ${formatTimestamp(credential.updatedAt)}`}
+        badges={
+          <>
+            {credential.productionSensitive ? (
+              <DetailStatusBadge variant="warning">Production sensitive</DetailStatusBadge>
+            ) : null}
+            {credential.favorite ? (
+              <DetailStatusBadge>Favorite</DetailStatusBadge>
+            ) : null}
+          </>
+        }
+        description={credential.description}
+        actions={
+          <>
+            <Button type="button" size="sm" onClick={onEdit}>
+              Edit fields
+            </Button>
+            <CredentialActions
+              credential={credential}
+              onAction={onCredentialAction}
+              onMove={onMove}
+              onManageTags={onManageTags}
             />
-          </div>
-          {credential.description ? (
-            <p className="text-sm leading-5 text-muted-foreground">
-              {credential.description}
-            </p>
-          ) : null}
-          <p className="text-xs text-muted-foreground">
-            Updated <span className="font-technical tabular-nums">{formatTimestamp(credential.updatedAt)}</span>
-          </p>
-          {credential.tags.length > 0 ? (
-            <div className="flex flex-wrap gap-1" aria-label="Tags on this credential">
-              {credential.tags.map((tagName) => {
-                const managed =
-                  tagsById.get(tagName) ??
-                  tagByNormalized.get(tagName.normalize("NFKC").trim().toLowerCase())
-                if (!managed) {
-                  return (
-                    <Badge key={tagName} variant="outline" className="max-w-48">
-                      <span className="truncate" title={tagName}>{tagName}</span>
-                    </Badge>
-                  )
-                }
-                const chip = (
-                  <TagBadge tag={managed}>
-                    <span className="max-w-48 truncate" title={managed.name}>
-                      {managed.name}
-                    </span>
-                  </TagBadge>
-                )
-                if (!onSelectTag) return <span key={tagName}>{chip}</span>
-                return (
-                  <button
-                    key={tagName}
-                    type="button"
-                    onClick={() => onSelectTag(managed)}
-                    aria-label={`Filter by tag ${managed.name}`}
-                    title={`Filter by tag ${managed.name}`}
-                    className="rounded-control outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
-                  >
-                    {chip}
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button type="button" size="sm" onClick={onEdit}>
-            Edit fields
-          </Button>
-          <CredentialActions
-            credential={credential}
-            onAction={onCredentialAction}
-            onMove={onMove}
-            onManageTags={onManageTags}
-          />
-        </div>
-      </div>
+          </>
+        }
+      />
       <Tabs gap="lg" defaultValue="fields">
         <TabsList variant="line" className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="fields">Fields</TabsTrigger>
@@ -723,15 +678,19 @@ export function CredentialDetailsPane({
               <AlertDescription>{reorderError}</AlertDescription>
             </Alert>
           ) : null}
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-medium">Fields</h3>
-            <AddCustomFieldDialog
-              credential={credential}
-              service={service}
-              onChanged={onChanged}
-            />
-          </div>
-          {orderedFields.length === 0 ? (
+          <DetailColumns
+            main={
+              <DetailBlock
+                title="Fields"
+                actions={
+                  <AddCustomFieldDialog
+                    credential={credential}
+                    service={service}
+                    onChanged={onChanged}
+                  />
+                }
+              >
+                {orderedFields.length === 0 ? (
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>No fields yet</EmptyTitle>
@@ -741,7 +700,7 @@ export function CredentialDetailsPane({
               </EmptyHeader>
             </Empty>
           ) : null}
-          <div role="list" aria-label="Fields" className="border-t">
+          <div role="list" aria-label="Fields" className="divide-y border-t">
             {orderedFields.map((field, index) => (
               <CredentialField
                 key={field.key}
@@ -755,6 +714,70 @@ export function CredentialDetailsPane({
               />
             ))}
           </div>
+              </DetailBlock>
+            }
+            secondary={
+              <DetailBlock title="Organization">
+                <dl>
+                  <DetailMetaRow label="Location">
+                    <CredentialBreadcrumb
+                      vaultLabel={vaultLabel}
+                      folders={folders}
+                      folderId={credential.folderId ?? null}
+                      credentialName={credential.name}
+                      onOpenFolder={(folder) => onOpenFolder?.(folder)}
+                    />
+                  </DetailMetaRow>
+                  <DetailMetaRow label="Vault">{vaultLabel ?? "Active vault"}</DetailMetaRow>
+                </dl>
+                {credential.tags.length > 0 ? (
+                  <div className="flex flex-wrap gap-1 pt-1" aria-label="Tags on this credential">
+                    {credential.tags.map((tagName) => {
+                      const managed =
+                        tagsById.get(tagName) ??
+                        tagByNormalized.get(tagName.normalize("NFKC").trim().toLowerCase())
+                      if (!managed) {
+                        return (
+                          <Badge key={tagName} variant="outline" className="max-w-48">
+                            <span className="truncate" title={tagName}>{tagName}</span>
+                          </Badge>
+                        )
+                      }
+                      const chip = (
+                        <TagBadge tag={managed}>
+                          <span className="max-w-48 truncate" title={managed.name}>
+                            {managed.name}
+                          </span>
+                        </TagBadge>
+                      )
+                      if (!onSelectTag) return <span key={tagName}>{chip}</span>
+                      return (
+                        <button
+                          key={tagName}
+                          type="button"
+                          onClick={() => onSelectTag(managed)}
+                          aria-label={`Filter by tag ${managed.name}`}
+                          title={`Filter by tag ${managed.name}`}
+                          className="rounded-control outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
+                        >
+                          {chip}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
+              </DetailBlock>
+            }
+            bottom={
+              // The bottom activity panel renders only when a usage reader
+              // is available. The Usage tab always names its availability
+              // (list or the honest unavailable state), so the Fields tab
+              // never completes its grid with an empty "unavailable" card.
+              usageReader ? (
+                <CredentialUsageSection credentialId={credential.id} reader={usageReader} />
+              ) : undefined
+            }
+          />
         </TabsContent>
         <TabsContent value="notes">
           <AttachedNotes credential={credential} service={noteService} />
@@ -763,35 +786,52 @@ export function CredentialDetailsPane({
           <CredentialUsageSection credentialId={credential.id} reader={usageReader} />
         </TabsContent>
         <TabsContent stack value="details">
-          <DetailList columns={3} className="border-t pt-3 text-xs">
-            <DetailItem label="Template" value={credential.templateId} />
-            <DetailItem label="Folder" value={credential.folderId ? (folders.find((folder) => folder.id === credential.folderId)?.path ?? "Vault folder") : "Vault root"} />
-            <DetailItem label="Tags" value={credential.tags.length > 0 ? credential.tags.join(", ") : "none"} />
-            <DetailItem label="Created" value={formatTimestamp(credential.createdAt)} />
-            <DetailItem label="Updated" value={formatTimestamp(credential.updatedAt)} />
-            <DetailItem label="Expires" value={credential.expiresAt ? formatTimestamp(credential.expiresAt) : "never"} />
-            <DetailItem label="Rotation interval" value={credential.rotationIntervalDays ? `${credential.rotationIntervalDays} days` : "not set"} />
-            <DetailItem label="Last rotated" value={credential.lastRotatedAt ? formatTimestamp(credential.lastRotatedAt) : "never"} />
-            <DetailItem label="Last verified" value={credential.lastVerifiedAt ? formatTimestamp(credential.lastVerifiedAt) : "never"} />
-            <DetailItem label="Production sensitive" value={credential.productionSensitive ? "yes" : "no"} />
-            <DetailItem label="Favorite" value={credential.favorite ? "yes" : "no"} />
-          </DetailList>
-          <Collapsible>
-            <CollapsibleTrigger variant="inline">
-              Advanced <ChevronDown className="size-3.5" aria-hidden="true" />
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <DetailList columns={3} className="border-t pt-3 text-xs">
-                <DetailItem mono label="Credential ID" value={credential.id} />
-                <DetailItem mono label="Revision" value={String(credential.revision)} />
-                <DetailItem mono label="Field keys" value={orderedFields.map((field) => field.key).join(", ") || "none"} />
-              </DetailList>
-            </CollapsibleContent>
-          </Collapsible>
-          <p className="text-xs text-muted-foreground">
-            Recorded activity for this credential is under the Usage tab; version
-            snapshots are preserved in the encrypted vault history.
-          </p>
+          <DetailColumns
+            main={
+              <DetailBlock title="Lifecycle">
+                <dl className="divide-y">
+                  <DetailMetaRow label="Template">{credential.templateId}</DetailMetaRow>
+                  <DetailMetaRow label="Created">{formatTimestamp(credential.createdAt)}</DetailMetaRow>
+                  <DetailMetaRow label="Updated">{formatTimestamp(credential.updatedAt)}</DetailMetaRow>
+                  <DetailMetaRow label="Expires">
+                    {credential.expiresAt ? formatTimestamp(credential.expiresAt) : "never"}
+                  </DetailMetaRow>
+                  <DetailMetaRow label="Rotation interval">
+                    {credential.rotationIntervalDays ? `${credential.rotationIntervalDays} days` : "not set"}
+                  </DetailMetaRow>
+                  <DetailMetaRow label="Last rotated">
+                    {credential.lastRotatedAt ? formatTimestamp(credential.lastRotatedAt) : "never"}
+                  </DetailMetaRow>
+                  <DetailMetaRow label="Last verified">
+                    {credential.lastVerifiedAt ? formatTimestamp(credential.lastVerifiedAt) : "never"}
+                  </DetailMetaRow>
+                </dl>
+              </DetailBlock>
+            }
+            secondary={
+              <DetailBlock title="Record">
+                <dl className="divide-y">
+                  <DetailMetaRow label="Revision">{String(credential.revision)}</DetailMetaRow>
+                </dl>
+                <DetailTechnical>
+                  <DetailMetaRow label="Credential ID" mono copyValue={credential.id} copyLabel="credential ID">
+                    {credential.id}
+                  </DetailMetaRow>
+                  <DetailMetaRow label="Vault ID" mono copyValue={credential.vaultId} copyLabel="vault ID">
+                    {credential.vaultId}
+                  </DetailMetaRow>
+                  <DetailMetaRow label="Field keys" mono>
+                    {orderedFields.map((field) => field.key).join(", ") || "none"}
+                  </DetailMetaRow>
+                </DetailTechnical>
+              </DetailBlock>
+            }
+            bottom={
+              <p className="text-xs text-muted-foreground">
+                Version snapshots are preserved in the encrypted vault history.
+              </p>
+            }
+          />
         </TabsContent>
       </Tabs>
     </div>
