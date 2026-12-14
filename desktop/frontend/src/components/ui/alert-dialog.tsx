@@ -1,6 +1,6 @@
 import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 import { Button } from "@/components/ui/button"
 
@@ -50,7 +50,7 @@ function AlertDialogContent({
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
-          "group/alert-dialog-content fixed top-1/2 left-1/2 z-(--layer-modal) grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-x-clip overflow-y-auto rounded-overlay bg-popover p-4 text-popover-foreground ring-1 ring-foreground/10 duration-(--motion-instant) outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "group/alert-dialog-content fixed top-1/2 left-1/2 z-(--layer-modal) grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-x-clip overflow-y-auto rounded-overlay bg-popover p-4 text-popover-foreground ring-1 ring-foreground/10 duration-(--motion-instant) outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)",
           className
         )}
         {...props}
@@ -80,10 +80,15 @@ function AlertDialogFooter({
   ...props
 }: React.ComponentProps<"div">) {
   return (
+    // Footer actions wrap (never clip): three short actions share one
+    // right-aligned row when they fit, otherwise they stack full-width so
+    // Keep editing, Discard, and Save and switch all stay visible and
+    // reachable. Buttons opt into the row with shrink-0; stacked they
+    // stretch via w-full so labels never truncate at narrow widths.
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-overlay border-t bg-muted/50 p-4 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end",
+        "-mx-4 -mb-4 flex flex-wrap justify-end gap-2 rounded-b-overlay border-t bg-muted/50 p-4 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 [&>button]:min-w-fit [&>button]:flex-1 sm:[&>button]:flex-none",
         className
       )}
       {...props}
