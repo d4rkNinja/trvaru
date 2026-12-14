@@ -2,9 +2,7 @@
 
 All notable Trvaru release changes are documented here. Versions use semantic versioning and entries are written for users, not as internal commit summaries.
 
-## [0.1.0-beta.3] - Unreleased
-
-Not yet published. This section prepares the next Beta; no tag or release exists for this version.
+## [0.1.0-beta.3] - 2026-12-14
 
 ### Added
 
