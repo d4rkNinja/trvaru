@@ -49,17 +49,17 @@ custom-protocol = ["desktop", "tauri/custom-protocol"]
 [dependencies]
 argon2 = "=0.5.3"
 base64 = "=0.22.1"
-chacha20poly1305 = "=0.10.1"
-dialoguer = "=0.12.0"
+chacha20poly1305 = "=0.11.0"
+dialoguer = "=0.12.1"
 getrandom = "=0.2.17"
-hkdf = "=0.12.4"
-hmac = "=0.12.1"
+hkdf = "=0.13.0"
+hmac = "=0.13.0"
 mongodb = { version = "=3.10.2", features = ["sync"] }
-sha2 = "=0.10.9"
+sha2 = "=0.11.3"
 time = { version = "=0.3.55", features = ["formatting", "parsing"] }
 tauri = { version = "=2.13.0", features = [], optional = true }
-rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"], optional = true }
-clap = { version = "=4.6.9", default-features = false, features = [
+rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"], optional = true }
+clap = { version = "=4.6.10", default-features = false, features = [
     "std",
     "help",
     "usage",
@@ -74,8 +74,8 @@ libc = "=0.2.191"
 unicode-normalization = "=0.1.26"
 zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
 ratatui = "=0.30.2"
-arboard = { version = "=3.4.1", default-features = false }
-unicode-segmentation = "=1.12.0"
+arboard = { version = "=3.7.0", default-features = false }
+unicode-segmentation = "=1.14.0"
 tauri-plugin-opener = { version = "=2.7.3", optional = true }
 
 [target.'cfg(windows)'.dependencies]
@@ -86,7 +86,7 @@ version = "=1.1.6"
 features = ["process", "std"]
 
 [target.'cfg(unix)'.dependencies.signal-hook]
-version = "=0.3.18"
+version = "=0.4.6"
 default-features = false
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]

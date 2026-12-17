@@ -8,7 +8,7 @@
 //! stack frames; the secret-lifecycle assessment documents that boundary.
 
 use argon2::{Algorithm, Argon2, Params, Version};
-use chacha20poly1305::aead::{AeadInPlace, KeyInit};
+use chacha20poly1305::aead::{AeadInOut, KeyInit};
 use chacha20poly1305::{Tag, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
@@ -56,9 +56,10 @@ impl CryptoPrimitives for RustCryptoPrimitives {
         }
         let cipher =
             XChaCha20Poly1305::new_from_slice(key).map_err(|_| CryptoError::InvalidInput)?;
+        let nonce = XNonce::try_from(nonce.as_slice()).map_err(|_| CryptoError::InvalidInput)?;
         let mut buffer = plaintext.to_vec();
         let tag = cipher
-            .encrypt_in_place_detached(XNonce::from_slice(nonce), aad, &mut buffer)
+            .encrypt_inout_detached(&nonce, aad, buffer.as_mut_slice().into())
             .map_err(|_| CryptoError::OperationFailed)?;
         let mut tag_bytes = [0u8; AEAD_TAG_BYTES];
         tag_bytes.copy_from_slice(&tag);
@@ -78,14 +79,11 @@ impl CryptoPrimitives for RustCryptoPrimitives {
         }
         let cipher =
             XChaCha20Poly1305::new_from_slice(key).map_err(|_| CryptoError::InvalidInput)?;
+        let nonce = XNonce::try_from(nonce.as_slice()).map_err(|_| CryptoError::InvalidInput)?;
+        let tag = Tag::try_from(tag.as_slice()).map_err(|_| CryptoError::InvalidInput)?;
         let mut buffer = ciphertext.to_vec();
         cipher
-            .decrypt_in_place_detached(
-                XNonce::from_slice(nonce),
-                aad,
-                &mut buffer,
-                Tag::from_slice(tag),
-            )
+            .decrypt_inout_detached(&nonce, aad, buffer.as_mut_slice().into(), &tag)
             .map_err(|_| CryptoError::AuthenticationFailed)?;
         Ok(SecretBytes::new(buffer))
     }
@@ -147,8 +145,8 @@ impl CryptoPrimitives for RustCryptoPrimitives {
     }
 
     fn hmac_sha256(&self, key: &[u8], message: &[u8]) -> Result<[u8; 32], CryptoError> {
-        let mut mac =
-            <Hmac<Sha256> as Mac>::new_from_slice(key).map_err(|_| CryptoError::OperationFailed)?;
+        let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key)
+            .map_err(|_| CryptoError::OperationFailed)?;
         mac.update(message);
         let bytes = mac.finalize().into_bytes();
         let mut output = [0u8; 32];
