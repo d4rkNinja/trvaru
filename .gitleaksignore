@@ -10,6 +10,8 @@
 # - Ordinary code identifiers in historical commits of files that still
 #   exist (current lines at those positions are function headers and
 #   algorithm-name strings, e.g. "xchacha20-poly1305-ietf").
+# - Synthetic test-fixture identifiers in the TUI security screen tests
+#   (e.g. database_id "database_1" in the inspection builder).
 #
 # Fingerprints are commit-scoped: these entries suppress only the exact
 # historical occurrence. The same pattern at HEAD or in any new commit
@@ -63,3 +65,4 @@ cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev2/owner.key.d
 cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev2/recovery.kit:generic-api-key:1
 cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev2/recovery.kit.database-anchor:generic-api-key:1
 cbe669d702af9a06eff6d0bc87d77c37433fd5cf:docs/features/credential-templates.md:generic-api-key:82
+d389479a74423888b68b29fff4a2adf7c499afab:src/presentation/tui/screens/security.rs:generic-api-key:464

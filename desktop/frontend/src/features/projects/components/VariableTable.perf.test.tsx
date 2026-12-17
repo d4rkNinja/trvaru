@@ -85,7 +85,10 @@ describe("VariableTable search performance (1000 rows)", () => {
     expect(result).toBeInTheDocument()
     expect(screen.getByText("1 of 1000")).toBeInTheDocument()
     expect(settled).toBeLessThan(5000)
-  })
+    // The 5s settle assertion above is the regression bound; the test
+    // timeout only needs headroom for a loaded CI runner rendering
+    // 1,000 rows, so it stays well above the asserted bound.
+  }, 30_000)
 
   it("preserves an existing selection across search and reveal", async () => {
     const user = userEvent.setup()

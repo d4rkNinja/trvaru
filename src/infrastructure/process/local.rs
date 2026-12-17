@@ -71,7 +71,7 @@ impl ProcessRunner for LocalProcessRunner {
             // EPERM for another user's process) proves it exists.
             let Some(pid) = i32::try_from(pid)
                 .ok()
-                .and_then(|raw| Pid::from_raw(raw).ok())
+                .and_then(Pid::from_raw)
             else {
                 return false;
             };
