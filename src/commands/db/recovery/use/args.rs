@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "use",
         about: "Recover the same database root into a fresh owner key.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[
             crate::commands::support::OptionTemplate::DatabaseOwnerRoutingNoKey,

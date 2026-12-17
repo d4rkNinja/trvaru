@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "remove",
         about: "Remove one stored policy.",
-        hidden: false,
+        hidden: true,
         positionals: &[crate::commands::support::PositionalSpec::required("id")],
         templates: &[crate::commands::support::OptionTemplate::ExecutionRouting],
         options: &[crate::commands::support::flag(

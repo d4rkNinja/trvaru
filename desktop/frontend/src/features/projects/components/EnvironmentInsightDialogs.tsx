@@ -41,7 +41,7 @@ export function RevisionHistoryDialog({
         ) : (
           <ol className="max-h-72 overflow-y-auto overflow-x-clip rounded-surface border font-mono text-xs">
             {history.map((revision, index) => (
-              <li key={`${index}-${revision}`} className="flex items-center gap-2 border-b px-2 py-1.5 last:border-0">
+              <li key={`${index}-${revision}`} className="flex items-center gap-2 border-b px-2 py-(--spacing-group) last:border-0">
                 <span className="w-6 shrink-0 text-right text-muted-foreground">{index + 1}</span>
                 <span className="min-w-0 flex-1 truncate">{revision}</span>
               </li>
@@ -97,17 +97,17 @@ export function ValidationReportDialog({
                 No issues were reported for this environment.
               </p>
             ) : (
-              <ul className="grid gap-1.5">
+              <ul className="grid gap-(--spacing-group)">
                 {report.issues.map((issue, index) => (
                   <li
                     key={`${index}-${issue.code}-${issue.variableName ?? ""}`}
                     className="flex items-start gap-2 rounded-surface border p-2 text-xs"
                   >
                     <TriangleAlert
-                      className={issue.severity === "error" ? "mt-0.5 size-3.5 text-destructive" : "mt-0.5 size-3.5 text-muted-foreground"}
+                      className={issue.severity === "error" ? "mt-(--spacing-group-tight) size-3.5 text-destructive" : "mt-(--spacing-group-tight) size-3.5 text-muted-foreground"}
                     />
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-(--spacing-group)">
                         <Badge variant={issue.severity === "error" ? "destructive" : "outline"}>
                           {issue.severity}
                         </Badge>
@@ -116,7 +116,7 @@ export function ValidationReportDialog({
                           <span className="min-w-0 font-mono break-all text-muted-foreground">{issue.variableName}</span>
                         ) : null}
                       </div>
-                      <p className="mt-0.5 text-muted-foreground">{issue.message}</p>
+                      <p className="mt-(--spacing-group-tight) text-muted-foreground">{issue.message}</p>
                     </div>
                   </li>
                 ))}

@@ -219,10 +219,10 @@ export function WorkspaceSection({
               act on this workspace; Transfer and Advanced name their own. */}
           <div className="min-w-0">
             <p className="text-sm text-muted-foreground">Active workspace</p>
-            <p className="mt-0.5 min-w-0 truncate text-lg font-semibold" title={info.label}>
+            <p className="mt-(--spacing-group-tight) min-w-0 truncate text-lg font-semibold" title={info.label}>
               {info.label}
             </p>
-            <p className="mt-0.5 min-w-0 truncate text-sm text-muted-foreground" title={info.path}>
+            <p className="mt-(--spacing-group-tight) min-w-0 truncate text-sm text-muted-foreground" title={info.path}>
               <CopyValue value={info.path} label="active workspace location" />
             </p>
           </div>
@@ -509,7 +509,7 @@ function WorkspaceActions({
     <div className="flex min-w-0 flex-col gap-4">
       <div className="min-w-0">
         <h3 className="text-sm font-semibold">Transfer</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <p className="mt-(--spacing-group-tight) text-xs text-muted-foreground">
           Archived copies. Export reads the active workspace “{info.label}”; Import
           writes a new workspace from an archive and never overwrites an existing one.
         </p>
@@ -525,7 +525,7 @@ function WorkspaceActions({
 
       <div className="min-w-0">
         <h3 className="text-sm font-semibold">Advanced</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <p className="mt-(--spacing-group-tight) text-xs text-muted-foreground">
           Move relocates a workspace directory; Migrate brings a legacy installation
           in without changing its encryption or identity.
         </p>
@@ -681,7 +681,7 @@ function ExportDialog({
           </div>
         ) : (
           <div className="grid gap-3">
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="workspace-export-output">Archive output path</Label>
               <Input
                 id="workspace-export-output"
@@ -787,10 +787,13 @@ function ImportDialog({
       await refresh()
       if (result.opened) onWorkspaceChanged?.()
       announce({
-        text: result.opened
-          ? `Imported “${result.workspaceId}” to ${result.path} (${result.files} files); it is now the active workspace.`
-          : `Imported “${result.workspaceId}” to ${result.path} (${result.files} files); the active workspace is unchanged.`,
-        error: false,
+        text:
+          result.status === "imported-and-opened"
+            ? `Imported “${result.workspaceId}” to ${result.path} (${result.files} files); it is now the active workspace.`
+            : result.status === "imported-not-opened"
+              ? `Imported “${result.workspaceId}” to ${result.path} (${result.files} files), but it was not opened. The files are preserved; supply the matching owner key in Settings → Transfer → Locate owner key to activate it.`
+              : `Imported “${result.workspaceId}” to ${result.path} (${result.files} files); the active workspace is unchanged.`,
+        error: result.status === "imported-not-opened",
       })
     } catch (error) {
       // Recoverable: stay open with both paths intact (e.g. destination
@@ -819,11 +822,33 @@ function ImportDialog({
         </DialogHeader>
         {receipt ? (
           <div className="grid gap-2 text-sm">
-            <p className="font-medium">Import complete.</p>
+            <p className="font-medium">
+              {receipt.status === "imported-not-opened"
+                ? "Imported, but not opened."
+                : "Import complete."}
+            </p>
+            {receipt.status === "imported-not-opened" ? (
+              <Alert>
+                <AlertTitle>Activation is still pending</AlertTitle>
+                <AlertDescription>
+                  The archive extracted and verified, but{" "}
+                  {receipt.activationFailure === "incorrect-owner-key"
+                    ? "the supplied owner key did not match this workspace"
+                    : receipt.activationFailure === "locked-owner-key"
+                      ? "the owner key could not be used to open the workspace"
+                      : "no matching owner key was available"}{" "}
+                  ({receipt.activationFailure ?? "owner-key unavailable"}). The files at{" "}
+                  <span className="font-mono break-all">{receipt.path}</span> are preserved.
+                  Supply the separately stored owner key using Locate owner key in Settings →
+                  Transfer, then open the imported workspace.
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <MetadataList>
               <MetadataRow label="New workspace" value={<CopyValue value={receipt.path} label="imported workspace location" />} mono />
               <MetadataRow label="Workspace" value={receipt.workspaceId} mono />
               <MetadataRow label="Contents" value={`${receipt.files} files, ${formatBytes(receipt.bytes)}`} />
+              <MetadataRow label="Status" value={receipt.status} mono />
               <MetadataRow
                 label="Owner key"
                 value={receipt.ownerKeyPresent ? "present — ready to open" : "not in the archive — supply it when opening"}
@@ -833,7 +858,7 @@ function ImportDialog({
           </div>
         ) : (
           <div className="grid gap-3">
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="workspace-import-archive">Archive file</Label>
               <div className="flex gap-2">
                 <Input
@@ -848,7 +873,7 @@ function ImportDialog({
                 </Button>
               </div>
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="workspace-import-destination">Destination directory (must not exist)</Label>
               <div className="flex gap-2">
                 <Input
@@ -1070,7 +1095,7 @@ function MoveDialog({
           </div>
         ) : (
           <div className="grid gap-3">
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="workspace-move-source">Source (defaults to the active workspace)</Label>
               <div className="flex gap-2">
                 <Input
@@ -1085,7 +1110,7 @@ function MoveDialog({
                 </Button>
               </div>
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="workspace-move-destination">Destination directory (must not exist)</Label>
               <div className="flex gap-2">
                 <Input
@@ -1261,7 +1286,7 @@ function MigrateDialog({
           </div>
         ) : (
           <div className="grid gap-3">
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="workspace-migrate-from">Legacy installation (defaults to this machine's config directory)</Label>
               <div className="flex gap-2">
                 <Input
@@ -1276,7 +1301,7 @@ function MigrateDialog({
                 </Button>
               </div>
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="workspace-migrate-path">New workspace directory</Label>
               <div className="flex gap-2">
                 <Input
@@ -1291,7 +1316,7 @@ function MigrateDialog({
               </div>
             </div>
             <SourceDestinationPreview source={from || "(platform config directory)"} destination={path} />
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="workspace-migrate-recovery">Recovery kit (optional)</Label>
               <Input
                 id="workspace-migrate-recovery"
@@ -1392,7 +1417,7 @@ function OpenWorkspaceDialog({
             onSubmit()
           }}
         >
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="workspace-path">Workspace directory</Label>
             <div className="flex gap-2">
               <Input
@@ -1407,7 +1432,7 @@ function OpenWorkspaceDialog({
               </Button>
             </div>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="workspace-key">Owner key file (optional)</Label>
             <Input
               id="workspace-key"
@@ -1416,7 +1441,7 @@ function OpenWorkspaceDialog({
               placeholder="Leave empty to discover automatically"
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="workspace-passphrase">Owner key passphrase (optional)</Label>
             <Input
               id="workspace-passphrase"

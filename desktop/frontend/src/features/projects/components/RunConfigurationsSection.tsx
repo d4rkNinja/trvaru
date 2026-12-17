@@ -163,7 +163,7 @@ export function RunConfigurationsSection({
               className="flex flex-wrap items-center gap-3 rounded-surface border px-3 py-2"
             >
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-(--spacing-group)">
                   <span className="truncate text-sm font-medium">{configuration.name}</span>
                   {configuration.isDefault ? (
                     <Badge variant="secondary">
@@ -175,14 +175,14 @@ export function RunConfigurationsSection({
                     {configuration.arguments.length > 0 ? ` ${configuration.arguments.join(" ")}` : ""}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                <p className="mt-(--spacing-group-tight) truncate text-xs text-muted-foreground">
                   {configuration.environments.join(" → ")}
                   {configuration.workingDirectory ? ` · dir ${configuration.workingDirectory}` : ""}
                   {configuration.timeoutMs !== undefined ? ` · ${Math.round(configuration.timeoutMs / 1000)}s timeout` : ""}
                   {` · updated ${formatTimestamp(configuration.updatedAt)}`}
                 </p>
                 {configuration.description ? (
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">{configuration.description}</p>
+                  <p className="mt-(--spacing-group-tight) truncate text-xs text-muted-foreground">{configuration.description}</p>
                 ) : null}
               </div>
               <div className="flex shrink-0 items-center gap-1">

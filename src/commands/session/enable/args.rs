@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "enable",
         about: "Seal unlock material for the selected profile behind the OS credential store.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ProfileSelection],
         options: &[

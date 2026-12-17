@@ -132,7 +132,7 @@ export function IncompleteInspectionAction({
       <div className="flex flex-col gap-3">
         <div>
           <h4 className="text-sm font-medium">Incomplete setup inspection</h4>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          <p className="mt-1 text-caption text-muted-foreground">
             Inspection examines files left behind by an interrupted setup without
             decrypting them; it cannot prove a passphrase is correct. If you
             supply the MongoDB URI, it is used once for a server lookup, held
@@ -183,7 +183,7 @@ export function IncompleteInspectionAction({
           <p className="text-sm font-medium">
             Backend inspection: {INSPECTION_STATE_LABELS[inspection.state]}
           </p>
-          <ul className="mt-2 list-inside list-disc space-y-1 text-xs leading-5 text-muted-foreground">
+          <ul className="mt-2 list-inside list-disc space-y-1 text-caption text-muted-foreground">
             {inspection.guidance.map((item) => (
               <li key={item}>{sanitizeDisplayText(item, 320)}</li>
             ))}
@@ -207,26 +207,26 @@ export function IncompleteInspectionAction({
       {detectedVault && onUseDetected && onStartFresh ? (
         <div className="mt-3 rounded-control border bg-background p-3">
           <p className="text-sm font-medium">Detected vault artifacts</p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          <p className="mt-1 text-caption text-muted-foreground">
             These paths were found on disk. Using them only fills the form: the
             engine still proves the master passphrase, the owner-key binding,
             and the container database when you register.
           </p>
           <dl className="mt-2 space-y-1 text-xs">
-            <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+            <div className="flex flex-col gap-(--spacing-group-tight) sm:flex-row sm:gap-2">
               <dt className="shrink-0 font-medium">Encrypted container</dt>
               <dd className="min-w-0 font-mono break-all text-muted-foreground">
                 {sanitizeDisplayText(detectedVault.dataFile, 320)}
               </dd>
             </div>
-            <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+            <div className="flex flex-col gap-(--spacing-group-tight) sm:flex-row sm:gap-2">
               <dt className="shrink-0 font-medium">Owner key file</dt>
               <dd className="min-w-0 font-mono break-all text-muted-foreground">
                 {sanitizeDisplayText(detectedVault.keyFile, 320)}
               </dd>
             </div>
             {detectedVault.recoveryFile ? (
-              <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+              <div className="flex flex-col gap-(--spacing-group-tight) sm:flex-row sm:gap-2">
                 <dt className="shrink-0 font-medium">Recovery kit</dt>
                 <dd className="min-w-0 font-mono break-all text-muted-foreground">
                   {sanitizeDisplayText(detectedVault.recoveryFile, 320)}
@@ -251,7 +251,7 @@ export function IncompleteInspectionAction({
               Start fresh with new locations
             </Button>
           </div>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+          <p className="mt-2 text-caption text-muted-foreground">
             Starting fresh only changes what this form will create. It does not
             delete, move, or overwrite the retained files; remove them yourself
             only after you no longer need them.
@@ -260,7 +260,7 @@ export function IncompleteInspectionAction({
       ) : null}
 
       {inspection !== null && detectedVault === null && mongoDatabaseDetected ? (
-        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+        <p className="mt-3 text-caption text-muted-foreground">
           A MongoDB database was detected. Registering it needs a connection
           URI, so no local path prefill is offered; enter the database details
           and URI on the storage step.
@@ -268,7 +268,7 @@ export function IncompleteInspectionAction({
       ) : null}
 
       {ambiguousLocalArtifacts ? (
-        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+        <p className="mt-3 text-caption text-muted-foreground">
           More than one container file or owner key file was detected, so no
           single vault can be chosen automatically. Pick the correct paths
           yourself.

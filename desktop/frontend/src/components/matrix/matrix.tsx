@@ -58,7 +58,7 @@ export function SegmentedProgress({
   const lit = Math.min(total, Math.max(0, Math.round(filled)))
   return (
     <div className={className} role="img" aria-label={label ?? `Progress ${lit} of ${total}`}>
-      <div className="flex gap-0.75" aria-hidden="true">
+      <div className="flex gap-(--spacing-group-tight)" aria-hidden="true">
         {Array.from({ length: total }, (_, index) => (
           <span
             key={index}
@@ -95,7 +95,7 @@ export function PixelHistogram({
         {values.map((raw, column) => {
           const lit = Math.round(clamp01(raw) * rows)
           return (
-            <div key={column} className="flex flex-col-reverse gap-0.5">
+            <div key={column} className="flex flex-col-reverse gap-(--spacing-group-tight)">
               {Array.from({ length: rows }, (_, row) => (
                 <span
                   key={row}
@@ -162,7 +162,7 @@ export function SegmentedActivityChart({
               title={`${point.label}: ${formatValue(point.value)}`}
               aria-hidden="true"
             >
-              <div className="flex flex-col-reverse gap-0.5">
+              <div className="flex flex-col-reverse gap-(--spacing-group-tight)">
                 {Array.from({ length: rows }, (_, row) => (
                   <span
                     key={row}
@@ -272,8 +272,8 @@ export function DotGridLoader({
  * text elsewhere carries the state). The `state` prop mirrors what the engine
  * has actually reported:
  *
- * - `idle` — the staggered assembly loop rests and repeats (identity only).
- * - `processing` — dots pulse in place while the Rust unlock is in flight.
+ * - `idle` — dots rest fully lit (identity only, no ambient motion).
+ * - `processing` — one finite pulse while the Rust unlock is in flight.
  * - `success` — every dot is lit; rendered only after the engine confirmed.
  * - `error` — dots dim to a flat rest level after a failed attempt.
  *
@@ -343,7 +343,7 @@ export function OutcomeStrip({
   }
   return (
     <div className={className}>
-      <div className="flex h-2 w-full gap-0.5 overflow-hidden" role="img" aria-labelledby={id}>
+      <div className="flex h-2 w-full gap-(--spacing-group-tight) overflow-hidden" role="img" aria-labelledby={id}>
         {segments.map((segment) => (
           <span
             key={segment.label}
@@ -359,7 +359,7 @@ export function OutcomeStrip({
           />
         ))}
       </div>
-      <div id={id} className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+      <div id={id} className="mt-1 flex flex-wrap gap-x-3 gap-y-(--spacing-group-tight) text-xs text-muted-foreground">
         {segments.map((segment) => (
           <span key={segment.label}>
             {segment.label}: <span className="font-technical">{segment.value}</span>

@@ -36,6 +36,7 @@ function Table({
     >
       <table
         data-slot="table"
+        // shared surface; wrapper keeps scroll/truncation contract.
         className={cn(
           "w-full caption-bottom text-sm",
           wide && "min-w-max",

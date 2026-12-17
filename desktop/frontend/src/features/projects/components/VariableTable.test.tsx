@@ -202,4 +202,28 @@ describe("VariableTable", () => {
     expect(screen.queryByRole("button", { name: "Variable" })).not.toBeInTheDocument()
     expect(screen.queryByText("No variables in this environment")).not.toBeInTheDocument()
   })
+
+  it("keeps narrow-container columns readable instead of letter-wrapping names", () => {
+    const { container } = renderTable({})
+
+    // The table keys responsive hiding to its own pane width, staged like
+    // ProjectsInventory: Updated first, then Flags, then Value state.
+    expect(screen.getByText("API_TOKEN")).toHaveClass("break-all")
+    expect(screen.getByRole("columnheader", { name: /Value state/ })).toHaveClass(
+      "hidden",
+      "@min-[36rem]:table-cell",
+      "whitespace-nowrap",
+    )
+    expect(screen.getByRole("columnheader", { name: /Flags/ })).toHaveClass(
+      "hidden",
+      "@min-[40rem]:table-cell",
+      "whitespace-nowrap",
+    )
+    expect(screen.getByRole("columnheader", { name: /Updated/ })).toHaveClass(
+      "hidden",
+      "@min-[48rem]:table-cell",
+      "whitespace-nowrap",
+    )
+    expect(container.firstElementChild).toHaveClass("@container")
+  })
 })

@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/combobox"
 import type { OrganizationService, TagDetails } from "../contracts"
 import { safeCssColor } from "@/components/pickers"
-import { tagBadgeForeground } from "../tag-color"
 import { normalizeTagName } from "../tag-name"
 
 /** Maximum tags the engine accepts on one credential. */
@@ -110,7 +109,7 @@ export function TagPicker({
   }
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-(--spacing-group)">
     <Combobox
       multiple
       items={optionNames}
@@ -139,10 +138,7 @@ export function TagPicker({
                 tagged={!!surfaceColor}
                 style={
                   surfaceColor
-                    ? ({
-                        "--tag-badge-bg": surfaceColor,
-                        "--tag-badge-fg": tagBadgeForeground(surfaceColor),
-                      } as CSSProperties)
+                    ? ({ "--tag-badge-bg": surfaceColor } as CSSProperties)
                     : undefined
                 }
               >

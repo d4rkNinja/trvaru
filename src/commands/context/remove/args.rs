@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "remove",
         about: "Remove an empty project context.",
-        hidden: false,
+        hidden: true,
         positionals: &[crate::commands::support::PositionalSpec::required("name")],
         templates: &[crate::commands::support::OptionTemplate::StructuredDatabase],
         options: &[crate::commands::support::flag(

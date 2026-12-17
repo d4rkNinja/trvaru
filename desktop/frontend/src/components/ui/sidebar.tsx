@@ -502,7 +502,7 @@ function SidebarGroup({
       data-slot="sidebar-group"
       data-sidebar="group"
       className={cn(
-        "relative flex w-full min-w-0 flex-col p-1.5",
+        "relative flex w-full min-w-0 flex-col p-(--spacing-group)",
         flush && "pb-0",
         raised && "pt-1",
         tight && "p-1 pt-0",
@@ -726,13 +726,15 @@ const sidebarMenuButtonVariants = cva(
  * The single selected-route signature: a slim accent indicator at the
  * row's leading edge, shown only on the active navigation row. The row
  * already says `aria-current="page"`; the indicator is decorative
- * (aria-hidden) and never carries state on its own.
+ * (aria-hidden) and never carries state on its own. treatment:
+ * the mark is a stepped pixel segment (square corners, no pill) — the
+ * print-shop registration tick rather than a generic bar.
  */
 function SidebarActiveMark() {
   return (
     <span
       aria-hidden="true"
-      className="absolute top-1/2 left-1 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary group-data-[collapsible=icon]:hidden"
+      className="absolute top-1/2 left-1 h-4 w-0.5 -translate-y-1/2 bg-primary group-data-[collapsible=icon]:hidden"
     />
   )
 }
@@ -960,7 +962,7 @@ function SidebarMenuSub({ className, ...props }: React.ComponentProps<"ul">) {
       data-slot="sidebar-menu-sub"
       data-sidebar="menu-sub"
       className={cn(
-        "ml-4 flex min-w-0 flex-col gap-0.5 border-l border-sidebar-border py-0.5 pl-2.5 group-data-[collapsible=icon]:hidden",
+        "ml-4 flex min-w-0 flex-col gap-(--spacing-group-tight) border-l border-sidebar-border py-(--spacing-group-tight) pl-(--spacing-section) group-data-[collapsible=icon]:hidden",
         className
       )}
       {...props}

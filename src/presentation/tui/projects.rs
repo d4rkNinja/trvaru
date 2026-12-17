@@ -142,7 +142,7 @@ pub(crate) enum RunCompletion {
 
 impl RunDraft {
     /// Builds a draft seeded with the currently selected environment.
-    fn new(environment_id: Option<&str>) -> Self {
+    pub(crate) fn new(environment_id: Option<&str>) -> Self {
         let mut environment_ids = BTreeSet::new();
         if let Some(id) = environment_id {
             environment_ids.insert(id.to_owned());
@@ -1310,13 +1310,8 @@ fn open_run_confirm(org: &OrgServices, state: &mut AppState) {
                 |milliseconds| format!("{}s", milliseconds / 1000)
             )
         ),
-        "The child receives resolved values in its environment; this is process hygiene, not a sandbox.".to_owned(),
     ];
-    if sensitive_total > 0 {
-        lines.push(format!(
-            "{sensitive_total} sensitive variable(s) resolve into the child environment; credential references enforce their reveal policy."
-        ));
-    }
+    lines.extend(run_advisory_lines(sensitive_total));
     lines.push("Enter runs the command; Esc cancels.".to_owned());
     open_confirm(
         state,
@@ -1324,6 +1319,23 @@ fn open_run_confirm(org: &OrgServices, state: &mut AppState) {
         lines,
         ConfirmAction::RunExecution,
     );
+}
+
+/// Advisory rows for the run confirmation. Kept to one short row each: the
+/// confirmation renders its lines unwrapped at narrow widths, so a long
+/// advisory would truncate mid-sentence at 56 columns.
+fn run_advisory_lines(sensitive_total: usize) -> Vec<String> {
+    let mut lines = vec![
+        "The child receives resolved values in its environment.".to_owned(),
+        "This is process hygiene, not a sandbox.".to_owned(),
+    ];
+    if sensitive_total > 0 {
+        lines.push(format!(
+            "{sensitive_total} sensitive variable(s) resolve into the child environment."
+        ));
+        lines.push("Credential references enforce their reveal policy.".to_owned());
+    }
+    lines
 }
 
 /// Starts the built command on a worker thread. The TUI owns the alternate
@@ -1367,6 +1379,9 @@ fn execute_run(org: &OrgServices, state: &mut AppState) {
         capture_output: true,
         request_source: "tui".to_owned(),
         agent_id: None,
+        // The TUI worker thread cannot receive process signals; leaving the
+        // interface reconciles any execution it abandons.
+        cancel_requested: None,
     };
     let execution = org.execution.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -1636,6 +1651,7 @@ fn open_confirm(
         title: title.into(),
         lines,
         action,
+        scroll: std::cell::Cell::new(0),
         return_mode,
     }));
     state.mode = Mode::ConfirmDialog;
@@ -2061,6 +2077,7 @@ fn begin_import(org: &OrgServices, state: &mut AppState, bytes: Vec<u8>) {
         &bytes,
         DotenvConflictStrategy::Reject,
         None,
+        false,
     ) {
         Ok(preview) => {
             let mut lines = Vec::new();

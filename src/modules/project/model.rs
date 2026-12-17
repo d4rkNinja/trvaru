@@ -8,6 +8,11 @@ use crate::shared::validation::{MAX_LEGACY_SAFE_REVISION, is_legacy_opaque_id};
 pub(crate) const MAX_PROJECTS: usize = 1_000;
 pub(crate) const MAX_ENVIRONMENTS_PER_PROJECT: usize = 256;
 pub(crate) const MAX_VARIABLES_PER_ENVIRONMENT: usize = 1_000;
+/// Input-file safety bound for one parsed dotenv document, independent of
+/// the destination cap above: a file may be parsed and previewed beyond
+/// 1,000 entries so a small `--only` selection can still be imported, but
+/// parsing stays bounded regardless of destination.
+pub(crate) const MAX_DOTENV_ENTRIES: usize = 10_000;
 pub(crate) const MAX_ENVIRONMENT_HISTORY: usize = 200;
 pub(crate) const MAX_ENV_VALUE_BYTES: usize = 1_048_576;
 pub(crate) const MAX_RUN_CONFIGURATIONS_PER_PROJECT: usize = 256;

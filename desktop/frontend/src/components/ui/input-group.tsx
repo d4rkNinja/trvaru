@@ -17,7 +17,8 @@ function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
         // Height is owned by the caller (SearchInput sets h-9/h-8, command
         // palette inner fields size themselves): the group never imposes a
         // height here, so it stretches to whatever the caller fixes.
-        "group/input-group relative flex w-full min-w-0 items-center self-stretch rounded-control border border-input transition-colors duration-(--motion-instant) ease-(--ease-enter) outline-none in-data-[slot=combobox-content]:focus-within:border-inherit in-data-[slot=combobox-content]:focus-within:ring-0 has-disabled:bg-input/50 has-disabled:opacity-50 motion-reduce:transition-none has-[[data-slot=input-group-control]:focus-visible]:ring-2 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/50 has-[[data-slot][aria-invalid=true]]:border-destructive has-[[data-slot][aria-invalid=true]]:ring-2 has-[[data-slot][aria-invalid=true]]:ring-destructive/20 has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>textarea]:h-auto dark:bg-input/30 dark:has-disabled:bg-input/80 dark:has-[[data-slot][aria-invalid=true]]:ring-destructive/40 has-[>[data-align=block-end]]:[&>input]:h-auto has-[>[data-align=block-end]]:[&>input]:pt-3 has-[>[data-align=block-start]]:[&>input]:h-auto has-[>[data-align=block-start]]:[&>input]:pb-3 has-[>[data-align=inline-end]]:[&>input]:pr-2 has-[>[data-align=inline-start]]:[&>input]:pl-2",
+        // bottom accent bar (focus/invalid tinted).
+        "group/input-group relative flex w-full min-w-0 items-center self-stretch rounded-control border border-input shadow-[inset_0_-2px_0_var(--border)] transition-colors duration-(--motion-instant) ease-(--ease-enter) outline-none in-data-[slot=combobox-content]:focus-within:border-inherit in-data-[slot=combobox-content]:focus-within:ring-0 focus-within:shadow-[inset_0_-2px_0_var(--focus)] has-disabled:bg-input/50 has-disabled:opacity-50 motion-reduce:transition-none has-[[data-slot=input-group-control]:focus-visible]:ring-2 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/50 has-[[data-slot][aria-invalid=true]]:border-destructive has-[[data-slot][aria-invalid=true]]:ring-2 has-[[data-slot][aria-invalid=true]]:ring-destructive/20 has-[[data-slot][aria-invalid=true]]:shadow-[inset_0_-2px_0_var(--red)] has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>textarea]:h-auto dark:bg-input/30 dark:has-disabled:bg-input/80 dark:has-[[data-slot][aria-invalid=true]]:ring-destructive/40 has-[>[data-align=block-end]]:[&>input]:h-auto has-[>[data-align=block-end]]:[&>input]:pt-3 has-[>[data-align=block-start]]:[&>input]:h-auto has-[>[data-align=block-start]]:[&>input]:pb-3 has-[>[data-align=inline-end]]:[&>input]:pr-2 has-[>[data-align=inline-start]]:[&>input]:pl-2",
         className
       )}
       {...props}
@@ -26,18 +27,18 @@ function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 const inputGroupAddonVariants = cva(
-  "flex h-auto cursor-text items-center justify-center gap-2 py-1.5 text-control font-medium text-muted-foreground select-none group-data-[disabled=true]/input-group:opacity-50 [&>kbd]:rounded-(--radius-control-inset) [&>svg:not([class*='size-'])]:size-4",
+  "flex h-auto cursor-text items-center justify-center gap-2 py-(--spacing-group) text-control font-medium text-muted-foreground select-none group-data-[disabled=true]/input-group:opacity-50 [&>kbd]:rounded-(--radius-control-inset) [&>svg:not([class*='size-'])]:size-4",
   {
     variants: {
       align: {
         "inline-start":
-          "order-first pl-2 has-[>button]:-ml-1 has-[>kbd]:-ml-0.5",
+          "order-first pl-2 has-[>button]:-ml-1 has-[>kbd]:-ml-(--spacing-group-tight)",
         "inline-end":
-          "order-last pr-2 has-[>button]:-mr-1 has-[>kbd]:-mr-0.5",
+          "order-last pr-2 has-[>button]:-mr-1 has-[>kbd]:-mr-(--spacing-group-tight)",
         "block-start":
-          "order-first w-full justify-start px-2.5 pt-2 group-has-[>input]/input-group:pt-2 [.border-b]:pb-2",
+          "order-first w-full justify-start px-(--spacing-section) pt-2 group-has-[>input]/input-group:pt-2 [.border-b]:pb-2",
         "block-end":
-          "order-last w-full justify-start px-2.5 pb-2 group-has-[>input]/input-group:pb-2 [.border-t]:pt-2",
+          "order-last w-full justify-start px-(--spacing-section) pb-2 group-has-[>input]/input-group:pb-2 [.border-t]:pt-2",
       },
     },
     defaultVariants: {
@@ -74,7 +75,7 @@ const inputGroupButtonVariants = cva(
     variants: {
       size: {
         xs: "h-7 gap-1 rounded-(--radius-control-inset) px-2 [&>svg:not([class*='size-'])]:size-3.5",
-        sm: "h-8 gap-1.5 px-2.5 text-xs [&>svg:not([class*='size-'])]:size-3.5",
+        sm: "h-8 gap-(--spacing-group) px-(--spacing-section) text-xs [&>svg:not([class*='size-'])]:size-3.5",
         "icon-xs":
           "size-7 rounded-(--radius-control-inset) p-0 has-[>svg]:p-0",
         "icon-sm": "size-8 p-0 has-[>svg]:p-0",

@@ -6,8 +6,8 @@ Design record for portable workspace storage. The engine module
 `src/modules/workspace/` implements the manifest, portable paths, canonical
 layout, machine-local state, bounded key discovery, export/import archives,
 relocation, migration, and the shared `WorkspaceService`. The CLI registers
-`trvaru workspace ...` and `trvaru vault export|import|verify` routes (hidden
-from help), the desktop Rust IPC surface registers twelve `workspace_*`
+`trvaru workspace ...` (listed in parent help) and
+`trvaru vault export|import|verify` routes (hidden from help), the desktop Rust IPC surface registers twelve `workspace_*`
 commands with a Workspace & Storage settings section in the React frontend, and
 the TUI exposes three workspace palette actions. Integration tests cover the
 workspace lifecycle, key classification and manifest versioning, migration

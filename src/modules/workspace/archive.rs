@@ -85,8 +85,54 @@ pub(crate) struct ImportRequest {
     pub(crate) key_path: Option<PathBuf>,
 }
 
+/// Imported-workspace outcome. The archive extraction is already committed
+/// when this receipt exists; activation is a separate, explicitly reported
+/// fact so a caller that requested `--open` can never mistake a preserved
+/// but unopened workspace for a completed activation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImportStatus {
+    /// Files were imported and no activation was requested.
+    Imported,
+    /// Files were imported and the workspace was opened/activated.
+    ImportedAndOpened,
+    /// Files were imported, activation was requested, but it did not happen
+    /// because an owner key was unavailable, mismatched, or locked.
+    ImportedNotOpened,
+}
+
+impl ImportStatus {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Imported => "imported",
+            Self::ImportedAndOpened => "imported-and-opened",
+            Self::ImportedNotOpened => "imported-not-opened",
+        }
+    }
+}
+
+/// Why a requested post-import activation did not happen. Kept distinct
+/// because missing, wrong, and locked owner keys require different
+/// follow-up actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImportActivationFailure {
+    Missing,
+    Incorrect,
+    Locked,
+}
+
+impl ImportActivationFailure {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Missing => "missing-owner-key",
+            Self::Incorrect => "incorrect-owner-key",
+            Self::Locked => "locked-owner-key",
+        }
+    }
+}
+
 /// Successful import receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Compatibility `opened` plus independent activation facts.
 pub(crate) struct ImportReceipt {
     pub(crate) path: String,
     pub(crate) workspace_id: String,
@@ -94,6 +140,10 @@ pub(crate) struct ImportReceipt {
     pub(crate) bytes: u64,
     pub(crate) owner_key_present: bool,
     pub(crate) opened: bool,
+    pub(crate) activation_requested: bool,
+    pub(crate) activated: bool,
+    pub(crate) status: ImportStatus,
+    pub(crate) activation_failure: Option<ImportActivationFailure>,
 }
 
 /// One indexed archive member.

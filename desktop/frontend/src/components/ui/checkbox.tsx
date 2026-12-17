@@ -2,17 +2,15 @@
 
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox"
 import { cn } from "@/lib/utils"
-import { CheckIcon, MinusIcon } from "lucide-react"
 
 function Checkbox({ className, children, ...props }: CheckboxPrimitive.Root.Props) {
-  // The indicator's className callback receives root state (incl.
-  // indeterminate), so the check/dash choice stays type-safe without a
-  // render-prop children form Base UI does not offer here.
+  // cutout check (acid) or a coral bar when indeterminate. Base UI
+  // state (checked/indeterminate/disabled) drives the indicator.
   return (
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        "peer relative flex size-4 shrink-0 items-center justify-center rounded-control-inset border border-input bg-input-surface transition-colors duration-(--motion-instant) ease-(--ease-enter) outline-none group-has-disabled/field:opacity-50 group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-input after:absolute after:-inset-x-3 after:-inset-y-2 hover:bg-input-surface-hover focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 aria-invalid:aria-checked:border-primary dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground data-indeterminate:border-primary data-indeterminate:bg-primary data-indeterminate:text-primary-foreground group-has-[:focus-visible]/field-label:data-checked:border-primary dark:data-checked:bg-primary dark:data-indeterminate:bg-primary",
+        "peer relative inline-grid shrink-0 place-items-center outline-none group-has-disabled/field:opacity-50 group-has-[:focus-visible]/field-label:outline-hidden after:absolute after:-inset-x-3 after:-inset-y-2 aria-invalid:ring-2 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40",
         className
       )}
       {...props}
@@ -20,15 +18,9 @@ function Checkbox({ className, children, ...props }: CheckboxPrimitive.Root.Prop
       {children}
       <CheckboxPrimitive.Indicator
         data-slot="checkbox-indicator"
-        className={(state) =>
-          cn(
-            "grid place-content-center text-current transition-none [&>svg]:size-3.5",
-            state.indeterminate ? "[&>.check]:hidden" : "[&>.dash]:hidden",
-          )
-        }
+        className="grid place-content-center transition-none"
       >
-        <CheckIcon className="check" />
-        <MinusIcon className="dash" />
+        <i aria-hidden="true" />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   )

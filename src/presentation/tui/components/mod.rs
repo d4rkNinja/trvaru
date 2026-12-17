@@ -316,13 +316,23 @@ pub(crate) fn render_text_dialog(frame: &mut Frame, theme: Theme, dialog: &TextD
 
 /// Renders an explicit approve/cancel confirmation dialog. Approval is `y`
 /// inside this dialog only; `Enter` is deliberately not accepted.
+///
+/// Details taller than the terminal are shown through a scrolling window
+/// (`j`/`k` move it, handled by the dialog key router) and the approve/cancel
+/// instruction is pinned to the last inner row, so it stays visible at every
+/// height instead of clipping below the fold. Lines render unwrapped and
+/// pre-truncated to the inner width: one logical line is exactly one row,
+/// which keeps the scroll offset honest without a second measurement pass.
 pub(crate) fn render_confirm_dialog(
     frame: &mut Frame,
     theme: Theme,
-    title: &str,
-    lines: &[String],
+    dialog: &super::state::ConfirmDialog,
 ) {
-    let height = u16::try_from(lines.len().saturating_add(4)).unwrap_or(u16::MAX);
+    let title = &dialog.title;
+    let lines = &dialog.lines;
+    let scroll = &dialog.scroll;
+    let approves_with_enter = dialog.action == super::state::ConfirmAction::RunExecution;
+    let height = u16::try_from(lines.len().saturating_add(5)).unwrap_or(u16::MAX);
     let area = centered(
         frame.area(),
         64,
@@ -336,15 +346,31 @@ pub(crate) fn render_confirm_dialog(
         .border_style(Style::default().fg(theme.danger));
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    let rows = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(inner);
+    let body_height = usize::from(rows[0].height);
+    dialog.clamp_scroll(lines.len(), body_height);
+    let start = scroll.get();
     let body: Vec<Line> = lines
         .iter()
-        .map(|line| Line::from(cell(line)))
-        .chain(std::iter::once(Line::from(Span::styled(
-            "y confirm · Esc cancel",
-            theme.danger_style(),
-        ))))
+        .skip(start)
+        .take(body_height)
+        .map(|line| Line::from(cell(&truncate(line, usize::from(rows[0].width)))))
         .collect();
-    frame.render_widget(Paragraph::new(body).wrap(Wrap { trim: true }), inner);
+    frame.render_widget(Paragraph::new(body), rows[0]);
+    let instruction = if approves_with_enter {
+        "y/Enter confirm · Esc cancel"
+    } else {
+        "y confirm · Esc cancel"
+    };
+    let instruction = if lines.len() > body_height {
+        format!("{instruction} · j/k scroll")
+    } else {
+        instruction.to_owned()
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(instruction, theme.danger_style()))),
+        rows[1],
+    );
 }
 
 /// Renders a generic scrollable picker overlay; returns nothing but draws rows.

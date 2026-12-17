@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "status",
         about: "Show database recovery slot ids and counts.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[
             crate::commands::support::OptionTemplate::DatabaseOwnerRouting,

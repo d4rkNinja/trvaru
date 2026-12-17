@@ -79,6 +79,7 @@ import { buildActivityExport, type ActivityExportFormat } from "./activity-expor
 
 const PAGE_SIZE = 10
 const EVENTS_PAGE_SIZE = 50
+const EXECUTIONS_PAGE_SIZE = 200
 
 /** Mirrors the engine's active-status vocabulary (analytics ACTIVE_STATUSES). */
 const ACTIVE_STATUSES = new Set([
@@ -135,7 +136,7 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
       <button
         type="button"
         aria-label={`Remove filter ${label}`}
-        className="rounded-control p-0.5 outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="rounded-control p-(--spacing-group-tight) outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
         onClick={onRemove}
       >
         <X className="size-3" aria-hidden="true" />
@@ -212,8 +213,10 @@ export function UsageScreen({
     new Set(["started", "runConfiguration", "agent", "source", "injections"]),
   )
   const [executions, setExecutions] = useState<UsageExecution[]>([])
+  const [executionsTotal, setExecutionsTotal] = useState<number | undefined>(undefined)
   const [execLoading, setExecLoading] = useState(true)
   const [execError, setExecError] = useState<string | null>(null)
+  const executionsRequestId = useRef(0)
   const [selectedExecution, setSelectedExecution] = useState<string | null>(null)
   const [view, setView] = useState<ExplorerView>("executions")
   const [chartMetric, setChartMetric] = useState<ChartMetric>("executions")
@@ -322,34 +325,73 @@ export function UsageScreen({
     return () => { cancelled = true }
   }, [projectId, projects, service])
 
-  // Executions honor project/environment server-side and the selected period
-  // via since/until; status and text apply to the fetched rows in the browser.
+  // Executions honor project/environment/status server-side and the
+  // selected period via since/until. The screen follows every engine page
+  // to exhaustion so search, local filters, sorting, export, and the
+  // displayed total operate on the complete matching set—not whichever
+  // single page happened to be fetched first. Text and the remaining
+  // explorer filters still apply locally after that complete load.
   useEffect(() => {
+    const requestId = ++executionsRequestId.current
     let cancelled = false
+    const isCurrent = () => !cancelled && requestId === executionsRequestId.current
     ;(async () => {
       setExecLoading(true)
+      setExecutionsTotal(undefined)
       try {
-        const rows = await service.listExecutions({
-          projectId: projectId || undefined,
-          environmentId: environmentId || undefined,
-          since: request?.since,
-          until: request?.until,
-        })
-        if (!cancelled) {
-          setExecutions(rows)
-          setExecError(null)
+        const collected: UsageExecution[] = []
+        const seen = new Set<string>()
+        let cursor: string | undefined
+        let total: number | undefined
+        // The engine guarantees cursor progress for a fixed snapshot, but
+        // bound the loop defensively: repeated cursors fail closed rather
+        // than looping forever or presenting a partial set as complete.
+        for (let pageIndex = 0; pageIndex < 100; pageIndex += 1) {
+          const pageResult = await service.listExecutionPage({
+            projectId: projectId || undefined,
+            environmentId: environmentId || undefined,
+            status: status || undefined,
+            since: request?.since,
+            until: request?.until,
+            limit: EXECUTIONS_PAGE_SIZE,
+            cursor,
+          })
+          if (!isCurrent()) return
+          total = pageResult.total
+          for (const row of pageResult.items) {
+            if (!seen.has(row.id)) {
+              seen.add(row.id)
+              collected.push(row)
+            }
+          }
+          if (!pageResult.nextCursor) break
+          if (pageResult.nextCursor === cursor) throw new Error("Execution pagination did not advance.")
+          cursor = pageResult.nextCursor
+          if (pageIndex === 99) throw new Error("Execution pagination exceeded the page limit.")
         }
+        if (!isCurrent()) return
+        if (total !== collected.length) {
+          throw new Error(
+            `Execution pagination returned ${collected.length} of ${total ?? "?" } matching executions.`,
+          )
+        }
+        setExecutions(collected)
+        setExecutionsTotal(total)
+        setExecError(null)
       } catch (cause) {
-        if (!cancelled) {
-          setExecutions([])
-          setExecError(cause instanceof Error ? cause.message : "Executions could not be loaded.")
-        }
+        if (!isCurrent()) return
+        setExecutions([])
+        setExecutionsTotal(undefined)
+        setExecError(cause instanceof Error ? cause.message : "Executions could not be loaded.")
       } finally {
-        if (!cancelled) setExecLoading(false)
+        if (isCurrent()) setExecLoading(false)
       }
     })()
-    return () => { cancelled = true }
-  }, [service, projectId, environmentId, request?.since, request?.until, refreshNonce])
+    return () => {
+      cancelled = true
+      executionsRequestId.current += 1
+    }
+  }, [service, projectId, environmentId, status, request?.since, request?.until, refreshNonce])
 
   // Timeline events load only when their view is open, cursor-paginated.
   useEffect(() => {
@@ -1121,7 +1163,7 @@ export function UsageScreen({
 
       <PageBody>
         {anyFiltersActive ? (
-          <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">
+          <div className="flex flex-wrap items-center gap-(--spacing-group)" aria-label="Active filters">
             <span className="text-xs text-muted-foreground">Filters:</span>
             {projectId ? (
               <FilterChip
@@ -1163,7 +1205,9 @@ export function UsageScreen({
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
               {view === "events"
                 ? `${formatCount(events.length)} event${events.length === 1 ? "" : "s"} loaded`
-                : `${formatCount(filteredExecutions.length)} execution${filteredExecutions.length === 1 ? "" : "s"} match`}
+                : executionsTotal !== undefined && executionsTotal !== filteredExecutions.length
+                  ? `${formatCount(filteredExecutions.length)} of ${formatCount(executionsTotal)} executions match`
+                  : `${formatCount(filteredExecutions.length)} execution${filteredExecutions.length === 1 ? "" : "s"} match`}
             </span>
             <Button type="button" variant="ghost" size="xs" onClick={clearAllFilters}>
               <X className="size-3.5" aria-hidden="true" /> Clear all
@@ -1778,7 +1822,11 @@ export function UsageScreen({
                       {sortedExecutions.length > PAGE_SIZE ? (
                         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                           <span className="tabular-nums">
-                            Page {currentPage + 1} of {totalPages} · {sortedExecutions.length} executions
+                            Page {currentPage + 1} of {totalPages} · {sortedExecutions.length}
+                            {executionsTotal !== undefined && executionsTotal !== sortedExecutions.length
+                              ? ` of ${formatCount(executionsTotal)}`
+                              : ""}{" "}
+                            executions
                           </span>
                           <div className="flex gap-1">
                             <Button
@@ -1805,7 +1853,11 @@ export function UsageScreen({
                         </div>
                       ) : (
                         <p className="text-xs text-muted-foreground tabular-nums">
-                          {sortedExecutions.length} executions
+                          {sortedExecutions.length}
+                          {executionsTotal !== undefined && executionsTotal !== sortedExecutions.length
+                            ? ` of ${formatCount(executionsTotal)}`
+                            : ""}{" "}
+                          executions
                         </p>
                       )}
                     </div>
@@ -1832,7 +1884,7 @@ export function UsageScreen({
                         </EmptyHeader>
                       </Empty>
                     ) : (
-                      <Table>
+                      <Table wide>
                         <TableHeader>
                           <TableRow>
                             <TableHead>Recorded status</TableHead>
@@ -2007,7 +2059,7 @@ export function UsageScreen({
                           </AlertAction>
                         </Alert>
                       ) : null}
-                      <Table>
+                      <Table wide>
                         <TableHeader>
                           <TableRow>
                             <TableHead>Time</TableHead>
@@ -2135,7 +2187,7 @@ export function UsageScreen({
                                 (row.credentialId ? shortId(row.credentialId) : "—")}
                             </TableCell>
                             <TableCell>
-                              <Badge variant="outline">{row.operation}</Badge>
+                              <span className="text-xs text-muted-foreground">{row.operation}</span>
                             </TableCell>
                             <TableCell>{row.source}</TableCell>
                             <TableCell>
@@ -2177,7 +2229,7 @@ export function UsageScreen({
                         emptyDescription="Agent-attributed execution is not recorded for these runs."
                         height={180}
                       />
-                      <Table>
+                      <Table wide>
                         <TableHeader>
                           <TableRow>
                             <TableHead>Agent</TableHead>
@@ -2215,7 +2267,7 @@ export function UsageScreen({
                       Per-decision policy traces are not stored on execution records.
                     </p>
                     {projectsDashboard && projectsDashboard.policyDenials.length > 0 ? (
-                      <Table>
+                      <Table wide>
                         <TableHeader>
                           <TableRow>
                             <TableHead>Denied group</TableHead>

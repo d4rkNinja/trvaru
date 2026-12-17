@@ -76,7 +76,7 @@ Use synthetic secrets and isolated/disposable infrastructure. Include malformed 
 | --- | --- | --- | --- | --- |
 | Init/onboarding | Required | Guided equivalent | Guided equivalent | Same system service |
 | Credential CRUD/search/history | Required | Required | Required | Same operation IDs |
-| Folder CRUD/tree/credential moves | Implemented subset | Implemented subset | Implemented subset | `OP-FOLDER-001`–`007`/`OP-CRED-009`; TUI tree hidden below 140 columns (palette/picker fallback); evidence scope per validation-evidence.md |
+| Folder CRUD/tree/credential moves | Implemented subset | Implemented subset | Implemented subset | `OP-FOLDER-001`–`007`/`OP-CRED-009`; TUI renders the focused folder tree at every width (below 140 columns it replaces the credential list pane; at 140+ all three panes show); evidence scope per validation-evidence.md |
 | Managed tags/merge/filtering | Implemented subset | Implemented subset | Implemented subset | `OP-TAG-001`–`008`; match-any/all filtering in `OP-CRED-003` |
 | Secure notes create/list/reveal/copy/edit/pin/remove | Implemented subset | Implemented subset | Implemented subset | `OP-NOTE-001`–`008`; zeroizing multiline editor complete; no interactive PTY evidence |
 | Legacy organization migration | Implemented subset (CLI-only) | Not exposed | Not exposed | `OP-DATA-012`–`014` combined in `migrate preview`/`migrate apply`; deliberate CLI-only scope |

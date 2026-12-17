@@ -10,6 +10,7 @@ function InputOTP({
 }: React.ComponentProps<typeof OTPInput> & {
   containerClassName?: string
 }) {
+  // composed through the group/slot parts below.
   return (
     <OTPInput
       data-slot="input-otp"
@@ -52,7 +53,7 @@ function InputOTPSlot({
       data-slot="input-otp-slot"
       data-active={isActive}
       className={cn(
-        "relative flex size-8 items-center justify-center border-y border-r border-input text-sm transition-colors outline-none first:rounded-l-surface first:border-l last:rounded-r-surface aria-invalid:border-destructive data-[active=true]:z-10 data-[active=true]:border-ring data-[active=true]:ring-2 data-[active=true]:ring-ring/50 data-[active=true]:aria-invalid:border-destructive data-[active=true]:aria-invalid:ring-destructive/20 dark:bg-input/30 dark:data-[active=true]:aria-invalid:ring-destructive/40",
+        "relative grid h-(--control-medium) min-w-8 place-items-center border-b-2 border-border bg-card text-sm transition-colors outline-none aria-invalid:border-destructive data-[active=true]:border-foreground data-[active=true]:bg-selected data-[active=true]:aria-invalid:border-destructive",
         className
       )}
       {...props}

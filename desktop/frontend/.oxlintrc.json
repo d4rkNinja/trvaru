@@ -19,7 +19,7 @@
   },
   "overrides": [
     {
-      "files": ["src/components/ui/**"],
+      "files": ["src/components/ui/**", "src/components/pixelcn/**"],
       "rules": {
         "shadcn/no-arbitrary-values": "off",
         "shadcn/no-restyle": "off",

@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "switch",
         about: "Make a known workspace active on this machine.",
-        hidden: true,
+        hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::required(
             "workspace-id",
         )],

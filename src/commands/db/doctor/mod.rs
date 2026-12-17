@@ -4,7 +4,7 @@ pub(crate) mod health;
 pub(crate) fn command() -> clap::Command {
     clap::Command::new("doctor")
         .about("Inspect and repair local trust state.")
-        .hide(false)
+        .hide(true)
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(health::command())

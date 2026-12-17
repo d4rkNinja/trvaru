@@ -18,6 +18,7 @@ export function Section({
   surface = false,
   className,
   id,
+  headingLevel = 2,
 }: {
   title?: ReactNode
   description?: ReactNode
@@ -27,33 +28,40 @@ export function Section({
   surface?: boolean
   className?: string
   id?: string
+  /**
+   * Heading rank for the title. Pages own the h1 (PageHeader) and their
+   * top-level regions are h2; a Section nested inside another titled
+   * region must pass 3 so the outline never repeats the parent rank.
+   */
+  headingLevel?: 2 | 3
 }) {
   const headingId = id ? `${id}-heading` : undefined
+  const Heading = headingLevel === 3 ? "h3" : "h2"
   return (
     <section
       aria-labelledby={title ? headingId : undefined}
       className={cn(
-        "flex min-w-0 flex-col gap-3",
-        divided && "border-t pt-4",
+        "flex min-w-0 flex-col gap-(--spacing-section)",
+        divided && "border-t pt-(--spacing-stack)",
         className,
       )}
     >
       {title || actions ? (
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-start justify-between gap-(--spacing-section)">
+          <div className="min-w-0 space-y-(--spacing-group-tight)">
             {title ? (
-              <h2 id={headingId} className="text-section-title font-semibold">
+              <Heading id={headingId} className="text-section-title font-semibold">
                 {title}
-              </h2>
+              </Heading>
             ) : null}
             {description ? (
-              <p className="max-w-prose text-sm leading-5 text-muted-foreground">
+              <p className="max-w-prose text-caption text-muted-foreground">
                 {description}
               </p>
             ) : null}
           </div>
           {actions ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+            <div className="flex shrink-0 flex-wrap items-center gap-(--spacing-group)">{actions}</div>
           ) : null}
         </div>
       ) : null}
@@ -82,7 +90,7 @@ export function Toolbar({
     // so the strip never hides the current filter or primary action.
     <div
       className={cn(
-        "flex shrink-0 flex-wrap items-center gap-2 border-b px-(--spacing-page-x) py-2 @max-[28rem]:px-2",
+        "flex shrink-0 flex-wrap items-center gap-(--spacing-group) border-b px-(--spacing-page-x) py-(--spacing-group) @max-[28rem]:px-(--spacing-page-x-compact)",
         className,
       )}
     >
@@ -104,7 +112,7 @@ export function DetailList({
   return (
     <dl
       className={cn(
-        "grid gap-x-6 gap-y-3 text-sm",
+        "grid gap-x-(--spacing-columns) gap-y-(--spacing-section) text-sm",
         columns === 2 && "@min-[28rem]:grid-cols-2",
         columns === 3 && "@min-[28rem]:grid-cols-2 @min-[52rem]:grid-cols-3",
         columns === 4 && "@min-[28rem]:grid-cols-2 @min-[52rem]:grid-cols-4",
@@ -132,7 +140,7 @@ export function DetailItem({
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd
         className={cn(
-          "mt-0.5 min-w-0 break-words",
+          "mt-(--spacing-group-tight) min-w-0 break-words",
           mono && "font-mono text-xs tabular-nums",
         )}
       >

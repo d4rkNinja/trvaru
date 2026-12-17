@@ -52,7 +52,7 @@ export function MetricSummary({
         // per column count so they re-flow with the container.
         const odd = index % 2 === 1
         const classes = cn(
-          "grid min-w-0 gap-0.5 border-border px-3 py-2",
+          "grid min-w-0 gap-(--spacing-group-tight) border-border px-(--spacing-section) py-(--spacing-group)",
           odd && "border-l",
           index > 0 && "border-t",
           columns === 2 && index % 2 === 0 && index > 0 && "@min-[28rem]:border-t-0",

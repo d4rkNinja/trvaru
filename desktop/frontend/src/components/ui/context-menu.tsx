@@ -33,7 +33,8 @@ function ContextMenuContent({
   align = "start",
   alignOffset = 4,
   side = "right",
-  sideOffset = 0,
+  // at the pointer, so the gap prevents covering the target's first px).
+  sideOffset = 6,
   ...props
 }: ContextMenuPrimitive.Popup.Props &
   Pick<
@@ -51,7 +52,7 @@ function ContextMenuContent({
       >
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"
-          className={cn("z-(--layer-popover) max-h-(--available-height) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-surface bg-popover p-1 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)", className )}
+          className={cn("z-(--layer-popover) max-h-(--available-height) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-overlay bg-popover p-1 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)", className )}
           {...props}
         />
       </ContextMenuPrimitive.Positioner>
@@ -165,7 +166,7 @@ function ContextMenuCheckboxItem({
       data-slot="context-menu-checkbox-item"
       data-inset={inset}
       className={cn(
-        "relative flex min-h-8 cursor-default items-center gap-1.5 rounded-control py-1.5 pr-8 pl-2 text-sm outline-hidden select-none transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover hover:text-accent-foreground data-highlighted:bg-highlight data-highlighted:text-accent-foreground active:bg-pressed data-inset:pl-7 data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex min-h-8 cursor-default items-center gap-(--spacing-group) rounded-control py-(--spacing-group) pr-8 pl-2 text-sm outline-hidden select-none transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover hover:text-accent-foreground data-highlighted:bg-highlight data-highlighted:text-accent-foreground active:bg-pressed data-inset:pl-7 data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       checked={checked}
@@ -206,7 +207,7 @@ function ContextMenuRadioItem({
       data-slot="context-menu-radio-item"
       data-inset={inset}
       className={cn(
-        "relative flex min-h-8 cursor-default items-center gap-1.5 rounded-control py-1.5 pr-8 pl-2 text-sm outline-hidden select-none transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover hover:text-accent-foreground data-highlighted:bg-highlight data-highlighted:text-accent-foreground active:bg-pressed data-inset:pl-7 data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex min-h-8 cursor-default items-center gap-(--spacing-group) rounded-control py-(--spacing-group) pr-8 pl-2 text-sm outline-hidden select-none transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-hover hover:text-accent-foreground data-highlighted:bg-highlight data-highlighted:text-accent-foreground active:bg-pressed data-inset:pl-7 data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -243,7 +244,7 @@ function ContextMenuShortcut({
     <span
       data-slot="context-menu-shortcut"
       className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground group-focus/context-menu-item:text-accent-foreground",
+        "ml-auto text-xs text-muted-foreground group-focus/context-menu-item:text-accent-foreground",
         className
       )}
       {...props}

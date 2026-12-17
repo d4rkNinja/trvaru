@@ -805,7 +805,7 @@ export function ProjectsScreen({
                   />
                 </TabsContent>
 
-                <TabsContent value="environments" className="flex min-h-0 flex-1 flex-col">
+                <TabsContent value="environments" className="@container flex min-h-0 flex-1 flex-col">
 
               {!activeEnvironment ? (
                 <Empty className="m-4 flex-1">
@@ -827,19 +827,26 @@ export function ProjectsScreen({
                     className="flex min-h-0 min-w-0 flex-1 flex-col max-xl:shrink-0"
                   >
                     {/*
-                      One aligned header row: title, environment selector, primary
-                      action. The tab strip is the selector (per-environment menus
-                      included); Add variable moves here so the row below keeps
-                      only secondary filter controls and empty states show one
-                      Add button. Fixed h-8 controls match the tab pills.
+                      One aligned header row on wide panes: title, environment
+                      selector, primary action. The tab strip is the selector
+                      (per-environment menus included); Add variable moves
+                      here so the row below keeps only secondary filter
+                      controls and empty states show one Add button. Below
+                      48rem of pane width the strip (EnvironmentTabs
+                      @max-[48rem] order/basis) and the title yield instead
+                      of colliding: the title truncates inside its slot and
+                      the strip drops to its own full row. Fixed h-8
+                      controls match the tab pills.
                     */}
                     <Toolbar className="gap-1 border-b-0">
-                      {/* Fixed title: never shrinks away, so the current
-                          environment identity stays visible; the tab strip
-                          beside it owns the flexible shrinking. */}
-                      <div className="w-24 shrink-0">
-                        <div className="flex items-center gap-1.5">
-                          <h2 className="truncate text-panel-title font-semibold">{activeEnvironment.name}</h2>
+                      {/* Title: fixed at wide panes so current environment
+                          identity stays visible; below 48rem it truncates
+                          inside a shrinkable slot (title attributes keep the
+                          full text hover-recoverable) so Add variable stays
+                          reachable without the tab strip painting over it. */}
+                      <div className="min-w-0 flex-1 @min-[48rem]:w-24 @min-[48rem]:flex-none @min-[48rem]:shrink-0">
+                        <div className="flex min-w-0 items-center gap-(--spacing-group)">
+                          <h2 className="truncate text-panel-title font-semibold" title={activeEnvironment.name}>{activeEnvironment.name}</h2>
                           {activeEnvironment.isDefault ? (
                             <Tooltip>
                               {/* Color/fill live on an inert wrapper: the trigger owns its color. */}
@@ -850,7 +857,10 @@ export function ProjectsScreen({
                             </Tooltip>
                           ) : null}
                         </div>
-                        <p className="truncate text-xs text-muted-foreground">
+                        <p
+                          className="truncate text-xs text-muted-foreground"
+                          title={`${activeEnvironment.variableCount} environment variable${activeEnvironment.variableCount === 1 ? "" : "s"}${activeEnvironment.description ? ` · ${activeEnvironment.description}` : ""}`}
+                        >
                           {activeEnvironment.variableCount} environment variable{activeEnvironment.variableCount === 1 ? "" : "s"}
                           {activeEnvironment.description ? ` · ${activeEnvironment.description}` : ""}
                         </p>
@@ -1155,7 +1165,7 @@ export function ProjectsScreen({
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <label htmlFor="duplicate-variable-name" className="text-sm font-medium">
                 New name
               </label>

@@ -29,7 +29,7 @@ No interface adapter opens storage directly, and no business rule is duplicated 
 
 All mutations go through the existing revision-checked, cross-process-locked vault mutation path. Every project/environment/variable mutation increments the owning revisions and returns a receipt with the new environment/project and vault revisions. Project and environment renames preserve IDs, so policies, references, and historical usage remain meaningful.
 
-Whole-vault mutation means concurrent CLI/TUI/desktop writers can receive explicit revision conflicts. Conflicts are retryable errors, never silently dropped records.
+Whole-vault mutation means concurrent CLI/TUI/desktop writers contend on one revision-checked path. Credential creates and observability writes retry lock/revision contention internally with bounded jittered backoff against the latest committed revision, so independent parallel writes serialize instead of failing; an exhausted budget surfaces as a typed retryable conflict. Per-item revision preconditions (updates, renames, field edits) still fail closed as revision conflicts on the addressed credential. Conflicts are never silently dropped records.
 
 ## Resolution and execution path
 

@@ -636,7 +636,7 @@ export function OrganizationSidebar({
                       />
                     }
                   >
-                    <FolderPlus className="size-[18px] shrink-0" aria-hidden="true" />
+                    <FolderPlus className="size-4 shrink-0" aria-hidden="true" />
                   </TooltipTrigger>
                   <TooltipContent side="top">Create a folder. Folders are optional organization, not separate encryption boundaries.</TooltipContent>
                 </Tooltip>
@@ -693,7 +693,7 @@ export function OrganizationSidebar({
                         />
                       }
                     >
-                      <TagIcon className="size-[18px] shrink-0" aria-hidden="true" />
+                      <TagIcon className="size-4 shrink-0" aria-hidden="true" />
                     </TooltipTrigger>
                     <TooltipContent side="top">Create a reusable tag for flexible categorization across folders.</TooltipContent>
                   </Tooltip>
@@ -712,13 +712,13 @@ export function OrganizationSidebar({
                         />
                       }
                     >
-                      <Settings2 className="size-[18px] shrink-0" aria-hidden="true" />
+                      <Settings2 className="size-4 shrink-0" aria-hidden="true" />
                     </TooltipTrigger>
                     <TooltipContent side="top">Rename, merge, color, or remove tags. Merging retags every credential transactionally.</TooltipContent>
                   </Tooltip>
                 </span>
               </div>
-              <div className="flex max-h-64 flex-wrap gap-1 overflow-x-clip overflow-y-auto px-2 pb-1.5">
+              <div className="flex max-h-64 flex-wrap gap-1 overflow-x-clip overflow-y-auto px-2 pb-(--spacing-group)">
                 {tags.map((tag) => {
                   const tagSelected = selection.kind === "tag" && selection.tag.id === tag.id
                   const badge = (
@@ -821,7 +821,7 @@ export function OrganizationSidebar({
             tinted fill, slim leading indicator, fixed row height — the same
             geometry as page nav, grouped above it under "Workspace" so scope
             controls never read as page links. */}
-        <div className="grid gap-0.5">
+        <div className="grid gap-(--spacing-group-tight)">
           <SidebarMenuButton isActive={!routeSuppressed && section === "dashboard"} aria-current={!routeSuppressed && section === "dashboard" ? "page" : undefined} title="Dashboard" onClick={() => onSectionChange("dashboard")}>
             <LayoutDashboard /> <span>Dashboard</span>
           </SidebarMenuButton>
@@ -1006,12 +1006,12 @@ function OrganizationDialogs({ sidebar }: { sidebar: SidebarDialogs }) {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="organization-name">Name</Label>
               <Input id="organization-name" value={name} maxLength={256} onChange={(event) => setName(event.target.value)} autoFocus />
             </div>
             {editor?.mode === "create-folder" ? (
-              <div className="grid gap-1.5">
+              <div className="grid gap-(--spacing-group)">
                 <Label htmlFor="organization-parent">Parent folder</Label>
                 {/*
                  * The engine represents the vault root as the empty string; the
@@ -1068,7 +1068,7 @@ function OrganizationDialogs({ sidebar }: { sidebar: SidebarDialogs }) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <Label htmlFor="folder-remove-strategy">Content handling</Label>
-          <Select value={strategy} onValueChange={(next) => { if (next) setStrategy(next) }}>
+          <Select value={strategy} onValueChange={(next) => { if (next) setStrategy(next as FolderRemoveStrategy) }}>
             <SelectTrigger id="folder-remove-strategy" className="w-full">
               <SelectValue>
                 {REMOVE_STRATEGY_OPTIONS.find((option) => option.value === strategy)?.label ?? ""}

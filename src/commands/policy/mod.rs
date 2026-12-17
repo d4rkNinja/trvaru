@@ -16,7 +16,7 @@ pub(crate) mod suggest;
 pub(crate) fn command() -> clap::Command {
     clap::Command::new("policy")
         .about("Manage stored credential permission policies.")
-        .hide(false)
+        .hide(true)
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(candidates::command())

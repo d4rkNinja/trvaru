@@ -1,15 +1,17 @@
-//! Execution adapter for `trvaru session status`.
+//! Execution adapter for `trvaru session status`...
 
 use clap::ArgMatches;
 
 use crate::core::context::AppContext;
-use crate::core::contracts::{CommandInvocation, CommandOutcome, FeatureArea};
+use crate::core::contracts::{CommandInvocation, CommandOutcome};
 use crate::core::errors::AppError;
 
 pub(crate) fn execute(
     _matches: &ArgMatches,
-    invocation: &CommandInvocation,
-    context: &AppContext,
+    _invocation: &CommandInvocation,
+    _context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
-    crate::commands::support::delegate(FeatureArea::Session, invocation, context)
+    Err(AppError::usage(
+        "The 'trvaru session status' command is unavailable in this build and performs no operation. OS session unlock is not available in this build. Unlock with the vault passphrase instead ('--passphrase-stdin' or the interactive prompt).",
+    ))
 }

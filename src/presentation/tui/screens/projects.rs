@@ -18,6 +18,11 @@ use super::super::theme::Theme;
 
 /// Minimum width for the three-column layout.
 const WIDE: u16 = 110;
+/// Workspace height below which the stacked layout cannot give every pane a
+/// bordered, row-bearing slice: percentage splits round the small panes
+/// down to border-only strips with no usable rows. Short workspaces show
+/// only the focused pane instead, so every focus stop stays visible.
+const SHORT_HEIGHT: u16 = 14;
 fn selected_style(theme: Theme, selected: bool) -> Style {
     if selected {
         theme.selection()
@@ -27,9 +32,19 @@ fn selected_style(theme: Theme, selected: bool) -> Style {
 }
 
 /// Renders the projects workspace, adapting to narrow terminals by stacking
-/// panes vertically instead of squeezing columns.
+/// panes vertically instead of squeezing columns. At short heights only the
+/// focused pane gets the workspace: percentage splits there leave some
+/// panes as border-only strips with no content rows, yet Tab still focuses
+/// them, so movement would silently change selection the operator cannot
+/// see. Every focus stop renders full-size instead.
 pub(super) fn render(frame: &mut Frame, state: &AppState, theme: Theme, area: Rect) {
-    if area.width >= WIDE {
+    if area.height < SHORT_HEIGHT {
+        match state.projects.focus {
+            ProjectFocus::Project => render_project_list(frame, state, theme, area),
+            ProjectFocus::Environment => render_environment_list(frame, state, theme, area),
+            ProjectFocus::Variable => render_environment_details(frame, state, theme, area),
+        }
+    } else if area.width >= WIDE {
         let panes = Layout::horizontal([
             Constraint::Percentage(26),
             Constraint::Percentage(24),
@@ -65,13 +80,25 @@ fn render_project_list(frame: &mut Frame, state: &AppState, theme: Theme, area: 
     frame.render_widget(block, area);
 
     if workspace.projects.is_empty() {
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
+        // The engine filter replaces the list, so an empty pane is ambiguous
+        // here: with a filter active the vault may still hold projects, and
+        // only the unfiltered case is a genuinely empty vault. Name the
+        // remedy for each; `u` clears the filter unconditionally.
+        let lines = if workspace.filter.is_empty() {
+            vec![Line::from(Span::styled(
                 "No projects. Press 'n' to create one.",
                 theme.hint(),
-            ))),
-            inner,
-        );
+            ))]
+        } else {
+            vec![
+                Line::from(Span::styled(
+                    format!("No matching projects for \"{}\".", cell(&workspace.filter)),
+                    theme.hint(),
+                )),
+                Line::from(Span::styled("Press 'u' to clear the filter.", theme.hint())),
+            ]
+        };
+        frame.render_widget(Paragraph::new(lines), inner);
         return;
     }
     let height = usize::from(inner.height);
@@ -450,4 +477,321 @@ pub(super) fn render_run(frame: &mut Frame, state: &AppState, theme: Theme, run:
         )));
     }
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    use super::super::super::projects::{ProjectFocus, RunDraft};
+    use super::super::super::state::{AppState, ConfirmAction, ConfirmDialog, Dialog, Mode, View};
+    use super::super::super::theme::{Theme, ThemeId};
+    use crate::modules::environment::{EnvironmentSummary, EnvironmentVariableDetails};
+    use crate::modules::project::ProjectSummary;
+
+    fn theme() -> Theme {
+        Theme::resolve(ThemeId::Gold, true, false)
+    }
+
+    fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect()
+    }
+
+    fn project(name: &str) -> ProjectSummary {
+        ProjectSummary {
+            id: "proj_1".to_owned(),
+            vault_id: "vault_1".to_owned(),
+            name: name.to_owned(),
+            description: None,
+            icon: None,
+            color: None,
+            working_directory: None,
+            default_environment_id: None,
+            environment_count: 2,
+            variable_count: 1000,
+            revision: 1,
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-02T00:00:00Z".to_owned(),
+            last_used_at: None,
+        }
+    }
+
+    fn environment(name: &str, variable_count: usize) -> EnvironmentSummary {
+        EnvironmentSummary {
+            id: name.to_owned(),
+            project_id: "proj_1".to_owned(),
+            vault_id: "vault_1".to_owned(),
+            name: name.to_owned(),
+            description: None,
+            working_directory: None,
+            variable_count,
+            sensitive_count: 0,
+            revision: 1,
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-02T00:00:00Z".to_owned(),
+            is_default: false,
+        }
+    }
+
+    fn variable(name: &str) -> EnvironmentVariableDetails {
+        EnvironmentVariableDetails {
+            id: format!("var_{name}"),
+            name: name.to_owned(),
+            source_kind: "direct".to_owned(),
+            credential_id: None,
+            field_key: None,
+            sensitive: false,
+            description: None,
+            required: false,
+            revision: 1,
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-02T00:00:00Z".to_owned(),
+            empty: false,
+        }
+    }
+
+    fn projects_state(focus: ProjectFocus) -> AppState {
+        let mut state = AppState::new(None);
+        state.org.view = View::Projects;
+        state.projects.projects = vec![project("platform")];
+        state.projects.environments = vec![environment("dev", 1000), environment("prod", 3)];
+        state.projects.variables = vec![variable("API_KEY"), variable("DATABASE_URL")];
+        state.projects.focus = focus;
+        state
+    }
+
+    #[test]
+    fn short_terminal_shows_the_focused_environment_pane_with_its_rows() {
+        // 56x12 regression: the stacked percentage split rounded the
+        // environment pane to a border-only strip, so Tab focused an
+        // invisible list and movement silently changed the environment.
+        for focus in [
+            ProjectFocus::Project,
+            ProjectFocus::Environment,
+            ProjectFocus::Variable,
+        ] {
+            let backend = TestBackend::new(56, 12);
+            let mut terminal = Terminal::new(backend).unwrap();
+            let state = projects_state(focus);
+            terminal
+                .draw(|frame| super::super::render(frame, &state, theme()))
+                .unwrap();
+            let text = buffer_text(&terminal);
+            let expected = match focus {
+                ProjectFocus::Project => "platform",
+                ProjectFocus::Environment => "prod",
+                ProjectFocus::Variable => "API_KEY",
+            };
+            assert!(
+                text.contains(expected),
+                "{focus:?} focus must show a selectable row at 56x12, got: {text}"
+            );
+        }
+
+        // The active environment is named by the variables pane title.
+        let backend = TestBackend::new(56, 12);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let state = projects_state(ProjectFocus::Variable);
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("Variables") && text.contains("dev"),
+            "the active environment must be visible at 56x12, got: {text}"
+        );
+    }
+
+    #[test]
+    fn focus_cycle_at_56x12_never_renders_an_invisible_pane() {
+        // Drive the same transitions the key router performs for Tab
+        // (`ProjectFocus::next`) and environment movement (selection index),
+        // then assert from the rendered buffer that every focus stop shows
+        // its own rows. A real OrgServices needs the composition root; the
+        // invisible-pane defect was purely presentational.
+        let backend = TestBackend::new(56, 12);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut state = projects_state(ProjectFocus::Project);
+
+        for expected_focus in [
+            ProjectFocus::Environment,
+            ProjectFocus::Variable,
+            ProjectFocus::Project,
+        ] {
+            state.projects.focus = state.projects.focus.next();
+            assert_eq!(state.projects.focus, expected_focus);
+            terminal
+                .draw(|frame| super::super::render(frame, &state, theme()))
+                .unwrap();
+            let text = buffer_text(&terminal);
+            let expected_row = match expected_focus {
+                ProjectFocus::Project => "platform",
+                ProjectFocus::Environment => "prod",
+                ProjectFocus::Variable => "API_KEY",
+            };
+            assert!(
+                text.contains(expected_row),
+                "{expected_focus:?} must be visible at 56x12, got: {text}"
+            );
+        }
+
+        // Movement inside the visible environment pane selects the next
+        // environment, and the variables pane then names it.
+        state.projects.focus = ProjectFocus::Environment;
+        state.projects.environment_selected = 1;
+        state.projects.focus = ProjectFocus::Variable;
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("Variables") && text.contains("prod"),
+            "movement must update the visible active environment, got: {text}"
+        );
+    }
+
+    #[test]
+    fn filtered_to_zero_projects_shows_match_state_and_clear_action() {
+        // A query matching nothing must not claim the vault is empty: the
+        // pane names the filter and the `u` remedy instead of the
+        // create-one prompt reserved for a genuinely empty vault.
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut state = projects_state(ProjectFocus::Project);
+        state.projects.projects.clear();
+        state.projects.filter = "nomatch".to_owned();
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("No matching projects") && text.contains("\"nomatch\""),
+            "filtered-zero must name the query, got: {text}"
+        );
+        assert!(
+            text.contains("Press 'u' to clear the filter."),
+            "filtered-zero must offer the clear-filter action, got: {text}"
+        );
+        assert!(
+            !text.contains("Press 'n' to create"),
+            "filtered-zero must not invite creation as if the vault were empty, got: {text}"
+        );
+    }
+
+    /// State carrying the managed-run confirmation exactly as
+    /// `open_run_confirm` authors it, over the run builder underneath.
+    fn run_confirmation_state() -> AppState {
+        let mut state = projects_state(ProjectFocus::Project);
+        let mut run = RunDraft::new(Some("dev"));
+        run.executable = "/usr/bin/true".to_owned();
+        state.projects.run = Some(run);
+        state.mode = Mode::ConfirmDialog;
+        state.dialog = Some(Dialog::Confirm(ConfirmDialog {
+            title: "Managed execution".to_owned(),
+            lines: vec![
+                "Project: platform".to_owned(),
+                "Environments: dev".to_owned(),
+                "Executable: /usr/bin/true".to_owned(),
+                "Arguments (0): <none>".to_owned(),
+                "Working directory: /tmp (resolved)".to_owned(),
+                "Timeout: 30s".to_owned(),
+                "The child receives resolved values in its environment.".to_owned(),
+                "This is process hygiene, not a sandbox.".to_owned(),
+                "Enter runs the command; Esc cancels.".to_owned(),
+            ],
+            action: ConfirmAction::RunExecution,
+            scroll: std::cell::Cell::new(0),
+            return_mode: Mode::Normal,
+        }));
+        state
+    }
+
+    #[test]
+    fn run_confirmation_at_56x12_keeps_actions_visible_and_details_scrollable() {
+        // 56x12 regression: the confirmation body overflowed the terminal,
+        // the approve/cancel instruction clipped below the fold, and the
+        // run builder's own footer stayed visible instead.
+        let backend = TestBackend::new(56, 12);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut state = run_confirmation_state();
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("Managed execution") && text.contains("Executable:"),
+            "the confirmation itself must render at 56x12, got: {text}"
+        );
+        assert!(
+            text.contains("y/Enter confirm") && text.contains("Esc cancel"),
+            "the pinned approve/cancel instruction must stay visible, got: {text}"
+        );
+        assert!(
+            text.contains("j/k scroll"),
+            "an overflowing confirmation must advertise its scroll keys, got: {text}"
+        );
+        assert!(
+            !text.contains("Add argument"),
+            "the builder underneath must not leak its rows over the confirmation, got: {text}"
+        );
+        assert!(
+            !text.contains("j/k row"),
+            "the builder hint must not outrank the confirmation hint, got: {text}"
+        );
+
+        // Scrolling reaches the last detail row; the footer stays pinned.
+        {
+            let Some(Dialog::Confirm(dialog)) = &mut state.dialog else {
+                panic!("confirmation dialog must be present");
+            };
+            dialog.scroll_by(10);
+        }
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("Enter runs the command"),
+            "scrolling to the end must reveal the final detail row, got: {text}"
+        );
+        assert!(
+            text.contains("Esc cancel"),
+            "the action instruction must stay pinned while scrolling, got: {text}"
+        );
+        let Some(Dialog::Confirm(dialog)) = &state.dialog else {
+            panic!("confirmation dialog must be present");
+        };
+        assert_eq!(
+            dialog.scroll.get(),
+            2,
+            "render clamps the offset to the last full page"
+        );
+    }
+
+    #[test]
+    fn empty_vault_projects_shows_create_prompt() {
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut state = projects_state(ProjectFocus::Project);
+        state.projects.projects.clear();
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("No projects. Press 'n' to create one."),
+            "an unfiltered empty list is a genuinely empty vault, got: {text}"
+        );
+        assert!(
+            !text.contains("No matching projects"),
+            "an empty vault must not claim a filter matched nothing, got: {text}"
+        );
+    }
 }

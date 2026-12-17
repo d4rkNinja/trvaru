@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "revoke",
         about: "Remove the stored session unlock for the selected profile.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ProfileSelection],
         options: &[crate::commands::support::flag(

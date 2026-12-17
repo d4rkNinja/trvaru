@@ -85,3 +85,27 @@ export const ONBOARDING_EXISTING_STEP_COPY: Record<
       "Trvaru reports completion only after the engine verifies your passphrase opens the owner key and that the key belongs to this vault.",
   },
 }
+
+/**
+ * Import copy. Only the Storage step differs from existing-vault
+ * registration: the copy for every later step comes from
+ * `ONBOARDING_EXISTING_STEP_COPY` once the import completes and the draft
+ * flips to `existing` (parenthetical aside, this record must stay
+ * exhaustive so the copy lookup never breaks on the import mode itself).
+ */
+export const ONBOARDING_IMPORT_STEP_COPY: Record<
+  OnboardingStepId,
+  { heading: string; summary: string }
+> = {
+  ...ONBOARDING_EXISTING_STEP_COPY,
+  welcome: {
+    heading: "Set up Trvaru",
+    summary:
+      "Restore a vault from a Trvaru workspace export archive. The archive is verified and unpacked into a new folder, then registration proves your master passphrase. No existing vault is needed first.",
+  },
+  storage: {
+    heading: "Import the workspace archive",
+    summary:
+      "Choose the export archive and a new folder for it. The engine verifies every archived file before unpacking, and refuses an occupied destination.",
+  },
+}

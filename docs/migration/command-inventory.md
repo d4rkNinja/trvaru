@@ -32,6 +32,15 @@
   `destroy`, `view`, `stats`, `has`, `recovery` (with subcommands), `vault`
   (with subcommands), `key` (with subcommands), `frames`. `destroy --help` still
   renders when explicitly requested.
+- Rust implementation note (2026-12-17): beyond the legacy-functional hidden set
+  above, every Phase 1 deferred surface is hidden from the Rust `--help`
+  listings and fails closed with exit 2 plus route-specific guidance when
+  invoked by name: `policy/*`, `grant/*`, `session/*`, `agent/*`,
+  `context/*`, `service/*`, `update`, `status`, `doctor/*`, `stats`,
+  `backup/*`, `export`, `recovery/*` (except the functional `recovery use`),
+  `db doctor health`, `db init`, `db migrate`, `db recovery/*`, `import
+  archive`, and `import env`. `generate` is implemented in Rust (see
+  `docs/contracts/cli-commands.md`).
 - Bare `trvaru` with no arguments: on an interactive TTY (stdin **and** stdout
   TTY) it runs the interactive default (init onboarding on a fresh machine, else
   the TUI). Non-interactive or piped invocations fall through to Commander

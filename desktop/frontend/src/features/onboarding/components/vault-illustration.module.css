@@ -1,5 +1,5 @@
 .scan {
-  animation: vault-scan 9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: vault-scan 9s cubic-bezier(0.4, 0, 0.2, 1) 1;
 }
 
 @keyframes vault-scan {

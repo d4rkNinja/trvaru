@@ -99,11 +99,15 @@ fn heading(
 ) -> Vec<Line<'static>> {
     vec![
         Line::from(Span::styled(cell(title), theme.title())),
+        // Two lines, not one: the combined range+bucket+generated line is
+        // wider than the minimum terminal and clipped mid-timestamp.
+        Line::from(Span::styled(
+            format!("{} to {}", cell(&range.since), cell(&range.until)),
+            theme.hint(),
+        )),
         Line::from(Span::styled(
             format!(
-                "{} to {} · bucket {} · generated {}",
-                cell(&range.since),
-                cell(&range.until),
+                "bucket {} · generated {}",
                 cell(&range.bucket),
                 cell(generated_at)
             ),

@@ -21,6 +21,9 @@ const draft: OnboardingDraft = {
   recoveryFile: "/tmp/trvaru/recovery.kvx",
   vaultName: "Personal",
   recoveryAcknowledged: true,
+  importArchive: "",
+  importDestination: "",
+  importCompleted: false,
 }
 
 describe("incomplete inspection action", () => {

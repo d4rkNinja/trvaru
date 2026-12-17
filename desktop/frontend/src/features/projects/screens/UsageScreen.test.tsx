@@ -46,12 +46,17 @@ const event: UsageEvent = {
   timestamp: "2026-01-01T00:00:00.000Z",
 }
 
+function executionPage(rows: UsageExecution[]) {
+  return { items: rows, total: rows.length }
+}
+
 function makeService(overrides: Partial<ProjectsService> = {}): ProjectsService {
   return {
     isBackendAvailable: () => true,
     usageStats: vi.fn(async () => stats),
     listProjects: vi.fn(async () => []),
     listExecutions: vi.fn(async () => [execution]),
+    listExecutionPage: vi.fn(async () => executionPage([execution])),
     listUsageEvents: vi.fn(async () => ({ items: [event] })),
     ...overrides,
   } as unknown as ProjectsService
@@ -85,15 +90,15 @@ describe("usage screen", () => {
   })
 
   it("requests the explorer with the selected period instead of filtering a full history", async () => {
-    const listExecutions = vi.fn(async () => [execution])
+    const listExecutionPage = vi.fn(async () => executionPage([execution]))
     render(
       <UsageScreen
-        service={makeService({ listExecutions })}
+        service={makeService({ listExecutionPage })}
         dashboardService={makeDashboardService()}
       />,
     )
     await screen.findByText("/bin/echo")
-    expect(listExecutions).toHaveBeenCalledWith(
+    expect(listExecutionPage).toHaveBeenCalledWith(
       expect.objectContaining({ since: expect.any(String), until: expect.any(String) }),
     )
   })
@@ -117,7 +122,7 @@ describe("usage screen", () => {
   it("reports unavailable statistics instead of fabricating zero counts", async () => {
     const service = makeService({
       usageStats: vi.fn(async () => { throw new Error("stats offline") }),
-      listExecutions: vi.fn(async () => { throw new Error("executions offline") }),
+      listExecutionPage: vi.fn(async () => { throw new Error("executions offline") }),
     })
     const dashboardService = makeDashboardService({
       projectsDashboard: vi.fn(async () => { throw new Error("analytics offline") }),
@@ -137,7 +142,7 @@ describe("usage screen", () => {
       <UsageScreen
         service={makeService({
           usageStats: vi.fn(async () => ({ ...stats, totalEvents: 0, totalExecutions: 0 })),
-          listExecutions: vi.fn(async () => []),
+          listExecutionPage: vi.fn(async () => executionPage([])),
         })}
         dashboardService={makeDashboardService()}
         onOpenProjects={onOpenProjects}
@@ -150,16 +155,16 @@ describe("usage screen", () => {
   })
 
   it("starts pre-filtered when opened from a project", async () => {
-    const listExecutions = vi.fn(async () => [execution])
+    const listExecutionPage = vi.fn(async () => executionPage([execution]))
     render(
       <UsageScreen
-        service={makeService({ listExecutions })}
+        service={makeService({ listExecutionPage })}
         dashboardService={makeDashboardService()}
         initialProjectId="project_1"
       />,
     )
     await screen.findByText("/bin/echo")
-    expect(listExecutions).toHaveBeenCalledWith(expect.objectContaining({ projectId: "project_1" }))
+    expect(listExecutionPage).toHaveBeenCalledWith(expect.objectContaining({ projectId: "project_1" }))
   })
 
   it("filters rows by search and clears back to the full list", async () => {
@@ -189,7 +194,7 @@ describe("usage screen", () => {
     ]
     render(
       <UsageScreen
-        service={makeService({ listExecutions: vi.fn(async () => executions) })}
+        service={makeService({ listExecutionPage: vi.fn(async () => executionPage(executions)) })}
         dashboardService={makeDashboardService()}
       />,
     )
@@ -210,7 +215,7 @@ describe("usage screen", () => {
     })).reverse()
     render(
       <UsageScreen
-        service={makeService({ listExecutions: vi.fn(async () => executions) })}
+        service={makeService({ listExecutionPage: vi.fn(async () => executionPage(executions)) })}
         dashboardService={makeDashboardService()}
       />,
     )
@@ -487,6 +492,32 @@ describe("usage screen", () => {
     expect(listUsageEvents).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: "cursor-2" }))
   })
 
+  it("follows execution cursors until the engine reports the full matching set", async () => {
+    const listExecutionPage = vi
+      .fn<ProjectsService["listExecutionPage"]>()
+      .mockResolvedValueOnce({
+        items: [{ ...execution, id: "exec_page_1", executable: "/bin/page-one" }],
+        total: 2,
+        nextCursor: "exec_page_1",
+      })
+      .mockResolvedValueOnce({
+        items: [{ ...execution, id: "exec_page_2", executable: "/bin/page-two" }],
+        total: 2,
+      })
+    render(
+      <UsageScreen
+        service={makeService({ listExecutionPage })}
+        dashboardService={makeDashboardService()}
+      />,
+    )
+    expect(await screen.findByText("/bin/page-two")).toBeInTheDocument()
+    expect(screen.getByText("/bin/page-one")).toBeInTheDocument()
+    expect(listExecutionPage).toHaveBeenCalledTimes(2)
+    expect(listExecutionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: "exec_page_1", limit: 200 }),
+    )
+  })
+
   it("keeps the executions page across a data refresh and resets it on a filter change", async () => {
     const user = userEvent.setup()
     const executions: UsageExecution[] = Array.from({ length: 12 }, (_, index) => ({
@@ -496,7 +527,7 @@ describe("usage screen", () => {
     })).reverse()
     const { rerender } = render(
       <UsageScreen
-        service={makeService({ listExecutions: vi.fn(async () => executions) })}
+        service={makeService({ listExecutionPage: vi.fn(async () => executionPage(executions)) })}
         dashboardService={makeDashboardService()}
       />,
     )
@@ -511,7 +542,7 @@ describe("usage screen", () => {
     )
     rerender(
       <UsageScreen
-        service={makeService({ listExecutions: vi.fn(async () => refreshed) })}
+        service={makeService({ listExecutionPage: vi.fn(async () => executionPage(refreshed)) })}
         dashboardService={makeDashboardService()}
       />,
     )

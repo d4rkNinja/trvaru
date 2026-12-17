@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "locate-key",
         about: "Register an external owner-key location for a workspace.",
-        hidden: true,
+        hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::required(
             "key-path",
         )],

@@ -245,7 +245,7 @@ export function AttachedNotes({
       <div className="grid gap-1">
         {notes.map((note) => {
           const row = (
-            <div className="flex items-center gap-2 rounded-control border px-2 py-1.5 text-sm">
+            <div className="flex items-center gap-2 rounded-control border px-2 py-(--spacing-group) text-sm">
               {note.pinned ? (
                 <>
                   <Pin className="size-3.5 shrink-0" aria-hidden="true" />

@@ -10,7 +10,7 @@ function FieldSet({ className, ...props }: React.ComponentProps<"fieldset">) {
     <fieldset
       data-slot="field-set"
       className={cn(
-        "flex flex-col gap-(--density-form-gap) has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3",
+        "flex flex-col gap-(--density-form-gap) has-[>[data-slot=checkbox-group]]:gap-(--spacing-section) has-[>[data-slot=radio-group]]:gap-(--spacing-section)",
         className
       )}
       {...props}
@@ -28,7 +28,7 @@ function FieldLegend({
       data-slot="field-legend"
       data-variant={variant}
       className={cn(
-        "mb-2 font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base",
+        "mb-(--spacing-group) font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base",
         className
       )}
       {...props}
@@ -41,7 +41,7 @@ function FieldGroup({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="field-group"
       className={cn(
-        "group/field-group @container/field-group flex w-full flex-col gap-(--density-form-gap) data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-(--density-form-gap)",
+        "group/field-group @container/field-group flex w-full flex-col gap-(--density-form-gap) data-[slot=checkbox-group]:gap-(--spacing-section) *:data-[slot=field-group]:gap-(--density-form-gap)",
         className
       )}
       {...props}
@@ -50,7 +50,7 @@ function FieldGroup({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 const fieldVariants = cva(
-  "group/field flex w-full gap-2 data-invalid:text-destructive",
+  "group/field flex w-full gap-(--spacing-field) data-invalid:text-destructive",
   {
     variants: {
       orientation: {
@@ -88,7 +88,7 @@ function FieldContent({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="field-content"
       className={cn(
-        "group/field-content flex flex-1 flex-col gap-1 leading-snug",
+        "group/field-content flex flex-1 flex-col gap-(--spacing-group-tight) leading-snug",
         className
       )}
       {...props}
@@ -104,7 +104,7 @@ function FieldLabel({
     <Label
       data-slot="field-label"
       className={cn(
-        "group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-data-checked:border-primary/30 has-data-checked:bg-selected has-data-checked:text-selected-foreground has-[>[data-slot=field]]:rounded-surface has-[>[data-slot=field]]:border has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-hover has-[>[data-slot=field]]:has-[:focus-visible]:ring-2 has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 *:data-[slot=field]:p-3 dark:has-data-checked:border-primary/20",
+        "group/field-label peer/field-label flex w-fit gap-(--spacing-group) leading-snug group-data-[disabled=true]/field:opacity-50 has-data-checked:border-primary/30 has-data-checked:bg-selected has-data-checked:text-selected-foreground has-[>[data-slot=field]]:rounded-surface has-[>[data-slot=field]]:border has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-hover has-[>[data-slot=field]]:has-[:focus-visible]:ring-2 has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 *:data-[slot=field]:p-(--spacing-section) dark:has-data-checked:border-primary/20",
         "has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col",
         className
       )}
@@ -118,7 +118,7 @@ function FieldTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="field-label"
       className={cn(
-        "flex w-fit items-center gap-2 text-control font-medium group-data-[disabled=true]/field:opacity-50",
+        "flex w-fit items-center gap-(--spacing-group) text-control font-medium group-data-[disabled=true]/field:opacity-50",
         className
       )}
       {...props}
@@ -138,10 +138,10 @@ function FieldDescription({
     <p
       data-slot="field-description"
       className={cn(
-        "text-left text-control leading-normal font-normal text-muted-foreground group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-1.5",
-        "last:mt-0 nth-last-2:-mt-1",
+        "text-left text-caption font-normal text-muted-foreground group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-(--spacing-group-tight)",
+        "last:mt-0 nth-last-2:-mt-(--spacing-group-tight)",
         "[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
-        inline && "flex items-center gap-1",
+        inline && "flex items-center gap-(--spacing-group-tight)",
         className
       )}
       {...props}
@@ -161,7 +161,7 @@ function FieldSeparator({
       data-slot="field-separator"
       data-content={!!children}
       className={cn(
-        "relative -my-2 h-5 text-sm group-data-[variant=outline]/field-group:-mb-2",
+        "relative -my-(--spacing-group) h-5 text-sm group-data-[variant=outline]/field-group:-mb-(--spacing-group)",
         className
       )}
       {...props}
@@ -169,7 +169,7 @@ function FieldSeparator({
       <Separator className="absolute inset-0 top-1/2" />
       {children && (
         <span
-          className="relative mx-auto block w-fit bg-background px-2 text-muted-foreground"
+          className="relative mx-auto block w-fit bg-background px-(--spacing-group) text-muted-foreground"
           data-slot="field-separator-content"
         >
           {children}
@@ -205,7 +205,7 @@ function FieldError({
     }
 
     return (
-      <ul className="ml-4 flex list-disc flex-col gap-1">
+      <ul className="ml-(--spacing-stack) flex list-disc flex-col gap-(--spacing-group-tight)">
         {uniqueErrors.map(
           (error, index) =>
             error?.message && <li key={index}>{error.message}</li>

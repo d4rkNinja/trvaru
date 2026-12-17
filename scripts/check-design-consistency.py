@@ -171,6 +171,20 @@ def is_dev(path: str) -> bool:
     return relpath.startswith("dev/")
 
 
+def is_vendored_library(path: str) -> bool:
+    """The pixelcn helpers (components/pixelcn) are vendored upstream
+    code whose literals stay safe only because index.css bridges every
+    token they consume onto the Trvaru appearance system.
+
+    The pixelcn *sheets* under src/pixelcn/ are NOT fenced: after the
+    unslop pass they hold only the consumed button subset, authored and
+    reviewed as project code. The former blanket fence hid hue-gradient,
+    blur, uppercase-label, and infinite-loop debt for components with
+    zero consumers; that exemption is gone, so sheets stay gated."""
+    relpath = os.path.relpath(path, FRONTEND).replace(os.sep, "/")
+    return relpath.startswith("components/pixelcn/")
+
+
 # --- Component-craft regressions (2026-12-09 UI quality audit) --------------
 # Each rule encodes a defect class that shipped once and must not return:
 # zero-padding triggers, stacked focus indicators, raw layer values, and
@@ -201,6 +215,18 @@ RAW_Z_INDEX_RE = re.compile(r"(?<![\w-])z-(?:50|40)(?![\w-])")
 ARBITRARY_SPACING_RE = re.compile(
     r"(?<![\w-])(?:p|px|py|pt|pr|pb|pl|m|mx|my|mt|mr|mb|ml|gap|gap-x|gap-y|space-x|space-y)-\["
 )
+# Half-step spacing (gap-0.5, px-2.5, ...) is 2/6/10px: not a whole multiple
+# of the 4px base unit, so the relationship tokens own those slots instead
+# (group-tight 4px, group 8px, section 12px). Whole-step scale utilities
+# (gap-2, px-3, ...) remain legal inside primitives; layout boundaries
+# consume the semantic tokens through the layout primitives.
+HALF_STEP_SPACING_RE = re.compile(
+    r"(?<![\w-])-?(?:p|px|py|pt|pr|pb|pl|m|mx|my|mt|mr|mb|ml|gap|gap-x|gap-y|space-x|space-y)-(?:0\.5|0\.75|1\.5|2\.5|3\.5)(?![\w.])"
+)
+# Pixel UI (pixelcn) was removed 2026-12-17 in favour of the pure shadcn
+# preset. Its `am-*` skin classes and pixelcn references must never
+# return to first-party production code.
+PIXEL_REFERENCE_RE = re.compile(r"(?<![\w-])am(?:-[\w-]+)?(?![\w-])|pixelcn")
 # A second focus frame: border recolour stacked on the canonical ring-2
 # reads as a double frame whose thickness changes between sibling controls.
 BORDER_RING_STACK_RE = re.compile(
@@ -282,6 +308,21 @@ def check_component_craft(path: str, relpath: str, lines: list[str]) -> list[str
             errors.append(
                 f"{relpath}:{lineno}: arbitrary spacing literal; use the 4px "
                 "scale or a density/spacing token"
+            )
+        if (
+            not vendored
+            and not line.lstrip().startswith("//")
+            and HALF_STEP_SPACING_RE.search(line)
+        ):
+            errors.append(
+                f"{relpath}:{lineno}: half-step spacing is not a whole "
+                "multiple of 4px; use the relationship tokens "
+                "(--spacing-group-tight / --spacing-group / --spacing-section)"
+            )
+        if not vendored and not line.lstrip().startswith("//") and PIXEL_REFERENCE_RE.search(line):
+            errors.append(
+                f"{relpath}:{lineno}: Pixel UI reference (am-* skin or pixelcn); "
+                "the desktop is pure shadcn (preset b5oIaLgdrE)"
             )
         if not vendored and BORDER_RING_STACK_RE.search(line):
             errors.append(
@@ -390,7 +431,7 @@ def check_radius_tokens() -> list[str]:
     # CSS modules may only take radius from tokens (or inherit), never
     # literals or spacing tokens.
     for path in walk(FRONTEND, (".css",)):
-        if is_test(path) or path == INDEX_CSS:
+        if is_test(path) or path == INDEX_CSS or is_vendored_library(path):
             continue
         relpath = os.path.relpath(path, FRONTEND).replace(os.sep, "/")
         for lineno, line in enumerate(read_lines(path), 1):
@@ -429,7 +470,16 @@ def check_settings_long_form() -> list[str]:
         return errors + ["SettingsSectionId contract not found in settings-navigation.ts"]
     contract_ids = re.findall(r'"([^"]+)"', type_match.group(1))
     registered = SETTINGS_REGISTER_RE.findall(shell)
+    # The section registry lives beside the shell (settings-sections.ts)
+    # so the shell file stays component-only for Fast Refresh; anchors
+    # are read from the registry when the shell defines none inline.
     anchors = SETTINGS_ANCHOR_RE.findall(shell)
+    if not anchors:
+        registry = os.path.join(os.path.dirname(SETTINGS_SHELL), "settings-sections.ts")
+        try:
+            anchors = SETTINGS_ANCHOR_RE.findall("\n".join(read_lines(registry)))
+        except OSError:
+            anchors = []
     if sorted(set(registered)) != sorted(contract_ids):
         errors.append(
             "settings section registration drift: registerSection ids "
@@ -470,12 +520,55 @@ def check_tokens() -> list[str]:
     return errors
 
 
+SPACING_TOKEN_DEFINITION_RE = re.compile(r"(--spacing(?:-[\w-]+)?)\s*:")
+SPACING_TOKEN_CONSUMER_RE = re.compile(r"(--spacing(?:-[\w-]+)?)")
+
+
+def check_spacing_tokens() -> list[str]:
+    """Every --spacing* token defined in index.css needs a consumer.
+
+    The semantic relationship tokens (group-tight/group/section/stack/
+    columns/panel/page-inset) and the primitive scale are one system:
+    a defined-but-unconsumed step means screens are still hand-rolling
+    the relationship with a literal.
+    """
+    errors: list[str] = []
+    try:
+        css = "\n".join(read_lines(INDEX_CSS))
+    except OSError as exc:
+        return [f"index.css unreadable: {exc}"]
+    defined = sorted(set(SPACING_TOKEN_DEFINITION_RE.findall(css)))
+    if not defined:
+        return ["no --spacing* tokens defined in index.css"]
+    consumed: set[str] = set()
+    for path in walk(FRONTEND, FRONTEND_EXTS):
+        if is_test(path) or path == INDEX_CSS:
+            continue
+        text = "\n".join(read_lines(path))
+        consumed.update(SPACING_TOKEN_CONSUMER_RE.findall(text))
+    # Tokens consumed inside index.css itself (density/shell derivations)
+    # count too, but a reference on the token's own definition line does
+    # not: strip definition lines before scanning.
+    css_body = "\n".join(
+        line
+        for line in css.splitlines()
+        if not SPACING_TOKEN_DEFINITION_RE.search(line)
+    )
+    consumed.update(SPACING_TOKEN_CONSUMER_RE.findall(css_body))
+    for name in defined:
+        if name not in consumed:
+            errors.append(
+                f"dead spacing token {name}: defined in index.css but never consumed"
+            )
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
 
     for path in walk(FRONTEND, FRONTEND_EXTS):
-        if is_test(path) or is_dev(path) or path == INDEX_CSS:
+        if is_test(path) or is_dev(path) or is_vendored_library(path) or path == INDEX_CSS:
             continue
         ui = is_ui(path)
         relpath = os.path.relpath(path, FRONTEND).replace(os.sep, "/")
@@ -505,6 +598,8 @@ def main() -> int:
                     )
 
     for message in check_tokens():
+        errors.append(f"desktop/frontend/src/index.css: {message}")
+    for message in check_spacing_tokens():
         errors.append(f"desktop/frontend/src/index.css: {message}")
     for message in check_radius_tokens():
         errors.append(f"desktop/frontend/src/index.css: {message}")

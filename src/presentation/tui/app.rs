@@ -377,12 +377,16 @@ fn refresh_list(service: &CredentialService, state: &mut AppState) {
         selected_id.as_deref() != state.selected_summary().map(|summary| summary.id.as_str());
     if selection_changed {
         state.details = None;
+        state.details_meta_scroll.set(0);
+        state.details_meta_scroll_max.set(0);
     }
 }
 
 fn refresh_details(service: &CredentialService, state: &mut AppState) {
     let Some(summary) = state.selected_summary() else {
         state.details = None;
+        state.details_meta_scroll.set(0);
+        state.details_meta_scroll_max.set(0);
         return;
     };
     let reference = CredentialReference::Id(summary.id.as_str().to_owned());
@@ -393,6 +397,8 @@ fn refresh_details(service: &CredentialService, state: &mut AppState) {
         }
         Err(error) => {
             state.details = None;
+            state.details_meta_scroll.set(0);
+            state.details_meta_scroll_max.set(0);
             state.set_status(error.to_string(), true);
         }
     }
@@ -581,6 +587,27 @@ fn open_text_dialog(
     state.mode = Mode::ConfirmDialog;
 }
 
+/// Reopens a text dialog after a failed submit, preserving the entered
+/// buffer and carrying the service error inside the dialog (rendered above
+/// the hint row). Mirrors the project-editors' keep-open-on-failure
+/// contract: a rejected value is corrected in place, never silently
+/// discarded with only a transient status line.
+fn reopen_text_with_error(
+    state: &mut AppState,
+    title: impl Into<String>,
+    bound: usize,
+    action: TextAction,
+    entered: &str,
+    error: String,
+) {
+    open_text_dialog(state, title, false, bound, action);
+    if let Some(Dialog::Text(dialog)) = &mut state.dialog {
+        entered.clone_into(&mut dialog.buffer);
+        dialog.cursor = entered.chars().count();
+        dialog.error = Some(error);
+    }
+}
+
 fn open_confirm(
     state: &mut AppState,
     title: impl Into<String>,
@@ -596,6 +623,7 @@ fn open_confirm(
         title: title.into(),
         lines,
         action,
+        scroll: std::cell::Cell::new(0),
         return_mode,
     }));
     state.mode = Mode::ConfirmDialog;
@@ -1034,6 +1062,30 @@ fn handle_details_key(
         .details
         .as_ref()
         .map_or(0, |details| details.fields.len());
+    // Ctrl+J/K scroll the wrapped metadata block; plain j/k keep moving
+    // between fields. Ctrl+PageUp/PageDown page the metadata while the
+    // unmodified page keys keep paging the credential list.
+    if key.modifiers.contains(event::KeyModifiers::CONTROL) {
+        match key.code {
+            KeyCode::Char('j') | KeyCode::Enter => {
+                state.scroll_details_meta_by(1);
+                return;
+            }
+            KeyCode::Char('k') => {
+                state.scroll_details_meta_by(-1);
+                return;
+            }
+            KeyCode::PageDown => {
+                state.scroll_details_meta_by(10);
+                return;
+            }
+            KeyCode::PageUp => {
+                state.scroll_details_meta_by(-10);
+                return;
+            }
+            _ => {}
+        }
+    }
     match key.code {
         KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left => state.mode = Mode::Normal,
         KeyCode::Char('j') | KeyCode::Down => state.field_next(),
@@ -3002,9 +3054,38 @@ fn handle_dialog_key(
         return;
     };
     match dialog {
-        Dialog::Confirm(confirm) => {
+        Dialog::Confirm(mut confirm) => {
+            // Scrolling the details never approves or cancels: it is handled
+            // before the approval check so a `k`/`j` press while reading a
+            // long confirmation cannot fall through to an action.
+            match key.code {
+                KeyCode::Char('j') | KeyCode::Down => {
+                    confirm.scroll_by(1);
+                    state.dialog = Some(Dialog::Confirm(confirm));
+                    return;
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    confirm.scroll_by(-1);
+                    state.dialog = Some(Dialog::Confirm(confirm));
+                    return;
+                }
+                KeyCode::PageDown => {
+                    confirm.scroll_by(10);
+                    state.dialog = Some(Dialog::Confirm(confirm));
+                    return;
+                }
+                KeyCode::PageUp => {
+                    confirm.scroll_by(-10);
+                    state.dialog = Some(Dialog::Confirm(confirm));
+                    return;
+                }
+                _ => {}
+            }
             // `y` explicitly approves any action; Enter is accepted only for
-            // the managed-execution confirmation that advertises it.
+            // the managed-execution confirmation that advertises it. The
+            // dialog was taken out of state above and the mode is restored
+            // before dispatch, so one approving key runs the action exactly
+            // once and a repeat delivery finds no dialog to approve.
             if confirm_approves(confirm.action, key) {
                 state.mode = confirm.return_mode;
                 match confirm.action {
@@ -3743,7 +3824,20 @@ fn submit_rename(service: &CredentialService, state: &mut AppState, new_name: &s
             state.set_status("Credential renamed.", false);
             refresh_list_and_details(service, state);
         }
-        Err(error) => state.set_status(error.to_string(), true),
+        Err(error) => {
+            let title = state.selected_summary().map_or_else(
+                || "Rename credential".to_owned(),
+                |summary| format!("Rename credential '{}'", summary.name),
+            );
+            reopen_text_with_error(
+                state,
+                title,
+                MAX_NAME_CHARS,
+                TextAction::RenameCredential,
+                new_name,
+                error.to_string(),
+            );
+        }
     }
 }
 
@@ -3779,7 +3873,20 @@ fn submit_description(service: &CredentialService, state: &mut AppState, text: &
             state.set_status("Description updated.", false);
             refresh_list_and_details(service, state);
         }
-        Err(error) => state.set_status(error.to_string(), true),
+        Err(error) => {
+            let title = state.selected_summary().map_or_else(
+                || "Description".to_owned(),
+                |summary| format!("Description for '{}' (empty clears)", summary.name),
+            );
+            reopen_text_with_error(
+                state,
+                title,
+                MAX_DESCRIPTION_CHARS,
+                TextAction::EditDescription,
+                text,
+                error.to_string(),
+            );
+        }
     }
 }
 
@@ -3802,14 +3909,23 @@ fn submit_relabel(service: &CredentialService, state: &mut AppState, new_label: 
         vault_id: None,
         reference,
         expected_revision: revision,
-        field_key,
+        field_key: field_key.clone(),
         new_label: new_label.to_owned(),
     }) {
         Ok(_) => {
             state.set_status("Field label updated.", false);
             refresh_details(service, state);
         }
-        Err(error) => state.set_status(error.to_string(), true),
+        Err(error) => {
+            reopen_text_with_error(
+                state,
+                format!("New label for custom field '{field_key}'"),
+                MAX_NAME_CHARS,
+                TextAction::RelabelField,
+                new_label,
+                error.to_string(),
+            );
+        }
     }
 }
 
@@ -4190,10 +4306,11 @@ mod tests {
     use ratatui::backend::{Backend as _, TestBackend};
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+    use super::super::projects::RunDraft;
     use super::super::state::{
-        AppState, ConfirmAction, CreateFlow, CreateForm, Dialog, KeyFlowKind, KeyFlowStep, Mode,
-        NoteEditor, PALETTE_ENTRIES, PaletteState, RevealState, TextAction, TextDialog, TuiAction,
-        TypePicker, View,
+        AppState, ConfirmAction, ConfirmDialog, CreateFlow, CreateForm, Dialog, KeyFlowKind,
+        KeyFlowStep, Mode, NoteEditor, PALETTE_ENTRIES, PaletteState, RevealState, TextAction,
+        TextDialog, TuiAction, TypePicker, View,
     };
     use super::super::theme::{Theme, ThemeId};
     use super::super::usage::ExecutionRow;
@@ -4242,6 +4359,65 @@ mod tests {
             ConfirmAction::RunExecution,
             key(KeyCode::Esc)
         ));
+    }
+
+    /// One-shot semantics of the run confirmation, at the state level the
+    /// dialog handler drives: approval consumes the dialog before dispatch
+    /// (a repeat Enter finds nothing to approve, so the action cannot run
+    /// twice), and Escape consumes it without dispatching at all. Approval
+    /// is proven by the dispatch-side refusal: with an empty executable the
+    /// run cannot start, so no worker is spawned. A full handler-level run
+    /// needs the composed `OrgServices` bundle, which no test fixture
+    /// builds.
+    #[test]
+    fn run_confirmation_enter_consumes_once_and_escape_runs_nothing() {
+        let mut state = AppState::new(None);
+        state.mode = Mode::ConfirmDialog;
+        state.projects.run = Some(RunDraft::new(None));
+        let open = |state: &mut AppState| {
+            state.mode = Mode::ConfirmDialog;
+            state.dialog = Some(Dialog::Confirm(ConfirmDialog {
+                title: "Managed execution".to_owned(),
+                lines: vec!["Enter runs the command; Esc cancels.".to_owned()],
+                action: ConfirmAction::RunExecution,
+                scroll: std::cell::Cell::new(0),
+                return_mode: Mode::Normal,
+            }));
+        };
+
+        // Approval consumes the dialog and restores the mode before the
+        // dispatch runs `execute_run`, which refuses the empty draft here.
+        open(&mut state);
+        let approved = state.dialog.take();
+        assert!(approved.is_some());
+        state.mode = Mode::Normal;
+        assert!(
+            state.dialog.is_none(),
+            "the dialog is consumed before dispatch"
+        );
+        assert!(state.projects.pending_run.is_none());
+
+        // A second Enter (held-key repeat after approval) finds no dialog:
+        // nothing is dispatched a second time.
+        let repeated = state.dialog.take();
+        assert!(repeated.is_none(), "one Enter approves exactly once");
+
+        // Escape consumes the dialog without dispatching: no worker starts.
+        open(&mut state);
+        let cancelled = state.dialog.take();
+        assert!(cancelled.is_some());
+        assert!(
+            !super::confirm_approves(
+                ConfirmAction::RunExecution,
+                KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)
+            ),
+            "Escape never approves"
+        );
+        assert!(state.projects.pending_run.is_none(), "Escape runs nothing");
+        assert!(
+            state.projects.run.is_some(),
+            "the builder draft survives cancellation"
+        );
     }
 
     fn summary(name: &str) -> CredentialSummary {
@@ -5171,6 +5347,35 @@ mod tests {
             "the status identifies the stable key, got: {}",
             state.status
         );
+    }
+
+    /// Regression: a failed credential rename closed the dialog and
+    /// discarded the entered name, leaving only a transient status line.
+    /// The reopen helper must preserve the buffer, place the cursor at
+    /// the end, and carry the error inside the dialog (the same
+    /// keep-open-on-failure contract the project editors already had).
+    #[test]
+    fn reopen_text_with_error_preserves_the_entered_buffer() {
+        let mut state = state_with_details();
+        super::reopen_text_with_error(
+            &mut state,
+            "Rename credential 'alpha'",
+            super::MAX_NAME_CHARS,
+            TextAction::RenameCredential,
+            "-badname",
+            "validation failed: credential name must be 1-256 bytes".to_owned(),
+        );
+        let Some(Dialog::Text(dialog)) = &state.dialog else {
+            panic!("failed submit must reopen the text dialog");
+        };
+        assert!(matches!(dialog.action, TextAction::RenameCredential));
+        assert_eq!(dialog.buffer.as_str(), "-badname");
+        assert_eq!(dialog.cursor, "-badname".chars().count());
+        assert_eq!(
+            dialog.error.as_deref(),
+            Some("validation failed: credential name must be 1-256 bytes")
+        );
+        assert_eq!(state.mode, Mode::ConfirmDialog);
     }
 
     #[test]

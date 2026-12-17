@@ -112,7 +112,7 @@ export function RecoveryStep({
       <section className="flex flex-col gap-4 border-t pt-4">
         <div>
           <h2 className="text-section-title font-semibold">Independent recovery passphrase</h2>
-          <p className="mt-1 text-sm leading-5 text-muted-foreground">
+          <p className="mt-1 text-caption text-muted-foreground">
             It must differ from the master passphrase. Initialization
             authenticates the kit with it before reporting completion.
           </p>
@@ -170,7 +170,7 @@ export function RecoveryStep({
             checked={draft.recoveryAcknowledged}
             disabled={disabled}
             onCheckedChange={(checked) =>
-              onDraftChange({ recoveryAcknowledged: checked })
+              onDraftChange({ recoveryAcknowledged: checked === true })
             }
             aria-invalid={acknowledgementIssue ? true : undefined}
             aria-describedby={describedBy(

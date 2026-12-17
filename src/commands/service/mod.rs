@@ -7,7 +7,7 @@ pub(crate) mod rename;
 pub(crate) fn command() -> clap::Command {
     clap::Command::new("service")
         .about("Manage services inside a project context.")
-        .hide(false)
+        .hide(true)
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(create::command())

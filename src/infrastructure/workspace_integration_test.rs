@@ -16,9 +16,9 @@ mod tests {
     use crate::modules::credential::service::CredentialService;
     use crate::modules::onboarding::application::OnboardingService;
     use crate::modules::workspace::{
-        CreateWorkspaceRequest, ExportMode, ImportRequest, LocalWorkspaceRegistry,
-        OpenWorkspaceRequest, RelocateWorkspaceRequest, WorkspaceExportRequest, WorkspaceFailure,
-        WorkspaceService,
+        CreateWorkspaceRequest, ExportMode, ImportActivationFailure, ImportRequest, ImportStatus,
+        LocalWorkspaceRegistry, OpenWorkspaceRequest, RelocateWorkspaceRequest,
+        WorkspaceExportRequest, WorkspaceFailure, WorkspaceService,
     };
     use crate::security::protection::{LockPort, ProtectedFileSystemPort};
     use crate::security::secrets::SecretString;
@@ -200,11 +200,34 @@ mod tests {
             verification.checks
         );
         assert!(verification.unlocked);
+        assert!(verification.authenticated);
+        assert_eq!(verification.mode, "authenticated");
         assert!(
             verification
                 .checks
                 .iter()
                 .any(|check| check.name == "authentication" && check.status == "pass")
+        );
+
+        // Structural-only verification (no passphrase) succeeds without
+        // authentication but is explicitly labeled as such.
+        let structural = fixture
+            .service
+            .verify(Some(&workspace_path), None)
+            .expect("structural verify");
+        assert!(
+            structural.ok,
+            "structural verify failed: {:?}",
+            structural.checks
+        );
+        assert!(!structural.unlocked);
+        assert!(!structural.authenticated);
+        assert_eq!(structural.mode, "structural");
+        assert!(
+            structural
+                .checks
+                .iter()
+                .any(|check| check.name == "authentication" && check.status == "skipped")
         );
 
         let listed = fixture.service.list().expect("list");
@@ -288,8 +311,15 @@ mod tests {
             .expect("import");
         assert_eq!(imported.workspace_id, created.workspace_id);
         assert!(restored.join("manifest.json").exists());
+        assert_eq!(imported.status, ImportStatus::Imported);
+        assert!(!imported.activation_requested);
+        assert!(!imported.activated);
+        assert!(!imported.opened);
+        assert_eq!(imported.activation_failure, None);
 
         // Reopening the imported copy uses the original external owner key.
+        // (Parked below for the separate-machine scenarios; reopened_moved
+        // uses the parked path.)
         let reopened = fixture
             .service
             .open(&OpenWorkspaceRequest {
@@ -302,6 +332,107 @@ mod tests {
             .expect("open imported workspace");
         assert!(reopened.unlocked);
         assert_eq!(reopened.workspace_id, created.workspace_id);
+
+        // Requested activation without the separately stored owner key:
+        // the verified files are preserved, but the receipt must say
+        // plainly that activation did not happen, with a typed reason.
+        // Park the source key first: this fixture's local registry knows
+        // its registered location, so leaving it in place would let key
+        // discovery find it — exactly what cannot happen when the archive
+        // is transferred to a machine that never had the key.
+        let parked_owner_key = fixture.dir.join("parked-owner.key");
+        std::fs::rename(owner_key(&workspace_path), &parked_owner_key)
+            .expect("park source owner key");
+        let keyless = fixture.dir.join("KeylessRequestedOpen");
+        let keyless_receipt = fixture
+            .service
+            .import(&ImportRequest {
+                archive: encrypted_archive.clone(),
+                destination: keyless.clone(),
+                open_after: true,
+                key_path: None,
+            })
+            .expect("keyless requested-open import preserves files");
+        assert!(keyless.join("manifest.json").exists());
+        assert!(keyless.join("storage").join("data.db").exists());
+        assert_eq!(keyless_receipt.status, ImportStatus::ImportedNotOpened);
+        assert_eq!(keyless_receipt.status.as_str(), "imported-not-opened");
+        assert!(keyless_receipt.activation_requested);
+        assert!(!keyless_receipt.activated);
+        assert!(!keyless_receipt.opened);
+        assert!(!keyless_receipt.owner_key_present);
+        assert_eq!(
+            keyless_receipt.activation_failure,
+            Some(ImportActivationFailure::Missing)
+        );
+
+        // A wrong owner key is a different failure than a missing one, and
+        // must be reported distinctly instead of a generic not-opened.
+        let original_key = std::fs::read_to_string(&parked_owner_key)
+            .expect("read owner key for wrong-key fixture");
+        let database_line = original_key
+            .lines()
+            .find(|line| line.starts_with("Database-ID: "))
+            .expect("database id line");
+        let database_id = database_line.trim_start_matches("Database-ID: ");
+        let mut changed_id = database_id.to_owned();
+        let replacement = if changed_id.ends_with('0') { '1' } else { '0' };
+        changed_id.pop();
+        changed_id.push(replacement);
+        let wrong_key_path = fixture.dir.join("wrong-import.key");
+        fixture
+            .fs
+            .create_owner_only_file(
+                &ProtectedPathBuf::new(wrong_key_path.clone()).expect("wrong key path"),
+                original_key.replace(database_id, &changed_id).as_bytes(),
+            )
+            .expect("write wrong owner key");
+        let wrong_key_dest = fixture.dir.join("WrongKeyRequestedOpen");
+        let wrong_receipt = fixture
+            .service
+            .import(&ImportRequest {
+                archive: encrypted_archive.clone(),
+                destination: wrong_key_dest.clone(),
+                open_after: true,
+                key_path: Some(wrong_key_path),
+            })
+            .expect("wrong-key requested-open import preserves files");
+        assert!(wrong_key_dest.join("manifest.json").exists());
+        assert_eq!(wrong_receipt.status, ImportStatus::ImportedNotOpened);
+        assert!(wrong_receipt.activation_requested);
+        assert!(!wrong_receipt.activated);
+        assert_eq!(
+            wrong_receipt.activation_failure,
+            Some(ImportActivationFailure::Incorrect)
+        );
+
+        // Supplying the correct separately stored owner key completes the
+        // requested activation.
+        let keyed = fixture.dir.join("KeyedRequestedOpen");
+        let keyed_receipt = fixture
+            .service
+            .import(&ImportRequest {
+                archive: encrypted_archive.clone(),
+                destination: keyed.clone(),
+                open_after: true,
+                key_path: Some(parked_owner_key.clone()),
+            })
+            .expect("keyed requested-open import");
+        assert!(keyed.join("manifest.json").exists());
+        assert_eq!(keyed_receipt.status, ImportStatus::ImportedAndOpened);
+        assert_eq!(keyed_receipt.status.as_str(), "imported-and-opened");
+        assert!(keyed_receipt.activation_requested);
+        assert!(keyed_receipt.activated);
+        assert!(keyed_receipt.opened);
+        assert!(keyed_receipt.owner_key_present);
+        assert_eq!(keyed_receipt.activation_failure, None);
+
+        // Restore the source key for the remaining relocation scenario:
+        // the requested-open imports above materialized runtime registry
+        // state against the parked path, so the original location is the
+        // valid reopen path again from here.
+        std::fs::rename(&parked_owner_key, owner_key(&workspace_path))
+            .expect("restore source owner key");
 
         let moved = fixture.dir.join("Moved");
         let relocation = fixture
@@ -454,6 +585,98 @@ mod tests {
             .expect("info reports corruption");
         assert!(corrupted.corrupted);
         assert_eq!(corrupted.workspace_id, created.workspace_id);
+    }
+
+    #[test]
+    fn workspace_verify_requires_key_when_authentication_is_requested() {
+        let fixture = fixture("workspace-verify-auth");
+        let workspace_path = fixture.dir.join("VerifyAuth");
+        fixture
+            .service
+            .create(&create_request(&workspace_path))
+            .expect("create workspace");
+
+        // Simulate a transferred workspace whose separate owner key did not
+        // travel with it: park only the key file (the revision anchor stays,
+        // exactly like an encrypted export that excludes the key itself).
+        let key_file = workspace_path.join("keys").join("owner.key");
+        let parked = fixture.dir.join("parked-owner.key");
+        std::fs::rename(&key_file, &parked).expect("park owner key");
+
+        // Requested authentication without a key must fail, not silently
+        // degrade to structural success, and must name the recovery path.
+        let requested = fixture
+            .service
+            .verify(Some(&workspace_path), Some(&SecretString::new(MASTER)))
+            .expect("verify returns a report");
+        assert!(
+            !requested.ok,
+            "missing-key authenticated verify must fail: {:?}",
+            requested.checks
+        );
+        assert!(!requested.unlocked);
+        assert!(!requested.authenticated);
+        assert_eq!(requested.mode, "authenticated");
+        let authentication = requested
+            .checks
+            .iter()
+            .find(|check| check.name == "authentication")
+            .expect("authentication check");
+        assert_eq!(authentication.status, "fail");
+        assert!(
+            authentication.detail.contains(
+                "no owner key was found; restore it, pass its path, or register its location"
+            ),
+            "detail must carry owner-key instructions: {}",
+            authentication.detail
+        );
+
+        // Structural-only verification stays available and succeeds, clearly
+        // labeled as structural with authentication skipped.
+        let structural = fixture
+            .service
+            .verify(Some(&workspace_path), None)
+            .expect("structural verify");
+        assert!(
+            structural.ok,
+            "structural verify without key must pass: {:?}",
+            structural.checks
+        );
+        assert!(!structural.authenticated);
+        assert_eq!(structural.mode, "structural");
+        assert!(
+            structural
+                .checks
+                .iter()
+                .any(|check| check.name == "authentication" && check.status == "skipped")
+        );
+
+        // Restoring the key makes authenticated verification pass again, and
+        // a wrong passphrase still fails authentication.
+        std::fs::rename(&parked, &key_file).expect("restore owner key");
+        let wrong = fixture
+            .service
+            .verify(
+                Some(&workspace_path),
+                Some(&SecretString::new("wrong-passphrase-16+")),
+            )
+            .expect("verify with wrong passphrase");
+        assert!(!wrong.ok);
+        assert!(!wrong.authenticated);
+        assert!(
+            wrong
+                .checks
+                .iter()
+                .any(|check| check.name == "authentication" && check.status == "fail")
+        );
+
+        let right = fixture
+            .service
+            .verify(Some(&workspace_path), Some(&SecretString::new(MASTER)))
+            .expect("verify with correct passphrase");
+        assert!(right.ok, "verify failed: {:?}", right.checks);
+        assert!(right.authenticated);
+        assert_eq!(right.mode, "authenticated");
     }
 
     #[test]

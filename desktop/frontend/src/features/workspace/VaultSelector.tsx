@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ChevronsUpDown, ShieldCheck, Vault } from "lucide-react"
+import { ChevronsUpDown, Vault } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -60,25 +60,22 @@ export function VaultSelector({
             rail
             aria-label={`${labelFor(activeVaultId ?? "")}, unlocked. Open vault switcher.`}
             title={activeVaultId ? `Vault ${activeVaultId} — unlocked. Switch vault` : "Switch vault"}
-            className="relative w-full justify-between"
+            className="relative w-full justify-start"
           />
         }
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="flex size-[18px] shrink-0 items-center justify-center text-sidebar-foreground">
-            <Vault className="size-[18px]" aria-hidden="true" />
-          </span>
-          <span className="grid min-w-0 gap-0.5 text-left group-data-[collapsible=icon]:hidden">
-            <span
-              className="truncate text-xs leading-4 font-medium"
-              title={activeVaultId ?? undefined}
-            >
-              {activeVaultId ? labelFor(activeVaultId) : "No vault selected"}
-            </span>
-            <span className="flex items-center gap-1 text-xs leading-4 text-muted-foreground">
-              <ShieldCheck className="size-3" aria-hidden="true" /> Unlocked
-            </span>
-          </span>
+        {/* One 36px sidebar row (same rhythm as nav): icon, vault name,
+            one muted status word. The shell is unlocked-only host (this
+            control mounts post-unlock), so no second status line. */}
+        <Vault className="size-4 shrink-0 text-sidebar-foreground" aria-hidden="true" />
+        <span
+          className="min-w-0 flex-1 truncate text-left text-control font-medium group-data-[collapsible=icon]:hidden"
+          title={activeVaultId ?? undefined}
+        >
+          {activeVaultId ? labelFor(activeVaultId) : "No vault selected"}
+        </span>
+        <span className="shrink-0 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+          Unlocked
         </span>
         <ChevronsUpDown
           className="size-3.5 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden"
@@ -115,7 +112,7 @@ export function VaultSelector({
             </CommandGroup>
           </CommandList>
         </Command>
-        <p className="border-t border-sidebar-border px-3 py-2.5 text-xs text-muted-foreground">
+        <p className="border-t border-sidebar-border px-3 py-(--spacing-section) text-xs text-muted-foreground">
           Switching vault locks this session and asks for the master passphrase again. It does not change the default vault saved for this profile.
         </p>
       </PopoverContent>

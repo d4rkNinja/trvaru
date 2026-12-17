@@ -182,7 +182,7 @@ export function IconPicker({
       </PopoverTrigger>
       <PopoverContent align="start" padding="lg" className="w-80">
         <div className="grid gap-2">
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <label htmlFor={searchId} className="text-xs font-medium text-muted-foreground">
               Search icons
             </label>
@@ -225,9 +225,9 @@ export function IconPicker({
             </Button>
 
             {searching ? null : recentEntries.length > 0 ? (
-              <div className="grid gap-1.5">
+              <div className="grid gap-(--spacing-group)">
                 <p className="text-xs font-medium text-muted-foreground">Recent</p>
-                <div className="grid grid-cols-6 gap-0.5">
+                <div className="grid grid-cols-6 gap-(--spacing-group-tight)">
                   {recentEntries.map((icon, index) => renderCell(icon, index))}
                 </div>
               </div>
@@ -241,11 +241,11 @@ export function IconPicker({
               <div className="max-h-64 overflow-x-clip overflow-y-auto pr-1 [scrollbar-gutter:stable]">
                 <div className="grid gap-3">
                   {groups.map((group, groupIndex) => (
-                    <div key={group.category} className="grid gap-1.5">
+                    <div key={group.category} className="grid gap-(--spacing-group)">
                       <p className="text-xs font-medium text-muted-foreground">
                         {group.category}
                       </p>
-                      <div className="grid grid-cols-6 gap-0.5">
+                      <div className="grid grid-cols-6 gap-(--spacing-group-tight)">
                         {group.items.map((icon, itemIndex) =>
                           renderCell(icon, groupStarts[groupIndex] + itemIndex),
                         )}

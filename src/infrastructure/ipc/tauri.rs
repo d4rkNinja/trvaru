@@ -1331,7 +1331,12 @@ async fn onboarding_pick_directory(request: PickRequest) -> Result<PickResult, I
 async fn onboarding_pick_file(request: PickRequest) -> Result<PickResult, IpcError> {
     if !valid_picker_purpose(
         &request.purpose,
-        &["local-data-file", "owner-key-file", "recovery-kit-file"],
+        &[
+            "local-data-file",
+            "owner-key-file",
+            "recovery-kit-file",
+            "workspace-archive-file",
+        ],
     ) {
         return Err(ipc_error(
             FailureCategory::Validation,
@@ -1357,6 +1362,9 @@ async fn onboarding_pick_file(request: PickRequest) -> Result<PickResult, IpcErr
         }
         if purpose == "local-data-file" {
             dialog = dialog.add_filter("Trvaru vault", &["vault"]);
+        }
+        if purpose == "workspace-archive-file" {
+            dialog = dialog.add_filter("Trvaru workspace archive", &["zip"]);
         }
         let picked = if open_existing {
             dialog.pick_file()

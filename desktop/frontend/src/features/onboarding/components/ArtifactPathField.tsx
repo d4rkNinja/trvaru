@@ -61,7 +61,7 @@ export function ArtifactPathField({
         ) : null}
       </div>
 
-      <div className="flex items-center gap-3 rounded-surface border bg-muted/40 px-3 py-2.5">
+      <div className="flex items-center gap-3 rounded-surface border bg-muted/40 px-3 py-(--spacing-section)">
         <FolderOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <p
           className="min-w-0 flex-1 truncate font-mono text-xs text-foreground"
@@ -109,18 +109,18 @@ export function ArtifactPathField({
             )}
             autoComplete="off"
           />
-          <FieldDescription id={helpId} className="mt-1.5">
+          <FieldDescription id={helpId} className="mt-(--spacing-group)">
             Trvaru selects a safe protected location automatically. Only change
             it if you need a specific destination — conflicts and permissions
             are checked by the backend before anything is written.
           </FieldDescription>
           {hasIssue ? (
-            <FieldError id={errorId} className="mt-1.5">
+            <FieldError id={errorId} className="mt-(--spacing-group)">
               {error}
             </FieldError>
           ) : null}
           {pickerMessage ? (
-            <p className="mt-1.5 text-sm text-muted-foreground" role="status">
+            <p className="mt-(--spacing-group) text-sm text-muted-foreground" role="status">
               {pickerMessage}
             </p>
           ) : null}

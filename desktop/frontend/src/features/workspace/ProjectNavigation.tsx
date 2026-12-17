@@ -513,7 +513,7 @@ export function ProjectNavigation({
             <div onKeyDown={onListKeyDown}>
               <div>
                 {loading ? (
-                  <div aria-busy="true" className="px-1 py-0.5">
+                  <div aria-busy="true" className="px-1 py-(--spacing-group-tight)">
                     <Skeleton className="h-(--shell-nav-height) w-full" />
                   </div>
                 ) : error && projects.length === 0 ? (
@@ -699,7 +699,7 @@ function ProjectRow({
       {isExpanded ? (
         <div>
           {entryLoading ? (
-            <div className="py-0.5 pl-5" aria-busy="true">
+            <div className="py-(--spacing-group-tight) pl-5" aria-busy="true">
               <Skeleton className="h-(--shell-nav-height) w-full" />
             </div>
           ) : entryError ? (
@@ -786,7 +786,7 @@ function RailFlyoutEnvironmentList({
     )
   }
   return (
-    <ul className="flex flex-col gap-0.5 py-0.5" role="menu" aria-label={`Environments in ${project.name}`}>
+    <ul className="flex flex-col gap-(--spacing-group-tight) py-(--spacing-group-tight)" role="menu" aria-label={`Environments in ${project.name}`}>
       {envs.map((environment) => {
         const active = workspaceActive && selectedEnvironment === environment.name
         return (
@@ -804,7 +804,7 @@ function RailFlyoutEnvironmentList({
                       onKeyDown={(event) => {
                         if (event.key === "Enter") onSelectEnvironment(environment)
                       }}
-                      className="flex h-auto min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-control px-1 py-0 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                      className="flex h-auto min-w-0 flex-1 cursor-pointer items-center gap-(--spacing-group) rounded-control px-1 py-0 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
                     >
                       <Settings2 aria-hidden="true" className="size-4 shrink-0" />
                       <span className="min-w-0 flex-1 truncate">{environment.name}</span>

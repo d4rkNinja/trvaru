@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "create",
         about: "Create a portable workspace with its first identity and vault.",
-        hidden: true,
+        hidden: false,
         positionals: &[],
         templates: &[],
         options: &[

@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "suggest",
         about: "Suggest review-only least-privilege policy tightenings.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ExecutionRouting],
         options: &[

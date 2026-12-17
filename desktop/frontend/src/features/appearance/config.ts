@@ -14,7 +14,8 @@ export type AppearanceTheme = "light" | "dark" | "system"
 export type AppearancePreset = "dot-matrix" | "minimal" | "terminal"
 export type AppearanceAccent = "mono" | "signal-red" | "phosphor-green" | "amber" | "electric-blue"
 export type InterfaceFont = "geist-sans" | "inter" | "ibm-plex-sans"
-export type DisplayFont = "doto" | "pixelify-sans" | "standard"
+/** Display faces are the interface face (shadcn preset); "standard" only. */
+export type DisplayFont = "standard"
 export type TechnicalFont = "jetbrains-mono" | "geist-mono" | "ibm-plex-mono"
 export type FontSize = "small" | "default" | "large"
 export type InterfaceDensity = "compact" | "comfortable" | "spacious"
@@ -39,7 +40,7 @@ export const DEFAULT_APPEARANCE: AppearanceConfig = {
   preset: "dot-matrix",
   accent: "mono",
   interfaceFont: "geist-sans",
-  displayFont: "doto",
+  displayFont: "standard",
   technicalFont: "jetbrains-mono",
   fontSize: "default",
   density: "comfortable",
@@ -54,7 +55,7 @@ const THEMES = ["light", "dark", "system"] as const satisfies readonly Appearanc
 const PRESETS = ["dot-matrix", "minimal", "terminal"] as const satisfies readonly AppearancePreset[]
 const ACCENTS = ["mono", "signal-red", "phosphor-green", "amber", "electric-blue"] as const satisfies readonly AppearanceAccent[]
 const INTERFACE_FONTS = ["geist-sans", "inter", "ibm-plex-sans"] as const satisfies readonly InterfaceFont[]
-const DISPLAY_FONTS = ["doto", "pixelify-sans", "standard"] as const satisfies readonly DisplayFont[]
+const DISPLAY_FONTS = ["standard"] as const satisfies readonly DisplayFont[]
 const TECHNICAL_FONTS = ["jetbrains-mono", "geist-mono", "ibm-plex-mono"] as const satisfies readonly TechnicalFont[]
 const FONT_SIZES = ["small", "default", "large"] as const satisfies readonly FontSize[]
 const DENSITIES = ["compact", "comfortable", "spacious"] as const satisfies readonly InterfaceDensity[]

@@ -98,7 +98,7 @@ function ContextFields({
         />
       </CollapsibleTrigger>
       <CollapsibleContent stack="3" inset="md">
-        <p className="text-xs leading-5 text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           Only change these if Trvaru cannot find your installation
           automatically. Leave empty to use the active profile.
         </p>
@@ -299,7 +299,7 @@ export function RecoveryResetDialog({
                   onBrowse={onPickFile ? () => onPickFile("recovery-kit-file") : undefined}
                   onChange={setRecoveryFile}
                 />
-                <p className="text-xs leading-5 text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   The recovery kit file created during setup. You can also type
                   its full path.
                 </p>

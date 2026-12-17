@@ -234,13 +234,13 @@ function ActionRow({
   onAction: () => void
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+    <li className="flex flex-wrap items-center gap-3 px-3 py-(--spacing-section)">
       <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1 basis-52">
         <p className="truncate text-sm leading-5 font-medium" title={title}>
           {title}
         </p>
-        <p className="text-sm leading-5 text-muted-foreground">{description}</p>
+        <p className="text-caption text-muted-foreground">{description}</p>
       </div>
       <Button
         type="button"
@@ -274,14 +274,14 @@ function HierarchyChain() {
               {index + 1}
             </span>
             {index < CHAIN.length - 1 ? (
-              <span className="mt-0.5 min-h-3 w-px flex-1 bg-border" />
+              <span className="mt-(--spacing-group-tight) min-h-3 w-px flex-1 bg-border" />
             ) : null}
           </span>
           <span className={cn("min-w-0", index < CHAIN.length - 1 && "pb-3")}>
             <span className="block truncate text-sm leading-5 font-medium" title={step.title}>
               {step.title}
             </span>
-            <span className="block text-sm leading-5 text-muted-foreground">{step.detail}</span>
+            <span className="block text-caption text-muted-foreground">{step.detail}</span>
           </span>
         </li>
       ))}
@@ -445,7 +445,7 @@ export function SecurityScreen({
                       <span className="text-panel-title font-semibold">{integrityCopy.title}</span>
                       <SecurityStatus status={integrityCopy.status} label={integrityCopy.word} />
                     </div>
-                    <p className="max-w-prose text-sm leading-5 text-muted-foreground">
+                    <p className="max-w-prose text-caption text-muted-foreground">
                       {lastAuthenticatedAt
                         ? `Ran ${lastAuthenticatedAt.toLocaleString()} in this session. ${integrityCopy.hint}`
                         : integrityCopy.hint}
@@ -497,12 +497,12 @@ export function SecurityScreen({
                   <HealthMatrix cells={checks.map((check) => check.cell)} columns={checks.length} />
                   <ul className="grid min-w-0 gap-2">
                     {checks.map((check) => (
-                      <li key={check.id} className="grid min-w-0 gap-0.5 border-t pt-2 first:border-t-0 first:pt-0">
+                      <li key={check.id} className="grid min-w-0 gap-(--spacing-group-tight) border-t pt-2 first:border-t-0 first:pt-0">
                         <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                           <span className="min-w-0 truncate text-sm leading-5 font-medium">{check.label}</span>
                           <SecurityStatus status={check.status} label={check.word} />
                         </span>
-                        <span className="text-sm leading-5 text-muted-foreground">{check.explanation}</span>
+                        <span className="text-caption text-muted-foreground">{check.explanation}</span>
                       </li>
                     ))}
                   </ul>
@@ -552,7 +552,7 @@ export function SecurityScreen({
                     <ul className="grid list-none gap-1 pl-0">
                       {warnings.map((warning) => (
                         <li key={warning} className="flex min-w-0 items-start gap-2">
-                          <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                          <CircleAlertIcon className="mt-(--spacing-group-tight) size-3.5 shrink-0" aria-hidden="true" />
                           <span className="min-w-0 break-words">{warning}</span>
                         </li>
                       ))}
@@ -572,10 +572,10 @@ export function SecurityScreen({
           <div className="grid min-w-0 gap-4 @min-[62rem]:grid-cols-2">
             <HierarchyChain />
             <div className="min-w-0">
-              <p className="text-sm leading-5 text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 The passphrase derives a wrapping key only. Independent random roots are then wrapped by slot or purpose so a copy of the database alone cannot open vault contents.
               </p>
-              <p className="mt-3 text-sm leading-5 text-muted-foreground">
+              <p className="mt-3 text-caption text-muted-foreground">
                 Current suite values are listed under Technical details.
               </p>
             </div>

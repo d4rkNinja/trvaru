@@ -41,7 +41,7 @@ export function PassphraseStrength({
         <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
         {label}
       </div>
-      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+      <p className="mt-1 text-caption text-muted-foreground">
         Strength is measured by the Trvaru engine when validation runs. This
         window never computes an estimate.
       </p>
@@ -72,7 +72,7 @@ export function PassphraseStrength({
             </span>
           </div>
           {strength.feedback.length > 0 ? (
-            <ul className="list-inside list-disc text-xs leading-5 text-muted-foreground">
+            <ul className="list-inside list-disc text-caption text-muted-foreground">
               {strength.feedback.map((item) => (
                 <li key={item}>{item}</li>
               ))}
@@ -80,24 +80,24 @@ export function PassphraseStrength({
           ) : null}
           </div>
       ) : status === "invalid" && authoritative ? (
-        <p className="mt-2 text-xs leading-5 text-muted-foreground" role="status">
+        <p className="mt-2 text-caption text-muted-foreground" role="status">
           Invalid. Resolve the inline validation feedback; strength details
           were not returned.
         </p>
       ) : status === "invalid" ? (
-        <p className="mt-2 text-xs leading-5 text-muted-foreground" role="status">
+        <p className="mt-2 text-caption text-muted-foreground" role="status">
           Preliminary form checks failed. Backend validation has not run.
         </p>
       ) : status === "unavailable" || !authoritative ? (
-        <p className="mt-2 text-xs leading-5 text-muted-foreground" role="status">
+        <p className="mt-2 text-caption text-muted-foreground" role="status">
           Unavailable. The absence of a meter is neither approval nor rejection.
         </p>
       ) : status === "valid" ? (
-        <p className="mt-2 text-xs leading-5 text-muted-foreground" role="status">
+        <p className="mt-2 text-caption text-muted-foreground" role="status">
           The backend accepted the passphrase but did not return strength details.
         </p>
       ) : (
-        <p className="mt-2 text-xs leading-5 text-muted-foreground">
+        <p className="mt-2 text-caption text-muted-foreground">
           Strength feedback appears here after validation.
         </p>
       )}

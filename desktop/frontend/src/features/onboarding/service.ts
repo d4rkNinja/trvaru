@@ -18,6 +18,8 @@ import {
   type OnboardingDefaultsResult,
   type OnboardingGeneratePassphraseRequest,
   type OnboardingGeneratePassphraseResult,
+  type OnboardingImportWorkspaceReceipt,
+  type OnboardingImportWorkspaceRequest,
   type OnboardingIncompleteInspectionResult,
   type OnboardingInitializationRequest,
   type OnboardingInitializeRequest,
@@ -542,6 +544,77 @@ function parseInitializationResult(
   }
 }
 
+function requireCount(
+  record: TransportRecord,
+  key: string,
+  operation: string,
+): number {
+  const value = record[key]
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < 0 ||
+    value > 1_000_000_000
+  ) {
+    throw malformedResponse(operation)
+  }
+  return value
+}
+
+/**
+ * Parses the secret-free `workspace_import` receipt. `opened` is expected
+ * to stay false from onboarding (we never ask the engine to open), but the
+ * field is parsed honestly rather than assumed.
+ */
+function parseWorkspaceImportReceipt(
+  value: unknown,
+  operation: string,
+): OnboardingImportWorkspaceReceipt {
+  assertNoSecretResponseKeys(value, operation)
+  const record = requireRecord(value, operation)
+  requireAllowedKeys(record, [
+    "path",
+    "workspaceId",
+    "files",
+    "bytes",
+    "ownerKeyPresent",
+    "opened",
+    "activationRequested",
+    "activated",
+    "status",
+    "activationFailure",
+  ], operation)
+  const status = requireString(record, "status", operation, 64)
+  if (
+    status !== "imported" &&
+    status !== "imported-and-opened" &&
+    status !== "imported-not-opened"
+  ) {
+    throw malformedResponse(operation)
+  }
+  const activationFailure = record.activationFailure
+  if (
+    activationFailure !== null &&
+    activationFailure !== "missing-owner-key" &&
+    activationFailure !== "incorrect-owner-key" &&
+    activationFailure !== "locked-owner-key"
+  ) {
+    throw malformedResponse(operation)
+  }
+  return {
+    path: requireString(record, "path", operation),
+    workspaceId: requireString(record, "workspaceId", operation, 128),
+    files: requireCount(record, "files", operation),
+    bytes: requireCount(record, "bytes", operation),
+    ownerKeyPresent: requireBoolean(record, "ownerKeyPresent", operation),
+    opened: requireBoolean(record, "opened", operation),
+    activationRequested: requireBoolean(record, "activationRequested", operation),
+    activated: requireBoolean(record, "activated", operation),
+    status,
+    activationFailure,
+  }
+}
+
 /**
  * Adapts the secret-free ProfileOut returned by `profile_register` into the
  * onboarding completion result. Registration proves owner-key access and
@@ -936,9 +1009,52 @@ function parseErrorIssues(value: unknown): OnboardingValidationIssue[] {
   return issues
 }
 
+/**
+ * Workspace IPC errors speak the workspace failure vocabulary
+ * (`missing-owner-key`, `corrupted`, `unsafe`, …). Import happens before any
+ * passphrase exists, so map them onto the onboarding categories the UI
+ * already renders instead of dropping to a generic internal failure.
+ */
+const WORKSPACE_FAILURE_CATEGORIES: Record<string, OnboardingClientErrorCategory> = {
+  conflict: "conflict",
+  "not-found": "not-found",
+  validation: "validation",
+  unsafe: "unsafe-destination",
+  inaccessible: "storage",
+  corrupted: "storage",
+  "unsupported-version": "unsupported-storage",
+  unsupported: "unsupported-storage",
+  authentication: "authentication",
+  "missing-owner-key": "not-found",
+  "incorrect-owner-key": "authentication",
+  "locked-owner-key": "authentication",
+  storage: "storage",
+  internal: "internal",
+}
+
 export function normalizeOnboardingError(error: unknown): OnboardingServiceError {
   if (error instanceof OnboardingServiceError) {
     return error
+  }
+
+  if (isRecord(error) && typeof error.category === "string") {
+    const mapped = WORKSPACE_FAILURE_CATEGORIES[error.category]
+    if (mapped !== undefined) {
+      const message =
+        boundedSafeMessage(error.message, 320) ??
+        "The onboarding operation failed safely."
+      const rawCode = boundedString(error.code, 96)
+      const code =
+        rawCode === null
+          ? mapped.toUpperCase().replaceAll("-", "_")
+          : stripControls(rawCode)
+      return new OnboardingServiceError({
+        category: mapped,
+        code,
+        message,
+        issues: parseErrorIssues(error.issues),
+      })
+    }
   }
 
   if (isRecord(error) && typeof error.category === "string") {
@@ -1011,6 +1127,9 @@ export interface OnboardingService {
   registerExisting: (
     request: OnboardingRegisterExistingRequest,
   ) => Promise<OnboardingInitializationResult>
+  importWorkspace: (
+    request: OnboardingImportWorkspaceRequest,
+  ) => Promise<OnboardingImportWorkspaceReceipt>
   cancelInitialization: () => Promise<void>
   inspectIncomplete: (
     request?: OnboardingInspectIncompleteRequest,
@@ -1090,6 +1209,31 @@ export function createTauriOnboardingService(
     try {
       const response = await invokeFn(operation, { request: transport })
       return parseRegisteredProfile(response, operation, request)
+    } catch (error) {
+      throw normalizeOnboardingError(error)
+    }
+  }
+
+  async function invokeImportWorkspaceOperation(
+    request: OnboardingImportWorkspaceRequest,
+  ): Promise<OnboardingImportWorkspaceReceipt> {
+    const operation = "workspace_import"
+    if (!isTauriFn()) {
+      throw backendUnavailable(operation)
+    }
+    // The workspace engine already refuses occupied destinations and
+    // verifies every archive member; onboarding never asks it to open
+    // afterwards (openAfter stays false) because the registration step
+    // that follows is the passphrase proof. No secret travels here.
+    const transport: Record<string, unknown> = {
+      archive: request.archive,
+      destination: request.destination,
+      openAfter: false,
+      keyPath: null,
+    }
+    try {
+      const response = await invokeFn(operation, { request: transport })
+      return parseWorkspaceImportReceipt(response, operation)
     } catch (error) {
       throw normalizeOnboardingError(error)
     }
@@ -1184,6 +1328,8 @@ export function createTauriOnboardingService(
       ),
     registerExisting: (request) =>
       invokeRegisterExistingOperation(request),
+    importWorkspace: (request) =>
+      invokeImportWorkspaceOperation(request),
     cancelInitialization: () =>
       invokeUnitOperation(ONBOARDING_OPERATIONS.cancelInitialization),
     inspectIncomplete: (request = {}) =>

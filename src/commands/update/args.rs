@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "update",
         about: "Upgrade a supported global install of trvaru.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[],
         options: &[

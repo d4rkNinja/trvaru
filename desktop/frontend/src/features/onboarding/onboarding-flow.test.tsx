@@ -8,6 +8,7 @@ import { AppearanceProvider } from "@/features/appearance/provider"
 import {
   completedInitializationResult,
   createMockOnboardingService,
+  importedWorkspaceResult,
   type MockOnboardingService,
 } from "@/test/mock-onboarding-service"
 
@@ -1146,5 +1147,110 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     expect(service.pickFile).not.toHaveBeenCalled()
     expect(service.initialize).not.toHaveBeenCalled()
     expect(service.registerExisting).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("onboarding archive import", { timeout: 20_000 }, () => {
+  it("imports the archive, prefills the imported paths, and registers with the master passphrase", async () => {
+    const service = createMockOnboardingService()
+    const { user } = renderOnboarding(service)
+
+    await user.click(screen.getByLabelText("Import a workspace archive"))
+    await user.click(
+      screen.getByRole("button", { name: "Continue with archive import" }),
+    )
+
+    expect(screen.getByText("Step 2 of 6")).toBeInTheDocument()
+    const archive = await pathInput(user, "Workspace archive")
+    await user.clear(archive)
+    await user.type(archive, "/tmp/trvaru-workspace-2026-01-01.zip")
+    const destination = screen.getByLabelText("New workspace folder")
+    await user.type(destination, importedWorkspaceResult.path)
+
+    await user.click(screen.getByRole("button", { name: "Import archive" }))
+    expect(await screen.findByText("Prove owner-key access")).toBeInTheDocument()
+
+    expect(service.importWorkspaceRequests).toEqual([
+      {
+        archive: "/tmp/trvaru-workspace-2026-01-01.zip",
+        destination: importedWorkspaceResult.path,
+      },
+    ])
+    // The import completed on the Storage step: the flow hands over to
+    // existing-vault registration with the imported paths prefilled, so
+    // only the master passphrase proof remains. The receipt stays visible
+    // when navigating back to Storage.
+    expect(screen.getByText("Step 3 of 6")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await screen.findByText("Archive imported")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByText("Prove owner-key access")
+    expect(await pathInput(user, "Existing owner key file")).toHaveValue(
+      "/tmp/imported-workspace/keys/owner.key",
+    )
+    await user.type(
+      screen.getByLabelText("Existing master passphrase"),
+      MASTER_SECRET,
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    const profileInput = await screen.findByLabelText("New profile id")
+    expect(profileInput).toHaveValue("default")
+    expect(screen.queryByLabelText("Vault name")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    await screen.findByText("Review your configuration")
+    expect(screen.queryByText("Recovery kit")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Validate setup plan" }))
+    await screen.findByText("Setup entries are complete")
+    await user.click(
+      screen.getByRole("button", { name: "Register existing vault" }),
+    )
+    await screen.findByText("Existing vault registered")
+
+    expect(service.registerExistingRequests).toHaveLength(1)
+    expect(service.registerExistingRequests[0]).toMatchObject({
+      profileId: "default",
+      storage: {
+        type: "local",
+        dataFile: "/tmp/imported-workspace/storage/data.db",
+      },
+      keyFile: "/tmp/imported-workspace/keys/owner.key",
+      passphrase: MASTER_SECRET,
+    })
+    expect(service.initialize).not.toHaveBeenCalled()
+  })
+
+  it("keeps the user on the storage step with the engine message when the import fails", async () => {
+    const service = createMockOnboardingService({
+      importWorkspaceImplementation: async () => {
+        throw {
+          category: "conflict",
+          code: "CONFLICT",
+          message: "import destination already exists; nothing was overwritten",
+        }
+      },
+    })
+    const { user } = renderOnboarding(service)
+
+    await user.click(screen.getByLabelText("Import a workspace archive"))
+    await user.click(
+      screen.getByRole("button", { name: "Continue with archive import" }),
+    )
+
+    const archive = await pathInput(user, "Workspace archive")
+    await user.type(archive, "/tmp/trvaru-workspace-2026-01-01.zip")
+    await user.type(
+      screen.getByLabelText("New workspace folder"),
+      "/tmp/occupied-workspace",
+    )
+    await user.click(screen.getByRole("button", { name: "Import archive" }))
+
+    await screen.findByText("Import failed safely")
+    expect(
+      screen.getByText(/import destination already exists/i),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Prove owner-key access")).not.toBeInTheDocument()
+    expect(service.registerExisting).not.toHaveBeenCalled()
   })
 })

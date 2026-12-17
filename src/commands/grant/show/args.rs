@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "show",
         about: "Inspect one grant.",
-        hidden: false,
+        hidden: true,
         positionals: &[crate::commands::support::PositionalSpec::required(
             "grantId",
         )],

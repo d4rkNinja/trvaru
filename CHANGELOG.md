@@ -2,6 +2,22 @@
 
 All notable Trvaru release changes are documented here. Versions use semantic versioning and entries are written for users, not as internal commit summaries.
 
+## [Unreleased]
+
+## [0.1.0-beta.5] - 2026-12-17
+
+### Added
+
+- **`trvaru generate` is implemented.** `generate --reveal` prints an unbiased OS-random secret (password/hex/base64url formats, 8–1024 characters, per-class exclusions, ambiguity filtering) without opening a vault. `generate <name>` stores it as a credential's primary secret field — never printed — and `--overwrite` replaces an existing credential's value. Length, format, and class validation fail closed with usage errors.
+
+### Fixed
+
+- **Tag text is readable again in dark mode.** Tag pills paint only a faint 6% tint, but the label color was still chosen against the solid tag color, so a bright green tag got near-black text on the dark surface (1.1:1) and effectively disappeared. The shared tag surface now derives its text as a theme-aware OKLab blend (65% theme foreground + 35% tag hue); every curated palette color stays above AA contrast on its tint in both light and dark themes, locked in by a contrast regression test.
+- **Small-screen responsiveness: environment header and tables no longer overlap or crush.** The environment header drops its tab strip to a full-width second row below 36rem of pane width instead of colliding with the title, "+ Environment", "Add variable", and the overflow menu. The variable table keys staged column hiding to its own container (`Updated` below 48rem, `Flags` below 40rem, `Value state` below 36rem) and surfaces the hidden flags/value-state as a secondary line inside the name cell, so variable names truncate on request instead of breaking letter-by-letter. Execution history hides its secondary columns at narrow widths, and the compare/import-preview/usage explorer tables that previously crushed now use the opt-in wide-table horizontal scroll contract; the variable filter toolbar's search field flexes and its source filter goes full-width below 28rem.
+- **Desktop sweep: heading hierarchy, preview bundle, and fixture counts.** Settings → Appearance groups (Theme, Visual style, Accent color, Typography, Size and density, Motion, Reset) now demote to `h3` under the `h2` Appearance region instead of repeating `h2`; the shared `Section` primitive gained a `headingLevel` prop for nested use. The dev-only web preview and component showcase no longer throw `Invalid hook call` from a duplicated React copy in the Vite optimizer graph (single-React alias plus dedupe; production build unaffected). Preview fixtures now agree with their own data: the development environment reports its 3 variables (2 sensitive), and the credentials dashboard derives its totals from the 3-credential fixture instead of claiming 8.
+- **TUI folder tree is visible at every terminal width.** Below 140 columns, pressing `5` (Folders) focused a tree pane that was never drawn, so navigation moved an invisible selection. The focused tree now replaces the credential list pane at narrow widths and shows alongside list and details at 140+. Organization-filtered empty lists now say a filter is active and name the clear remedy instead of claiming the vault is empty; failed credential rename/description/relabel submissions keep the dialog open with the entered text and the service error; the dashboard period heading no longer clips mid-timestamp; and the run builder hint row now advertises `w` (working directory).
+- **Advertised-but-dead CLI commands no longer promise functionality they do not have.** `policy`, `grant`, `session`, `agent`, `context`, `service`, `update`, `db doctor health`, `db init`, `db migrate`, and `db recovery` were listed in `--help` but every invocation failed with a generic Phase 1 error. They are now hidden from help listings and fail closed with exit 2 and guidance to the supported equivalent (for example `trvaru run` for brokered execution, `trvaru workspace verify` for health checks). The already-hidden `status`, `doctor`, `stats`, `backup`, `export`, and `recovery` routes received the same honest guidance instead of the generic stub message.
+
 ## [0.1.0-beta.4] - 2026-12-14
 
 ### Added

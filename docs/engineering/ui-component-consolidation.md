@@ -2,6 +2,160 @@
 
 Audit date: 2026-12-05. Scope: `desktop/frontend/src` and `src/presentation/tui`.
 
+Update 2026-12-16 (onboarding workspace-archive import):
+
+- New third onboarding mode, "Import a workspace archive", fixes the
+  fresh-machine catch-22 where the Settings import was unreachable without
+  an unlocked vault. Welcome gained a third option (`FileArchive`);
+  Storage renders archive + destination fields (file picker in open mode,
+  folder picker appending the vacant `Trvaru-workspace` child) and an
+  explicit Import action. The onboarding service maps `workspace_import`
+  with `openAfter: false` and parses the receipt strictly; workspace
+  failure categories map onto onboarding categories (`unsafe` →
+  `unsafe-destination`, `corrupted`/`inaccessible` → `storage`,
+  `missing-owner-key` → `not-found`, …). On success the draft flips to
+  `existing` with canonical layout paths prefilled
+  (`storage/data.db`, `keys/owner.key`, `recovery/recovery-kit.json`) and
+  advances to the Security proof step, mirroring "Use detected vault".
+  On failure the user stays on Storage with the engine message; editing
+  the archive/destination voids the receipt. Rust picker allow-list
+  gained `workspace-archive-file` with a `.zip` filter. Tests: service
+  transport/category/receipt cases plus two flow cases (full import →
+  registration path prefill; conflict stays put). Live preview
+  confirmation was limited (pane kept the unlocked SPA instance; no page
+  errors observed).
+
+Update 2026-12-16 (pixelcn upstream refresh to 27cd3a8):
+
+- Skills: installed upstream `pixel-ui` and `pixelcn-overlays` with the
+  skills CLI (`d4rkNinja/ui` @ `27cd3a8`, recorded in `skills-lock.json`).
+  Canonical copies live in `.factory/skills/pixel-ui/` (upstream skill plus
+  `references/components.md` and `references/tokens.md`) and
+  `.factory/skills/pixelcn-overlays/` (Trvaru-adapted; upstream now scopes
+  that skill to the three registry ports). The CLI sandboxes `.agents/` and
+  `.claude/` are gitignored.
+- Vendored slice refreshed against upstream `main`: `controls.tsx` gained
+  the upstream `Passcode` `size` prop; `metrics.ts` is identical.
+  `motion.ts` keeps the deliberate AS-017 divergence (button labels stay
+  still on press; upstream now animates them via `bindActionText`).
+- Registry overlays: `expandable-sheet` / `expandable-drawer` adopted the
+  upstream 28px grid close buttons (muted hover, press scale) while keeping
+  Trvaru `z-(--layer-modal)`, `rounded-*-overlay`, and tokenized durations.
+  `expandable-sidebar` remains uninstalled (the app shell sidebar is the
+  vault-aware component). No custom `registries` entry is kept in
+  `components.json`: the shadcn CLI resolves `d4rkNinja/ui` natively and
+  custom entries fail its schema validation (verified by dry-run).
+- CSS stays the bridged subset (`src/pixelcn/button.css` + `tokens.css`
+  under the `index.css` bridge); the full upstream vendor chain is not
+  imported. Base UI semantics for all `ui/` primitives are unchanged.
+
+Update 2026-12-15 (pixelcn completion pass):
+
+- The full vendored pixelcn CSS chain is now imported by `index.css`
+  (base, forms, documents, layers, scrollbars, motion, control-motion,
+  navigation-motion, surface-motion, data-motion, responsive,
+  workspace, advanced-data, advanced-forms, interactions, insights,
+  tokens) so portaled pixelcn content renders correctly; the upstream
+  `print/studio/collection/showcase/press/editions/schedule/dispatch`
+  sheets were never vendored and are not imported. The bridge now also
+  maps chart tokens, highlight, input/popover/background/card/muted,
+  radius aliases, shadows, and pixelcn layer numbers onto the Trvaru
+  tokens, and fixes control heights to the fixed 36/32/40px scale
+  (the retired `--density-control` height driver is no longer read).
+- Every portaled overlay surface (Dialog, AlertDialog, Popover,
+  Select, Combobox, DropdownMenu + submenu, ContextMenu, Menubar,
+  NavigationMenu, HoverCard, Tooltip, Toast) carries the `.am` scope
+  and the overlay radius token; placement defaults follow pixelcn
+  `metrics.ts` (6px side gap, 8px collision padding); Dialog and
+  AlertDialog open at the pixelcn 200ms panel time. Base UI semantics
+  (focus trap, Escape, collision) are unchanged.
+- Coverage audit fix (AS-025): credential rows now show the real
+  template-family glyph (database/cloud/terminal/key-file/note/
+  identity/JSON), key only for unknown templates.
+- Evidence: tsc clean, oxlint 0/0 on 393 files, vitest 92 files /
+  779 tests passed, vite build ok (index CSS 542KB; chunk-size warning
+  pre-existing), cargo check/clippy ok, design + anti-slop + docs +
+  boundaries gates ok. Browser preview (headless Chromium, synthetic
+  mock data only): dark `--ink #F0F0F0 / --paper #1B1D21`, light
+  `--ink #171717 / --paper #FFFFFF` verified via computed styles;
+  command palette opens; zero page errors. Screenshot capture was
+  blocked by tab visibility (pane not shown) and native Tauri capture
+  remains owed per INT-010; `cargo fmt --check` fails on HEAD
+  line endings (pre-existing, whitespace-only).
+
+Update 2026-12-15 (pixelcn full-library migration, completion):
+
+- The vendored pixelcn library under `src/components/pixelcn/` was
+  trimmed to the consumed slice (`controls.tsx`, `metrics.ts`,
+  `motion.ts`); the remaining upstream files (print-shop showcases,
+  scheduling, dispatch, editions) had zero app consumers and were
+  removed rather than shipped as dead surface. Their stylesheets stay
+  on disk under `src/pixelcn/` for future feature adoption.
+- `components/ui/button.tsx` renders through the pixelcn `am-btn`
+  (solid/quiet/danger/icon/text kinds) while preserving the full
+  Trvaru contract: every variant/size/treatment (`technical`,
+  `selected`, `current`, `plain`, `muted`, `rail`, `primary`, `flush`,
+  `quiet`, `spaced`, `faint`, `ringed`, `round`), `loading`,
+  `render`, and `SIDEBAR_RAIL_GEOMETRY`. All other `ui/` primitives
+  keep their Base UI behavior and pixelcn visuals arrive through the
+  token bridge: the app root carries `.am` + `data-dark`, and
+  `index.css` re-points every pixelcn token at the Trvaru appearance
+  variables (Paper/Carbon, accents, presets, density, fonts, motion)
+  with `--trvaru-*` aliases protecting the shared token names.
+- Sheet/Drawer gained the pixelcn trigger-morph open over Base UI
+  semantics (one `useExpandableSheet` instance per overlay, reduced
+  motion and keyboard focus keep the plain slide). The demo
+  `expandable-sidebar` was removed; the app shell keeps the full
+  `sidebar.tsx` per AS-022/AS-023.
+- `check-design-consistency.py` now fences the vendored pixelcn
+  library (its literals are safe only through the index.css bridge)
+  and reads settings anchors from `settings-sections.ts`. Gate is
+  green; the three pre-existing HEAD errors (button comment,
+  ProjectsInventory gutter, settings anchor drift) are fixed.
+- Evidence: tsc clean, oxlint 0/0 on 394 files, vitest 92 files /
+  779 tests passed, vite build ok, cargo check/clippy/test/release
+  ok, design + anti-slop + docs + boundaries gates ok, cargo audit
+  and deny ok. Browser preview verified in both appearances via
+  computed styles; screenshot capture was pane-bound (tab visibility)
+  and desktop native capture remains owed per INT-010.
+
+Update 2026-12-15 (pixelcn expandable overlays):
+
+- Installed three pixelcn registry items via the shadcn CLI (pinned to
+  `d4rkNinja/ui#droid/pixelcn-current-work`):
+  `components/ui/expandable-sheet.tsx`, `expandable-drawer.tsx`, and
+  `expandable-sidebar.tsx`. New runtime deps: `radix-ui` (sheet morph
+  hook types only), `vaul` (drawer morph hook types only);
+  `lucide-react` was already present. The two expandable CSS rules
+  (`.am-expandable`, `[data-expandable-panel]` edge tokens) are merged
+  into `src/index.css` under the Trvaru token system.
+- `components/ui/sheet.tsx` and `drawer.tsx` (Base UI) keep their exact
+  export names and Trvaru props (`SheetBody`, `ruled`, `icon`/`mono`/
+  `clip`); each root is wrapped with the pixelcn `useExpandableSheet`
+  morph capture and the panel carries `data-expandable-panel`. All four
+  Sheet screens (ExecutionDetail, RunEnvironment, CompareEnvironment,
+  NoteHistory) gain the trigger-morph open with zero call-site changes.
+  Reduced motion, keyboard focus, and every bail path keep the plain
+  slide — the morph is progressive enhancement only.
+- `expandable-sidebar.tsx` (pixelcn demo rail: string items + counts) is
+  installed library surface only; the app shell keeps the full
+  `sidebar.tsx` (vault switcher, rails, tooltips, mobile sheet) per
+  AS-022/AS-023. Do not replace the app sidebar with the demo rail.
+- pixelcn Card/records (`cards.tsx` print-shop showcase: contour plates,
+  halftone artwork, orbit graphics) intentionally not ported: no Trvaru
+  screen maps to them without violating AS-002/AS-004/AS-005, and
+  `card.tsx` has zero app imports. `card.tsx` remains the canonical
+  token-correct Card; revisit only when a registry Card item lands with
+  a concrete screen need (decision 2: no speculative imports).
+- Evidence: `tsc -b` clean, oxlint 0 warnings / 0 errors on 391 files,
+  vitest 92 files / 779 tests passed, `vite build` ok (pre-existing
+  chunk-size warning only). Design gate: 3 pre-existing errors only
+  (button.tsx radius, ProjectsInventory inset, settings rail drift);
+  the 14 pixelcn token errors (z-index, radius, durations, dead
+  `--ease-edge`) were fixed by aligning the registry files to Trvaru
+  layer/radius/motion tokens and wiring `--edge-time` to
+  `--motion-normal`.
+
 Update 2026-12-14 (animated distribution bars):
 
 - New shared `DistributionBar`
@@ -704,3 +858,91 @@ second animation library. The scan is CSS-only and reduced-motion aware.
   legacy color strings through the shared palette helpers before using them
   in CSS custom properties. Unsafe legacy text is preserved in the vault but
   rendered through safe fallbacks.
+
+## Pixel UI skinning pass 2 (2026-12-16)
+
+Every remaining live `components/ui` primitive now carries its Pixel UI
+skin on its existing Base UI DOM (no Radix swaps; see R1-R4 in the
+migration report). `src/pixelcn/controls.css` ports the consumed
+upstream control families (lever, tick, radio, entry, directory/find,
+popup/option, hint, segments, scale/track/thumb, otp, panel/menu)
+adapted to Trvaru tokens; `tokens.css` grew the geometry the rules
+reference, and `--unit` now also lives on `:root` so skinned
+primitives resolve outside the `.am` shell (showcase, unscoped
+portals).
+
+- Controls: `switch` (Lever ON/OFF), `checkbox` (Tick cutout check),
+  `radio-group` (Radios central mark), `input`/`textarea`/`input-group`/
+  `native-select` (Entry bottom bar / Paper left rule), `combobox`
+  (Finder), `select` (Directory), `progress` (Meter track), `slider`
+  (Scale thumb), `input-otp` (Passcode), `spinner` (8-dot stepped,
+  static per AS-017).
+- Surfaces: `dialog`/`popover`/`alert-dialog`/`command`/`dropdown-menu`/
+  `context-menu`/`menubar`/`hover-card`/`toast` gained the
+  `am-panel`/`am-popup`/`am-option`/`am-menu`/`am-confirm`/
+  `am-palette`/`am-profile` scope classes over their existing `am`
+  portaled roots; `alert` is Notice-skinned (keyed leading edge),
+  `badge`/`kbd` Stamp-skinned, `table` Ledger, `code-block` Code,
+  `avatar` Portrait, `calendar` Cal, `card` panel plate, `pagination`
+  Pages, `chart` Analytics container, `accordion` Chapters,
+  `collapsible` Disclosure, `empty` Blank, `field` Field, `label`
+  Label, `separator` Divider, `resizable` Split, `scroll-area` Scroll,
+  `skeleton` static plate, `toggle`/`toggle-group`/`tabs` segment
+  treatment. `stepper` keeps its module-CSS motion implementation.
+- Removed 14 zero-consumer modules (no feature, test, or showcase
+  importer): `aspect-ratio`, `attachment`, `breadcrumb`, `bubble`,
+  `button-group`, `carousel`, `direction`, `item`, `marker`, `message`,
+  `message-scroller`, `navigation-menu`, `questionnaire`, `trace`.
+  Re-adding one requires a real consumer and the pixelcn skin.
+- Preview fidelity: `src/dev/mock-ipc.ts` gained handlers for
+  `onboarding_test_connection`, `onboarding_generate_passphrase`,
+  `onboarding_pick_file`, `onboarding_cancel_initialization`,
+  `onboarding_inspect_incomplete`, `profile_status`, and
+  `workspace_locate_key`, which previously threw
+  `PREVIEW_UNIMPLEMENTED` in `preview.html`.
+
+## Lever (Switch) fix and caption type role (2026-12-16)
+
+User screenshot showed the Lever rendering the ON/OFF seam (clipped
+`ON` over `OFF`) on the Settings/Appearance switches. Root causes,
+all fixed:
+
+- `switch.tsx` root was `inline-flex items-center justify-center`:
+  the 200%-height thumb column was centered, so the seam sat in the
+  window. Upstream is `display:block` with the column starting at the
+  top edge. Root is now `inline-block` block layout, and the thumb
+  carries no Tailwind translate (controls.css owns the slide).
+- `controls.css` keyed only Radix `data-state` spellings; Base UI
+  sets `data-checked`/`data-unchecked`. Both spellings are now keyed
+  for lever, tick, and radio, including `data-disabled`.
+- The showcase renders primitives outside `.am`, so `.am`-scoped
+  rules never matched there (same class of bug as the slider thumb).
+  Lever/tick/radio rules now also match `[data-slot=...]` roots.
+
+Verified live: showcase checked thumbTop 0 (ON), unchecked -20px
+(sm) / -36px (Settings default 59x36 tile) showing OFF; clicking
+toggles `aria-checked` and slides. No component swap needed: the
+Lever skin now works; a stock shadcn pill switch would have lost the
+Pixel UI treatment.
+
+Typography: added the `text-caption` role (13px/20px, alias of the
+control size) and adopted it for muted secondary prose (page/section
+descriptions, field descriptions, detail status, onboarding/security
+captions), replacing ad-hoc `text-xs/text-sm leading-5` pairs so
+wrapped captions sit at 1.55 leading. Page descriptions are capped
+at `max-w-xl` (~65ch measure). The app's compact 13-15px desktop
+scale stays per docs/design/typography.md; the cheatsheet's 16px
+body minimum was not applied (would break the dense shell and the
+design gate's role tokens).
+
+## Pixel UI removal — pure shadcn (2026-12-17)
+
+Pixel UI (pixelcn) is removed entirely. The vendored pixelcn slice
+(src/pixelcn/, src/components/pixelcn/), every m-* skin class, the
+pixelcn token bridge in index.css, the expandable trigger-morph sheets,
+the Doto/Pixelify Sans display fonts, and the pixel-ui / pixelcn-overlays
+skills are deleted. Primitives under src/components/ui/ are now real
+shadcn (preset b5oIaLgdrE, base-nova over Base UI) implementations that
+keep Trvaru'''s extended call-site APIs; the preset'''s zinc tokens and
+0.45rem radius are the default light/dark theme under the existing
+appearance system. This section is retained as history.

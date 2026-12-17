@@ -107,8 +107,10 @@ export function EnvironmentTabs({
   // One flex item per role so the host header keeps title, selector, and
   // primary action on a single row: the strip owns the flexible middle
   // (tabs scroll internally), the overflow search and create button are
-  // fixed trailing items. In bare mode the fragment children are the
-  // host's direct flex items; otherwise the toolbar wraps them as before.
+  // fixed trailing items. Below 48rem of host pane width the strip drops
+  // to its own full-width row (order/basis) instead of squeezing between
+  // the title and primary actions. In bare mode the fragment children are
+  // the host's direct flex items; otherwise the toolbar wraps them.
   const content = (
     <>
       <Tabs
@@ -118,11 +120,11 @@ export function EnvironmentTabs({
           if (environment) actions.onSelect(environment)
         }}
         gap="none"
-        className="min-w-0 flex-1 basis-40"
+        className="min-w-0 flex-1 basis-40 @max-[48rem]:order-4 @max-[48rem]:basis-full"
       >
         <BaseTabs.List
           aria-label="Environments"
-          className="flex h-8 min-w-0 flex-1 items-center justify-start gap-0.5 self-center overflow-x-auto rounded-surface bg-muted p-0 text-muted-foreground"
+          className="flex h-8 min-w-0 flex-1 items-center justify-start gap-(--spacing-group-tight) self-center overflow-x-auto rounded-surface bg-muted p-0 text-muted-foreground"
         >
           {environments.map((environment) => {
             const active = environment.id === activeId
@@ -173,7 +175,7 @@ export function EnvironmentTabs({
               value={overflowQuery}
               onChange={(event) => setOverflowQuery(event.target.value)}
             />
-            <div className="grid max-h-64 gap-0.5 overflow-x-clip overflow-y-auto">
+            <div className="grid max-h-64 gap-(--spacing-group-tight) overflow-x-clip overflow-y-auto">
               {filtered.map((environment) => (
                 <div key={environment.id} className="flex items-center gap-1">
                   <Button

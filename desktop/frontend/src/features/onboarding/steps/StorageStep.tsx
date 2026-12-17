@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Database, LoaderCircle, TriangleAlert } from "lucide-react"
+import { CircleCheck, Database, LoaderCircle, TriangleAlert } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -10,11 +10,13 @@ import { Label } from "@/components/ui/label"
 import type {
   OnboardingConnectionCheckState,
   OnboardingDraft,
+  OnboardingImportState,
   OnboardingPickerOutcome,
   OnboardingStepValidationState,
 } from "../contracts"
 import {
   firstIssueForField,
+  sanitizeDisplayText,
   unmappedIssues,
 } from "../contracts/validation"
 import { describedBy } from "@/lib/utils"
@@ -29,6 +31,8 @@ const STORAGE_FIELDS = [
   "storage.databaseCollection",
   "storage.vaultCollection",
   "mongoUri",
+  "import.archive",
+  "import.destination",
 ]
 
 export function StorageStep({
@@ -36,23 +40,33 @@ export function StorageStep({
   mongoUri,
   validation,
   connectionCheck,
+  importState,
   disabled = false,
   onDraftChange,
   onMongoUriChange,
   onPickFile,
+  onPickArchive,
+  onPickDestination,
   onTestConnection,
+  onImport,
 }: {
   draft: OnboardingDraft
   mongoUri: string
   validation: OnboardingStepValidationState
   connectionCheck: OnboardingConnectionCheckState
+  importState: OnboardingImportState
   disabled?: boolean
   onDraftChange: (patch: Partial<OnboardingDraft>) => void
   onMongoUriChange: (value: string) => void
   onPickFile: () => Promise<OnboardingPickerOutcome>
+  onPickArchive: () => Promise<OnboardingPickerOutcome>
+  onPickDestination: () => Promise<OnboardingPickerOutcome>
   onTestConnection: () => Promise<boolean>
+  onImport: () => Promise<boolean>
 }) {
   const [pickerMessage, setPickerMessage] = useState<string | null>(null)
+  const [archivePickerMessage, setArchivePickerMessage] = useState<string | null>(null)
+  const [destinationPickerMessage, setDestinationPickerMessage] = useState<string | null>(null)
   const dataFileIssue = firstIssueForField(validation.issues, "storage.dataFile")
   const databaseIssue = firstIssueForField(validation.issues, "storage.database")
   const databaseCollectionIssue = firstIssueForField(
@@ -64,6 +78,8 @@ export function StorageStep({
     "storage.vaultCollection",
   )
   const mongoUriIssue = firstIssueForField(validation.issues, "mongoUri")
+  const archiveIssue = firstIssueForField(validation.issues, "import.archive")
+  const destinationIssue = firstIssueForField(validation.issues, "import.destination")
   const remainingIssues = unmappedIssues(validation.issues, STORAGE_FIELDS)
 
   async function chooseDataFile(): Promise<void> {
@@ -76,6 +92,148 @@ export function StorageStep({
     }
   }
 
+  async function chooseArchive(): Promise<void> {
+    setArchivePickerMessage(null)
+    const outcome = await onPickArchive()
+    if (outcome.status === "unavailable" || outcome.status === "error") {
+      setArchivePickerMessage(
+        `${outcome.message} Enter the archive path manually instead.`,
+      )
+    }
+  }
+
+  async function chooseDestination(): Promise<void> {
+    setDestinationPickerMessage(null)
+    const outcome = await onPickDestination()
+    if (outcome.status === "unavailable" || outcome.status === "error") {
+      setDestinationPickerMessage(
+        `${outcome.message} Enter the destination folder path manually instead.`,
+      )
+    }
+  }
+
+  const importing = importState.phase === "importing"
+  const importLocked = importing || draft.importCompleted
+
+  if (draft.mode === "import") {
+    return (
+      <div className="flex flex-col gap-4">
+        <ArtifactPathField
+          inputId="import-archive-file"
+          label="Workspace archive"
+          tooltipContent="The Trvaru workspace export archive (.zip) you produced with Settings → Export. Trvaru verifies its integrity index before unpacking anything."
+          value={draft.importArchive}
+          placeholder="/path/to/trvaru-workspace-2026-01-01.zip"
+          disabled={disabled || importLocked}
+          error={archiveIssue?.message ?? null}
+          pickerMessage={archivePickerMessage}
+          onChange={(importArchive) =>
+            onDraftChange({ importArchive, importCompleted: false })
+          }
+          onPickFile={chooseArchive}
+        />
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="import-destination">New workspace folder</Label>
+          <div className="flex items-center gap-2">
+            <Input
+              id="import-destination"
+              value={draft.importDestination}
+              onChange={(event) =>
+                onDraftChange({
+                  importDestination: event.target.value,
+                  importCompleted: false,
+                })
+              }
+              placeholder="/path/to/Trvaru-workspace"
+              disabled={disabled || importLocked}
+              aria-invalid={destinationIssue ? true : undefined}
+              aria-describedby={describedBy(
+                "import-destination-help",
+                destinationIssue ? "import-destination-error" : null,
+              )}
+              autoComplete="off"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled || importLocked}
+              onClick={() => {
+                void chooseDestination()
+              }}
+            >
+              Choose folder
+            </Button>
+          </div>
+          <FieldDescription id="import-destination-help">
+            A folder that does not exist yet. Choose folder picks a parent
+            and appends “Trvaru-workspace”; the archive is unpacked there
+            after verification. An occupied destination is refused and
+            nothing is overwritten.
+          </FieldDescription>
+          {destinationIssue ? (
+            <FieldError id="import-destination-error">
+              {destinationIssue.message}
+            </FieldError>
+          ) : null}
+          {destinationPickerMessage ? (
+            <p className="text-caption text-muted-foreground" role="status">
+              {destinationPickerMessage}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={
+              disabled ||
+              draft.importCompleted ||
+              importing ||
+              draft.importArchive.trim().length === 0 ||
+              draft.importDestination.trim().length === 0
+            }
+            onClick={() => {
+              void onImport()
+            }}
+          >
+            {importing ? (
+              <LoaderCircle className="motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : null}
+            {draft.importCompleted
+              ? "Archive imported"
+              : importing
+                ? "Importing archive…"
+                : "Import archive"}
+          </Button>
+          <p className="text-caption text-muted-foreground">
+            Verifies every archived file, then unpacks. Afterwards you prove
+            the master passphrase on the next step — the archive itself
+            contains no usable owner key.
+          </p>
+        </div>
+
+        {importState.phase === "failed" && importState.message ? (
+          <Alert variant="destructive">
+            <TriangleAlert aria-hidden="true" />
+            <AlertTitle>Import failed safely</AlertTitle>
+            <AlertDescription>
+              {sanitizeDisplayText(importState.message, 320)}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <StepValidationFeedback
+          message={validation.message}
+          authoritative={validation.authoritative}
+          status={validation.status}
+          issues={remainingIssues}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <StorageSelector
@@ -83,6 +241,22 @@ export function StorageStep({
         disabled={disabled}
         onChange={(storageType) => onDraftChange({ storageType })}
       />
+
+      {importState.receipt && draft.importCompleted ? (
+        <Alert>
+          <CircleCheck aria-hidden="true" />
+          <AlertTitle>Archive imported</AlertTitle>
+          <AlertDescription>
+            {importState.receipt.files} files ({importState.receipt.bytes}{" "}
+            bytes) were unpacked to{" "}
+            <span className="font-mono text-xs break-all">
+              {sanitizeDisplayText(importState.receipt.path)}
+            </span>
+            . Registration below proves the master passphrase for this
+            imported vault.
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {draft.storageType === "local" ? (
         <ArtifactPathField
@@ -112,7 +286,7 @@ export function StorageStep({
               <Database className="size-4 text-muted-foreground" aria-hidden="true" />
               MongoDB settings
             </h3>
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
+            <p className="mt-1 text-caption text-muted-foreground">
               Database and collection names are non-secret configuration. The
               connection URI is used only to validate, test, and{" "}
               {draft.mode === "existing" ? "register" : "initialize"} storage;
@@ -205,7 +379,7 @@ export function StorageStep({
               checked={draft.mongoAllowInsecureTransport}
               disabled={disabled}
               onCheckedChange={(checked) =>
-                onDraftChange({ mongoAllowInsecureTransport: checked })
+                onDraftChange({ mongoAllowInsecureTransport: checked === true })
               }
               aria-describedby="mongo-allow-insecure-help"
             />

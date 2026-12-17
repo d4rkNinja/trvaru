@@ -47,7 +47,9 @@ impl DesktopCredentialState {
 
 pub(crate) fn credential_error(error: CredentialError) -> IpcError {
     match error {
-        CredentialError::Validation(message) => ipc_error_named("validation", message),
+        CredentialError::Validation(message) | CredentialError::LaunchTooLarge(message) => {
+            ipc_error_named("validation", message)
+        }
         CredentialError::Authentication => {
             ipc_error_named("authentication", "credential unlock authentication failed")
         }
@@ -63,6 +65,10 @@ pub(crate) fn credential_error(error: CredentialError) -> IpcError {
         CredentialError::ExecutableNotFound => ipc_error_named(
             "validation",
             "the managed executable was not found or could not be started",
+        ),
+        CredentialError::ExecutableUnresolved => ipc_error_named(
+            "validation",
+            "preflight failed: executable could not be resolved to a usable file; check the path or PATH before running",
         ),
         CredentialError::AuthorizationDenied => {
             ipc_error_named("authorization-denied", "credential authorization denied")
@@ -80,6 +86,10 @@ pub(crate) fn credential_error(error: CredentialError) -> IpcError {
         CredentialError::Conflict | CredentialError::DuplicateName => {
             ipc_error_named("conflict", "credential revision or name conflict")
         }
+        CredentialError::VaultContention => ipc_error_named(
+            "conflict",
+            "vault-level contention with a concurrent writer; retry the operation",
+        ),
         CredentialError::EnvironmentVariableConflict(message) => {
             ipc_error_named("environment-conflict", message)
         }

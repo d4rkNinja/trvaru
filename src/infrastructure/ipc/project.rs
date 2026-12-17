@@ -346,11 +346,19 @@ pub(crate) struct EnvironmentImportSelectedRequest {
     content: String,
     conflict_strategy: Option<String>,
     selected: Vec<String>,
+    /// Explicit opt-in for selected names absent from the (re-parsed)
+    /// content. The desktop picker revalidates its reviewed selection
+    /// against a fresh preview and opts in only after the user reviews
+    /// the updated rows; strict callers omit it and fail closed.
+    #[serde(default)]
+    allow_missing: Option<bool>,
 }
 
 /// Selective import: applies only the user-chosen preview rows (by name).
 /// Unselected conflicts never abort the import; the engine re-parses the
-/// content, so the selection can only name values actually in the file.
+/// content and rejects selected names absent from it unless the caller
+/// explicitly opted in with `allowMissing`, in which case they are
+/// reported on the receipt instead of silently dropped.
 #[tauri::command]
 pub(crate) async fn environment_import_selected(
     state: State<'_, DesktopProjectState>,
@@ -379,9 +387,10 @@ pub(crate) async fn environment_import_selected(
                 request.content.as_bytes(),
                 strategy,
                 request.selected,
+                request.allow_missing.unwrap_or(false),
             )
             .map_err(credential_error)?;
-        Ok(json!({"projectId":receipt.mutation.project_id,"environmentId":receipt.mutation.environment_id,"environmentRevision":receipt.mutation.environment_revision,"vaultRevision":receipt.mutation.vault_revision,"added":receipt.added,"updated":receipt.updated,"skipped":receipt.skipped}))
+        Ok(json!({"projectId":receipt.mutation.project_id,"environmentId":receipt.mutation.environment_id,"environmentRevision":receipt.mutation.environment_revision,"vaultRevision":receipt.mutation.vault_revision,"added":receipt.added,"updated":receipt.updated,"skipped":receipt.skipped,"unmatched":receipt.unmatched}))
     })
     .await
     .map_err(|_| internal("environment selective import task failed"))?
@@ -713,11 +722,12 @@ pub(crate) async fn environment_import_preview(
                 request.content.as_bytes(),
                 strategy,
                 None,
+                false,
             )
             .map_err(credential_error)?;
         let total = preview.variables.len();
         let conflict_count = preview.variables.iter().filter(|v| v.conflict).count();
-        Ok(json!({"valid":preview.valid,"errors":preview.errors,"variables":preview.variables.iter().map(|v|json!({"name":v.name,"action":v.action,"conflict":v.conflict,"sensitive":v.sensitive,"empty":v.empty})).collect::<Vec<_>>(),"total":total,"newCount":total-conflict_count,"existingCount":conflict_count,"conflictCount":conflict_count}))
+        Ok(json!({"valid":preview.valid,"errors":preview.errors,"variables":preview.variables.iter().map(|v|json!({"name":v.name,"action":v.action,"conflict":v.conflict,"sensitive":v.sensitive,"empty":v.empty})).collect::<Vec<_>>(),"unmatched":preview.unmatched,"total":total,"newCount":total-conflict_count,"existingCount":conflict_count,"conflictCount":conflict_count}))
     })
     .await
     .map_err(|_| internal("environment import preview task failed"))?
@@ -743,7 +753,7 @@ pub(crate) async fn environment_import(
                 strategy,
             )
             .map_err(credential_error)?;
-        Ok(json!({"projectId":receipt.mutation.project_id,"environmentId":receipt.mutation.environment_id,"environmentRevision":receipt.mutation.environment_revision,"vaultRevision":receipt.mutation.vault_revision,"added":receipt.added,"updated":receipt.updated,"skipped":receipt.skipped}))
+        Ok(json!({"projectId":receipt.mutation.project_id,"environmentId":receipt.mutation.environment_id,"environmentRevision":receipt.mutation.environment_revision,"vaultRevision":receipt.mutation.vault_revision,"added":receipt.added,"updated":receipt.updated,"skipped":receipt.skipped,"unmatched":receipt.unmatched}))
     })
     .await
     .map_err(|_| internal("environment import task failed"))?
@@ -936,6 +946,9 @@ pub(crate) struct UsageListTransport {
     cursor: Option<String>,
     limit: Option<usize>,
     executions: Option<bool>,
+    status: Option<String>,
+    #[serde(default, rename = "activeOnly")]
+    active_only: Option<bool>,
 }
 #[tauri::command]
 pub(crate) async fn usage_list(
@@ -944,11 +957,12 @@ pub(crate) async fn usage_list(
 ) -> Result<Value, IpcError> {
     let service = state.usage.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let request=request.unwrap_or(UsageListTransport{vault_id:None,project_id:None,environment_id:None,credential_id:None,execution_id:None,agent_id:None,event_type:None,since:None,until:None,cursor:None,limit:None,executions:None});
-        let list=UsageListRequest{vault_id:request.vault_id,project_id:request.project_id,environment_id:request.environment_id,credential_id:request.credential_id,execution_id:request.execution_id,agent_id:request.agent_id,event_type:request.event_type,since:request.since,until:request.until,cursor:request.cursor,limit:request.limit.unwrap_or(50)};
+        let request=request.unwrap_or(UsageListTransport{vault_id:None,project_id:None,environment_id:None,credential_id:None,execution_id:None,agent_id:None,event_type:None,since:None,until:None,cursor:None,limit:None,executions:None,status:None,active_only:None});
+        let list=UsageListRequest{vault_id:request.vault_id,project_id:request.project_id,environment_id:request.environment_id,credential_id:request.credential_id,execution_id:request.execution_id,agent_id:request.agent_id,event_type:request.event_type,since:request.since,until:request.until,cursor:request.cursor,limit:request.limit.unwrap_or(50),status:request.status,active_only:request.active_only.unwrap_or(false)};
         if request.executions.unwrap_or(false) {
-            let rows=service.list_executions(&list).map_err(credential_error)?;
-            Ok(json!({"items":rows.iter().map(|r|json!({"id":r.id,"correlationId":r.correlation_id,"projectId":r.project_id,"projectName":r.project_name,"environmentNames":r.environment_names,"executable":r.executable,"status":r.status,"requestedAt":r.requested_at,"startedAt":r.started_at,"completedAt":r.completed_at,"durationMs":r.duration_ms,"exitCode":r.exit_code,"failureClassification":r.failure_classification,"profileId":r.profile_id,"agentId":r.agent_id,"requestSource":r.request_source,"runConfigurationId":r.run_configuration_id,"runConfigurationName":r.run_configuration_name,"conflictStrategy":r.conflict_strategy,"overriddenVariableCount":r.overridden_variable_count,"authorizedVariableCount":r.authorized_variable_count,"deliveredVariableCount":r.delivered_variable_count,"credentialReferenceCount":r.credential_reference_count})).collect::<Vec<_>>() }))
+            let page=service.list_executions(&list).map_err(credential_error)?;
+            let rows=&page.items;
+            Ok(json!({"items":rows.iter().map(|r|json!({"id":r.id,"correlationId":r.correlation_id,"projectId":r.project_id,"projectName":r.project_name,"environmentNames":r.environment_names,"executable":r.executable,"status":r.status,"requestedAt":r.requested_at,"startedAt":r.started_at,"completedAt":r.completed_at,"durationMs":r.duration_ms,"exitCode":r.exit_code,"failureClassification":r.failure_classification,"profileId":r.profile_id,"agentId":r.agent_id,"requestSource":r.request_source,"runConfigurationId":r.run_configuration_id,"runConfigurationName":r.run_configuration_name,"conflictStrategy":r.conflict_strategy,"overriddenVariableCount":r.overridden_variable_count,"authorizedVariableCount":r.authorized_variable_count,"deliveredVariableCount":r.delivered_variable_count,"credentialReferenceCount":r.credential_reference_count})).collect::<Vec<_>>(),"total":page.total,"nextCursor":page.next_cursor}))
         } else {
             let page=service.list_events(&list).map_err(credential_error)?;
             Ok(json!({"items":page.events,"nextCursor":page.next_cursor}))
@@ -1238,6 +1252,10 @@ fn execution_request(
         capture_output,
         request_source: "desktop".into(),
         agent_id: None,
+        // The desktop window owns no console signals; its runs end by
+        // timeout, output limit, or the window closing (restart
+        // reconciliation covers a killed window).
+        cancel_requested: None,
     })
 }
 
@@ -1247,6 +1265,26 @@ pub(crate) async fn execution_run(
     request: ExecutionTransport,
 ) -> Result<Value, IpcError> {
     let managed = execution_request(&state, request, true)?;
+    // Same fail-closed preflight as `run --dry-run`: never spawn (or
+    // record) a run the engine already knows cannot start.
+    let preview = state
+        .execution
+        .preview(&managed)
+        .map_err(credential_error)?;
+    if preview.preflight_status == "executable_unresolved" {
+        return Err(credential_error(
+            crate::modules::credential::domain::CredentialError::ExecutableUnresolved,
+        ));
+    }
+    if preview.preflight_status == "launch_too_large" {
+        return Err(credential_error(
+            crate::modules::credential::domain::CredentialError::LaunchTooLarge(
+                preview.preflight_failure.unwrap_or_else(|| {
+                    "the combined launch block exceeds the OS size limit".to_owned()
+                }),
+            ),
+        ));
+    }
     let service = state.execution.clone();
     let active_execution = state.activity.track().map_err(|_| {
         super::tauri::ipc_error_named(
@@ -1257,7 +1295,7 @@ pub(crate) async fn execution_run(
     tauri::async_runtime::spawn_blocking(move || {
         let _active_execution = active_execution;
         let result=service.run_managed(managed).map_err(credential_error)?;
-        Ok(json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"stdout":result.stdout.as_ref().map(|v|crate::shared::text::sanitize_control_text(&String::from_utf8_lossy(v.as_slice()))),"stderr":result.stderr.as_ref().map(|v|crate::shared::text::sanitize_control_text(&String::from_utf8_lossy(v.as_slice()))),"timedOut":result.timed_out,"outputLimit":result.output_limit,"failureClassification":result.failure_classification,"terminationReason":result.termination_reason,"durationMs":result.duration_ms}))
+        Ok(json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"stdout":result.stdout.as_ref().map(|v|crate::shared::text::sanitize_control_text(&String::from_utf8_lossy(v.as_slice()))),"stderr":result.stderr.as_ref().map(|v|crate::shared::text::sanitize_control_text(&String::from_utf8_lossy(v.as_slice()))),"timedOut":result.timed_out,"outputLimit":result.output_limit,"cancelled":result.cancelled,"failureClassification":result.failure_classification,"terminationReason":result.termination_reason,"durationMs":result.duration_ms}))
     }).await.map_err(|_|internal("execution task failed"))?
 }
 
@@ -1270,7 +1308,7 @@ pub(crate) async fn execution_preview(
     let service = state.execution.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let preview=service.preview(&managed).map_err(credential_error)?;
-        Ok(json!({"vaultId":preview.vault_id,"projectId":preview.project_id,"projectName":preview.project_name,"environmentIds":preview.environment_ids,"environmentNames":preview.environment_names,"environmentRevisions":preview.environment_revisions,"executable":preview.executable,"resolvedExecutable":preview.resolved_executable,"arguments":preview.arguments,"workingDirectory":preview.working_directory,"workingDirectorySource":preview.working_directory_source,"authorizedVariableCount":preview.authorized_variable_count,"deliveredVariableCount":preview.delivered_variable_count,"overriddenVariableCount":preview.overridden_variable_count,"conflictStrategy":preview.conflict_strategy,"runConfigurationId":preview.run_configuration_id,"runConfigurationName":preview.run_configuration_name,"sourceKinds":preview.source_kinds,"sensitiveVariableCount":preview.sensitive_variable_count,"credentialReferenceCount":preview.credential_reference_count}))
+        Ok(json!({"vaultId":preview.vault_id,"projectId":preview.project_id,"projectName":preview.project_name,"environmentIds":preview.environment_ids,"environmentNames":preview.environment_names,"environmentRevisions":preview.environment_revisions,"executable":preview.executable,"resolvedExecutable":preview.resolved_executable,"preflight":preview.preflight_status,"preflightFailure":preview.preflight_failure,"launchBytes":preview.launch_bytes,"launchSecretBytes":preview.launch_secret_bytes,"launchLimitBytes":preview.launch_limit_bytes,"arguments":preview.arguments,"workingDirectory":preview.working_directory,"workingDirectorySource":preview.working_directory_source,"authorizedVariableCount":preview.authorized_variable_count,"deliveredVariableCount":preview.delivered_variable_count,"overriddenVariableCount":preview.overridden_variable_count,"conflictStrategy":preview.conflict_strategy,"runConfigurationId":preview.run_configuration_id,"runConfigurationName":preview.run_configuration_name,"sourceKinds":preview.source_kinds,"sensitiveVariableCount":preview.sensitive_variable_count,"credentialReferenceCount":preview.credential_reference_count}))
     }).await.map_err(|_|internal("execution preview task failed"))?
 }
 

@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "info",
         about: "Show structural workspace information.",
-        hidden: true,
+        hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::optional("path")],
         templates: &[],
         options: &[crate::commands::support::JSON],

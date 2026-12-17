@@ -217,6 +217,8 @@ pub(crate) struct WorkspaceVerificationDto {
     workspace_id: Option<String>,
     owner_key: Option<String>,
     unlocked: bool,
+    authenticated: bool,
+    mode: &'static str,
     checks: Vec<WorkspaceCheckDto>,
 }
 
@@ -233,6 +235,7 @@ pub(crate) struct WorkspaceExportDto {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // DTO mirrors independent migration facts.
 pub(crate) struct WorkspaceImportDto {
     path: String,
     workspace_id: String,
@@ -240,6 +243,10 @@ pub(crate) struct WorkspaceImportDto {
     bytes: u64,
     owner_key_present: bool,
     opened: bool,
+    activation_requested: bool,
+    activated: bool,
+    status: String,
+    activation_failure: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -415,6 +422,8 @@ pub(crate) fn workspace_verify(
         workspace_id: report.workspace_id,
         owner_key: report.owner_key,
         unlocked: report.unlocked,
+        authenticated: report.authenticated,
+        mode: report.mode,
         checks: report
             .checks
             .into_iter()
@@ -486,6 +495,12 @@ pub(crate) fn workspace_import(
             bytes: receipt.bytes,
             owner_key_present: receipt.owner_key_present,
             opened: receipt.opened,
+            activation_requested: receipt.activation_requested,
+            activated: receipt.activated,
+            status: receipt.status.as_str().to_owned(),
+            activation_failure: receipt
+                .activation_failure
+                .map(|failure| failure.as_str().to_owned()),
         })
         .map_err(workspace_error)
 }

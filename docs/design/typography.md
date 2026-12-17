@@ -8,17 +8,18 @@ CDN.
 
 | Layer | Default | Alternatives | Used for |
 | --- | --- | --- | --- |
-| Display | Doto | Pixelify Sans; Standard (resolves to the interface font) | Brand, dashboard metric values, vault unlock, selected section headings, loading and empty-state marks, security visualizations |
+| Display | Standard (interface font) | Visual presets only: Minimal keeps the interface face, Terminal resolves display type to the technical face | Brand, dashboard metric values, vault unlock, selected section headings, loading and empty-state marks, security visualizations |
 | Interface | Geist Sans | Inter; IBM Plex Sans | Navigation, buttons, forms, dialogs, settings, credential names, tables, descriptions |
 | Technical | JetBrains Mono | Geist Mono; IBM Plex Mono | Environment variable names, paths, commands, credential identifiers, audit logs, process ids, timestamps, execution output |
 
-Visual presets adjust emphasis, never layout: **Dot Matrix** keeps the chosen
-display face; **Minimal** resolves display type to the interface face and
-calms dot geometry; **Terminal** resolves display type to the technical face
-and near-squares the radius scale. Presets retune the radius base only
-(dot-matrix 0.28125rem, minimal 0.3125rem, terminal 0.15625rem); Minimal never
-pushes radius above the 6px surface cap, and structural surfaces stay square
-in every preset (design-system.md Shape and elevation).
+Visual presets adjust emphasis, never layout: **Dot Matrix** keeps the
+interface face for display type; **Minimal** resolves display type to the
+interface face and calms dot geometry; **Terminal** resolves display type
+to the technical face and near-squares the radius scale. Presets retune
+the radius base only (dot-matrix = the preset default 0.45rem, minimal
+0.3125rem, terminal 0.15625rem); Minimal never pushes radius above the
+6px surface cap, and structural surfaces stay square in every preset
+(design-system.md Shape and elevation).
 
 | Role | Size / line | Weight | Layer |
 | --- | --- | --- | --- |

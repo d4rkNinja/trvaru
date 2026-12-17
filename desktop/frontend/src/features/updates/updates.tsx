@@ -419,10 +419,11 @@ export function UpdatesSummaryPanel() {
   const failed = checkState === "check-failed"
   const checkDisabled = busy || !status?.configured
   return (
-    <div className="rounded-surface border p-3">
+    <div>
       {/* One compact title row: identity on the left, the single action
           beside it. The label switches to Retry after a failure instead
-          of adding a second control. */}
+          of adding a second control. Flat text block (AS-002): the
+          Settings surface is the one region; no box inside it. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Download className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -444,7 +445,7 @@ export function UpdatesSummaryPanel() {
           {busy ? "Checking" : failed ? "Retry" : "Check for updates"}
         </Button>
       </div>
-      <div className="mt-1.5" role="status" aria-live="polite">
+      <div className="mt-(--spacing-group)" role="status" aria-live="polite">
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
           <UpdatesStatusIcon checkState={checkState} />
           <span className={failed ? "font-medium text-destructive" : "font-medium"}>
@@ -458,7 +459,7 @@ export function UpdatesSummaryPanel() {
         </div>
       </div>
       {status && !status.configured ? (
-        <p className="mt-1.5 text-sm text-muted-foreground">
+        <p className="mt-(--spacing-group) text-sm text-muted-foreground">
           Signed updater support is not configured for this build.{" "}
           {status.manualDownloadUrl ? (
             <a
@@ -474,7 +475,7 @@ export function UpdatesSummaryPanel() {
       ) : null}
       {/* Last failed attempt stays beside the last success so a failed
           request can never read as the current state. */}
-      <p className="mt-1.5 text-xs text-muted-foreground">
+      <p className="mt-(--spacing-group) text-xs text-muted-foreground">
         Last successful check: {formatDate(status?.lastCheckedAt ?? null, "Never")}
         {status?.lastAttemptAt && status.lastAttemptAt !== status.lastCheckedAt ? (
           <> · Last attempt: {formatDate(status.lastAttemptAt, "Never")}</>
@@ -512,7 +513,7 @@ export function UpdatesSettingsSection() {
           ["automaticallyDownload", "Automatically download updates", "Download and verify signed updates in the background; installation still requires your confirmation."],
           ["showReleaseNotes", "Show release notes after updates", "Show the one-time What’s New dialog after an update is installed."],
         ].map(([key, label, description]) => (
-          <label key={key} className="flex items-center justify-between gap-4 border-b py-2.5 last:border-b-0">
+          <label key={key} className="flex items-center justify-between gap-4 border-b py-(--spacing-section) last:border-b-0">
             <span className="min-w-0">
               <span className="block text-sm font-medium">{label}</span>
               <span className="block text-xs text-muted-foreground">{description}</span>

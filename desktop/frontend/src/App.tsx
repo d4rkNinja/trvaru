@@ -10,6 +10,7 @@ import {
 
 import { AppErrorBoundary } from "@/components/app-error-boundary"
 import { AppTitleBar } from "@/components/app-titlebar"
+import { useAppearance } from "@/features/appearance/context"
 import { SplashScreen } from "@/components/splash-screen"
 import { splashDelays } from "@/components/splash-timing"
 import { ViewTransition } from "@/components/view-transition"
@@ -1278,7 +1279,7 @@ function UnlockedWorkspace({
               here so it never moves between layouts; in the icon rail the
               wordmark yields and the control centers. */}
           <div className="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center">
-            <div className="flex items-center gap-2 px-0.5">
+            <div className="flex items-center gap-2 px-(--spacing-group-tight)">
               <div className="flex min-w-0 flex-1 items-center gap-2 group-data-[collapsible=icon]:hidden">
                 <BrandWordmark className="h-4 w-auto shrink-0 text-foreground" />
               </div>
@@ -1646,11 +1647,13 @@ function App() {
     return () => window.removeEventListener(KAVERIX_OPEN_SHORTCUTS_EVENT, openShortcuts)
   }, [])
 
+  const { resolvedTheme } = useAppearance()
+
   return (
     // One tooltip provider for the whole shell: the 300ms delay lives in
     // TooltipProvider's default, since Base UI has no per-tooltip delay.
     <TooltipProvider>
-      <div className="flex h-svh flex-col overflow-hidden bg-background">
+      <div className="flex h-svh flex-col overflow-hidden bg-background" data-dark={resolvedTheme === "dark" ? "true" : "false"}>
         <AppTitleBar
           commandOpen={commandOpen}
           onOpenCommand={() => setCommandOpen(true)}

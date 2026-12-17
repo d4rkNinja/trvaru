@@ -114,6 +114,112 @@ fn credential_import_help_is_honest_and_invocation_points_to_env_import() {
     );
 }
 
+#[test]
+fn audit_help_is_honest_hidden_and_invocation_points_to_usage_list() {
+    // Root help must not advertise the unimplemented legacy route.
+    let root_help = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .arg("--help")
+        .output()
+        .expect("run root help");
+    assert!(root_help.status.success());
+    let root_text = String::from_utf8_lossy(&root_help.stdout);
+    assert!(
+        !root_text.contains("audit"),
+        "root help must not advertise audit: {root_text}"
+    );
+
+    // Direct help is honest about availability and names the supported path.
+    let help = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["audit", "--help"])
+        .output()
+        .expect("run audit help");
+    assert!(help.status.success());
+    let help_text = String::from_utf8_lossy(&help.stdout);
+    assert!(
+        help_text.contains("Unavailable"),
+        "audit help must say it is unavailable: {help_text}"
+    );
+    assert!(
+        help_text.contains("trvaru usage list"),
+        "audit help must point at the supported workflow: {help_text}"
+    );
+
+    // Invocation fails closed with guidance; it must never imply an empty
+    // audit by succeeding with no rows, and must not claim UNIMPLEMENTED
+    // machinery output as data.
+    let invocation = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .arg("audit")
+        .output()
+        .expect("run audit");
+    assert_eq!(invocation.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&invocation.stderr);
+    assert!(stderr.contains("unavailable"), "{stderr}");
+    assert!(stderr.contains("trvaru usage list"), "{stderr}");
+    assert!(
+        !stderr.contains("UNIMPLEMENTED"),
+        "guidance must replace the deferred stub message: {stderr}"
+    );
+    let stdout = String::from_utf8_lossy(&invocation.stdout);
+    assert!(
+        stdout.trim().is_empty(),
+        "audit must not emit fabricated rows on stdout: {stdout}"
+    );
+}
+
+#[test]
+fn workspace_help_lists_only_supported_routable_subcommands() {
+    let help = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["workspace", "--help"])
+        .output()
+        .expect("run workspace help");
+    assert!(help.status.success());
+    let help_text = String::from_utf8_lossy(&help.stdout);
+
+    // The second reported defect: help previously listed only `help` while
+    // every leaf was callable. The displayed set must now be exactly the
+    // supported leaves plus clap's built-in `help`.
+    let expected = [
+        "create",
+        "open",
+        "list",
+        "info",
+        "verify",
+        "switch",
+        "move",
+        "export",
+        "import",
+        "locate-key",
+        "migrate",
+        "help",
+    ];
+    for name in expected {
+        assert!(
+            help_text.contains(name),
+            "workspace help must list {name}: {help_text}"
+        );
+    }
+
+    // Every displayed workspace command is routable: its own --help succeeds
+    // instead of erroring as unknown, and never falls through to a deferred
+    // UNIMPLEMENTED stub.
+    for name in expected.iter().filter(|name| **name != "help") {
+        let leaf = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+            .args(["workspace", name, "--help"])
+            .output()
+            .expect("run workspace leaf help");
+        assert!(
+            leaf.status.success(),
+            "workspace {name} --help must succeed: {}",
+            String::from_utf8_lossy(&leaf.stderr)
+        );
+        let leaf_text = String::from_utf8_lossy(&leaf.stdout);
+        assert!(
+            !leaf_text.contains("UNIMPLEMENTED"),
+            "workspace {name} must not present a deferred stub: {leaf_text}"
+        );
+    }
+}
+
 struct InitChild {
     child: Option<Child>,
 }
@@ -276,29 +382,271 @@ fn hidden_frames_init_documents_modern_mandatory_recovery_contract() {
 }
 
 #[test]
-fn scaffolded_database_doctor_health_reports_typed_unimplemented() {
+fn hidden_database_doctor_health_fails_closed_with_guidance() {
     let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args(["db", "doctor", "health", "--json"])
         .output()
         .expect("run trvaru db doctor health");
     assert_eq!(
         output.status.code(),
-        Some(1),
+        Some(2),
         "stdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     assert_stderr_empty(&output);
     let envelope = error_envelope(&output);
-    assert_eq!(envelope["error"]["code"], "UNIMPLEMENTED");
-    assert_eq!(envelope["error"]["exitCode"], 1);
+    assert_eq!(envelope["error"]["code"], "USAGE_ERROR");
+    assert_eq!(envelope["error"]["exitCode"], 2);
     let message = envelope["error"]["message"]
         .as_str()
         .expect("message is a string");
     assert!(message.contains("db doctor health"), "message: {message}");
+    assert!(message.contains("unavailable"), "message: {message}");
     assert!(
-        !message.contains("typed database service boundary"),
-        "internal boundary detail leaked: {message}"
+        message.contains("workspace verify"),
+        "message must point at the supported check: {message}"
+    );
+    assert!(
+        !message.contains("not implemented in the Phase 1 foundation"),
+        "Phase 1 stub wording leaked: {message}"
+    );
+}
+
+#[test]
+fn unavailable_stub_routes_fail_closed_with_guidance_and_never_succeed() {
+    // Every route below backed a Phase 1 deferred service. Each must stay
+    // hidden from help, fail closed with exit 2, name the supported
+    // equivalent where one exists, and never report a silent success.
+    let cases: &[(&[&str], &str)] = &[
+        (&["policy", "list"], "trvaru env list"),
+        (&["policy", "mode"], "project environments"),
+        (&["grant", "list"], "Grants are not available"),
+        (&["session", "status"], "--passphrase-stdin"),
+        (&["context", "list"], "folder list"),
+        (&["service", "list", "--context", "ctx"], "tag list"),
+        (&["agent", "exec", "tok"], "trvaru run"),
+        (&["update", "--check"], "self-update"),
+        (&["status"], "security status"),
+        (&["doctor"], "security verify"),
+        (&["stats"], "usage stats"),
+        (&["db", "init"], "workspace create"),
+        (
+            &[
+                "db",
+                "migrate",
+                "--source-profile",
+                "a",
+                "--destination-profile",
+                "b",
+                "--source-vault",
+                "c",
+            ],
+            "workspace export",
+        ),
+        (&["db", "recovery", "status"], "workspace verify"),
+    ];
+    for (args, guidance) in cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+            .args(*args)
+            .stdin(Stdio::null())
+            .output()
+            .expect("run stub route");
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{args:?} must fail closed with exit 2; stdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("unavailable in this build"),
+            "{args:?} must say it is unavailable: {stderr}"
+        );
+        assert!(
+            stderr.contains(guidance),
+            "{args:?} must point at '{guidance}': {stderr}"
+        );
+        assert!(
+            !stderr.contains("Phase 1 foundation"),
+            "{args:?} leaked Phase 1 stub wording: {stderr}"
+        );
+        assert!(
+            output.stdout.is_empty(),
+            "{args:?} must not produce success output: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Reveal, validation, store, overwrite, and masking evidence stays in one ordered flow.
+fn generate_reveal_and_store_round_trip_without_value_disclosure() {
+    let _serial = blackbox_serial();
+
+    // Reveal mode needs no vault: exact length, each enabled class present.
+    let reveal = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["generate", "--reveal", "--length", "24"])
+        .output()
+        .expect("run generate reveal");
+    assert!(
+        reveal.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&reveal.stdout),
+        String::from_utf8_lossy(&reveal.stderr)
+    );
+    let revealed = String::from_utf8_lossy(&reveal.stdout);
+    let revealed = revealed.trim();
+    assert_eq!(revealed.len(), 24, "revealed: {revealed}");
+    assert!(revealed.bytes().any(|b| b.is_ascii_lowercase()));
+    assert!(revealed.bytes().any(|b| b.is_ascii_uppercase()));
+    assert!(revealed.bytes().any(|b| b.is_ascii_digit()));
+    assert!(
+        revealed
+            .bytes()
+            .any(|b| !b.is_ascii_alphanumeric() && b.is_ascii_graphic())
+    );
+
+    // Name + reveal is a usage error; out-of-range length and unknown
+    // format fail closed before anything is stored or printed.
+    for args in [
+        &["generate", "some-name", "--reveal"][..],
+        &["generate", "--reveal", "--length", "7"][..],
+        &["generate", "--reveal", "--length", "5000"][..],
+        &["generate", "--reveal", "--format", "rot13"][..],
+        &[
+            "generate",
+            "--reveal",
+            "--no-lowercase",
+            "--no-uppercase",
+            "--no-digits",
+            "--no-symbols",
+        ][..],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+            .args(args.iter().copied())
+            .stdin(Stdio::null())
+            .output()
+            .expect("run invalid generate");
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{args:?}; stdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.stdout.is_empty(), "{args:?} printed a value");
+    }
+
+    // Store path: initializes a vault, generates into it, and proves the
+    // value never appears in any output while the credential exists masked.
+    let dir = TestDir::new();
+    let artifact_dir = dir.path().join("artifacts");
+    let config_dir = dir.path().join("config");
+    std::fs::create_dir_all(&artifact_dir).expect("create artifact directory");
+    let master = "blackbox-generate-master-passphrase";
+    let recovery = "blackbox-generate-recovery-passphrase";
+    let init = InitChild::spawn(
+        &artifact_dir,
+        &config_dir,
+        "default",
+        framed_input(master, recovery).as_bytes(),
+    );
+    let init_output = init.wait_with_output();
+    assert!(init_output.status.success(), "init failed");
+
+    let route = [
+        "--config-dir",
+        config_dir.to_str().expect("utf8 config path"),
+        "--profile",
+        "default",
+        "--passphrase-stdin",
+    ];
+    let mut store_args = vec!["generate", "generated-secret"];
+    store_args.extend_from_slice(&route);
+    let mut store = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(&store_args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn generate store");
+    store
+        .stdin
+        .as_ref()
+        .expect("store stdin")
+        .write_all(format!("{master}\n").as_bytes())
+        .expect("write store frame");
+    drop(store.stdin.take());
+    let store_output = store.wait_with_output().expect("wait generate store");
+    assert!(
+        store_output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&store_output.stdout),
+        String::from_utf8_lossy(&store_output.stderr)
+    );
+    assert_output_has_no_canaries(&store_output, &[master, recovery]);
+
+    // Duplicate without --overwrite fails; with --overwrite it replaces.
+    let run_named = |extra: &[&str]| {
+        let mut args = vec!["generate", "generated-secret"];
+        args.extend_from_slice(extra);
+        args.extend_from_slice(&route);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn generate variant");
+        child
+            .stdin
+            .as_ref()
+            .expect("variant stdin")
+            .write_all(format!("{master}\n").as_bytes())
+            .expect("write variant frame");
+        drop(child.stdin.take());
+        child.wait_with_output().expect("wait generate variant")
+    };
+    let duplicate = run_named(&[]);
+    assert_eq!(duplicate.status.code(), Some(2));
+    assert_output_has_no_canaries(&duplicate, &[master, recovery]);
+
+    let overwritten = run_named(&["--overwrite"]);
+    assert!(
+        overwritten.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&overwritten.stdout),
+        String::from_utf8_lossy(&overwritten.stderr)
+    );
+    assert_output_has_no_canaries(&overwritten, &[master, recovery]);
+
+    // The stored credential exists and stays masked in `show` output. The
+    // generated value itself is never printed by the store path, so the
+    // canary check covers the passphrases; length is proven by reveal mode.
+    let mut show_args = vec!["credential", "show", "generated-secret"];
+    show_args.extend_from_slice(&route);
+    let mut show = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(&show_args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn credential show");
+    show.stdin
+        .as_ref()
+        .expect("show stdin")
+        .write_all(format!("{master}\n").as_bytes())
+        .expect("write show frame");
+    drop(show.stdin.take());
+    let show_output = show.wait_with_output().expect("wait credential show");
+    assert!(show_output.status.success());
+    assert_output_has_no_canaries(&show_output, &[master, recovery]);
+    let show_text = String::from_utf8_lossy(&show_output.stdout);
+    assert!(
+        show_text.contains("[REDACTED]") || show_text.contains("redacted"),
+        "stored generated value must stay masked: {show_text}"
     );
 }
 
@@ -891,6 +1239,216 @@ fn sigkill_leaves_stale_initialization_lock_and_retry_reconciles_dead_owner() {
     let mut leaks = Vec::new();
     scan_files(dir.path(), &canaries, &mut leaks);
     assert!(leaks.is_empty(), "plaintext canary leaks: {leaks:?}");
+}
+
+/// Interrupting a running managed child (`Ctrl+C`/SIGTERM to the isolated
+/// terminal process group) must forward the interruption to the child,
+/// persist a terminal `cancelled` record with a completion timestamp, and
+/// remove the execution from `usage list --active` while preserving its
+/// history. Before the fix the child ran to completion and the record stayed
+/// `running` forever.
+///
+/// Unix-only signal evidence: the child script signals its start, sleeps
+/// well past the interruption, and signals its finish; the finish marker
+/// must never appear because Trvaru interrupted the child group.
+#[cfg(unix)]
+#[test]
+fn sigint_and_sigterm_stop_the_managed_child_and_persist_cancelled() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let artifact_dir = dir.path().join("artifacts");
+    let config_dir = dir.path().join("config");
+    std::fs::create_dir_all(&artifact_dir).expect("create artifact directory");
+    let master = "blackbox-cancel-run-master-passphrase-16";
+    let recovery = "blackbox-cancel-run-recovery-passphrase-16";
+    let init = InitChild::spawn(
+        &artifact_dir,
+        &config_dir,
+        "default",
+        framed_input(master, recovery).as_bytes(),
+    );
+    let init_output = init.wait_with_output();
+    assert!(init_output.status.success());
+
+    // Confirmed executions require an explicit working directory.
+    let work_dir = dir.path().join("work");
+    std::fs::create_dir_all(&work_dir).expect("create child working directory");
+    let working = work_dir
+        .to_str()
+        .expect("utf8 working directory")
+        .to_owned();
+    let project = run_protected(&config_dir, master, &[], &["project", "create", "Demo"]);
+    assert!(project.status.success());
+    let environment = run_protected(&config_dir, master, &[], &["env", "create", "Demo", "dev"]);
+    assert!(environment.status.success());
+
+    let started_file = work_dir.join("child-started");
+    let finished_file = work_dir.join("child-finished");
+    let script = format!(
+        ": > '{}'; sleep 6; : > '{}'",
+        started_file.display(),
+        finished_file.display()
+    );
+
+    // Run 1: SIGINT to Trvaru's own pid (its process group excludes the
+    // child, which lives in a dedicated group — exactly the reported bug).
+    cancel_run(
+        &config_dir,
+        &working,
+        &script,
+        &started_file,
+        master,
+        rustix::process::Signal::INT,
+        "SIGINT",
+        130,
+    );
+    // Run 2: SIGTERM parity on the same child programme.
+    let _ = std::fs::remove_file(&started_file);
+    cancel_run(
+        &config_dir,
+        &working,
+        &script,
+        &started_file,
+        master,
+        rustix::process::Signal::TERM,
+        "SIGTERM",
+        143,
+    );
+
+    // Give a wrongly-surviving child its full sleep to reach the finish
+    // marker (started at ~1s, sleep 6s): after cancellation returns, waiting
+    // past the remaining sleep proves the child was actually stopped.
+    std::thread::sleep(std::time::Duration::from_secs(7));
+    assert!(
+        !finished_file.exists(),
+        "managed child reached its finish marker after operator interruption"
+    );
+
+    // History is preserved and terminal: both executions are listed, neither
+    // is Active, and both carry a completion timestamp.
+    let executions = json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["usage", "list", "--executions"],
+    ));
+    assert_eq!(executions["total"].as_u64(), Some(2));
+    let items = executions["items"].as_array().expect("execution items");
+    for item in items {
+        assert_eq!(item["status"].as_str(), Some("cancelled"));
+        assert!(
+            item["completedAt"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty()),
+            "cancelled record must carry a completion timestamp: {item}"
+        );
+        assert_eq!(
+            item["failureClassification"].as_str(),
+            Some("operator-interrupted")
+        );
+    }
+    let active = json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["usage", "list", "--active"],
+    ));
+    assert_eq!(active["total"].as_u64(), Some(0));
+
+    let mut leaks = Vec::new();
+    scan_files(dir.path(), &[master, recovery], &mut leaks);
+    assert!(leaks.is_empty(), "plaintext canary leaks: {leaks:?}");
+}
+
+/// Starts one confirmed run of the marker child programme, waits for its
+/// start marker, delivers `signal` to the Trvaru pid, and asserts the
+/// interrupted CLI exits `expected_exit` (130 for SIGINT, 143 for SIGTERM)
+/// with a `cancelled` result recording the received signal.
+#[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
+fn cancel_run(
+    config_dir: &Path,
+    working: &str,
+    script: &str,
+    started_file: &Path,
+    master: &str,
+    signal: rustix::process::Signal,
+    label: &str,
+    expected_exit: i32,
+) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "run",
+            "--project",
+            "Demo",
+            "--environment",
+            "dev",
+            "--confirm",
+            "--working-directory",
+            working,
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            config_dir.to_str().expect("utf8 config path"),
+            "--",
+            "/bin/sh",
+            "-c",
+            script,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn cancellable run");
+    child
+        .stdin
+        .as_mut()
+        .expect("run stdin")
+        .write_all(format!("{master}\n").as_bytes())
+        .expect("write passphrase frame");
+    // The frame reader consumes stdin to end of input before the run can
+    // proceed, so the write side must be closed or the CLI blocks forever
+    // in unlock and the child is never started.
+    drop(child.stdin.take());
+    // Generous start budget: the signal is only sent after the start
+    // marker is observed, so a longer wait cannot weaken the test; it
+    // only tolerates vault-unlock KDF work starved by CI load.
+    if !wait_for_path(started_file, std::time::Duration::from_secs(60)) {
+        let _ = child.kill();
+        let output = child.wait_with_output().expect("wait for run");
+        panic!(
+            "{label}: managed child never signalled its start\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let raw_pid = i32::try_from(child.id()).expect("child pid fits in pid_t");
+    let pid = rustix::process::Pid::from_raw(raw_pid).expect("child pid is positive");
+    rustix::process::kill_process(pid, signal).expect("signal trvaru run");
+    let output = child.wait_with_output().expect("wait for cancelled run");
+    assert_eq!(
+        output.status.code(),
+        Some(expected_exit),
+        "{label}: interrupted CLI must exit {expected_exit}, not die by signal or run through\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json = json_value(&output);
+    assert_eq!(
+        json["cancelled"].as_bool(),
+        Some(true),
+        "{label}: result must report cancelled: {json}"
+    );
+    assert_eq!(
+        json["interruptingSignal"].as_i64(),
+        Some(i64::from(signal.as_raw())),
+        "{label}: result must record the received signal: {json}"
+    );
+    assert_eq!(
+        json["status"].as_str(),
+        Some("cancelled"),
+        "{label}: result status must be cancelled: {json}"
+    );
 }
 
 /// Runs one trvaru invocation with the given protected stdin frames and
@@ -2565,7 +3123,9 @@ fn project_environment_lifecycle_dotenv_history_and_canaries() {
         .to_str()
         .expect("utf8 interpolation path")
         .to_owned();
-    let rejected_preview = json_success(&run_protected(
+    // An invalid preview renders its JSON report on stdout but exits 2,
+    // so scripts detect preflight failure from the exit status alone.
+    let rejected_preview_output = run_protected(
         &config_dir,
         master,
         &[],
@@ -2577,7 +3137,9 @@ fn project_environment_lifecycle_dotenv_history_and_canaries() {
             &interpolation_text,
             "--dry-run",
         ],
-    ));
+    );
+    assert_eq!(rejected_preview_output.status.code(), Some(2));
+    let rejected_preview = json_value(&rejected_preview_output);
     assert_eq!(rejected_preview["valid"].as_bool(), Some(false));
     let rejected_apply = json_error(&run_protected(
         &config_dir,
@@ -5270,4 +5832,1358 @@ fn protected_stdin_places_optional_mongodb_uri_after_the_passphrase() {
     assert_eq!(json["passphraseAuthenticated"], true);
     assert_eq!(json["bindingVerified"], true);
     assert_eq!(json["databaseAccessVerified"], true);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered missing-key/structural/authenticated evidence keeps setup and assertions explicit.
+fn workspace_verify_with_passphrase_but_no_owner_key_fails_nonzero() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-workspace-verify-master-canary-003";
+    let recovery = "blackbox-workspace-verify-recovery-canary-003";
+    let workspace = dir.path().join("verify-workspace");
+    let create_frames = format!("{master}\n{master}\n{recovery}\n{recovery}\n");
+    let created = run_with_frames(
+        &[
+            "workspace",
+            "create",
+            "--json",
+            "--passphrase-stdin",
+            "--path",
+            workspace.to_str().expect("utf8 workspace path"),
+            "--label",
+            "Verify",
+            "--vault-name",
+            "Personal",
+        ],
+        create_frames.as_bytes(),
+    );
+    assert!(
+        created.status.success(),
+        "workspace create failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&created.stdout),
+        String::from_utf8_lossy(&created.stderr)
+    );
+    assert!(workspace.join("keys").join("owner.key").is_file());
+
+    // Simulate a transferred workspace whose separate owner key is absent
+    // (the revision anchor stays, as in an encrypted export): requested
+    // authenticated verification must fail nonzero with the owner-key
+    // recovery instruction, never silent structural success.
+    let key_file = workspace.join("keys").join("owner.key");
+    let parked = dir.path().join("parked-owner.key");
+    std::fs::rename(&key_file, &parked).expect("park owner key");
+    let verify_frames = format!("{master}\n");
+    let missing_key = run_with_frames(
+        &[
+            "workspace",
+            "verify",
+            "--json",
+            "--passphrase-stdin",
+            workspace.to_str().expect("utf8 workspace path"),
+        ],
+        verify_frames.as_bytes(),
+    );
+    assert!(
+        !missing_key.status.success(),
+        "missing-key authenticated verify must exit nonzero\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&missing_key.stdout),
+        String::from_utf8_lossy(&missing_key.stderr)
+    );
+    let missing_stdout = String::from_utf8(missing_key.stdout.clone()).expect("stdout utf8");
+    assert!(missing_stdout.contains("\"ok\":false"), "{missing_stdout}");
+    assert!(
+        missing_stdout.contains("\"unlocked\":false"),
+        "{missing_stdout}"
+    );
+    assert!(
+        missing_stdout.contains("\"authenticated\":false"),
+        "{missing_stdout}"
+    );
+    assert!(
+        missing_stdout.contains("\"mode\":\"authenticated\""),
+        "{missing_stdout}"
+    );
+    assert!(
+        missing_stdout.contains(
+            "no owner key was found; restore it, pass its path, or register its location"
+        ),
+        "{missing_stdout}"
+    );
+    assert_output_has_no_canaries(&missing_key, &[master, recovery]);
+
+    // Without a passphrase, structural-only verification still succeeds and
+    // is machine-readably labeled as structural.
+    let structural = run_with_frames(
+        &[
+            "workspace",
+            "verify",
+            "--json",
+            workspace.to_str().expect("utf8 workspace path"),
+        ],
+        b"",
+    );
+    assert!(
+        structural.status.success(),
+        "structural verify failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&structural.stdout),
+        String::from_utf8_lossy(&structural.stderr)
+    );
+    let structural_stdout = String::from_utf8(structural.stdout.clone()).expect("stdout utf8");
+    assert!(
+        structural_stdout.contains("\"ok\":true"),
+        "{structural_stdout}"
+    );
+    assert!(
+        structural_stdout.contains("\"mode\":\"structural\""),
+        "{structural_stdout}"
+    );
+    assert!(
+        structural_stdout.contains("\"authenticated\":false"),
+        "{structural_stdout}"
+    );
+
+    // With the key restored, authenticated verification passes and reports
+    // the authenticated mode.
+    std::fs::rename(&parked, &key_file).expect("restore owner key");
+    let authenticated = run_with_frames(
+        &[
+            "workspace",
+            "verify",
+            "--json",
+            "--passphrase-stdin",
+            workspace.to_str().expect("utf8 workspace path"),
+        ],
+        verify_frames.as_bytes(),
+    );
+    assert!(
+        authenticated.status.success(),
+        "authenticated verify failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&authenticated.stdout),
+        String::from_utf8_lossy(&authenticated.stderr)
+    );
+    let authenticated_stdout =
+        String::from_utf8(authenticated.stdout.clone()).expect("stdout utf8");
+    assert!(
+        authenticated_stdout.contains("\"authenticated\":true"),
+        "{authenticated_stdout}"
+    );
+    assert!(
+        authenticated_stdout.contains("\"mode\":\"authenticated\""),
+        "{authenticated_stdout}"
+    );
+    assert!(
+        authenticated_stdout.contains("\"unlocked\":true"),
+        "{authenticated_stdout}"
+    );
+    assert_output_has_no_canaries(&authenticated, &[master, recovery]);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered paging evidence keeps seeding and page assertions explicit.
+fn credential_list_paginates_past_one_hundred_without_silent_truncation() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let config_dir = init_adapter_vault(&dir);
+    let config = config_arg(&config_dir);
+    let pass = ADAPTER_MASTER;
+
+    // Seed 102 credentials sequentially through the legacy add route.
+    let names = (0..102)
+        .map(|index| format!("pagecred-{index:03}"))
+        .collect::<Vec<_>>();
+    for name in &names {
+        let created = run_with_frames(
+            &[
+                "add",
+                name,
+                "--passphrase-stdin",
+                "--value-stdin",
+                "--config-dir",
+                &config,
+                "--json",
+            ],
+            &frames_for(pass, &[&format!("{name}-value")]),
+        );
+        assert!(
+            created.status.success(),
+            "seed create {name} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&created.stdout),
+            String::from_utf8_lossy(&created.stderr)
+        );
+    }
+
+    // Page 1: total reported, continuation explicit, exactly 100 items.
+    let page1 = run_protected(
+        &config_dir,
+        pass,
+        &[],
+        &["credential", "list", "--limit", "100"],
+    );
+    assert!(
+        page1.status.success(),
+        "credential list page 1 failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&page1.stdout),
+        String::from_utf8_lossy(&page1.stderr)
+    );
+    let page1_json = assert_compact_stdout_json(&page1);
+    assert_eq!(page1_json["total"].as_u64(), Some(102));
+    assert_eq!(page1_json["hasMore"].as_bool(), Some(true));
+    assert_eq!(page1_json["nextOffset"].as_u64(), Some(100));
+    let page1_items = page1_json["items"].as_array().expect("page 1 items");
+    assert_eq!(page1_items.len(), 100);
+    let page1_names = page1_items
+        .iter()
+        .filter_map(|item| item["name"].as_str().map(str::to_owned))
+        .collect::<std::collections::HashSet<_>>();
+
+    // Page 2 via --offset: the remaining 2 rows, no overlap, final page.
+    let page2 = run_protected(
+        &config_dir,
+        pass,
+        &[],
+        &["credential", "list", "--limit", "100", "--offset", "100"],
+    );
+    assert!(
+        page2.status.success(),
+        "credential list page 2 failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&page2.stdout),
+        String::from_utf8_lossy(&page2.stderr)
+    );
+    let page2_json = assert_compact_stdout_json(&page2);
+    assert_eq!(page2_json["total"].as_u64(), Some(102));
+    assert_eq!(page2_json["hasMore"].as_bool(), Some(false));
+    assert!(page2_json["nextOffset"].is_null());
+    let page2_names = page2_json["items"]
+        .as_array()
+        .expect("page 2 items")
+        .iter()
+        .filter_map(|item| item["name"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    assert_eq!(page2_names.len(), 2);
+    for name in &page2_names {
+        assert!(
+            !page1_names.contains(name),
+            "pages must not overlap: {name}"
+        );
+    }
+
+    // The union of both pages is the full seeded set.
+    let mut union = page1_names.iter().cloned().collect::<Vec<_>>();
+    union.extend(page2_names.iter().cloned());
+    union.sort();
+    let mut expected = names.clone();
+    expected.sort();
+    assert_eq!(union, expected);
+
+    // Human output states the continuation instead of truncating silently.
+    let human = run_protected_no_json(
+        &config_dir,
+        pass,
+        &[],
+        &["credential", "list", "--limit", "100"],
+    );
+    assert!(human.status.success());
+    let human_stdout = String::from_utf8(human.stdout.clone()).expect("stdout utf8");
+    assert!(
+        human_stdout.contains("and 2 more (showing 100 of 102)"),
+        "human list must show a continuation marker:\n{human_stdout}"
+    );
+    assert!(
+        human_stdout.contains("--offset 100"),
+        "human list must name the next page offset:\n{human_stdout}"
+    );
+
+    // ls machine output carries the same continuation fields and pages.
+    let ls1 = assert_compact_stdout_json(&run_protected(
+        &config_dir,
+        pass,
+        &[],
+        &["ls", "--limit", "100"],
+    ));
+    assert_eq!(ls1["total"].as_u64(), Some(102));
+    assert_eq!(ls1["hasMore"].as_bool(), Some(true));
+    assert_eq!(ls1["nextOffset"].as_u64(), Some(100));
+    let ls2 = assert_compact_stdout_json(&run_protected(
+        &config_dir,
+        pass,
+        &[],
+        &["ls", "--limit", "100", "--offset", "100"],
+    ));
+    assert_eq!(ls2["hasMore"].as_bool(), Some(false));
+    assert!(ls2["nextOffset"].is_null());
+    let ls_union = ls1["names"]
+        .as_array()
+        .expect("ls page 1 names")
+        .iter()
+        .chain(ls2["names"].as_array().expect("ls page 2 names").iter())
+        .filter_map(|value| value.as_str().map(str::to_owned))
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(ls_union.len(), 102);
+
+    // Malformed and out-of-range offsets fail as usage errors, never silently.
+    for bad in ["banana", "-1"] {
+        let rejected = run_protected(
+            &config_dir,
+            pass,
+            &[],
+            &["credential", "list", "--offset", bad],
+        );
+        assert!(
+            !rejected.status.success(),
+            "--offset {bad} must be rejected"
+        );
+        let envelope = error_envelope(&rejected);
+        assert_eq!(envelope["error"]["code"].as_str(), Some("USAGE_ERROR"));
+    }
+    let beyond = run_protected(
+        &config_dir,
+        pass,
+        &[],
+        &["credential", "list", "--offset", "1000001"],
+    );
+    assert!(
+        !beyond.status.success(),
+        "offset beyond the engine bound must be rejected"
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered keyless/keyed/plain import evidence keeps the exit contract explicit.
+fn workspace_import_open_without_owner_key_reports_imported_not_opened() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-workspace-import-master-canary-004";
+    let recovery = "blackbox-workspace-import-recovery-canary-004";
+    let workspace = dir.path().join("import-source");
+    let create_frames = format!("{master}\n{master}\n{recovery}\n{recovery}\n");
+    let created = run_with_frames(
+        &[
+            "workspace",
+            "create",
+            "--json",
+            "--passphrase-stdin",
+            "--path",
+            workspace.to_str().expect("utf8 workspace path"),
+            "--label",
+            "Import source",
+            "--vault-name",
+            "Personal",
+        ],
+        create_frames.as_bytes(),
+    );
+    assert!(
+        created.status.success(),
+        "workspace create failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&created.stdout),
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let owner_key = workspace.join("keys").join("owner.key");
+    assert!(
+        owner_key.is_file(),
+        "the separately stored owner key must remain outside the archive"
+    );
+
+    let archive = dir.path().join("import-source.zip");
+    let exported = run_with_frames(
+        &[
+            "workspace",
+            "export",
+            "--json",
+            "--workspace",
+            workspace.to_str().expect("utf8 workspace path"),
+            "--mode",
+            "encrypted",
+            archive.to_str().expect("utf8 archive path"),
+        ],
+        b"",
+    );
+    assert!(
+        exported.status.success(),
+        "workspace export failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&exported.stdout),
+        String::from_utf8_lossy(&exported.stderr)
+    );
+    assert!(archive.is_file());
+
+    // The key stays separately stored: park it outside the workspace so
+    // local key discovery cannot find the source copy either. The
+    // destination machine in the reported scenario never had it.
+    let parked_owner_key = dir.path().join("parked-owner.key");
+    std::fs::rename(&owner_key, &parked_owner_key).expect("park owner key outside workspace");
+    assert!(!owner_key.exists());
+
+    // The reported transfer scenario: --open requested, but the separately
+    // stored owner key is not supplied on this machine.
+    let keyless_destination = dir.path().join("imported-keyless");
+    let keyless = run_with_frames(
+        &[
+            "workspace",
+            "import",
+            "--json",
+            "--open",
+            "--destination",
+            keyless_destination.to_str().expect("utf8 destination"),
+            archive.to_str().expect("utf8 archive path"),
+        ],
+        b"",
+    );
+    assert_eq!(
+        keyless.status.code(),
+        Some(10),
+        "requested-open import without a key must exit with the authentication class\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&keyless.stdout),
+        String::from_utf8_lossy(&keyless.stderr)
+    );
+    assert!(
+        keyless_destination.join("manifest.json").is_file(),
+        "extracted files must be preserved even though activation did not happen"
+    );
+    assert!(
+        keyless_destination
+            .join("storage")
+            .join("data.db")
+            .is_file(),
+        "the encrypted container must be preserved"
+    );
+    let keyless_json = assert_compact_stdout_json(&keyless);
+    assert_eq!(keyless_json["status"].as_str(), Some("imported-not-opened"));
+    assert_eq!(keyless_json["activationRequested"].as_bool(), Some(true));
+    assert_eq!(keyless_json["activated"].as_bool(), Some(false));
+    assert_eq!(keyless_json["opened"].as_bool(), Some(false));
+    assert_eq!(keyless_json["ownerKeyPresent"].as_bool(), Some(false));
+    assert_eq!(
+        keyless_json["activationFailure"].as_str(),
+        Some("missing-owner-key")
+    );
+    assert_output_has_no_canaries(&keyless, &[master, recovery]);
+
+    // Human output says the same thing in plain language and names the
+    // follow-up owner-key command with this destination.
+    let keyless_text_destination = dir.path().join("imported-keyless-text");
+    let keyless_text = run_with_frames(
+        &[
+            "workspace",
+            "import",
+            "--open",
+            "--destination",
+            keyless_text_destination
+                .to_str()
+                .expect("utf8 text destination"),
+            archive.to_str().expect("utf8 archive path"),
+        ],
+        b"",
+    );
+    assert_eq!(keyless_text.status.code(), Some(10));
+    assert!(
+        keyless_text_destination.join("manifest.json").is_file(),
+        "human-mode keyless import must also preserve files"
+    );
+    let keyless_text_stdout = String::from_utf8(keyless_text.stdout.clone()).expect("stdout utf8");
+    assert!(
+        keyless_text_stdout.contains("Workspace imported but not opened."),
+        "human output must state the imported-but-not-opened outcome:\n{keyless_text_stdout}"
+    );
+    assert!(
+        keyless_text_stdout.contains("Status: imported-not-opened"),
+        "human output must carry the machine-readable status:\n{keyless_text_stdout}"
+    );
+    assert!(
+        keyless_text_stdout.contains("workspace locate-key <owner-key-path> --workspace"),
+        "human output must give the owner-key follow-up command:\n{keyless_text_stdout}"
+    );
+    assert!(
+        keyless_text_stdout.contains(keyless_text_destination.to_str().expect("utf8 destination")),
+        "follow-up command must name the imported destination:\n{keyless_text_stdout}"
+    );
+    assert_output_has_no_canaries(&keyless_text, &[master, recovery]);
+
+    // A plain import (no --open) is a complete success at exit 0.
+    let plain_destination = dir.path().join("imported-plain");
+    let plain = run_with_frames(
+        &[
+            "workspace",
+            "import",
+            "--json",
+            "--destination",
+            plain_destination.to_str().expect("utf8 plain destination"),
+            archive.to_str().expect("utf8 archive path"),
+        ],
+        b"",
+    );
+    assert!(
+        plain.status.success(),
+        "plain import must succeed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&plain.stdout),
+        String::from_utf8_lossy(&plain.stderr)
+    );
+    let plain_json = assert_compact_stdout_json(&plain);
+    assert_eq!(plain_json["status"].as_str(), Some("imported"));
+    assert_eq!(plain_json["activationRequested"].as_bool(), Some(false));
+    assert_eq!(plain_json["activated"].as_bool(), Some(false));
+    assert_eq!(plain_json["opened"].as_bool(), Some(false));
+    assert!(plain_json["activationFailure"].is_null());
+
+    // Supplying the correct owner key completes the requested activation.
+    let keyed_destination = dir.path().join("imported-keyed");
+    let keyed = run_with_frames(
+        &[
+            "workspace",
+            "import",
+            "--json",
+            "--open",
+            "--key",
+            parked_owner_key.to_str().expect("utf8 owner key path"),
+            "--destination",
+            keyed_destination.to_str().expect("utf8 keyed destination"),
+            archive.to_str().expect("utf8 archive path"),
+        ],
+        b"",
+    );
+    assert!(
+        keyed.status.success(),
+        "keyed requested-open import must succeed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&keyed.stdout),
+        String::from_utf8_lossy(&keyed.stderr)
+    );
+    let keyed_json = assert_compact_stdout_json(&keyed);
+    assert_eq!(keyed_json["status"].as_str(), Some("imported-and-opened"));
+    assert_eq!(keyed_json["activationRequested"].as_bool(), Some(true));
+    assert_eq!(keyed_json["activated"].as_bool(), Some(true));
+    assert_eq!(keyed_json["opened"].as_bool(), Some(true));
+    assert_eq!(keyed_json["ownerKeyPresent"].as_bool(), Some(true));
+    assert!(keyed_json["activationFailure"].is_null());
+    assert_output_has_no_canaries(&keyed, &[master, recovery]);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered all-missing/partial/allow-missing evidence keeps the exit contract explicit.
+fn env_import_only_unmatched_names_fail_closed_and_are_reported() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-env-import-only-master-canary-005";
+    let recovery = "blackbox-env-import-only-recovery-canary-005";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    let config = config_arg(&config_dir);
+    let canaries = [master, recovery, "alpha-value", "beta-value"];
+
+    let project = run_with_frames(
+        &[
+            "project",
+            "create",
+            "Demo",
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(project.status.success(), "project create failed");
+    let env = run_with_frames(
+        &[
+            "env",
+            "create",
+            "Demo",
+            "dev",
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(env.status.success(), "env create failed");
+
+    let fixture = dir.path().join("fixture.env");
+    std::fs::write(&fixture, "A=alpha-value\nB=beta-value\n").expect("write fixture");
+    let fixture_arg = fixture.to_str().expect("utf8 fixture path");
+
+    // All-missing selection: preview reports the typo and is invalid;
+    // apply rejects the whole import instead of zero-addition success.
+    let preview = run_with_frames(
+        &[
+            "env",
+            "import",
+            "Demo",
+            "dev",
+            fixture_arg,
+            "--only",
+            "WRONG",
+            "--dry-run",
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(
+        !preview.status.success(),
+        "invalid preview must be detectable by exit status (exit 2)\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&preview.stdout),
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    assert_eq!(preview.status.code(), Some(2));
+    let preview_json = json_value(&preview);
+    assert_eq!(preview_json["valid"].as_bool(), Some(false));
+    assert_eq!(
+        preview_json["unmatched"]
+            .as_array()
+            .expect("unmatched array"),
+        &vec![serde_json::Value::String("WRONG".to_owned())]
+    );
+    assert!(
+        preview_json["errors"]
+            .as_array()
+            .expect("errors array")
+            .iter()
+            .any(|error| error.as_str().is_some_and(|line| line.contains("WRONG"))),
+        "preview error must name the typo: {preview_json}"
+    );
+    assert_output_has_no_canaries(&preview, &canaries);
+
+    let apply_all_missing = run_with_frames(
+        &[
+            "env",
+            "import",
+            "Demo",
+            "dev",
+            fixture_arg,
+            "--only",
+            "WRONG",
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(
+        !apply_all_missing.status.success(),
+        "all-missing apply must fail closed"
+    );
+    let error = json_error(&apply_all_missing);
+    assert_eq!(error["error"]["code"].as_str(), Some("USAGE_ERROR"));
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("WRONG")),
+        "apply error must name the typo: {error}"
+    );
+    assert_output_has_no_canaries(&apply_all_missing, &canaries);
+
+    // Partial selection: preview is invalid and names WRONG; apply fails
+    // closed — A must not land partially.
+    let partial_preview = run_with_frames(
+        &[
+            "env",
+            "import",
+            "Demo",
+            "dev",
+            fixture_arg,
+            "--only",
+            "A,WRONG",
+            "--dry-run",
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert_eq!(
+        partial_preview.status.code(),
+        Some(2),
+        "partially missing preview is invalid and must exit 2"
+    );
+    let partial_preview_json = json_value(&partial_preview);
+    assert_eq!(partial_preview_json["valid"].as_bool(), Some(false));
+    assert_eq!(
+        partial_preview_json["unmatched"]
+            .as_array()
+            .expect("unmatched array"),
+        &vec![serde_json::Value::String("WRONG".to_owned())]
+    );
+
+    let partial_apply = run_with_frames(
+        &[
+            "env",
+            "import",
+            "Demo",
+            "dev",
+            fixture_arg,
+            "--only",
+            "A,WRONG",
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(
+        !partial_apply.status.success(),
+        "partially missing apply must fail closed, not import A silently"
+    );
+    assert_output_has_no_canaries(&partial_apply, &canaries);
+
+    // --allow-missing without --only is a usage error, not a silent no-op.
+    let stray_flag = run_with_frames(
+        &[
+            "env",
+            "import",
+            "Demo",
+            "dev",
+            fixture_arg,
+            "--allow-missing",
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(!stray_flag.status.success());
+    let stray_error = json_error(&stray_flag);
+    assert_eq!(stray_error["error"]["code"].as_str(), Some("USAGE_ERROR"));
+    assert!(
+        stray_error["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("--allow-missing")),
+        "stray flag error must explain itself: {stray_error}"
+    );
+
+    // With the explicit opt-in, the matched name imports and the receipt
+    // reports the unmatched one (JSON and human text).
+    let allowed = run_with_frames(
+        &[
+            "env",
+            "import",
+            "Demo",
+            "dev",
+            fixture_arg,
+            "--only",
+            "A,WRONG",
+            "--allow-missing",
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(
+        allowed.status.success(),
+        "allow-missing import must succeed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&allowed.stdout),
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    let allowed_json = json_value(&allowed);
+    assert_eq!(allowed_json["added"].as_u64(), Some(1));
+    assert_eq!(
+        allowed_json["unmatched"]
+            .as_array()
+            .expect("unmatched array"),
+        &vec![serde_json::Value::String("WRONG".to_owned())]
+    );
+    assert_output_has_no_canaries(&allowed, &canaries);
+
+    // A now lands exactly once; re-running the same allow-missing import
+    // under the default skip-on-conflict behavior must not duplicate it.
+    let again = run_with_frames(
+        &[
+            "env",
+            "import",
+            "Demo",
+            "dev",
+            fixture_arg,
+            "--only",
+            "A,B,WRONG",
+            "--allow-missing",
+            "--on-conflict",
+            "skip",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(again.status.success());
+    let again_stdout = String::from_utf8(again.stdout.clone()).expect("stdout utf8");
+    assert!(
+        again_stdout.contains("Not found in file (not imported): WRONG"),
+        "human output must name the unmatched selection:\n{again_stdout}"
+    );
+    assert_output_has_no_canaries(&again, &canaries);
+}
+
+fn import_args<'a>(
+    config: &'a str,
+    environment: &'a str,
+    file: &'a str,
+    extra: &[&'a str],
+) -> Vec<&'a str> {
+    let mut args = vec![
+        "env",
+        "import",
+        "Demo",
+        environment,
+        file,
+        "--json",
+        "--passphrase-stdin",
+        "--config-dir",
+        config,
+    ];
+    args.extend_from_slice(extra);
+    args
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered oversize evidence keeps the bound/exit contract explicit.
+fn env_import_oversize_bounds_are_numeric_and_preview_is_script_detectable() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-env-import-size-master-canary-006";
+    let recovery = "blackbox-env-import-size-recovery-canary-006";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    let config = config_arg(&config_dir);
+    let canaries = [master, recovery, "value-0", "value-1000"];
+
+    let project = run_with_frames(
+        &[
+            "project",
+            "create",
+            "Demo",
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            &config,
+        ],
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(project.status.success(), "project create failed");
+    for environment in ["dev", "dev2"] {
+        let created = run_with_frames(
+            &[
+                "env",
+                "create",
+                "Demo",
+                environment,
+                "--json",
+                "--passphrase-stdin",
+                "--config-dir",
+                &config,
+            ],
+            frames_for(master, &[]).as_slice(),
+        );
+        assert!(created.status.success(), "env create {environment} failed");
+    }
+
+    let fixture = |count: usize| {
+        let path = dir.path().join(format!("fixture-{count}.env"));
+        let content = (0..count)
+            .map(|index| format!("VAR_{index:04}=value-{index}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, format!("{content}\n")).expect("write fixture");
+        path.to_str().expect("utf8 fixture path").to_owned()
+    };
+    let file1000 = fixture(1000);
+    let file1001 = fixture(1001);
+    // Control: exactly at the destination bound imports fully.
+    let control = run_with_frames(
+        &import_args(&config, "dev", &file1000, &[]),
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(control.status.success(), "1000-entry control must import");
+    assert_eq!(json_value(&control)["added"], 1000);
+    assert_output_has_no_canaries(&control, &canaries);
+
+    // Oversize full import: preview JSON is still rendered, but the run
+    // exits 2 and the error states the numeric destination limit.
+    let preview = run_with_frames(
+        &import_args(&config, "dev2", &file1001, &["--dry-run"]),
+        frames_for(master, &[]).as_slice(),
+    );
+    assert_eq!(
+        preview.status.code(),
+        Some(2),
+        "invalid preview must exit 2\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&preview.stdout),
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    let preview_json = json_value(&preview);
+    assert_eq!(preview_json["valid"].as_bool(), Some(false));
+    assert!(
+        preview_json["errors"]
+            .as_array()
+            .expect("errors array")
+            .iter()
+            .any(|error| error
+                .as_str()
+                .is_some_and(|line| line.contains("1001") && line.contains("1000"))),
+        "preview error must state both counts and the limit: {preview_json}"
+    );
+    assert_output_has_no_canaries(&preview, &canaries);
+
+    let apply = run_with_frames(
+        &import_args(&config, "dev2", &file1001, &[]),
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(!apply.status.success(), "oversize apply must fail");
+    let error = json_error(&apply);
+    assert_eq!(error["error"]["code"].as_str(), Some("USAGE_ERROR"));
+    let message = error["error"]["message"].as_str().expect("error message");
+    assert!(
+        message.contains("1001") && message.contains("1000"),
+        "apply error must state the destination limit numerically: {error}"
+    );
+    assert!(
+        !message.contains("malformed or unsafe"),
+        "size refusal must not masquerade as malformed input: {error}"
+    );
+    assert_output_has_no_canaries(&apply, &canaries);
+
+    // Selecting one name from the oversized file is evaluated against the
+    // destination bound for that subset only: it previews valid and lands.
+    let subset_preview = run_with_frames(
+        &import_args(
+            &config,
+            "dev2",
+            &file1001,
+            &["--only", "VAR_0000", "--dry-run"],
+        ),
+        frames_for(master, &[]).as_slice(),
+    );
+    assert_eq!(
+        subset_preview.status.code(),
+        Some(0),
+        "subset preview must be valid\nstdout:\n{}",
+        String::from_utf8_lossy(&subset_preview.stdout)
+    );
+    assert_eq!(json_value(&subset_preview)["valid"].as_bool(), Some(true));
+    let subset = run_with_frames(
+        &import_args(&config, "dev2", &file1001, &["--only", "VAR_0000"]),
+        frames_for(master, &[]).as_slice(),
+    );
+    assert!(subset.status.success(), "subset apply must succeed");
+    assert_eq!(json_value(&subset)["added"], 1);
+    assert_output_has_no_canaries(&subset, &canaries);
+
+    // Genuinely malformed input keeps its specific parse reason, not the
+    // old catch-all, and its preview also exits 2.
+    let malformed = dir.path().join("malformed.env");
+    std::fs::write(&malformed, "A=${B}\n").expect("write malformed fixture");
+    let malformed_arg = malformed.to_str().expect("utf8 fixture path");
+    let malformed_preview = run_with_frames(
+        &import_args(&config, "dev2", malformed_arg, &["--dry-run"]),
+        frames_for(master, &[]).as_slice(),
+    );
+    assert_eq!(malformed_preview.status.code(), Some(2));
+    let malformed_json = json_value(&malformed_preview);
+    assert!(
+        malformed_json["errors"]
+            .as_array()
+            .expect("errors array")
+            .iter()
+            .any(|error| error
+                .as_str()
+                .is_some_and(|line| line.contains("unsupported interpolation"))),
+        "malformed preview must keep the parse reason: {malformed_json}"
+    );
+    assert_output_has_no_canaries(&malformed_preview, &canaries);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered missing-executable evidence keeps the preflight contract explicit.
+fn run_dry_run_missing_executable_fails_preflight_and_matches_real_run() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-run-preflight-master-canary-007";
+    let recovery = "blackbox-run-preflight-recovery-canary-007";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    let canaries = [master, recovery, "alpha-value"];
+
+    let project = run_protected(&config_dir, master, &[], &["project", "create", "Demo"]);
+    assert!(project.status.success(), "project create failed");
+    let env = run_protected(&config_dir, master, &[], &["env", "create", "Demo", "dev"]);
+    assert!(env.status.success(), "env create failed");
+    let fixture = dir.path().join("fixture.env");
+    std::fs::write(&fixture, "A=alpha-value\n").expect("write fixture");
+    let fixture_arg = fixture.to_str().expect("utf8 fixture path");
+    let imported = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "import", "Demo", "dev", fixture_arg],
+    );
+    assert!(imported.status.success(), "fixture import failed");
+
+    let working = dir.path().to_str().expect("utf8 working path").to_owned();
+    let missing = dir
+        .path()
+        .join("no-such-dir")
+        .join("missing-target.exe")
+        .to_str()
+        .expect("utf8 missing path")
+        .to_owned();
+
+    // Dry-run against a nonexistent absolute executable: the full
+    // preview JSON is still rendered, but preflight is a specific
+    // failed status and the exit code matches the real run's refusal.
+    let preview = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "--confirm",
+            "--working-directory",
+            &working,
+            "--dry-run",
+            "--",
+            &missing,
+        ],
+    );
+    assert_eq!(
+        preview.status.code(),
+        Some(18),
+        "unresolved-executable dry-run must exit 18\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&preview.stdout),
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    let preview_json = json_value(&preview);
+    assert_eq!(preview_json["dryRun"].as_bool(), Some(true));
+    assert_eq!(
+        preview_json["preflight"].as_str(),
+        Some("executable_unresolved")
+    );
+    assert!(
+        preview_json["preflightFailure"]
+            .as_str()
+            .is_some_and(|line| line.contains("could not be resolved")),
+        "preflight failure must be actionable: {preview_json}"
+    );
+    assert!(preview_json["resolvedExecutable"].is_null());
+    assert_output_has_no_canaries(&preview, &canaries);
+
+    // Human dry-run leads with the conspicuous warning.
+    let human_preview = run_protected_no_json(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "--confirm",
+            "--working-directory",
+            &working,
+            "--dry-run",
+            "--",
+            &missing,
+        ],
+    );
+    assert_eq!(human_preview.status.code(), Some(18));
+    let human_stdout = String::from_utf8(human_preview.stdout.clone()).expect("stdout utf8");
+    assert!(
+        human_stdout.contains("WARNING: preflight failed (executable_unresolved)"),
+        "human dry-run must lead with the preflight warning:\n{human_stdout}"
+    );
+    assert_output_has_no_canaries(&human_preview, &canaries);
+
+    // Real run parity: same exit class, no greenlight from the preview.
+    let real = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "--confirm",
+            "--working-directory",
+            &working,
+            "--",
+            &missing,
+        ],
+    );
+    assert_eq!(real.status.code(), Some(18));
+    let real_error = json_error(&real);
+    assert_eq!(
+        real_error["error"]["code"].as_str(),
+        Some("EXECUTION_FAILED")
+    );
+    assert_output_has_no_canaries(&real, &canaries);
+
+    // Control: a resolvable executable previews ready and exits 0.
+    let exe = env!("CARGO_BIN_EXE_trvaru");
+    let control = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "run",
+            "-p",
+            "Demo",
+            "-e",
+            "dev",
+            "--confirm",
+            "--working-directory",
+            &working,
+            "--dry-run",
+            "--",
+            exe,
+            "--version",
+        ],
+    );
+    assert_eq!(
+        control.status.code(),
+        Some(0),
+        "resolvable-executable dry-run must exit 0\nstdout:\n{}",
+        String::from_utf8_lossy(&control.stdout)
+    );
+    let control_json = json_value(&control);
+    assert_eq!(control_json["preflight"].as_str(), Some("ready"));
+    assert!(control_json["preflightFailure"].is_null());
+    assert!(control_json["resolvedExecutable"].as_str().is_some());
+    assert_output_has_no_canaries(&control, &canaries);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered layer-count evidence keeps the budget contract explicit.
+fn run_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history() {
+    use std::fmt::Write as _;
+    const MAX_LAYERS: usize = 10;
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-launch-size-master-canary-011";
+    let recovery = "blackbox-launch-size-recovery-canary-011";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    let secret_canary = "launch-size-secret-canary-value";
+
+    let project = run_protected(&config_dir, master, &[], &["project", "create", "Demo"]);
+    assert!(project.status.success(), "project create failed");
+
+    let working = dir.path().to_str().expect("utf8 working path").to_owned();
+    let exe = env!("CARGO_BIN_EXE_trvaru");
+
+    // Compose ~822 kB layers one at a time until the launch estimate
+    // crosses the host ceiling. The crossing count is host-dependent
+    // (a 32,767-byte block on Windows; a probed ARG_MAX share on Unix,
+    // which varies by runner image), so it is discovered from the
+    // preview verdicts instead of assumed: every composition below the
+    // ceiling must preview ready, and the first composition past it
+    // must refuse with exit 18.
+    let mut layer_names: Vec<String> = Vec::new();
+    let mut crossing: Option<(usize, serde_json::Value)> = None;
+    for count in 1..=MAX_LAYERS {
+        let layer = count - 1;
+        let name = format!("layer{count}");
+        let created = run_protected(&config_dir, master, &[], &["env", "create", "Demo", &name]);
+        assert!(created.status.success(), "env create {name} failed");
+        // Each layer is individually valid: 200 variables of ~4 KiB each,
+        // the reported fixture shape. Names are layer-prefixed so layers
+        // compose instead of conflicting; one carries the canary value.
+        let mut fixture = String::new();
+        for index in 0..200 {
+            let value = if layer == 0 && index == 0 {
+                secret_canary.to_owned()
+            } else {
+                "x".repeat(4096)
+            };
+            writeln!(fixture, "L{layer}_VAR{index:03}={value}").expect("write fixture line");
+        }
+        let fixture_path = dir.path().join(format!("{name}.env"));
+        std::fs::write(&fixture_path, fixture).expect("write layer fixture");
+        let imported = run_protected(
+            &config_dir,
+            master,
+            &[],
+            &[
+                "env",
+                "import",
+                "Demo",
+                &name,
+                fixture_path.to_str().expect("utf8 fixture path"),
+            ],
+        );
+        assert!(imported.status.success(), "layer {name} import failed");
+        layer_names.push(name);
+
+        let mut args: Vec<&str> = vec!["run", "-p", "Demo"];
+        for env in &layer_names {
+            args.push("-e");
+            args.push(env.as_str());
+        }
+        args.extend([
+            "--confirm",
+            "--working-directory",
+            &working,
+            "--dry-run",
+            "--",
+        ]);
+        args.push(exe);
+        args.push("--version");
+        let preview = run_protected(&config_dir, master, &[], &args);
+        let value = json_value(&preview);
+        assert_output_has_no_canaries(&preview, &[master, recovery, secret_canary]);
+        if value["preflight"].as_str() == Some("launch_too_large") {
+            assert_eq!(
+                preview.status.code(),
+                Some(18),
+                "{count}-layer preview must exit 18 once oversize"
+            );
+            crossing = Some((count, value));
+            break;
+        }
+        assert_eq!(
+            preview.status.code(),
+            Some(0),
+            "{count}-layer preview must stay ready below the ceiling"
+        );
+        assert_eq!(
+            value["preflight"].as_str(),
+            Some("ready"),
+            "{count}-layer preview must report ready below the ceiling"
+        );
+    }
+    let (crossing_count, three) =
+        crossing.expect("composed layers must cross the host launch ceiling");
+
+    // The crossing composition refuses in the estimate itself: the
+    // preview fails with the specific verdict and byte totals, never a
+    // green light. On Windows the first layer already crosses the
+    // 32,767-byte block; on Unix the crossing is whatever composition
+    // first exceeds the probed ARG_MAX share.
+    if cfg!(windows) {
+        assert_eq!(
+            crossing_count, 1,
+            "one ~822 kB layer exceeds the 32,767-byte Windows block"
+        );
+    }
+    assert_eq!(three["preflight"].as_str(), Some("launch_too_large"));
+    let (bytes, limit) = (
+        three["launchBytes"].as_u64().expect("launchBytes reported"),
+        three["launchLimitBytes"]
+            .as_u64()
+            .expect("launchLimitBytes probed"),
+    );
+    assert!(
+        bytes > limit,
+        "composed layers must estimate past the limit: {bytes} > {limit}"
+    );
+    let failure = three["preflightFailure"]
+        .as_str()
+        .expect("preflight failure detail");
+    assert!(
+        failure.contains(&bytes.to_string()) && failure.contains(&limit.to_string()),
+        "failure must report counts/bytes only: {failure}"
+    );
+    assert!(
+        !failure.contains(secret_canary)
+            && !failure.contains("L0_VAR000")
+            && !failure.contains("L2_VAR199"),
+        "failure must never carry a name or value: {failure}"
+    );
+
+    // The real run must not greenlight an oversize block: the preview
+    // above already refused it on every host. Whether the OS itself
+    // rejects the spawn is host-dependent because the pre-launch probe is
+    // deliberately conservative (ARG_MAX minus a quarter on Unix, while
+    // the kernel may accept more; this Windows host accepts a ~2.46 MB
+    // block despite the documented 32,767-character ceiling). Both honest
+    // outcomes are asserted: an OS rejection must be the specific
+    // launch-block error with a terminal spawn-too-large record and zero
+    // delivered vars, and an OS acceptance must be recorded as one
+    // completed run - never a misclassification or a fabricated failure.
+    let envs: Vec<String> = layer_names.clone();
+    let mut real_args: Vec<&str> = vec!["run", "-p", "Demo"];
+    for env in &envs {
+        real_args.push("-e");
+        real_args.push(env.as_str());
+    }
+    real_args.extend(["--confirm", "--working-directory", &working, "--"]);
+    real_args.push(exe);
+    real_args.push("--version");
+    let real = run_protected(&config_dir, master, &[], &real_args);
+    assert_output_has_no_canaries(&real, &[master, recovery, secret_canary]);
+
+    let history = json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["usage", "list", "--executions"],
+    ));
+    let items = history["items"].as_array().expect("execution items");
+    match real.status.code() {
+        Some(0) => {
+            let succeeded: Vec<_> = items
+                .iter()
+                .filter(|row| row["status"].as_str() == Some("completed"))
+                .collect();
+            assert_eq!(
+                succeeded.len(),
+                1,
+                "history must honestly record the one accepted run: {history}"
+            );
+            assert_eq!(
+                succeeded[0]["deliveredVariableCount"].as_u64(),
+                Some(u64::try_from(layer_names.len() * 200).expect("count fits u64"))
+            );
+            assert!(
+                items
+                    .iter()
+                    .all(|row| row["failureClassification"].as_str() != Some("spawn-too-large")),
+                "no spawn-too-large record may be fabricated when the OS accepted the block: {history}"
+            );
+        }
+        Some(18) => {
+            let real_error = json_error(&real);
+            assert_eq!(
+                real_error["error"]["code"].as_str(),
+                Some("EXECUTION_FAILED")
+            );
+            let message = real_error["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            assert!(
+                message.contains("launch block") && message.contains("bytes"),
+                "real failure must be specific, not generic: {message}"
+            );
+            assert!(
+                !message.contains("could not be spawned")
+                    && !message.contains(secret_canary)
+                    && !message.contains("L0_VAR000"),
+                "real failure must not be generic or leak values: {message}"
+            );
+
+            let failed: Vec<_> = items
+                .iter()
+                .filter(|row| row["failureClassification"].as_str() == Some("spawn-too-large"))
+                .collect();
+            assert_eq!(
+                failed.len(),
+                1,
+                "history must preserve exactly one spawn-too-large terminal record: {history}"
+            );
+            assert_eq!(failed[0]["status"].as_str(), Some("failed"));
+            assert_eq!(failed[0]["deliveredVariableCount"].as_u64(), Some(0));
+        }
+        other => panic!(
+            "oversize real run must be accepted honestly or rejected as too large, got {other:?}\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&real.stdout),
+            String::from_utf8_lossy(&real.stderr)
+        ),
+    }
 }

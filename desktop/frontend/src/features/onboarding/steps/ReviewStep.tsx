@@ -109,7 +109,7 @@ function ReviewRow({
   sensitive?: boolean
 }) {
   return (
-    <div className="grid gap-1 py-2.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
+    <div className="grid gap-1 py-(--spacing-section) sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd
         className={
@@ -273,7 +273,7 @@ export function ReviewStep({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-section-title font-semibold">Validate setup plan</h2>
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
+            <p className="mt-1 text-caption text-muted-foreground">
               {existingMode
                 ? "Checks the entered locations and profile id. The passphrase itself is proved by the engine during registration — that is the authoritative check."
                 : "The engine checks the complete plan, including your secrets, and returns only non-secret results."}
@@ -386,8 +386,8 @@ export function ReviewStep({
         />
       ) : null}
 
-      <p className="flex items-start gap-2 border-t pt-4 text-xs leading-5 text-muted-foreground">
-        <ClipboardCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <p className="flex items-start gap-2 border-t pt-4 text-caption text-muted-foreground">
+        <ClipboardCheck className="mt-(--spacing-group-tight) size-3.5 shrink-0" aria-hidden="true" />
         No secret is shown in this review. Passphrases are cleared from the form
         when {existingMode ? "registration" : "initialization"} finishes, but no
         application can guarantee erasure of every copy made by the operating

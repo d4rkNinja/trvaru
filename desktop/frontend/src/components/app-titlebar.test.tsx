@@ -149,12 +149,13 @@ describe("AppTitleBar", () => {
     renderTitleBar()
 
     const restore = await screen.findByRole("button", { name: "Restore window" })
-    // Two offset squares, never the single rotated square (rotation of a
-    // square outline is invisible, so restore read as maximize).
-    expect(restore.querySelectorAll("svg")).toHaveLength(2)
-    for (const glyph of restore.querySelectorAll("svg")) {
-      expect(glyph.getAttribute("class") ?? "").not.toContain("rotate-")
-    }
+    // Two offset rectangles in one glyph svg, never a single rotated
+    // square (rotation of a square outline is invisible, so restore
+    // would read as maximize).
+    const glyph = restore.querySelector("svg")
+    expect(glyph).not.toBeNull()
+    expect(glyph?.querySelectorAll("path, rect")).toHaveLength(2)
+    expect(glyph?.getAttribute("class") ?? "").not.toContain("rotate-")
   })
 
   it("centers one command trigger in the bar and opens the palette from it", async () => {

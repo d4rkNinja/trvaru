@@ -29,6 +29,13 @@ PALETTE_RE = re.compile(
     r"neutral|stone)-[0-9]{2,3}\b"
 )
 BANNED_UTILITY_RE = re.compile(r"transition-all|backdrop-blur|bg-gradient")
+# CSS debt classes the utility checks cannot see in .tsx form:
+# hue gradients and blurs on surfaces, uppercase tracked labels, and
+# infinite ambient loops (AS-004, AS-013, AS-017).
+CSS_GRADIENT_RE = re.compile(r"(?:linear|radial|conic)-gradient\s*\(")
+CSS_BLUR_RE = re.compile(r"blur\(\s*(?!0(?:px)?[)]|0\s*[,)]|[0-9.]+px\s*[,)])")
+CSS_UPPERCASE_RE = re.compile(r"text-transform:\s*uppercase")
+CSS_INFINITE_RE = re.compile(r"animation[^;]*\binfinite\b")
 ARBITRARY_TYPE_RE = re.compile(r"text-\[\d+px\]")
 TODO_RE = re.compile(r"\bTODO\b|\bFIXME\b|[Cc]oming soon")
 
@@ -62,6 +69,7 @@ def read_lines(path: str) -> list[str]:
 
 
 def frontend_findings(path: str):
+    is_css = path.endswith(".css")
     for lineno, line in enumerate(read_lines(path), 1):
         if EMOJI_RE.search(line):
             yield lineno, "error", "decorative emoji (AS-001)"
@@ -71,6 +79,15 @@ def frontend_findings(path: str):
             yield lineno, "error", "banned utility: transition-all/backdrop-blur/bg-gradient (AS-004, AS-017)"
         if ARBITRARY_TYPE_RE.search(line):
             yield lineno, "error", "arbitrary type size; use the type scale (AS-013)"
+        if is_css:
+            if CSS_GRADIENT_RE.search(line):
+                yield lineno, "error", "CSS gradient; flat tokens only (AS-004)"
+            if CSS_BLUR_RE.search(line):
+                yield lineno, "error", "CSS blur; no glass/frosted decoration (AS-004)"
+            if CSS_UPPERCASE_RE.search(line):
+                yield lineno, "error", "uppercase label transform; sentence case (AS-013)"
+            if CSS_INFINITE_RE.search(line):
+                yield lineno, "error", "infinite animation loop; motion is feedback only (AS-017)"
 
 
 def rust_code_lines(lines: list[str]):

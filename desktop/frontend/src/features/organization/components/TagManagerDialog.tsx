@@ -246,7 +246,7 @@ export function TagManagerDialog({
                   visibleTags.map((tag) => (
                     <div
                       key={tag.id}
-                      className="flex items-center gap-2 rounded-control border px-2 py-1.5 transition-colors motion-reduce:transition-none"
+                      className="flex items-center gap-2 rounded-control border px-2 py-(--spacing-group) transition-colors motion-reduce:transition-none"
                     >
                       <TagBadge tag={tag} className="min-w-0 max-w-full">
                         <span className="truncate" title={tag.name}>{tag.name}</span>
@@ -319,7 +319,7 @@ export function TagManagerDialog({
                 : ""}
             </p>
           ) : null}
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="merge-target-search">Merge into</Label>
             <Input
               id="merge-target-search"
@@ -331,7 +331,7 @@ export function TagManagerDialog({
           <div
             role="radiogroup"
             aria-label="Merge target tag"
-            className="grid max-h-56 gap-0.5 overflow-x-clip overflow-y-auto"
+            className="grid max-h-56 gap-(--spacing-group-tight) overflow-x-clip overflow-y-auto"
           >
             {mergeCandidates.length === 0 ? (
               <p className="px-1 py-2 text-sm text-muted-foreground">
@@ -350,7 +350,7 @@ export function TagManagerDialog({
                     aria-checked={active}
                     onClick={() => merge && setMerge({ ...merge, target: tag.id })}
                     className={cn(
-                      "flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-sm outline-hidden transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none",
+                      "flex w-full items-center gap-2 rounded-control px-2 py-(--spacing-group) text-left text-sm outline-hidden transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none",
                       active && "bg-selected text-selected-foreground",
                     )}
                   >

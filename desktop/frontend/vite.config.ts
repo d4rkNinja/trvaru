@@ -20,7 +20,13 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": import.meta.dirname + "/src",
+      // Single React copy for the storefront dev/preview server: without an
+      // explicit alias the optimizer can split react-dom's react from the
+      // app graph and every hook then fails with "Invalid hook call".
+      react: import.meta.dirname + "/node_modules/react",
+      "react-dom": import.meta.dirname + "/node_modules/react-dom",
     },
+    dedupe: ["react", "react-dom"],
   },
   test: {
     environment: "jsdom",

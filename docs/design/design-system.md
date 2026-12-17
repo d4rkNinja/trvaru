@@ -42,13 +42,15 @@ consumed through Tailwind v4 `@theme inline`. Use semantic utilities only:
 | Primary hover/press | `bg-primary-hover` / `bg-primary-pressed` | retyped `/80` `/70` opacities |
 | Destructive hover/press | `bg-destructive-hover` / `bg-destructive-pressed` | focus-only red with neutral hover |
 
-The base palette has two appearances: **Paper** (light) and **Carbon** (dark),
-selected by `data-theme` plus the `dark` class. Accent is orthogonal to meaning:
+The base palette is the shadcn preset `b5oIaLgdrE` (base-nova, zinc) in two
+appearances, light and dark, selected by `data-theme` plus the `dark` class;
+the preset is recorded in `desktop/frontend/components.json`
+(`style: base-nova`, `baseColor: zinc`). Accent is orthogonal to meaning:
 `data-accent` changes selected navigation, focus, and primary actions, while
 security statuses keep their own `--status-*` tokens in both appearances.
 Chart tokens are reserved for real data. `--hover` is a surface-relative
 overlay rather than another solid surface: it remains visible on cards,
-popovers, sidebar rows, and menu items in both Paper and Carbon. Interactive
+popovers, sidebar rows, and menu items in both appearances. Interactive
 rows and controls must expose this hover affordance together with focus-visible
 styling; pointer cursor alone is not sufficient.
 
@@ -62,11 +64,11 @@ surface-relative overlays (except selected, a solid accent step) defined in
 `--selected-foreground`. Components consume the utilities (`bg-hover`,
 `bg-highlight`, `bg-pressed`, `bg-selected`); they never retype opacities
 or fork `dark:` variants. Input-bearing controls read `--input-surface`
-(transparent in Paper, 30% `--input` mix in Carbon) and
+(transparent in light, 30% `--input` mix in dark) and
 `--input-surface-hover` (hover overlay / 50% mix) instead of per-file dark
 forks. Primary and destructive buttons use `--primary-hover/-pressed`
 (80%/70% mixes, accent-following) and `--destructive-hover/-pressed`
-(20%/30%, 25%/35% in Carbon). Transitions are tokenised
+(20%/30%, 25%/35% in dark). Transitions are tokenised
 (`duration-(--motion-instant) ease-(--ease-enter)`); hover/press never
 change geometry (no scale outside `Button`, no radius change, no border
 appearance) so adjacent controls cannot shift or flicker.
@@ -161,7 +163,7 @@ no screen owns its own theme logic:
 | `data-preset` | `dot-matrix`, `minimal`, `terminal` | Display emphasis, radius, dot geometry |
 | `data-accent` | `mono`, `signal-red`, `phosphor-green`, `amber`, `electric-blue` | Selection, focus, primary action |
 | `data-interface-font` | `geist-sans`, `inter`, `ibm-plex-sans` | Interface family |
-| `data-display-font` | `doto`, `pixelify-sans`, `standard` | Display family |
+| `data-display-font` | `standard` | Display family (resolves to the interface face) |
 | `data-technical-font` | `jetbrains-mono`, `geist-mono`, `ibm-plex-mono` | Technical family |
 | `data-font-size` | `small`, `default`, `large` | Root type scale |
 | `data-density` | `compact`, `comfortable`, `spacious` | Row, navigation, form, and control dimensions |
@@ -169,6 +171,9 @@ no screen owns its own theme logic:
 
 Dot-matrix geometry and density are tokens too (`--matrix-*`, `--density-*`),
 so presets and density change shared components instead of forking them.
+Spacing is a tokenized 4px system assigned by Gestalt relationship
+(proximity, grouping, nesting, section separation); see
+`docs/design/spacing-and-sizing.md`.
 Appearance preferences persist in vault-independent local storage and never
 require unlocking a vault.
 
@@ -208,8 +213,10 @@ stay consistent.
   sized only by `--shadow-popover` / `--shadow-overlay`. No stacked
   shadows, glow, or gradient chrome.
 - User-chosen tag colors render through the shared `tag-badge-surface`
-  utility (12% tint fill, 45% hairline border, full-strength tag text), so
-  the tag palette never becomes a saturated solid pill.
+  utility (6% tint fill, 28% hairline border, text blended 65% theme
+  foreground + 35% tag hue in OKLab), so the tag palette never becomes a
+  saturated solid pill and tag text stays above AA contrast on its tint
+  in both themes.
 - The mode switcher is a density-driven segmented tablist: icon + label
   segments, roughly 36px tall at the comfortable density, equal focus
   treatment, and real tablist semantics. It is the only top-level
@@ -232,7 +239,7 @@ the workspace panel in `App.tsx` owns the float:
 | `--shell-workspace-radius` | `var(--radius-surface)` | Floating workspace corner radius (preset-shaped; folds into the surface token) |
 | `--shadow-workspace` | subtle 8-24px blur | Floating workspace elevation (the one shell shadow) |
 | `--shell-nav-height` | 36px | Navigation row height (all densities) |
-| `--density-control` | 36px (comfortable) | Standard control height; the single density truth that shell and controls share |
+| `--density-control` | 36px (comfortable), 32px compact, 40px spacious | Density-driven height for the mode switcher and appearance-preview chips only; button/input/select heights are fixed (see `spacing-and-sizing.md`) |
 | `--shell-titlebar-height` | 36px | Custom window title bar height |
 | `--shell-caption-width` | 44px | Window caption button width (full bar height, flush to window edges) |
 | `--sidebar-width` | 16rem default, drag-resizable 13-26rem | Expanded integrated sidebar width (inline style from persisted drag state) |

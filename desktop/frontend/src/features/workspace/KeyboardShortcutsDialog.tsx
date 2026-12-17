@@ -30,7 +30,7 @@ export function KeyboardShortcutsDialog({
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>Bindings registered by the Trvaru shell.</DialogDescription>
         </DialogHeader>
-        <dl className="grid gap-2.5">
+        <dl className="grid gap-(--spacing-section)">
           {SHORTCUTS.map((shortcut) => (
             <div key={shortcut.action} className="flex items-center justify-between gap-4">
               <dt className="text-sm text-muted-foreground">{shortcut.action}</dt>

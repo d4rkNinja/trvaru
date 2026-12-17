@@ -23,7 +23,7 @@ use crate::modules::credential::clipboard::{ClipboardPort, MAX_CLIPBOARD_CLEAR_S
 use crate::modules::credential::domain::{
     CopyPolicy, CredentialDetails, CredentialError, CredentialFieldType, CredentialSort,
     CredentialSummary, EnvironmentMapValueInput, ExportPolicy, FieldValueInput,
-    MAX_CREDENTIAL_FIELDS, MAX_CREDENTIAL_TAGS, MAX_LIST_LIMIT, MaskedUpdate,
+    MAX_CREDENTIAL_FIELDS, MAX_CREDENTIAL_TAGS, MAX_LIST_LIMIT, MAX_LIST_OFFSET, MaskedUpdate,
     ReauthenticationPolicy, RevealPolicy, SortDirection, TagMatch, ValidationConstraints,
     validate_field_key, validate_label, validate_name, validate_opaque_id, validate_tag,
 };
@@ -48,6 +48,35 @@ const CUSTOM_GROUP_NAME: &str = "Custom credential";
 /// Bounded re-authentication attempts when a concurrent writer is observed
 /// mid-publication between the encrypted container and its revision anchor.
 const UNLOCK_SNAPSHOT_ATTEMPTS: u32 = 5;
+/// Bounded retry budget for vault-mutation contention. The cross-process
+/// locks are intentionally non-blocking (`LockPort` has no wait primitive),
+/// so independent parallel writers serialize by retrying the whole
+/// lock → read → apply → seal → compare-and-swap → anchor sequence against
+/// the latest committed revision. Only `Conflict` (revision precondition /
+/// CAS) and `VaultContention` (lock busy) retry; every other error fails
+/// immediately and is never retried into a duplicate write.
+const MUTATION_CONTENTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const MUTATION_CONTENTION_INITIAL_CAP: std::time::Duration = std::time::Duration::from_millis(50);
+const MUTATION_CONTENTION_MAX_CAP: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Full-jitter backoff state. This decorrelates competing writers only; it
+/// is never used for keys, identifiers, or authorization.
+fn mutation_contention_delay(state: &mut u64, cap: std::time::Duration) -> std::time::Duration {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    let bound = u64::try_from(cap.as_millis()).unwrap_or(u64::MAX).max(1);
+    std::time::Duration::from_millis(1 + (*state % bound))
+}
+
+fn mutation_contention_seed() -> u64 {
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0x9e37_79b9_7f4a_7c15, |duration| {
+            duration.as_secs().rotate_left(32) ^ u64::from(duration.subsec_nanos())
+        });
+    time ^ u64::from(std::process::id()).rotate_left(32) | 1
+}
 
 /// Builds the zero-field group every new credential belongs to.
 fn custom_group(vault_id: &str, timestamp: &str) -> LegacyGroup {
@@ -779,8 +808,11 @@ impl CredentialService {
         self.locking
             .try_acquire(&path, metadata.as_bytes())
             .map_err(|error| match error.kind() {
+                // Another writer is inside its mutation section. This is
+                // vault-level contention (retryable by the mutation loop),
+                // not a revision conflict on the addressed credential.
                 ProtectionErrorKind::Busy | ProtectionErrorKind::Exists => {
-                    CredentialError::Conflict
+                    CredentialError::VaultContention
                 }
                 _ => CredentialError::Storage,
             })
@@ -804,8 +836,11 @@ impl CredentialService {
         self.locking
             .try_acquire(&path, metadata.as_bytes())
             .map_err(|error| match error.kind() {
+                // Another writer is inside its mutation section. This is
+                // vault-level contention (retryable by the mutation loop),
+                // not a revision conflict on the addressed credential.
                 ProtectionErrorKind::Busy | ProtectionErrorKind::Exists => {
-                    CredentialError::Conflict
+                    CredentialError::VaultContention
                 }
                 _ => CredentialError::Storage,
             })
@@ -1669,6 +1704,52 @@ impl CredentialService {
         self.mutate_with_snapshot_context(requested_vault, None, operation)
     }
 
+    /// Runs a mutation, retrying vault-level contention (`Conflict` /
+    /// `VaultContention`) with capped jittered backoff. The factory must
+    /// produce a fresh operation per attempt; each attempt re-acquires the
+    /// transition lock, re-reads and re-authenticates the vault, and
+    /// re-applies the operation to the fresh payload, so per-item revision
+    /// preconditions still fail closed and a committed write is never
+    /// applied twice. All other errors fail immediately.
+    pub(crate) fn mutate_retrying<T, F, Op>(
+        &self,
+        requested_vault: Option<&str>,
+        snapshot_context: Option<&SnapshotMutationContext>,
+        mut factory: F,
+    ) -> Result<(T, u64), CredentialError>
+    where
+        F: FnMut() -> Op,
+        Op: FnOnce(
+            &mut StructuredVaultPayload,
+            &str,
+            &dyn CryptoPrimitives,
+        ) -> Result<T, CredentialError>,
+    {
+        let contention_started = std::time::Instant::now();
+        let mut contention_cap = MUTATION_CONTENTION_INITIAL_CAP;
+        let mut contention_jitter = mutation_contention_seed();
+        loop {
+            match self.mutate_with_snapshot_context(requested_vault, snapshot_context, factory()) {
+                Ok(outcome) => return Ok(outcome),
+                Err(error @ (CredentialError::Conflict | CredentialError::VaultContention)) => {
+                    let elapsed = contention_started.elapsed();
+                    if elapsed >= MUTATION_CONTENTION_TIMEOUT {
+                        return Err(error);
+                    }
+                    let Some(remaining) = MUTATION_CONTENTION_TIMEOUT.checked_sub(elapsed) else {
+                        return Err(error);
+                    };
+                    std::thread::sleep(
+                        mutation_contention_delay(&mut contention_jitter, contention_cap)
+                            .min(remaining),
+                    );
+                    contention_cap = (contention_cap * 2).min(MUTATION_CONTENTION_MAX_CAP);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
     pub(crate) fn mutate_with_snapshot_context<T>(
         &self,
         requested_vault: Option<&str>,
@@ -2001,6 +2082,7 @@ impl CredentialService {
 
     /// Creates one credential item composed of inline fields.
     #[allow(clippy::too_many_lines)] // Creation validates and materializes one cohesive legacy item transactionally.
+    #[allow(clippy::needless_pass_by_value)] // Owned request is the established caller contract; attempts clone inputs from it.
     pub(crate) fn create_credential(
         &self,
         request: CreateCredentialRequest,
@@ -2026,95 +2108,142 @@ impl CredentialService {
             return Err(invalid("credential exceeds the active field count bound"));
         }
         let item_id = fresh_uuid(self.crypto.as_ref(), "item_")?;
+        // Independent creates serialize by retrying vault contention against
+        // the latest revision; the factory hands each attempt fresh input
+        // copies (secret values via clone_secret) so a consumed attempt can
+        // never leave the retry with drained inputs.
+        let attempt_fields = request
+            .custom_fields
+            .iter()
+            .map(|input| CustomFieldInput {
+                key: input.key.clone(),
+                label: input.label.clone(),
+                description: input.description.clone(),
+                field_type: input.field_type,
+                required: input.required,
+                repeatable: input.repeatable,
+                sensitive: input.sensitive,
+                validation: input.validation.clone(),
+                value: input.value.as_ref().map(FieldValueInput::clone_for_attempt),
+            })
+            .collect::<Vec<_>>();
+        let attempt_name = request.name.clone();
+        let attempt_description = request.description.clone();
+        let attempt_folder = request.folder.clone();
+        let attempt_tags = request.tags.clone();
+        let attempt_expires_at = request.expires_at.clone();
+        let attempt_rotation = request.rotation_interval_days;
         let (receipt_item, vault_revision) =
-            self.mutate(request.vault_id.as_deref(), |payload, timestamp, crypto| {
-                if Self::duplicate_name_exists(payload, &request.name, None) {
-                    return Err(CredentialError::DuplicateName);
-                }
-                if !payload
-                    .groups
+            self.mutate_retrying(request.vault_id.as_deref(), None, || {
+                let item_id = item_id.clone();
+                let name = attempt_name.clone();
+                let description = attempt_description.clone();
+                let folder = attempt_folder.clone();
+                let tags = attempt_tags.clone();
+                let expires_at = attempt_expires_at.clone();
+                let custom_fields = attempt_fields
                     .iter()
-                    .any(|group| group.id == CUSTOM_GROUP_ID)
-                {
-                    payload
-                        .groups
-                        .push(custom_group(&payload.vault_id, timestamp));
-                }
-                let mut custom_definitions = Vec::new();
-                let mut custom_values = Vec::new();
-                let mut custom_keys = std::collections::BTreeSet::new();
-                let mut custom_inputs = request.custom_fields;
-                for (index, input) in custom_inputs.drain(..).enumerate() {
-                    let stable_key =
-                        resolve_field_key(&input.key, &input.label, crypto, &custom_keys)?;
-                    custom_keys.insert(stable_key.clone());
-                    let mut definition =
-                        Self::custom_definition(&input, crypto, timestamp, &stable_key)?;
-                    definition.sort_order = u32::try_from(index).map_err(|_| {
-                        CredentialError::Validation("too many custom fields".into())
-                    })?;
-                    let value = if let Some(value_input) = input.value {
-                        present_value_from_input(&definition, value_input, crypto)?
-                    } else if input.required {
-                        return Err(invalid("required custom field is missing"));
-                    } else {
-                        missing_field_value()
-                    };
-                    custom_values.push(LegacyStoredFieldValue {
-                        field_id: definition.id.clone(),
-                        stable_key: definition.stable_key.clone(),
-                        value,
-                        updated_at: timestamp.to_owned(),
-                    });
-                    custom_definitions.push(definition);
-                }
-                let folder_id = request
-                    .folder
-                    .as_deref()
-                    .map(|folder| {
-                        folder_index(payload, folder).map(|index| payload.folders[index].id.clone())
+                    .map(|input| CustomFieldInput {
+                        key: input.key.clone(),
+                        label: input.label.clone(),
+                        description: input.description.clone(),
+                        field_type: input.field_type,
+                        required: input.required,
+                        repeatable: input.repeatable,
+                        sensitive: input.sensitive,
+                        validation: input.validation.clone(),
+                        value: input.value.as_ref().map(FieldValueInput::clone_for_attempt),
                     })
-                    .transpose()?;
-                let tag_ids = ensure_tag_ids(payload, &request.tags, timestamp, crypto)?;
-                let item = LegacyItem {
-                    version: 1,
-                    id: item_id.clone(),
-                    vault_id: payload.vault_id.clone(),
-                    group_id: CUSTOM_GROUP_ID.to_owned(),
-                    folder_id,
-                    tag_ids,
-                    template_id: CUSTOM_TEMPLATE_ID.to_owned(),
-                    title: request.name.clone(),
-                    slug: None,
-                    aliases: vec![],
-                    subtitle: request.description.clone(),
-                    template_version: 1,
-                    template_values: vec![],
-                    item_fields: custom_definitions,
-                    item_values: custom_values,
-                    archived_field_values: vec![],
-                    notes: vec![],
-                    tags: vec![],
-                    favorite: false,
-                    environment: None,
-                    owner: None,
-                    purpose: None,
-                    production_sensitive: true,
-                    expires_at: request.expires_at.clone(),
-                    rotation_interval_days: request.rotation_interval_days,
-                    last_rotated_at: None,
-                    last_verified_at: None,
-                    related_item_ids: vec![],
-                    attachment_ids: vec![],
-                    copy_sequences: vec![],
-                    revision: 0,
-                    created_at: timestamp.to_owned(),
-                    updated_at: timestamp.to_owned(),
-                    archived_at: None,
-                    deleted_at: None,
-                };
-                payload.items.push(item);
-                Ok(item_id.clone())
+                    .collect::<Vec<_>>();
+                move |payload, timestamp, crypto| {
+                    if Self::duplicate_name_exists(payload, &name, None) {
+                        return Err(CredentialError::DuplicateName);
+                    }
+                    if !payload
+                        .groups
+                        .iter()
+                        .any(|group| group.id == CUSTOM_GROUP_ID)
+                    {
+                        payload
+                            .groups
+                            .push(custom_group(&payload.vault_id, timestamp));
+                    }
+                    let mut custom_definitions = Vec::new();
+                    let mut custom_values = Vec::new();
+                    let mut custom_keys = std::collections::BTreeSet::new();
+                    let mut custom_inputs = custom_fields;
+                    for (index, input) in custom_inputs.drain(..).enumerate() {
+                        let stable_key =
+                            resolve_field_key(&input.key, &input.label, crypto, &custom_keys)?;
+                        custom_keys.insert(stable_key.clone());
+                        let mut definition =
+                            Self::custom_definition(&input, crypto, timestamp, &stable_key)?;
+                        definition.sort_order = u32::try_from(index).map_err(|_| {
+                            CredentialError::Validation("too many custom fields".into())
+                        })?;
+                        let value = if let Some(value_input) = input.value {
+                            present_value_from_input(&definition, value_input, crypto)?
+                        } else if input.required {
+                            return Err(invalid("required custom field is missing"));
+                        } else {
+                            missing_field_value()
+                        };
+                        custom_values.push(LegacyStoredFieldValue {
+                            field_id: definition.id.clone(),
+                            stable_key: definition.stable_key.clone(),
+                            value,
+                            updated_at: timestamp.to_owned(),
+                        });
+                        custom_definitions.push(definition);
+                    }
+                    let folder_id = folder
+                        .as_deref()
+                        .map(|folder| {
+                            folder_index(payload, folder)
+                                .map(|index| payload.folders[index].id.clone())
+                        })
+                        .transpose()?;
+                    let tag_ids = ensure_tag_ids(payload, &tags, timestamp, crypto)?;
+                    let item = LegacyItem {
+                        version: 1,
+                        id: item_id.clone(),
+                        vault_id: payload.vault_id.clone(),
+                        group_id: CUSTOM_GROUP_ID.to_owned(),
+                        folder_id,
+                        tag_ids,
+                        template_id: CUSTOM_TEMPLATE_ID.to_owned(),
+                        title: name.clone(),
+                        slug: None,
+                        aliases: vec![],
+                        subtitle: description.clone(),
+                        template_version: 1,
+                        template_values: vec![],
+                        item_fields: custom_definitions,
+                        item_values: custom_values,
+                        archived_field_values: vec![],
+                        notes: vec![],
+                        tags: vec![],
+                        favorite: false,
+                        environment: None,
+                        owner: None,
+                        purpose: None,
+                        production_sensitive: true,
+                        expires_at: expires_at.clone(),
+                        rotation_interval_days: attempt_rotation,
+                        last_rotated_at: None,
+                        last_verified_at: None,
+                        related_item_ids: vec![],
+                        attachment_ids: vec![],
+                        copy_sequences: vec![],
+                        revision: 0,
+                        created_at: timestamp.to_owned(),
+                        updated_at: timestamp.to_owned(),
+                        archived_at: None,
+                        deleted_at: None,
+                    };
+                    payload.items.push(item);
+                    Ok(item_id.clone())
+                }
             })?;
         Ok(CredentialMutationReceipt {
             credential_id: receipt_item,
@@ -2157,6 +2286,12 @@ impl CredentialService {
     ) -> Result<CredentialListPage, CredentialError> {
         if request.limit == 0 || request.limit > MAX_LIST_LIMIT {
             return Err(invalid("list limit must be 1-100"));
+        }
+        // Bound the page-start so a malformed offset fails closed rather
+        // than skipping into undefined territory; any in-range offset past
+        // the end simply yields an empty final page.
+        if request.offset > MAX_LIST_OFFSET {
+            return Err(invalid("list offset is out of range"));
         }
         for tag in &request.tags {
             validate_tag(tag)?;
@@ -2635,6 +2770,19 @@ impl CredentialService {
                 value: request.value,
             }],
         })
+    }
+
+    /// Generates one secret value from the injected OS random source.
+    ///
+    /// Generation is vault-independent: it neither reads nor writes stored
+    /// state, so the reveal-only path of `trvaru generate` can use it before
+    /// (or without) unlocking. Storing the returned value goes through the
+    /// ordinary create/update operations.
+    pub(crate) fn generate_value(
+        &self,
+        options: &crate::modules::credential::generate::GenerateOptions,
+    ) -> Result<crate::security::secrets::SecretString, CredentialError> {
+        crate::modules::credential::generate::generate_secret(self.crypto.as_ref(), options)
     }
 
     /// Updates the display label of one inline custom field without changing

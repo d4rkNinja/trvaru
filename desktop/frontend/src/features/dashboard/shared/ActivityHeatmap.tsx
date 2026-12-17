@@ -67,7 +67,7 @@ export function ActivityHeatmap({ heatmap, range }: { heatmap: HeatmapData; rang
       >
         <div className="grid grid-cols-7 gap-1">
           {WEEKDAYS.map((day) => (
-            <span key={day} className="pb-0.5 text-center font-technical text-micro text-muted-foreground">
+            <span key={day} className="pb-(--spacing-group-tight) text-center font-technical text-micro text-muted-foreground">
               {day}
             </span>
           ))}

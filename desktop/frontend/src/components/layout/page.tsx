@@ -55,7 +55,7 @@ export function PageHeader({
       // as the titled row so every page aligns to one inset.
       <header
         className={cn(
-          "flex shrink-0 flex-wrap items-start gap-3 border-b px-(--spacing-page-x) py-2 @max-[28rem]:px-2",
+          "flex shrink-0 flex-wrap items-start gap-(--spacing-section) border-b px-(--spacing-page-x) py-(--spacing-group) @max-[28rem]:px-(--spacing-page-x-compact)",
           className,
         )}
       >
@@ -63,36 +63,38 @@ export function PageHeader({
       </header>
     )
   }
-  // Compact title row: heading plus purpose on one baseline, then the
-  // meta/action row below it. Stacking (not side-by-side) keeps the
-  // refresh control and vault context from ever painting over the h1 at
-  // narrow widths. Gutters stay on the 4px scale and step down below the
-  // 28rem container band before secondary controls wrap.
+  // Compact title row: heading on its own line, purpose directly below
+  // it in full (never truncated with an ellipsis), then the meta/action
+  // row. Stacking keeps the refresh control and vault context from ever
+  // painting over the h1 at narrow widths. Gutters stay on the 4px scale
+  // and step down below the 28rem container band before controls wrap.
   return (
     <header
       className={cn(
-        "flex shrink-0 flex-col gap-2 border-b px-(--spacing-page-x) py-2 @max-[28rem]:px-2",
+        "flex shrink-0 flex-col gap-(--spacing-group) border-b px-(--spacing-page-x) py-(--spacing-group) @max-[28rem]:px-(--spacing-page-x-compact)",
         className,
       )}
     >
       {title || description || actions || meta ? (
-        // Two-row title block: heading row first, meta/action row below.
-        // The second row wraps internally and never paints over the h1.
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        // Two-row title block: heading, then full purpose line, then the
+        // meta/action row. No line truncates; wrapping owns narrow widths.
+        <div className="flex min-w-0 flex-col gap-(--spacing-group)">
+          <div className="flex min-w-0 flex-col gap-(--spacing-group-tight)">
             {title ? (
-              <h1 className="shrink-0 text-page-title font-semibold tracking-tight text-balance">
+              <h1 className="text-page-title font-semibold tracking-tight text-balance">
                 {title}
               </h1>
             ) : null}
             {description ? (
-              <p className="min-w-0 flex-1 truncate text-sm leading-5 text-muted-foreground">
+              // Measure-capped purpose line (~65ch at 13px): the cheatsheet
+              // reading width, applied to the page description.
+              <p className="max-w-xl text-caption text-muted-foreground">
                 {description}
               </p>
             ) : null}
           </div>
           {actions || meta ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-(--spacing-group)">
               {meta}
               {actions}
             </div>
@@ -100,7 +102,7 @@ export function PageHeader({
         </div>
       ) : null}
       {children ? (
-        <div className="flex flex-wrap items-end gap-2">{children}</div>
+        <div className="flex flex-wrap items-end gap-(--spacing-group)">{children}</div>
       ) : null}
     </header>
   )
@@ -127,8 +129,8 @@ export function PageBody({
     // pushing identity off-screen.
     <div
       className={cn(
-        "flex min-h-0 flex-1 flex-col gap-4 py-3",
-        flush ? null : "px-(--spacing-page-x) @max-[28rem]:px-2",
+        "flex min-h-0 flex-1 flex-col gap-(--spacing-stack) py-(--spacing-section)",
+        flush ? null : "px-(--spacing-page-x) @max-[28rem]:px-(--spacing-page-x-compact)",
         className,
       )}
     >

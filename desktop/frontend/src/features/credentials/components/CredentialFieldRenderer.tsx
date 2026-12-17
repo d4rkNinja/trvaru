@@ -214,7 +214,7 @@ export function CredentialFieldRenderer({
             ? "Replace with false"
             : "Keep current value"
       return (
-        <div className="grid gap-1.5">
+        <div className="grid gap-(--spacing-group)">
           <Select
             value={booleanReplacement}
             onValueChange={(next) => {
@@ -296,7 +296,7 @@ export function CredentialFieldRenderer({
   // date input; the stored contract value stays a `YYYY-MM-DD` string.
   if (fieldType === "date" && !repeatable) {
     return (
-      <div className="grid gap-1.5">
+      <div className="grid gap-(--spacing-group)">
         <DateTimePicker
           id={inputId}
           value={text}
@@ -336,7 +336,7 @@ export function CredentialFieldRenderer({
   ) : null
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-(--spacing-group)">
       {multiline ? (
         <div className="relative">
           <Textarea

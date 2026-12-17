@@ -227,7 +227,7 @@ export function ColorPicker({
                 aria-label="Pick a custom color"
                 disabled={disabled}
                 value={isHexColor(value) ? (normalizeHexColor(value) ?? DEFAULT_HEX_COLOR) : DEFAULT_HEX_COLOR}
-                className="size-8 shrink-0 cursor-pointer rounded-control border border-input bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-50"
+                className="size-8 shrink-0 cursor-pointer rounded-control border border-input bg-transparent p-(--spacing-group-tight) disabled:cursor-not-allowed disabled:opacity-50"
                 onChange={(event) => {
                   setCustomHex(event.target.value)
                   setHexError(null)

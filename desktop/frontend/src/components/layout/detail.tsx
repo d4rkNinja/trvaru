@@ -39,25 +39,25 @@ export function DetailHeader({
   actions?: ReactNode
 }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-      <div className="grid min-w-0 flex-1 gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-(--spacing-section) @max-[30rem]:flex-col @max-[30rem]:items-start @max-[30rem]:gap-(--spacing-group)">
+      <div className="grid min-w-0 flex-1 gap-(--spacing-group-tight)">
+        <div className="flex min-w-0 flex-wrap items-center gap-(--spacing-group)">
           <h2 className="min-w-0 flex-1 break-words text-panel-title font-semibold">
             {name}
           </h2>
           {badges ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-1">{badges}</div>
+            <div className="flex shrink-0 flex-wrap items-center gap-(--spacing-group-tight)">{badges}</div>
           ) : null}
         </div>
         {status ? (
-          <p className="text-xs text-muted-foreground">{status}</p>
+          <p className="text-caption text-muted-foreground">{status}</p>
         ) : null}
         {description ? (
-          <p className="max-w-prose text-sm leading-5 break-words">{description}</p>
+          <p className="max-w-prose text-caption break-words">{description}</p>
         ) : null}
       </div>
       {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex min-w-0 flex-wrap items-center gap-(--spacing-group)">{actions}</div>
       ) : null}
     </div>
   )
@@ -65,8 +65,12 @@ export function DetailHeader({
 
 /**
  * Two-column detail grid: main content first in DOM order, secondary
- * metadata second, full-width bottom panel last. Below the 40rem container
- * band the columns stack in that same reading order.
+ * metadata second, full-width bottom panel last. Below the 40rem detail
+ * band the columns stack in that same reading order. The band is keyed
+ * to the nearest container ancestor (the detail pane declares itself
+ * the container), not the whole workspace: in a split view a 760px
+ * window can leave the pane ~480px wide while the workspace stays
+ * wide, and stacking must follow the pane the reader actually sees.
  */
 export function DetailColumns({
   main,
@@ -78,9 +82,9 @@ export function DetailColumns({
   bottom?: ReactNode
 }) {
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-6 @min-[40rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <div className="grid min-w-0 content-start gap-4">{main}</div>
-      <div className="grid min-w-0 content-start gap-4">{secondary}</div>
+    <div className="grid min-w-0 grid-cols-1 gap-(--spacing-columns) @min-[40rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 content-start gap-(--spacing-stack)">{main}</div>
+      <div className="grid min-w-0 content-start gap-(--spacing-stack)">{secondary}</div>
       {bottom ? (
         <div className="min-w-0 @min-[40rem]:col-span-2">{bottom}</div>
       ) : null}
@@ -103,14 +107,14 @@ export function DetailBlock({
   children: ReactNode
 }) {
   return (
-    <section className="grid min-w-0 content-start gap-2" aria-label={typeof title === "string" ? title : undefined}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="grid min-w-0 content-start gap-(--spacing-group)" aria-label={typeof title === "string" ? title : undefined}>
+      <div className="flex flex-wrap items-center justify-between gap-(--spacing-group)">
         <h3 className="text-sm font-medium">{title}</h3>
         {actions ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div>
+          <div className="flex shrink-0 flex-wrap items-center gap-(--spacing-group)">{actions}</div>
         ) : null}
       </div>
-      <div className="grid min-w-0 content-start gap-1">{children}</div>
+      <div className="grid min-w-0 content-start gap-(--spacing-group-tight)">{children}</div>
     </section>
   )
 }
@@ -141,7 +145,7 @@ export function DetailMetaRow({
 }) {
   if (copyValue !== undefined) {
     return (
-      <div className="grid min-w-0 gap-0.5 py-1">
+      <div className="grid min-w-0 gap-(--spacing-group-tight) py-(--spacing-group-tight)">
         <dt className="text-xs text-muted-foreground">{label}</dt>
         <dd className="min-w-0">
           <CopyValue value={copyValue} label={copyLabel ?? label} />
@@ -150,13 +154,13 @@ export function DetailMetaRow({
     )
   }
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3 py-1">
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-(--spacing-section) gap-y-(--spacing-group-tight) py-(--spacing-group-tight)">
       <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
       <dd
         className={
           mono
-            ? "min-w-0 flex-1 text-right font-mono text-xs break-all tabular-nums"
-            : "min-w-0 flex-1 text-right text-sm break-words"
+            ? "min-w-24 flex-1 text-right font-mono text-xs break-all tabular-nums @max-[30rem]:text-left"
+            : "min-w-24 flex-1 text-right text-sm break-words @max-[30rem]:text-left"
         }
       >
         {children}
@@ -172,18 +176,26 @@ export function DetailMetaRow({
 export function DetailTechnical({
   children,
   defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   children: ReactNode
   defaultOpen?: boolean
+  /** Controlled disclosure. Parents that survive layout remounts own the
+   * state so a resize cannot silently re-collapse disclosed identifiers. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(defaultOpen)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen)
+  const open = controlledOpen ?? uncontrolledOpen
+  const setOpen = onOpenChange ?? setUncontrolledOpen
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger variant="inline">
         Technical details
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <dl className="grid min-w-0 gap-0 divide-y border-t pt-1">{children}</dl>
+        <dl className="grid min-w-0 gap-0 divide-y border-t pt-(--spacing-group-tight)">{children}</dl>
       </CollapsibleContent>
     </Collapsible>
   )

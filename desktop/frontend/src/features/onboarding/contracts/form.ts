@@ -1,5 +1,6 @@
 import type {
   OnboardingClientErrorCategory,
+  OnboardingImportWorkspaceReceipt,
   OnboardingInitializationResult,
   OnboardingPassphraseStrength,
   OnboardingPreviewResult,
@@ -90,8 +91,12 @@ export interface OnboardingStepDescriptor {
  * - "existing": register a profile for an already-initialized vault by
  *   proving the passphrase opens its owner key file. No artifact is created
  *   or overwritten.
+ * - "import": unpack a workspace export archive into a new folder, then
+ *   continue as "existing" with the imported paths prefilled. The import
+ *   itself happens on the Storage step; no passphrase is asked or proved
+ *   there, and the archive never contains an unprotected owner key.
  */
-export type OnboardingMode = "create" | "existing"
+export type OnboardingMode = "create" | "existing" | "import"
 
 export interface OnboardingDraft {
   mode: OnboardingMode
@@ -109,6 +114,17 @@ export interface OnboardingDraft {
   recoveryFile: string
   vaultName: string
   recoveryAcknowledged: boolean
+  /** Import mode: the Trvaru workspace export archive (`.zip`) to unpack. */
+  importArchive: string
+  /** Import mode: vacant folder the archive is unpacked into. */
+  importDestination: string
+  /**
+   * Import mode: set once the engine reports the archive unpacked. The
+   * Storage step reads it to lock the archive/destination fields and show
+   * the receipt line. Cleared when the archive or destination changes so a
+   * stale receipt-only success can never advance the flow.
+   */
+  importCompleted: boolean
 }
 
 /**
@@ -193,6 +209,16 @@ export interface OnboardingConnectionCheckState {
   message: string | null
 }
 
+/**
+ * Import-mode progress on the Storage step. `receipt` is the engine's
+ * secret-free answer to the unpack; it is never fabricated by the UI.
+ */
+export interface OnboardingImportState {
+  phase: "idle" | "importing" | "failed"
+  message: string | null
+  receipt: OnboardingImportWorkspaceReceipt | null
+}
+
 export type OnboardingPickerOutcome =
   | { status: "picked"; path: string }
   | { status: "cancelled" }
@@ -211,6 +237,7 @@ export interface OnboardingFlowState {
   initialization: OnboardingInitializationState
   backend: OnboardingBackendProbeState
   connectionCheck: OnboardingConnectionCheckState
+  importState: OnboardingImportState
 }
 
 export const ONBOARDING_STEP_DEPENDENTS: Record<
@@ -252,6 +279,9 @@ export function createInitialOnboardingDraft(): OnboardingDraft {
     recoveryFile: "",
     vaultName: "Personal",
     recoveryAcknowledged: false,
+    importArchive: "",
+    importDestination: "",
+    importCompleted: false,
   }
 }
 

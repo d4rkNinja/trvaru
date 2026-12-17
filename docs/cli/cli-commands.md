@@ -4,7 +4,7 @@ The routes below are wired to the shared credential, organization, and migration
 
 - `trvaru add <name>` / `credential create` — create from a built-in template. Non-interactive input: `--value-stdin` (single required value), `--values-stdin` (JSON `{ "<key>": <value> }`), or `--definition-stdin` (JSON definition). Interactive TTY gives a guided flow. `--overwrite` updates the primary value of an existing single-value-template credential.
 - `trvaru get <name>` / `credential show <name>` — masked details; `--reveal` prints the primary secret field plaintext (explicit confirmation).
-- `trvaru ls [query]` / `list` / `credential list` — list summaries (`--limit`, `--include-removed`, `--json`).
+- `trvaru ls [query]` / `list` / `credential list` — list summaries (`--limit` 1–100, `--offset`, `--include-removed`, `--json`). Pages are explicit: JSON output carries `total`, `offset`, `limit`, `hasMore`, and `nextOffset` (null on the final page); human output ends with a continuation line naming the remaining count and the next `--offset` instead of truncating silently.
 - `trvaru rm <name>` / `remove` / `credential remove` — soft-remove; `--yes` confirms non-interactively.
 - `trvaru mv <old> <new>` / `credential rename` — rename.
 - `trvaru edit <name>` / `credential edit` — `--description`, `--expires-at`, `--rotate-days`, `--values-stdin` patch (`{"key": value | {"action":"clear"}}`).

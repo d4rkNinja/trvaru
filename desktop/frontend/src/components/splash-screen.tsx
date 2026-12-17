@@ -28,19 +28,18 @@ export function SplashScreen({ exiting = false }: { exiting?: boolean }) {
       )}
     >
       {/* Restrained dot-matrix field: deterministic specks at very low
-          opacity, a few breathing slowly. Pure decoration (aria-hidden);
-          the static identity below never depends on it. */}
+          opacity. Pure decoration (aria-hidden); the static identity
+          below never depends on it. */}
       <div aria-hidden="true" className={cn("pointer-events-none absolute inset-0", styles.field)}>
         {DOT_SPECKS.map((speck, i) => (
           <span
             key={i}
-            className={cn("absolute size-1 bg-foreground", i % 7 === 0 && styles.breathe)}
+            className="absolute size-1 bg-foreground"
             style={
               {
                 "--splash-left": speck.left,
                 "--splash-top": speck.top,
                 "--splash-opacity": speck.opacity,
-                "--splash-delay": speck.delay,
               } as React.CSSProperties
             }
           />
@@ -62,8 +61,8 @@ export function SplashScreen({ exiting = false }: { exiting?: boolean }) {
 }
 
 /** Deterministic specks so the field is stable across renders. */
-const DOT_SPECKS: readonly { left: string; top: string; opacity: number; delay: string }[] = (() => {
-  const specks: { left: string; top: string; opacity: number; delay: string }[] = []
+const DOT_SPECKS: readonly { left: string; top: string; opacity: number }[] = (() => {
+  const specks: { left: string; top: string; opacity: number }[] = []
   let seed = 17
   const next = () => {
     seed = (seed * 1103515245 + 12345) % 2147483648
@@ -74,7 +73,6 @@ const DOT_SPECKS: readonly { left: string; top: string; opacity: number; delay: 
       left: `${(next() * 96 + 2).toFixed(1)}%`,
       top: `${(next() * 92 + 4).toFixed(1)}%`,
       opacity: 0.04 + next() * 0.05,
-      delay: `${(next() * 4).toFixed(2)}s`,
     })
   }
   return specks

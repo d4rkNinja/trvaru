@@ -132,6 +132,8 @@ export type WorkspaceVerification = {
   workspaceId?: string | null
   ownerKey?: string | null
   unlocked: boolean
+  authenticated: boolean
+  mode: "authenticated" | "structural"
   checks: WorkspaceCheck[]
 }
 
@@ -152,6 +154,10 @@ export type WorkspaceImportReceipt = {
   bytes: number
   ownerKeyPresent: boolean
   opened: boolean
+  activationRequested: boolean
+  activated: boolean
+  status: "imported" | "imported-and-opened" | "imported-not-opened"
+  activationFailure: "missing-owner-key" | "incorrect-owner-key" | "locked-owner-key" | null
 }
 
 /** Secret-free relocation receipt shared by the move UI. */

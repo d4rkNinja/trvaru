@@ -308,7 +308,7 @@ function Showcase() {
               <ChevronDownIcon />
             </CollapsibleTrigger>
             <CollapsibleContent framed>
-              <p className="text-xs leading-5 text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 Primitive-owned trigger padding (12px sides, 8px top/bottom).
               </p>
             </CollapsibleContent>

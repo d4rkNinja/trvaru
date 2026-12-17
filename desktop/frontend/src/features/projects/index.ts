@@ -32,6 +32,7 @@ export type {
   UsageEventFilters,
   UsageEventPage,
   UsageExecution,
+  UsageExecutionPage,
   UsageStats,
   ValidationIssue,
   ValidationReport,

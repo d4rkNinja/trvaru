@@ -229,6 +229,33 @@ export interface OnboardingRegisterExistingRequest {
   mongoUri?: string
 }
 
+/**
+ * Imports a Trvaru workspace export archive into a vacant destination via
+ * the workspace engine (`workspace_import`). The archive is a portable ZIP
+ * produced by Settings → Export; the destination must not exist. Onboarding
+ * never sets `openAfter`: after unpacking, the user proves the master
+ * passphrase against the imported owner key through the existing-vault
+ * registration path, so this request carries no secret.
+ */
+export interface OnboardingImportWorkspaceRequest {
+  archive: string
+  destination: string
+}
+
+/** Secret-free import receipt (mirrors the workspace IPC DTO). */
+export interface OnboardingImportWorkspaceReceipt {
+  path: string
+  workspaceId: string
+  files: number
+  bytes: number
+  ownerKeyPresent: boolean
+  opened: boolean
+  activationRequested: boolean
+  activated: boolean
+  status: "imported" | "imported-and-opened" | "imported-not-opened"
+  activationFailure: "missing-owner-key" | "incorrect-owner-key" | "locked-owner-key" | null
+}
+
 export interface OnboardingStatusResult {
   state: "not-configured" | "configured" | "incomplete"
   canInitialize: boolean
@@ -333,6 +360,7 @@ export type OnboardingFilePickPurpose =
   | "local-data-file"
   | "owner-key-file"
   | "recovery-kit-file"
+  | "workspace-archive-file"
 
 export type OnboardingDirectoryPickPurpose =
   | "local-storage-directory"

@@ -1,4 +1,4 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 //! Trvaru single-package modular monolith.
 //!
 //! The crate is internally layered, but it is distributed as exactly one

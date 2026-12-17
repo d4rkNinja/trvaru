@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "import",
         about: "Import a workspace archive into a vacant destination.",
-        hidden: true,
+        hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::required(
             "archive",
         )],

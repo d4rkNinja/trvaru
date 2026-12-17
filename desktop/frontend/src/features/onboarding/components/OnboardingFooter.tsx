@@ -26,7 +26,7 @@ export function OnboardingFooter({
 }) {
   return (
     <footer className="mt-8 flex flex-col gap-3 border-t pt-4">
-      <p className="text-xs leading-5 text-muted-foreground">
+      <p className="text-caption text-muted-foreground">
         These checks are preliminary. The Trvaru engine performs the final
         validation, encryption, and verification.
       </p>

@@ -385,3 +385,80 @@ fn concurrent_cli_note_mutations_are_exactly_once_and_fail_closed() {
     );
     assert!(!contains_key_recursive(&list, "content"));
 }
+
+/// Regression: independent parallel credential creates against one vault
+/// serialize through the mutation retry instead of failing with a spurious
+/// per-credential revision conflict. Every acknowledged create persists
+/// exactly once.
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered black-box evidence keeps spawn/collect/verify explicit.
+fn parallel_credential_creates_with_distinct_names_all_persist_exactly_once() {
+    let dir = TestDir::new("parallel-creates");
+    let config = init_vault(&dir);
+    let value = "parallel-create-value-canary-001";
+
+    // Eight workers, two sets of 24 creates with 48 unique names. All are
+    // spawned before any wait so their unlock/read/apply/publish sequences
+    // genuinely overlap at the vault mutation lock.
+    let names = (0..48)
+        .map(|index| format!("parallel-cred-{index:03}"))
+        .collect::<Vec<_>>();
+    let children = names
+        .iter()
+        .map(|name| {
+            let args = [
+                "credential".to_owned(),
+                "create".to_owned(),
+                "--name".to_owned(),
+                name.clone(),
+                "--value-stdin".to_owned(),
+                "--passphrase-stdin".to_owned(),
+                "--config-dir".to_owned(),
+                config.clone(),
+                "--json".to_owned(),
+            ];
+            (name.clone(), spawn(&args, &frames(MASTER, &[value])))
+        })
+        .collect::<Vec<_>>();
+
+    let mut outcomes = Vec::new();
+    for (name, child) in children {
+        let output = child.wait_with_output().expect("wait for parallel create");
+        assert_no_canaries(&output, &[MASTER, RECOVERY, value]);
+        outcomes.push((name, output.status.code(), output));
+    }
+
+    let failures = outcomes
+        .iter()
+        .filter(|(_, _, output)| !output.status.success())
+        .map(|(name, code, output)| {
+            format!(
+                "{name} code={code:?} stdout={}",
+                String::from_utf8_lossy(&output.stdout)
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        failures.is_empty(),
+        "distinct-name parallel creates must all succeed: {failures:?}"
+    );
+
+    // Every accepted row is present exactly once (48 rows fit one page).
+    let list_output = run(
+        &org_args(&config, &["credential", "list", "--limit", "100"]),
+        &frames(MASTER, &[]),
+    );
+    let list = json_stdout(&list_output, "post-parallel credential list");
+    let items = list["items"].as_array().expect("credential list items");
+    let mut persisted = items
+        .iter()
+        .filter_map(|item| item["name"].as_str().map(str::to_owned))
+        .filter(|name| name.starts_with("parallel-cred-"))
+        .collect::<Vec<_>>();
+    persisted.sort();
+    assert_eq!(
+        persisted, names,
+        "every acknowledged create must persist exactly once"
+    );
+    assert!(!contains_key_recursive(&list, value));
+}

@@ -17,24 +17,51 @@
     /* Runtime variables only: the @theme values above are compile-time
        aliases emitted as var(--font-*) references in utilities, so concrete
        families live in :root below and preset/font overrides can win. */
-    --font-display: var(--font-display-runtime, "Doto", "Geist Variable", sans-serif);
+    --font-display: var(--font-display-runtime, "Geist Variable", sans-serif);
     --font-interface: var(--font-interface-runtime, "Geist Variable", sans-serif);
     --font-technical: var(--font-technical-runtime, "JetBrains Mono", ui-monospace, monospace);
-    /* Semantic spacing (single owner per boundary; see
-       docs/design/spacing-and-sizing.md). Page inset steps up at lg
-       (0.75rem base, 1rem at lg), so the effective sidebar-to-content
-       distance is gutter + page inset: 8 + 16 = 24px at desktop widths,
-       8 + 12 = 20px below lg. */
-    --spacing-page-x: 1rem;
-    --spacing-page-x-lg: 1rem;
+    /* Global spacing system (see docs/design/spacing-and-sizing.md).
+       Primitives are exact multiples of the 4px base unit; semantic
+       tokens assign those primitives by Gestalt relationship, not by
+       copying a nearby literal. Layout code consumes the semantic names
+       through the layout primitives; feature code never retypes a page,
+       shell, panel, or form boundary. */
+    --spacing: 0.25rem;
+    /* Named primitive steps components reference directly; the wider
+       scale (4/5/6/8/10/12/16) is generated from --spacing by Tailwind
+       and consumed as numeric utilities, so it is not re-declared. */
+    --spacing-1: calc(var(--spacing) * 1);
+    --spacing-2: calc(var(--spacing) * 2);
+    --spacing-3: calc(var(--spacing) * 3);
+    --spacing-9: calc(var(--spacing) * 9);
+    /* Proximity (Gestalt): the tightest readable grouping inside one
+       control or one label/value pair. */
+    --spacing-group-tight: var(--spacing-1);
+    /* Related controls, icon + label, and sibling actions in one row. */
+    --spacing-group: var(--spacing-2);
+    /* One form field's label-to-input and error stack; density-aware. */
+    --spacing-field: var(--spacing-2);
+    /* Blocks inside one section: heading to content, metadata stacks. */
+    --spacing-section: var(--spacing-3);
+    /* Sibling sections and major blocks on one page. */
+    --spacing-stack: calc(var(--spacing) * 4);
+    /* Columns inside one detail region; related but independently read. */
+    --spacing-columns: calc(var(--spacing) * 6);
+    /* Padding one level inside a panel, dialog, sheet, or popover. */
+    --spacing-panel: var(--spacing-3);
+    --spacing-panel-lg: calc(var(--spacing) * 4);
+    /* Page inset: the single horizontal owner for workspace content. */
+    --spacing-page-x: calc(var(--spacing) * 4);
+    --spacing-page-x-lg: calc(var(--spacing) * 4);
+    --spacing-page-x-compact: var(--spacing-2);
     /* Application shell geometry: one continuous outer field below the
        title bar. The sidebar is integrated into that field (flush, no
        panel, no edge); the main workspace is the single floating surface,
        inset by --shell-gap and separated from the sidebar by
        --shell-gutter. The wrapper owns these values; pages never
        compensate with their own margins. */
-    --shell-gap: 0.75rem;
-    --shell-gutter: 0.75rem;
+    --shell-gap: var(--spacing-3);
+    --shell-gutter: var(--spacing-3);
     --shell-sidebar-radius: var(--radius-surface);
     /* The one shell-owned floating workspace surface. Pages never paint
        their own outer panel; this radius is the only workspace radius and
@@ -46,11 +73,13 @@
        full bar height, flush to the window edges. Native captions are
        44-46px; the bar itself is 36px, so the hit area is the full height. */
     --shell-caption-width: 2.75rem;
-    --shell-sidebar-width: 16rem;
+    --shell-sidebar-width: calc(var(--spacing) * 64);
     /* Collapsed rail: 54px. One 36px icon button centered per row, so the
        rail is a dedicated icon layout (flyouts + tooltips), never the
-       expanded tree with labels hidden. */
-    --shell-sidebar-width-icon: 3.375rem;
+       expanded tree with labels hidden. 54px is not a spacing primitive;
+       it is shell geometry derived from the 36px rail button plus the
+       8px group inset on each side. */
+    --shell-sidebar-width-icon: calc(var(--spacing-9) + var(--spacing-2) + var(--spacing-2));
     --shell-nav-icon-size: 2.25rem;
     /* Typography roles (sizes/leading only; families stay with
        font-display/font-sans/font-mono so presets keep working). */
@@ -193,6 +222,12 @@
        they never borrow body or xs(12px) sizes. */
     --text-control: 0.8125rem;
     --text-control--line-height: 1.25rem;
+    /* Caption role (12-13px secondary prose): muted descriptions under
+       titles/labels. 13px at 1.55 leading keeps wrapped captions in the
+       1.4-1.6 body range; `text-caption` replaces ad-hoc `text-xs
+       leading-5` pairs. Alias of the control size so zoom scales together. */
+    --text-caption: var(--text-control);
+    --text-caption--line-height: 1.25rem;
     --color-paper-bg: #F7F7F5;
     --color-paper-fg: #171717;
     --color-paper-border: #DADAD7;
@@ -206,23 +241,25 @@
 }
 
 :root {
-    /* Paper (light) — default. Soft blue-gray outer field; the floating
-       workspace is clean white. The integrated sidebar inherits the outer
-       field (no separate surface). */
-    --background: #EEF0F3;
-    --foreground: #171717;
-    --card: #FFFFFF;
-    --card-foreground: #171717;
-    --popover: #FAFAF9;
-    --popover-foreground: #171717;
+    /* Default light theme — shadcn preset b5oIaLgdrE (base-nova, zinc).
+       The floating workspace is clean white on the outer field; the
+       integrated sidebar inherits the outer field (no separate surface).
+       Trvaru interaction-state tokens (hover/pressed/selected,
+       input-surface, elevated, overlay) layer on the preset values. */
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.141 0.005 285.823);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.141 0.005 285.823);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.141 0.005 285.823);
     --elevated: #FAFAF9;
     --elevated-foreground: #171717;
     --overlay: rgb(23 23 23 / 0.12);
-    --primary: #171717;
-    --primary-foreground: #FFFFFF;
-    --secondary: #FFFFFF;
-    --secondary-foreground: #171717;
-    --muted: #E8EAED;
+    --primary: oklch(0.21 0.006 285.885);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.967 0.001 286.375);
+    --secondary-foreground: oklch(0.21 0.006 285.885);
+    --muted: oklch(0.967 0.001 286.375);
     --hover: rgb(23 23 23 / 0.06);
     /* Interaction-state ramp (Paper): hover 6% -> highlight 9% -> pressed
        12% over the underlying surface. Selected stays a solid accent step
@@ -240,50 +277,51 @@
     --primary-pressed: color-mix(in oklab, var(--primary) 70%, transparent);
     --destructive-hover: color-mix(in oklab, var(--destructive) 20%, transparent);
     --destructive-pressed: color-mix(in oklab, var(--destructive) 30%, transparent);
-    --muted-foreground: #575757;
-    --accent: #E8EAED;
-    --accent-foreground: #171717;
-    --destructive: #B3261E;
+    --muted-foreground: oklch(0.552 0.016 285.938);
+    --accent: oklch(0.967 0.001 286.375);
+    --accent-foreground: oklch(0.21 0.006 285.885);
+    --destructive: oklch(0.577 0.245 27.325);
     --destructive-foreground: #FFFFFF;
-    --border: #D9DCE1;
-    --input: #CFD4DB;
-    --ring: #575757;
-    --chart-1: #737373;
-    --chart-2: #575757;
-    --chart-3: #404040;
-    --chart-4: #2B2B2B;
-    --chart-5: #171717;
-    --radius: 0.28125rem;
+    --border: oklch(0.92 0.004 286.32);
+    --input: oklch(0.92 0.004 286.32);
+    --ring: oklch(0.705 0.015 286.067);
+    --chart-1: oklch(0.871 0.006 286.286);
+    --chart-2: oklch(0.552 0.016 285.938);
+    --chart-3: oklch(0.442 0.017 285.786);
+    --chart-4: oklch(0.37 0.013 285.805);
+    --chart-5: oklch(0.274 0.006 286.033);
+    --radius: 0.45rem;
     /* Integrated into the outer field at desktop widths (the flush variant
        paints no surface); this token still serves the mobile sheet, the
        non-collapsible branch, and offcanvas rail hover. */
-    --sidebar: #EEF0F3;
-    --sidebar-foreground: #171717;
-    --sidebar-primary: #171717;
-    --sidebar-primary-foreground: #FFFFFF;
-    --sidebar-accent: #E2E5E9;
-    --sidebar-accent-foreground: #171717;
-    --sidebar-border: #D9DCE1;
-    --sidebar-ring: #575757;
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: oklch(0.141 0.005 285.823);
+    --sidebar-primary: oklch(0.21 0.006 285.885);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.967 0.001 286.375);
+    --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
+    --sidebar-border: oklch(0.92 0.004 286.32);
+    --sidebar-ring: oklch(0.705 0.015 286.067);
 }
 
 .dark {
-    /* Carbon (dark) — default dark. Continuous charcoal outer field; the
-       floating workspace steps up one surface. */
-    --background: #101114;
-    --foreground: #F0F0F0;
-    --card: #1B1D21;
-    --card-foreground: #F0F0F0;
-    --popover: #1C1C1C;
-    --popover-foreground: #F0F0F0;
+    /* Default dark theme — shadcn preset b5oIaLgdrE (base-nova, zinc).
+       Continuous dark outer field; the floating workspace steps up one
+       surface. */
+    --background: oklch(0.141 0.005 285.823);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.21 0.006 285.885);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.21 0.006 285.885);
+    --popover-foreground: oklch(0.985 0 0);
     --elevated: #1C1C1C;
     --elevated-foreground: #F0F0F0;
     --overlay: rgb(0 0 0 / 0.48);
-    --primary: #F0F0F0;
-    --primary-foreground: #101114;
-    --secondary: #26292F;
-    --secondary-foreground: #F0F0F0;
-    --muted: #1B1D21;
+    --primary: oklch(0.92 0.004 286.32);
+    --primary-foreground: oklch(0.21 0.006 285.885);
+    --secondary: oklch(0.274 0.006 286.033);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.274 0.006 286.033);
     --hover: rgb(240 240 240 / 0.08);
     /* Interaction-state ramp (Carbon): hover 8% -> highlight 11% ->
        pressed 14%. Selected is the stepped-up accent surface. Input
@@ -299,30 +337,30 @@
     --primary-pressed: color-mix(in oklab, var(--primary) 70%, transparent);
     --destructive-hover: color-mix(in oklab, var(--destructive) 25%, transparent);
     --destructive-pressed: color-mix(in oklab, var(--destructive) 35%, transparent);
-    --muted-foreground: #A3A3A3;
-    --accent: #26292F;
-    --accent-foreground: #F0F0F0;
-    --destructive: #E5484D;
+    --muted-foreground: oklch(0.705 0.015 286.067);
+    --accent: oklch(0.274 0.006 286.033);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
     --destructive-foreground: #FFFFFF;
-    --border: #2B2E34;
-    --input: #34383F;
-    --ring: #A3A3A3;
-    --chart-1: #A3A3A3;
-    --chart-2: #737373;
-    --chart-3: #525252;
-    --chart-4: #404040;
-    --chart-5: #E8E8E8;
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.552 0.016 285.938);
+    --chart-1: oklch(0.871 0.006 286.286);
+    --chart-2: oklch(0.552 0.016 285.938);
+    --chart-3: oklch(0.442 0.017 285.786);
+    --chart-4: oklch(0.37 0.013 285.805);
+    --chart-5: oklch(0.274 0.006 286.033);
     /* Integrated into the charcoal field (flush variant); serves the
        mobile sheet and non-collapsible branch. Selection on the field is
        the stepped-up accent surface. */
-    --sidebar: #101114;
-    --sidebar-foreground: #F0F0F0;
-    --sidebar-primary: #F0F0F0;
-    --sidebar-primary-foreground: #101114;
-    --sidebar-accent: #26292F;
-    --sidebar-accent-foreground: #F0F0F0;
-    --sidebar-border: #2B2E34;
-    --sidebar-ring: #A3A3A3;
+    --sidebar: oklch(0.21 0.006 285.885);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.488 0.243 264.376);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.274 0.006 286.033);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.552 0.016 285.938);
 }
 
 /*
@@ -435,9 +473,6 @@
 :root[data-interface-font="ibm-plex-sans"] {
     --font-interface-runtime: "IBM Plex Sans", sans-serif;
 }
-:root[data-display-font="pixelify-sans"] {
-    --font-display-runtime: "Pixelify Sans", "Geist Variable", sans-serif;
-}
 :root[data-display-font="standard"] {
     --font-display-runtime: var(--font-interface);
 }
@@ -464,7 +499,10 @@
     --density-row: 2.5rem;
     --density-pad: 0.75rem;
     --density-control: 2.25rem;
-    --density-form-gap: 0.625rem;
+    /* Density may only move between whole 4px steps. Comfortable form
+       rhythm is 8px; the former 10px half-step is not retireable into a
+       compliant token, so it becomes the semantic field step. */
+    --density-form-gap: var(--spacing-field);
     /* Dot-matrix geometry is tokenized so each visual preset adjusts the
        same components instead of forking them. */
     --matrix-cell-height: 5px;
@@ -479,13 +517,15 @@
     --density-row: 2.25rem;
     --density-pad: 0.5rem;
     --density-control: 2rem;
-    --density-form-gap: 0.375rem;
+    /* Compact density keeps the 4px floor: 4px replaces the former 6px
+       half-step so every density value remains a whole multiple of 4. */
+    --density-form-gap: var(--spacing-1);
 }
 :root[data-density="spacious"] {
     --density-row: 3rem;
     --density-pad: 1rem;
     --density-control: 2.5rem;
-    --density-form-gap: 0.75rem;
+    --density-form-gap: var(--spacing-3);
 }
 
 /*
@@ -597,62 +637,48 @@
     padding-block: var(--density-pad);
 }
 
-/* Tag tints: a tag color becomes a quiet tinted surface (12% fill, hairline
-   border, full-strength text) instead of a saturated solid pill. The
-   --tag-badge-* variables stay data-driven (user-chosen tag colors); the
-   mixing lives here so every tag surface reads the same way. */
+/* Tag tints: a tag color becomes a quiet tinted surface instead of a
+   saturated solid pill. The --tag-badge-* variables stay data-driven
+   (user-chosen tag colors); the mixing lives here so every tag surface
+   reads the same way. Fill stays whisper-quiet (6%) and text is a
+   theme-aware blend, 65% theme foreground + 35% tag hue in OKLab:
+   picking text against the solid tag color instead puts near-black
+   text on the dark-theme tint (1.1:1), while this blend keeps every
+   curated palette color above AA (4.5:1) on its tint in both themes —
+   regression-tested in features/appearance/contrast.test.ts. A
+   saturated user color still never shouts across a list row
+   (AS-003/AS-027). */
 @utility tag-badge-surface {
-    border-color: color-mix(in oklab, var(--tag-badge-bg) 45%, transparent);
-    background-color: color-mix(in oklab, var(--tag-badge-bg) 12%, transparent);
-    color: var(--tag-badge-bg);
+    border-color: color-mix(in oklab, var(--tag-badge-bg) 28%, transparent);
+    background-color: color-mix(in oklab, var(--tag-badge-bg) 6%, transparent);
+    color: color-mix(in oklab, var(--foreground) 65%, var(--tag-badge-bg) 35%);
 }
 
-/* Dot-grid loader: one short stepping pass, no ambient animation. */
+/* Dot-grid loader: static stepped dots at a calm mid level. The former
+   infinite stepping loop was ambient motion (AS-017); loading state is
+   carried by the adjacent label and role="status", not by animation. */
 @utility matrix-loader {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 3px;
+    gap: 4px;
 }
 @utility matrix-loader-dot {
     height: var(--matrix-dot);
     width: var(--matrix-dot);
     border-radius: var(--radius-pill);
-    opacity: 0.25;
-    animation: matrix-step 900ms steps(2, end) infinite;
-    animation-delay: var(--delay, 0ms);
-}
-@keyframes matrix-step {
-    50% {
-        opacity: 1;
-    }
+    opacity: 0.6;
 }
 
-/* Looping dot assembly for the vault lock mark: a hardware bounce (fast
-   steps-eased rise, slow fall), one dot per step of the fall in sequence.
-   The loop pauses from 80% so the sweep rests before repeating. State
-   variants (driven by the `data-state` attribute on the mark) keep the
-   same resting levels with no new colors: processing pulses in place,
-   success holds every dot lit, error rests at the dim level. */
+/* Vault lock mark (state-driven, never ambient): idle rests fully lit;
+   processing marks the in-flight unlock with one finite pulse rule
+   (the AS-017 reduced/off kills below still win); success holds every
+   dot lit after engine confirmation; error rests dim after failure. */
 .matrix-lock-dot {
-    opacity: 0.16;
-    animation: matrix-lock-in 3200ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
-    animation-delay: var(--delay, 0ms);
-}
-@keyframes matrix-lock-in {
-    0% {
-        opacity: 0.16;
-    }
-    70% {
-        opacity: 1;
-    }
-    80%,
-    100% {
-        opacity: 1;
-    }
+    opacity: 1;
 }
 [data-state="processing"] .matrix-lock-dot {
-    animation-name: matrix-lock-process;
-    animation-duration: 1400ms;
+    animation: matrix-lock-process 1400ms var(--ease-standard);
+    animation-delay: var(--delay, 0ms);
 }
 @keyframes matrix-lock-process {
     0%,
@@ -698,11 +724,6 @@
     [data-state="success"] .matrix-lock-dot {
         opacity: 1;
     }
-}
-:root[data-motion="reduced"] .matrix-loader-dot,
-:root[data-motion="off"] .matrix-loader-dot {
-    animation: none;
-    opacity: 0.6;
 }
 
 @layer base {
@@ -828,3 +849,10 @@
 
 /* The staged wipe/scanline overlay is gone: the workspace switch is a
    single immediate commit plus the panel fade above (mode-switch.tsx). */
+
+[data-expandable-panel] {
+  --edge-time: var(--motion-normal);
+  --ease-edge: cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition-timing-function: var(--ease-edge);
+}
+

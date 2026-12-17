@@ -8,6 +8,7 @@ import { ImportEnvironmentDialog } from "./ImportEnvironmentDialog"
 const preview: ImportPreview = {
   valid: true,
   errors: [],
+  unmatched: [],
   total: 3,
   newCount: 2,
   existingCount: 1,
@@ -31,6 +32,7 @@ function makeService(overrides: Partial<ProjectsService> = {}): ProjectsService 
       added: 2,
       updated: 0,
       skipped: 0,
+      unmatched: [],
     })),
     ...overrides,
   } as unknown as ProjectsService
@@ -82,6 +84,7 @@ describe("ImportEnvironmentDialog selective import", () => {
         "NEW_SETTING=x\nEXTRA_FLAG=y",
         ["NEW_SETTING", "EXTRA_FLAG"],
         "skip",
+        true,
       ),
     )
     expect(await within(dialog).findByText("Import complete")).toBeInTheDocument()
@@ -193,6 +196,7 @@ describe("ImportEnvironmentDialog selective import", () => {
     const invalid: ImportPreview = {
       valid: false,
       errors: ["line 3: unsupported interpolation", "line 7: malformed assignment"],
+      unmatched: [],
       total: 0,
       newCount: 0,
       existingCount: 0,

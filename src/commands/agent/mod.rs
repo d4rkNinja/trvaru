@@ -5,7 +5,7 @@ pub(crate) mod run;
 pub(crate) fn command() -> clap::Command {
     clap::Command::new("agent")
         .about("Run AI coding agents behind the local credential firewall.")
-        .hide(false)
+        .hide(true)
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(exec::command())

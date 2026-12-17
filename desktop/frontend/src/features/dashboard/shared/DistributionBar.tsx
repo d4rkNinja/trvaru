@@ -93,7 +93,7 @@ export function DistributionBar({
       <div
         role="img"
         aria-label={`${ariaLabel}: ${summary}`}
-        className="flex h-6 w-full gap-0.5 overflow-hidden rounded-control bg-muted motion-reduce:transition-none"
+        className="flex h-6 w-full gap-(--spacing-group-tight) overflow-hidden rounded-control bg-muted motion-reduce:transition-none"
       >
         {segments.map((row) => (
           <div

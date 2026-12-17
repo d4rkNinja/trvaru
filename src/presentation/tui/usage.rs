@@ -7,7 +7,6 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::modules::activity::UsageListRequest;
-use crate::modules::activity::model::terminal_execution_status;
 
 use super::app::OrgServices;
 use super::state::{AppState, Mode, PickerPurpose, View};
@@ -167,43 +166,43 @@ pub(crate) fn refresh(org: &OrgServices, state: &mut AppState) {
         ..UsageListRequest::default()
     };
     match state.usage.tab {
-        PanelTab::Executions | PanelTab::Active => match org.usage.list_executions(&request) {
-            Ok(rows) => {
-                let projected: Vec<ExecutionRow> = rows
-                    .iter()
-                    .map(|row| ExecutionRow {
-                        id: row.id.clone(),
-                        project: row.project_name.clone(),
-                        environments: row.environment_names.join(", "),
-                        executable: row.executable.clone(),
-                        status: row.status.clone(),
-                        requested_at: row.requested_at.clone(),
-                        duration: row
-                            .duration_ms
-                            .map_or_else(String::new, |millis| format!("{millis}ms")),
-                        exit: row
-                            .exit_code
-                            .map_or_else(String::new, |code| code.to_string()),
-                    })
-                    .filter(|row| {
-                        state
-                            .usage
-                            .status_filter
-                            .as_ref()
-                            .is_none_or(|status| &row.status == status)
-                    })
-                    .collect();
-                if state.usage.tab == PanelTab::Active {
-                    state.usage.active = projected
-                        .into_iter()
-                        .filter(|row| !terminal_execution_status(&row.status))
+        PanelTab::Executions | PanelTab::Active => {
+            // Status/active filtering happens inside the service before
+            // paging, so the page the TUI shows is already the filtered set.
+            let mut execution_request = request.clone();
+            execution_request
+                .status
+                .clone_from(&state.usage.status_filter);
+            execution_request.active_only = state.usage.tab == PanelTab::Active;
+            match org.usage.list_executions(&execution_request) {
+                Ok(page) => {
+                    let projected: Vec<ExecutionRow> = page
+                        .items
+                        .iter()
+                        .map(|row| ExecutionRow {
+                            id: row.id.clone(),
+                            project: row.project_name.clone(),
+                            environments: row.environment_names.join(", "),
+                            executable: row.executable.clone(),
+                            status: row.status.clone(),
+                            requested_at: row.requested_at.clone(),
+                            duration: row
+                                .duration_ms
+                                .map_or_else(String::new, |millis| format!("{millis}ms")),
+                            exit: row
+                                .exit_code
+                                .map_or_else(String::new, |code| code.to_string()),
+                        })
                         .collect();
-                } else {
-                    state.usage.executions = projected;
+                    if state.usage.tab == PanelTab::Active {
+                        state.usage.active = projected;
+                    } else {
+                        state.usage.executions = projected;
+                    }
                 }
+                Err(error) => state.set_status(error.to_string(), true),
             }
-            Err(error) => state.set_status(error.to_string(), true),
-        },
+        }
         PanelTab::Events => match org.usage.list_events(&request) {
             Ok(page) => {
                 state.usage.events = page

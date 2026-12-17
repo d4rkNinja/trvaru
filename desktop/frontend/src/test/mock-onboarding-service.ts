@@ -2,6 +2,8 @@ import { vi } from "vitest"
 
 import type {
   OnboardingGeneratePassphraseRequest,
+  OnboardingImportWorkspaceReceipt,
+  OnboardingImportWorkspaceRequest,
   OnboardingInitializationRequest,
   OnboardingInitializeRequest,
   OnboardingInitializationResult,
@@ -13,8 +15,22 @@ import type {
 export interface MockOnboardingService extends OnboardingService {
   initializeRequests: OnboardingInitializeRequest[]
   registerExistingRequests: OnboardingRegisterExistingRequest[]
+  importWorkspaceRequests: OnboardingImportWorkspaceRequest[]
   progressHandlers: ((event: OnboardingProgressEventPayload) => void)[]
   emitProgress: (event: OnboardingProgressEventPayload) => void
+}
+
+export const importedWorkspaceResult: OnboardingImportWorkspaceReceipt = {
+  path: "/tmp/imported-workspace",
+  workspaceId: "ws_test_imported",
+  files: 9,
+  bytes: 2048,
+  ownerKeyPresent: false,
+  opened: false,
+  activationRequested: false,
+  activated: false,
+  status: "imported",
+  activationFailure: null,
 }
 
 export const registeredExistingResult: OnboardingInitializationResult = {
@@ -59,6 +75,7 @@ export function createMockOnboardingService({
   available = true,
   initializeImplementation,
   registerExistingImplementation,
+  importWorkspaceImplementation,
   statusResult,
   defaultsResult,
 }: {
@@ -69,11 +86,15 @@ export function createMockOnboardingService({
   registerExistingImplementation?: (
     request: OnboardingRegisterExistingRequest,
   ) => Promise<OnboardingInitializationResult>
+  importWorkspaceImplementation?: (
+    request: OnboardingImportWorkspaceRequest,
+  ) => Promise<OnboardingImportWorkspaceReceipt>
   statusResult?: Awaited<ReturnType<OnboardingService["status"]>>
   defaultsResult?: Awaited<ReturnType<OnboardingService["defaults"]>>
 } = {}): MockOnboardingService {
   const initializeRequests: OnboardingInitializeRequest[] = []
   const registerExistingRequests: OnboardingRegisterExistingRequest[] = []
+  const importWorkspaceRequests: OnboardingImportWorkspaceRequest[] = []
   const progressHandlers: ((event: OnboardingProgressEventPayload) => void)[] = []
   const unavailable = new Error("backend unavailable")
 
@@ -150,6 +171,15 @@ export function createMockOnboardingService({
         ? registerExistingImplementation(request)
         : registeredExistingResult
     }),
+    importWorkspace: vi.fn(async (request: OnboardingImportWorkspaceRequest) => {
+      importWorkspaceRequests.push(request)
+      if (!available) {
+        throw unavailable
+      }
+      return importWorkspaceImplementation
+        ? importWorkspaceImplementation(request)
+        : importedWorkspaceResult
+    }),
     cancelInitialization: vi.fn(async () => {}),
     inspectIncomplete: vi.fn(async () => ({
       state: "none" as const,
@@ -175,6 +205,7 @@ export function createMockOnboardingService({
     }),
     initializeRequests,
     registerExistingRequests,
+    importWorkspaceRequests,
     progressHandlers,
     emitProgress: (event) => {
       for (const handler of progressHandlers) {

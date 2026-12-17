@@ -19,8 +19,14 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "limit",
                 "limit",
                 "count",
-                "Maximum matches to display.",
+                "Maximum matches to display (1-100).",
                 "50",
+            ),
+            crate::commands::support::value(
+                "offset",
+                "offset",
+                "count",
+                "Skip this many matches before displaying (use nextOffset from a previous page).",
             ),
             crate::commands::support::value(
                 "sort",

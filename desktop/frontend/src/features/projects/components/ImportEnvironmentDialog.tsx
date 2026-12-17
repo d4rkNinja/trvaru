@@ -204,12 +204,16 @@ export function ImportEnvironmentDialog({
         )
         return
       }
+      // The fresh preview above just revalidated every selected name
+      // against this exact content, so an explicit allow-missing opt-in
+      // is safe here (a stale name would already have failed closed).
       const result = await service.importEnvironmentSelected(
         project,
         environment,
         content,
         [...selected],
         strategy,
+        true,
       )
       setReceipt(result)
       setStep(2)
@@ -290,7 +294,7 @@ export function ImportEnvironmentDialog({
               key={label}
               aria-current={index === step ? "step" : undefined}
               className={cn(
-                "flex items-center gap-1.5 rounded-control border px-2.5 py-1",
+                "flex items-center gap-(--spacing-group) rounded-control border px-(--spacing-section) py-1",
                 index === step
                   ? "border-ring bg-selected text-selected-foreground"
                   : index < step
@@ -338,13 +342,13 @@ export function ImportEnvironmentDialog({
                 </span>
               ) : null}
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="import-content">.env content</Label>
               <div className="flex overflow-hidden rounded-surface border bg-background focus-within:ring-2 focus-within:ring-ring/50">
                 <pre
                   ref={gutterRef}
                   aria-hidden="true"
-                  className="max-h-48 w-10 shrink-0 overflow-hidden border-r bg-muted/40 py-2 pr-2 text-right font-mono text-xs leading-5 text-muted-foreground select-none"
+                  className="max-h-48 w-10 shrink-0 overflow-hidden border-r bg-muted/40 py-2 pr-2 text-right font-mono text-caption text-muted-foreground select-none"
                 >
                   {lineNumbers}
                 </pre>
@@ -384,13 +388,15 @@ export function ImportEnvironmentDialog({
               <Badge variant={preview.valid ? "secondary" : "destructive"}>
                 {preview.valid ? "Valid" : "Invalid"}
               </Badge>
-              <Badge variant="outline">{preview.total} parsed</Badge>
-              <Badge variant="outline">{preview.newCount} new</Badge>
-              <Badge variant="outline">{preview.existingCount} existing</Badge>
-              <Badge variant={preview.conflictCount > 0 ? "destructive" : "outline"}>
-                {preview.conflictCount} conflicts
-              </Badge>
-              {emptyCount > 0 ? <Badge variant="outline">{emptyCount} empty</Badge> : null}
+              <span className="self-center text-muted-foreground">{preview.total} parsed</span>
+              <span className="self-center text-muted-foreground">{preview.newCount} new</span>
+              <span className="self-center text-muted-foreground">{preview.existingCount} existing</span>
+              {preview.conflictCount > 0 ? (
+                <Badge variant="destructive">{preview.conflictCount} conflicts</Badge>
+              ) : (
+                <span className="self-center text-muted-foreground">0 conflicts</span>
+              )}
+              {emptyCount > 0 ? <span className="self-center text-muted-foreground">{emptyCount} empty</span> : null}
               <span className="self-center text-muted-foreground">
                 {selected.size} of {preview.variables.length} selected
                 {selectedConflicts > 0
@@ -413,7 +419,7 @@ export function ImportEnvironmentDialog({
                   {preview.errors.map((item, index) => {
                     const { line, message } = errorLine(item)
                     return (
-                      <li key={`${index}-${item}`} className="flex flex-wrap items-center gap-1.5">
+                      <li key={`${index}-${item}`} className="flex flex-wrap items-center gap-(--spacing-group)">
                         {line ? (
                           <Badge variant="destructive" mono>
                             Line {line}
@@ -427,7 +433,7 @@ export function ImportEnvironmentDialog({
                 <p className="mt-1">Fix the source and preview again; nothing was imported.</p>
               </div>
             ) : null}
-            <div className="grid gap-1.5 sm:max-w-72">
+            <div className="grid gap-(--spacing-group) sm:max-w-72">
               <Label htmlFor="import-strategy">Selected conflicts</Label>
               <Select value={strategy} onValueChange={(value) => setStrategy(value as ConflictStrategy)}>
                 <SelectTrigger id="import-strategy" className="w-full">
@@ -474,7 +480,7 @@ export function ImportEnvironmentDialog({
               </Button>
             </div>
             <div className="max-h-64 overflow-y-auto overflow-x-clip rounded-surface border text-xs">
-              <Table>
+              <Table wide>
                 <TableHeader tone="muted" className="sticky top-0">
                   <TableRow>
                     <TableHead className="w-8">
@@ -505,7 +511,7 @@ export function ImportEnvironmentDialog({
                             onCheckedChange={(next) => toggleRow(variable.name, next === true)}
                           />
                         </TableCell>
-                        <TableCell family="mono">{variable.name}</TableCell>
+                        <TableCell family="mono" className="whitespace-nowrap">{variable.name}</TableCell>
                         <TableCell>
                           {variable.empty ? (
                             <span className="text-muted-foreground">Empty value</span>

@@ -38,27 +38,25 @@ const exitFast: Transition = {
   duration: motionTokens.duration.fast,
   ease: [...motionTokens.ease.standard],
 }
+// Crossfades are opacity + a short rise only (AS-004/AS-017): no blur
+// channel, so state swaps never soften text.
 const textIn: TargetAndTransition = {
   opacity: 0,
   y: "0.3em",
-  filter: `blur(${motionTokens.blur.soft}px)`,
 }
 const textOut: TargetAndTransition = {
   opacity: 0,
   y: "-0.3em",
-  filter: `blur(${motionTokens.blur.subtle}px)`,
   transition: exitFast,
 }
 const iconIn: TargetAndTransition = {
   opacity: 0,
   scale: 0.6,
-  filter: `blur(${motionTokens.blur.subtle}px)`,
 }
 const shown: TargetAndTransition = {
   opacity: 1,
   y: "0em",
   scale: 1,
-  filter: "blur(0px)",
 }
 const fadeOut: TargetAndTransition = {
   opacity: 0,
@@ -187,7 +185,7 @@ export function EmptyState({
   // rises in while the old copy leaves.
   return (
     <section
-      className={[styles.root, className].filter(Boolean).join(" ")}
+      className={[styles.root, className].filter(Boolean).join("")}
       aria-label={label}
     >
       <div className={styles.icon} aria-hidden="true">

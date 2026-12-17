@@ -67,9 +67,10 @@ describe("typed projects service transport", () => {
   })
 
   it("validates import previews strictly", async () => {
-    const preview = { valid: true, errors: [], variables: [{ name: "A", action: "create", conflict: false, sensitive: true, empty: false }], total: 1, newCount: 1, existingCount: 0, conflictCount: 0 }
-    await expect(serviceReturning(preview).importPreview("Demo", "dev", "A=1")).resolves.toMatchObject({ total: 1, newCount: 1 })
+    const preview = { valid: true, errors: [], unmatched: ["WRONG"], variables: [{ name: "A", action: "create", conflict: false, sensitive: true, empty: false }], total: 1, newCount: 1, existingCount: 0, conflictCount: 0 }
+    await expect(serviceReturning(preview).importPreview("Demo", "dev", "A=1")).resolves.toMatchObject({ total: 1, newCount: 1, unmatched: ["WRONG"] })
     await expect(serviceReturning({ ...preview, variables: [{ name: "A", action: "create" }] }).importPreview("Demo", "dev", "A=1")).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" })
+    await expect(serviceReturning({ ...preview, unmatched: "WRONG" }).importPreview("Demo", "dev", "A=1")).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" })
   })
 
   it("parses comparison reports and rejects negative counts", async () => {
@@ -128,6 +129,64 @@ describe("typed projects service transport", () => {
     expect(invokeFn).toHaveBeenCalledWith("execution_preview", { request: { project: "Demo", environments: ["dev"], executable: "/bin/echo", arguments: ["hello"], confirmed: false, workingDirectory: "/work/demo", runConfigurationId: "runconfig_1", conflictStrategy: "lastWins" } })
   })
 
+  it("surfaces an unresolved-executable preflight failure instead of a green light", async () => {
+    const base = {
+      vaultId: projectRow.vaultId, projectId: projectRow.id, projectName: "Demo",
+      environmentIds: [environmentRow.id], environmentNames: ["dev"], environmentRevisions: [1],
+      executable: "/no/such/toolchain/binary", resolvedExecutable: null, arguments: [],
+      workingDirectory: "/work/demo", workingDirectorySource: "project",
+      authorizedVariableCount: 1, deliveredVariableCount: 0, overriddenVariableCount: 0,
+      conflictStrategy: "reject",
+      sourceKinds: [["direct", 1]],
+      sensitiveVariableCount: 1, credentialReferenceCount: 0,
+    }
+    const failedService = createTauriProjectsService({
+      invokeFn: (async () => ({
+        ...base, preflight: "executable_unresolved",
+        preflightFailure: "executable `/no/such/toolchain/binary` could not be resolved to a usable file; check the path or PATH before running",
+      })) as never,
+      isTauriFn: () => true,
+    })
+    const failed = await failedService.previewRun({ project: "Demo", environments: ["dev"], executable: "/no/such/toolchain/binary", arguments: [], confirmed: false, workingDirectory: "/work/demo" })
+    expect(failed.preflight).toBe("executable_unresolved")
+    expect(failed.preflightFailure).toContain("could not be resolved")
+
+    // A legacy engine payload without the preflight fields must still
+    // fail closed when the executable did not resolve.
+    const legacyService = createTauriProjectsService({
+      invokeFn: (async () => base) as never,
+      isTauriFn: () => true,
+    })
+    const legacy = await legacyService.previewRun({ project: "Demo", environments: ["dev"], executable: "/no/such/toolchain/binary", arguments: [], confirmed: false, workingDirectory: "/work/demo" })
+    expect(legacy.preflight).toBe("executable_unresolved")
+  })
+
+  it("surfaces a launch_too_large preflight with its byte totals", async () => {
+    const base = {
+      vaultId: projectRow.vaultId, projectId: projectRow.id, projectName: "Demo",
+      environmentIds: [environmentRow.id], environmentNames: ["dev"], environmentRevisions: [1],
+      executable: "/bin/echo", resolvedExecutable: "/bin/echo", arguments: [],
+      workingDirectory: "/work/demo", workingDirectorySource: "project",
+      authorizedVariableCount: 600, deliveredVariableCount: 0, overriddenVariableCount: 0,
+      conflictStrategy: "reject",
+      sourceKinds: [["direct", 600]],
+      sensitiveVariableCount: 600, credentialReferenceCount: 0,
+      preflight: "launch_too_large",
+      preflightFailure: "the combined launch block is 2460912 bytes (2460034 secret-environment bytes across 600 variables, 1 arguments), but the OS limit is 32767 bytes; reduce the number of selected environments or the size of their values, or split the work across runs",
+      launchBytes: 2460912, launchSecretBytes: 2460034, launchLimitBytes: 32767,
+    }
+    const service = createTauriProjectsService({
+      invokeFn: (async () => base) as never,
+      isTauriFn: () => true,
+    })
+    const failed = await service.previewRun({ project: "Demo", environments: ["dev"], executable: "/bin/echo", arguments: [], confirmed: false, workingDirectory: "/work/demo" })
+    expect(failed.preflight).toBe("launch_too_large")
+    expect(failed.launchBytes).toBe(2460912)
+    expect(failed.launchSecretBytes).toBe(2460034)
+    expect(failed.launchLimitBytes).toBe(32767)
+    expect(failed.preflightFailure).toContain("launch block")
+  })
+
   it("rejects previews with an unknown working-directory source tier", async () => {
     const service = serviceReturning({ workingDirectorySource: "process", conflictStrategy: "reject" })
     await expect(service.previewRun({ project: "Demo", environments: ["dev"], executable: "x", arguments: [], confirmed: false })).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" })
@@ -151,9 +210,33 @@ describe("typed projects service transport", () => {
   })
 
   it("rejects execution rows with an unknown conflict strategy", async () => {
-    const invokeFn = vi.fn(async () => ({ items: [{ ...projectRow, id: "exec_1", projectName: "Demo", environmentNames: ["dev"], executable: "x", status: "completed", requestedAt: projectRow.createdAt, conflictStrategy: "merge" }] }))
+    const invokeFn = vi.fn(async () => ({ items: [{ ...projectRow, id: "exec_1", projectName: "Demo", environmentNames: ["dev"], executable: "x", status: "completed", requestedAt: projectRow.createdAt, conflictStrategy: "merge" }], total: 1 }))
     const service = createTauriProjectsService({ invokeFn: invokeFn as never, isTauriFn: () => true })
     await expect(service.listExecutions()).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" })
+  })
+
+  it("parses execution page totals and forwards cursor/status filters", async () => {
+    const invokeFn = vi.fn(async () => ({
+      items: [{
+        id: "exec_1", projectId: projectRow.id, projectName: "Demo", environmentNames: ["dev"],
+        executable: "x", status: "completed", requestedAt: projectRow.createdAt,
+      }],
+      total: 76,
+      nextCursor: "exec_1",
+    }))
+    const service = createTauriProjectsService({ invokeFn: invokeFn as never, isTauriFn: () => true })
+    await expect(
+      service.listExecutionPage({ limit: 13, cursor: "exec_previous", status: "completed", activeOnly: false }),
+    ).resolves.toMatchObject({ total: 76, nextCursor: "exec_1" })
+    expect(invokeFn).toHaveBeenCalledWith("usage_list", {
+      request: expect.objectContaining({
+        executions: true,
+        limit: 13,
+        cursor: "exec_previous",
+        status: "completed",
+        activeOnly: false,
+      }),
+    })
   })
 
   it("fails closed outside Tauri without invoking commands", async () => {

@@ -111,8 +111,6 @@ const INTERFACE_FONTS: Array<{ value: InterfaceFont; title: string; sample: stri
 ]
 
 const DISPLAY_FONTS: Array<{ value: DisplayFont; title: string; hint: string; sample: string }> = [
-  { value: "doto", title: "Doto", hint: "Signature dot-matrix", sample: "Trvaru 042" },
-  { value: "pixelify-sans", title: "Pixelify Sans", hint: "Pixel-inspired", sample: "Trvaru 042" },
   { value: "standard", title: "Standard", hint: "Uses the interface font", sample: "Trvaru 042" },
 ]
 
@@ -203,7 +201,7 @@ function ThemeMiniPreview({
             <span className="h-1.5 w-6 rounded-xs bg-carbon-border" />
           </div>
         </div>
-        <div className={cn("flex items-center gap-1.5 border-t px-2 py-1.5", option.barClass)}>
+        <div className={cn("flex items-center gap-(--spacing-group) border-t px-2 py-(--spacing-group)", option.barClass)}>
           <span className={cn("h-2 w-2 rounded-xs", option.activeClass)} />
           <span className="h-1.5 w-12 rounded-xs bg-current opacity-30" />
           <span className="ml-auto h-3 w-8 rounded-xs bg-current opacity-20" />
@@ -212,8 +210,8 @@ function ThemeMiniPreview({
     )
   }
   return (
-    <div className={cn("grid gap-1.5 overflow-hidden rounded-control border p-2", option.frameClass)} aria-hidden="true">
-      <div className="flex items-center gap-1.5">
+    <div className={cn("grid gap-(--spacing-group) overflow-hidden rounded-control border p-2", option.frameClass)} aria-hidden="true">
+      <div className="flex items-center gap-(--spacing-group)">
         <span className={cn("h-2 w-2 rounded-xs", option.activeClass)} />
         <span className="h-1.5 w-10 rounded-xs bg-current opacity-40" />
         <span className="ml-auto h-3 w-8 rounded-xs bg-current opacity-25" />
@@ -222,7 +220,7 @@ function ThemeMiniPreview({
         <span className="h-1.5 w-16 rounded-xs bg-current opacity-25" />
         <span className="h-1.5 w-12 rounded-xs bg-current opacity-15" />
       </div>
-      <div className={cn("flex gap-1 border-t pt-1.5", option.barClass)}>
+      <div className={cn("flex gap-1 border-t pt-(--spacing-group)", option.barClass)}>
         <span className={cn("h-2.5 w-8 rounded-xs", option.activeClass)} />
         <span className="h-2.5 w-8 rounded-xs bg-current opacity-20" />
       </div>
@@ -234,7 +232,7 @@ function PresetMiniPreview({ value }: { value: AppearancePreset }) {
   const option = PRESET_OPTIONS.find((entry) => entry.value === value)
   if (!option) return null
   return (
-    <div className={cn("grid gap-1.5 border border-border bg-background p-2", option.radiusClass)} aria-hidden="true">
+    <div className={cn("grid gap-(--spacing-group) border border-border bg-background p-2", option.radiusClass)} aria-hidden="true">
       <div className="flex items-baseline gap-2">
         <span className={cn("text-base leading-none", option.displayClass)}>Trvaru</span>
         <span className="h-1.5 w-10 rounded-xs bg-muted" />
@@ -261,7 +259,7 @@ function SegmentedRow<T extends string>({
   renderOption?: (option: { value: T; title: string }) => React.ReactNode
 }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-(--spacing-group)">
       <span id={`${label.replace(/\s+/g, "-").toLowerCase()}-label`} className="text-xs text-muted-foreground">
         {label}
       </span>
@@ -346,9 +344,9 @@ function AppearancePreview() {
         {/* Miniature shell: integrated sidebar on the outer field + the one
             floating workspace. The sidebar column claims a fixed small
             share; every label truncates inside its own cell. */}
-        <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2.5 @min-[22rem]:grid-cols-[6.5rem_minmax(0,1fr)]">
-          <div className="grid min-w-0 content-start gap-0.5">
-            <span className="flex items-center gap-1.5 px-1 pb-1 text-micro font-medium tracking-widest text-foreground">
+        <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-(--spacing-section) @min-[22rem]:grid-cols-[6.5rem_minmax(0,1fr)]">
+          <div className="grid min-w-0 content-start gap-(--spacing-group-tight)">
+            <span className="flex items-center gap-(--spacing-group) px-1 pb-1 text-micro font-medium text-foreground">
               <span className="grid size-2 shrink-0 grid-cols-2 gap-px" aria-hidden="true">
                 <span className="size-0.5 bg-primary" />
                 <span className="size-0.5 bg-primary" />
@@ -361,7 +359,7 @@ function AppearancePreview() {
               <span
                 key={item.label}
                 className={cn(
-                  "flex min-w-0 items-center gap-1.5 rounded-control px-1.5 py-1 text-micro font-medium",
+                  "flex min-w-0 items-center gap-(--spacing-group) rounded-control px-(--spacing-group) py-1 text-micro font-medium",
                   item.active
                     ? "bg-sidebar-accent text-sidebar-accent-foreground"
                     : "text-muted-foreground hover:bg-hover",
@@ -376,12 +374,12 @@ function AppearancePreview() {
                 <span className="truncate">{item.label}</span>
               </span>
             ))}
-            <span className="mt-1 flex min-w-0 items-center gap-1.5 rounded-control px-1.5 py-1 text-micro text-muted-foreground">
+            <span className="mt-1 flex min-w-0 items-center gap-(--spacing-group) rounded-control px-(--spacing-group) py-1 text-micro text-muted-foreground">
               <span className="size-1.5 shrink-0 border border-border bg-transparent" />
               <span className="truncate">Settings</span>
             </span>
           </div>
-          <div className="grid min-w-0 content-start gap-1.5 rounded-control bg-background p-2.5 ring-1 ring-border">
+          <div className="grid min-w-0 content-start gap-(--spacing-group) rounded-control bg-background p-(--spacing-section) ring-1 ring-border">
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
               <span className="font-display text-base leading-none font-medium">
                 Trvaru 042
@@ -391,11 +389,11 @@ function AppearancePreview() {
             <span className="truncate font-technical text-micro text-muted-foreground">
               KXR-DEMO-0042
             </span>
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              <span className="inline-flex h-(--density-control) items-center rounded-control bg-primary px-2.5 text-xs font-medium whitespace-nowrap text-primary-foreground">
+            <div className="flex flex-wrap gap-(--spacing-group) pt-(--spacing-group-tight)">
+              <span className="inline-flex h-(--density-control) items-center rounded-control bg-primary px-(--spacing-section) text-xs font-medium whitespace-nowrap text-primary-foreground">
                 Inject reference
               </span>
-              <span className="inline-flex h-(--density-control) items-center rounded-control border border-border px-2.5 text-xs font-medium whitespace-nowrap">
+              <span className="inline-flex h-(--density-control) items-center rounded-control border border-border px-(--spacing-section) text-xs font-medium whitespace-nowrap">
                 Copy value
               </span>
             </div>
@@ -416,8 +414,8 @@ function AppearancePreview() {
             </div>
           ))}
         </div>
-        <div className="grid gap-1.5 border-t pt-2">
-          <div className="flex h-(--density-control) min-w-0 items-center rounded-control border border-input px-2.5 text-xs text-muted-foreground dark:bg-input/30">
+        <div className="grid gap-(--spacing-group) border-t pt-2">
+          <div className="flex h-(--density-control) min-w-0 items-center rounded-control border border-input px-(--spacing-section) text-xs text-muted-foreground dark:bg-input/30">
             <span className="truncate">Search or filter demo credentials…</span>
           </div>
           <div className="flex min-w-0 items-center gap-2 text-xs">
@@ -427,7 +425,7 @@ function AppearancePreview() {
           </div>
         </div>
         <div className="grid grid-cols-2 gap-x-4 border-t pt-2">
-          <div className="grid content-start gap-0.5">
+          <div className="grid content-start gap-(--spacing-group-tight)">
             <div className="truncate text-micro font-medium text-muted-foreground">Demo items</div>
             <div className="truncate font-display text-lg leading-none font-medium">042</div>
           </div>
@@ -470,6 +468,7 @@ export function AppearanceScreen() {
         <div className="grid min-w-0 gap-4">
           <Section
             title="Theme"
+            headingLevel={3}
             id="appearance-theme-section"
             description={`Currently rendering: ${resolvedTheme === "dark" ? "Carbon (dark)" : "Paper (light)"}.`}
           >
@@ -493,6 +492,7 @@ export function AppearanceScreen() {
 
           <Section
             title="Visual style"
+            headingLevel={3}
             id="appearance-preset-section"
             description="Presets share one layout and one set of tokens; only decorative geometry and type emphasis change."
           >
@@ -516,6 +516,7 @@ export function AppearanceScreen() {
 
           <Section
             title="Accent color"
+            headingLevel={3}
             id="appearance-accent-section"
             description="Accent affects selection, focus, and primary actions. Security statuses keep their own colors."
           >
@@ -529,7 +530,7 @@ export function AppearanceScreen() {
                     aria-label={`${option.title} accent`}
                     aria-pressed={selected}
                     onClick={() => set("accent", option.value)}
-                    className="group grid justify-items-center gap-1.5 rounded-control px-1 py-1 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    className="group grid justify-items-center gap-(--spacing-group) rounded-control px-1 py-1 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                   >
                     <span
                       className={cn(
@@ -550,6 +551,7 @@ export function AppearanceScreen() {
 
           <Section
             title="Typography"
+            headingLevel={3}
             id="appearance-typography-section"
             description="Interface type carries forms, navigation, and tables. Display type is reserved for branding and metrics; technical type is for identifiers and values."
           >
@@ -598,6 +600,7 @@ export function AppearanceScreen() {
 
           <Section
             title="Size and density"
+            headingLevel={3}
             id="appearance-size-section"
             description="Type size scales the whole interface; density changes row heights and spacing through shared tokens."
           >
@@ -632,6 +635,7 @@ export function AppearanceScreen() {
 
           <Section
             title="Motion"
+            headingLevel={3}
             id="appearance-motion-section"
             description={
               osReducedMotion
@@ -652,6 +656,7 @@ export function AppearanceScreen() {
 
           <Section
             title="Reset"
+            headingLevel={3}
             id="appearance-reset-section"
             description="Restores the default appearance. Credentials, vaults, and policies are untouched."
             actions={

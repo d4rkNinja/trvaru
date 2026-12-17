@@ -281,6 +281,7 @@ export function RunEnvironmentSheet({
   const canRun =
     inputComplete &&
     preview !== null &&
+    preview.preflight === "ready" &&
     previewError === null &&
     !previewBusy &&
     !busy
@@ -368,7 +369,7 @@ export function RunEnvironmentSheet({
           </SheetDescription>
         </SheetHeader>
         <SheetBody gap="4">
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="run-configuration">Run configuration</Label>
             <Select
               value={selectedConfigId ?? "adhoc"}
@@ -402,7 +403,7 @@ export function RunEnvironmentSheet({
             )}
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="run-command">Command</Label>
             <Input
               id="run-command"
@@ -427,7 +428,7 @@ export function RunEnvironmentSheet({
             ) : null}
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label id="run-environments-label">Environments (in order)</Label>
             <ToggleGroup
               multiple
@@ -470,7 +471,7 @@ export function RunEnvironmentSheet({
             ) : null}
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="run-working-directory">Working directory (one-time override)</Label>
             <div className="flex gap-2">
               <Input
@@ -511,7 +512,7 @@ export function RunEnvironmentSheet({
             </p>
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="run-conflict-strategy">Same-name variable conflicts</Label>
             <Select
               value={strategy}
@@ -551,7 +552,7 @@ export function RunEnvironmentSheet({
               Advanced options
             </CollapsibleTrigger>
             <CollapsibleContent stack="4" inset="md">
-              <div className="grid gap-1.5">
+              <div className="grid gap-(--spacing-group)">
                 <Label htmlFor="run-executable">Executable</Label>
                 <Input
                   id="run-executable"
@@ -564,7 +565,7 @@ export function RunEnvironmentSheet({
                   autoComplete="off"
                 />
               </div>
-              <div className="grid gap-1.5">
+              <div className="grid gap-(--spacing-group)">
                 <Label htmlFor="run-arguments">Arguments (one exact argument per line)</Label>
                 <Textarea
                   id="run-arguments"
@@ -582,7 +583,7 @@ export function RunEnvironmentSheet({
                   spellCheck={false}
                 />
               </div>
-              <div className="grid gap-1.5">
+              <div className="grid gap-(--spacing-group)">
                 <Label htmlFor="run-timeout">Timeout in seconds (optional)</Label>
                 <Input
                   id="run-timeout"
@@ -606,7 +607,7 @@ export function RunEnvironmentSheet({
             </CollapsibleContent>
           </Collapsible>
 
-          <div className="grid gap-1.5 border-t pt-3">
+          <div className="grid gap-(--spacing-group) border-t pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium">Engine preflight</span>
               <Button
@@ -637,6 +638,28 @@ export function RunEnvironmentSheet({
               </Alert>
             ) : preview ? (
               <div className="grid gap-1 text-xs">
+                {preview.preflight !== "ready" ? (
+                  <Alert variant="destructive">
+                    <AlertDescription>
+                      {preview.preflight === "launch_too_large" ? (
+                        <>
+                          <span className="font-medium">
+                            Preflight failed: the launch block exceeds the OS size limit.
+                          </span>{" "}
+                          {preview.preflightFailure ??
+                            "Reduce the selected environments or their values, then run preflight again."}
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-medium">Preflight failed: executable could not be resolved.</span>{" "}
+                          {preview.preflightFailure ??
+                            "Check the path or PATH before running."}{" "}
+                          Fix the executable, then run preflight again.
+                        </>
+                      )}
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
                 <p>
                   <span className="font-medium">Executable:</span>{" "}
                   <span className="font-mono">{sanitizeDisplayText(preview.resolvedExecutable ?? preview.executable, 512)}</span>
@@ -673,7 +696,7 @@ export function RunEnvironmentSheet({
             )}
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium">CLI equivalent</span>
               <div className="ml-auto flex gap-1" role="group" aria-label="CLI command form">
@@ -706,11 +729,11 @@ export function RunEnvironmentSheet({
             </Alert>
           ) : null}
           {result ? (
-            <div className="grid gap-1.5 border-t pt-3 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="grid gap-(--spacing-group) border-t pt-3 text-xs">
+              <div className="flex flex-wrap items-center gap-(--spacing-group)">
                 <Badge variant={executionStatusVariant(result.status)}>{result.status}</Badge>
-                {result.exitCode !== undefined ? <Badge variant="outline">exit {result.exitCode}</Badge> : null}
-                {result.durationMs !== undefined ? <Badge variant="outline">{result.durationMs} ms</Badge> : null}
+                {result.exitCode !== undefined ? <span className="text-xs text-muted-foreground">exit {result.exitCode}</span> : null}
+                {result.durationMs !== undefined ? <span className="text-xs text-muted-foreground tabular-nums">{result.durationMs} ms</span> : null}
                 {result.timedOut ? <Badge variant="destructive">timed out</Badge> : null}
                 {result.outputLimit ? <Badge variant="destructive">output limit</Badge> : null}
               </div>
@@ -790,7 +813,11 @@ export function RunEnvironmentSheet({
                       ? "Enter a valid timeout in seconds."
                       : previewError
                         ? "Resolve the preflight problem above to run."
-                        : previewBusy
+                        : preview?.preflight === "launch_too_large"
+                          ? "Preflight failed: the launch block exceeds the OS size limit."
+                          : preview?.preflight !== "ready"
+                            ? "Preflight failed: the executable could not be resolved."
+                          : previewBusy
                           ? "Waiting for the engine preflight…"
                           : "Complete the required fields to run."}
             </p>

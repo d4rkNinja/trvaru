@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "list",
         about: "List workspaces known on this machine.",
-        hidden: true,
+        hidden: false,
         positionals: &[],
         templates: &[],
         options: &[crate::commands::support::JSON],
