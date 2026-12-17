@@ -357,6 +357,47 @@ fn framed_input(master: &str, recovery: &str) -> String {
     format!("{master}\n{master}\n{recovery}\n{recovery}\n")
 }
 
+/// Runs the CLI with a hard wall-clock bound so a stalled generator fails the
+/// suite instead of hanging it, in both debug and release profiles.
+fn run_cli_bounded(args: &[&str], stdin: Option<&str>, limit: std::time::Duration) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_trvaru"));
+    command
+        .args(args)
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("spawn bounded trvaru");
+    if let Some(input) = stdin {
+        child
+            .stdin
+            .as_ref()
+            .expect("bounded stdin")
+            .write_all(input.as_bytes())
+            .expect("write bounded stdin");
+        drop(child.stdin.take());
+    }
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait().expect("poll bounded trvaru") {
+            Some(_) => return child.wait_with_output().expect("collect bounded output"),
+            None if std::time::Instant::now() >= deadline => {
+                let _kill_result = child.kill();
+                let output = child.wait_with_output().expect("collect timed-out output");
+                panic!(
+                    "trvaru {args:?} exceeded {limit:?}; stdout:\n{}\nstderr:\n{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(10)),
+        }
+    }
+}
+
 #[test]
 fn hidden_frames_init_documents_modern_mandatory_recovery_contract() {
     let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
@@ -647,6 +688,149 @@ fn generate_reveal_and_store_round_trip_without_value_disclosure() {
     assert!(
         show_text.contains("[REDACTED]") || show_text.contains("redacted"),
         "stored generated value must stay masked: {show_text}"
+    );
+}
+
+#[test]
+fn generate_completes_for_every_advertised_length_and_format_within_a_bound() {
+    let _serial = blackbox_serial();
+    let limit = std::time::Duration::from_secs(30);
+    let base64url = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    for format in ["password", "hex", "base64url"] {
+        for length in [8usize, 256, 257, 1024] {
+            let length_text = length.to_string();
+            let output = run_cli_bounded(
+                &[
+                    "generate",
+                    "--reveal",
+                    "--format",
+                    format,
+                    "--length",
+                    &length_text,
+                ],
+                None,
+                limit,
+            );
+            assert!(
+                output.status.success(),
+                "{format} at {length}; stdout:\n{}\nstderr:\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                output.stderr.is_empty(),
+                "{format} at {length} wrote stderr: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let revealed = String::from_utf8(output.stdout).expect("reveal utf8");
+            let revealed = revealed.trim();
+            assert_eq!(revealed.len(), length, "{format} at {length}");
+            match format {
+                "hex" => assert!(
+                    revealed.bytes().all(|b| b"0123456789abcdef".contains(&b)),
+                    "hex at {length} left its alphabet"
+                ),
+                "base64url" => assert!(
+                    revealed.bytes().all(|b| base64url.as_bytes().contains(&b)),
+                    "base64url at {length} left its alphabet"
+                ),
+                _ => {
+                    assert!(
+                        revealed.bytes().any(|b| b.is_ascii_lowercase()),
+                        "password at {length} lost the lowercase class"
+                    );
+                    assert!(
+                        revealed.bytes().any(|b| b.is_ascii_uppercase()),
+                        "password at {length} lost the uppercase class"
+                    );
+                    assert!(
+                        revealed.bytes().any(|b| b.is_ascii_digit()),
+                        "password at {length} lost the digit class"
+                    );
+                    assert!(
+                        revealed
+                            .bytes()
+                            .any(|b| !b.is_ascii_alphanumeric() && b.is_ascii_graphic()),
+                        "password at {length} lost the symbol class"
+                    );
+                }
+            }
+        }
+        for length in ["7", "1025"] {
+            let output = run_cli_bounded(
+                &[
+                    "generate", "--reveal", "--format", format, "--length", length,
+                ],
+                None,
+                limit,
+            );
+            assert_eq!(
+                output.status.code(),
+                Some(2),
+                "{format} at {length} must fail as a usage error; stdout:\n{}\nstderr:\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                output.stdout.is_empty(),
+                "{format} at {length} printed a value"
+            );
+        }
+    }
+}
+
+#[test]
+fn generate_named_storage_at_boundary_length_completes_within_a_bound() {
+    let _serial = blackbox_serial();
+    let limit = std::time::Duration::from_secs(60);
+    let dir = TestDir::new();
+    let artifact_dir = dir.path().join("artifacts");
+    let config_dir = dir.path().join("config");
+    std::fs::create_dir_all(&artifact_dir).expect("create artifact directory");
+    let master = "blackbox-generate-boundary-master-passphrase";
+    let recovery = "blackbox-generate-boundary-recovery-passphrase";
+    let init = InitChild::spawn(
+        &artifact_dir,
+        &config_dir,
+        "default",
+        framed_input(master, recovery).as_bytes(),
+    );
+    let init_output = init.wait_with_output();
+    assert!(init_output.status.success(), "init failed");
+
+    let route = [
+        "--config-dir",
+        config_dir.to_str().expect("utf8 config path"),
+        "--profile",
+        "default",
+        "--passphrase-stdin",
+    ];
+    let passphrase = format!("{master}\n");
+    let mut store_args = vec!["generate", "boundary-secret", "--length", "257"];
+    store_args.extend_from_slice(&route);
+    let stored = run_cli_bounded(&store_args, Some(&passphrase), limit);
+    assert!(
+        stored.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&stored.stdout),
+        String::from_utf8_lossy(&stored.stderr)
+    );
+    assert_output_has_no_canaries(&stored, &[master, recovery]);
+
+    let mut show_args = vec!["credential", "show", "boundary-secret"];
+    show_args.extend_from_slice(&route);
+    let shown = run_cli_bounded(&show_args, Some(&passphrase), limit);
+    assert!(
+        shown.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&shown.stdout),
+        String::from_utf8_lossy(&shown.stderr)
+    );
+    assert_output_has_no_canaries(&shown, &[master, recovery]);
+    let shown_text = String::from_utf8_lossy(&shown.stdout);
+    assert!(
+        shown_text.contains("[REDACTED]") || shown_text.contains("redacted"),
+        "stored generated value must stay masked: {shown_text}"
     );
 }
 
@@ -5524,6 +5708,252 @@ fn concurrent_readers_and_writers_never_report_authentication_failure() {
         Some(successful_writes),
         "a concurrent write was lost or duplicated"
     );
+}
+
+/// Cross-process mixed workload over one vault: managed runs whose child
+/// succeeds, managed runs whose child fails, usage reads, and credential
+/// writes all contend for the same encrypted revision. A process may complete
+/// or return a structured contention error, but it must never panic (exit
+/// 101). Afterwards every execution must be terminal, with no stale active
+/// rows and no duplicated event identity or sequence.
+#[allow(clippy::too_many_lines)] // One ordered stress scenario per worker count.
+fn mixed_workload_leaves_coherent_history(workers: usize) {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-mixed-master-passphrase";
+    let recovery = "blackbox-mixed-recovery-passphrase";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+    let working = dir.path().join("work");
+    std::fs::create_dir_all(&working).expect("create working directory");
+    let working = working.to_str().expect("utf8 working directory").to_owned();
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["project", "create", "Mixed"],
+    ));
+    json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["env", "create", "Mixed", "dev"],
+    ));
+
+    let outcomes = std::thread::scope(|scope| {
+        let handles = (0..workers)
+            .map(|worker| {
+                let config_dir = config_dir.as_path();
+                let working = working.as_str();
+                scope.spawn(move || {
+                    let child = env!("CARGO_BIN_EXE_trvaru");
+                    let mut results = Vec::new();
+                    results.push((
+                        "run-ok",
+                        run_protected(
+                            config_dir,
+                            master,
+                            &[],
+                            &[
+                                "run",
+                                "-p",
+                                "Mixed",
+                                "-e",
+                                "dev",
+                                "--confirm",
+                                "--working-directory",
+                                working,
+                                "--",
+                                child,
+                                "--version",
+                            ],
+                        ),
+                    ));
+                    results.push((
+                        "run-fail",
+                        run_protected(
+                            config_dir,
+                            master,
+                            &[],
+                            &[
+                                "run",
+                                "-p",
+                                "Mixed",
+                                "-e",
+                                "dev",
+                                "--confirm",
+                                "--working-directory",
+                                working,
+                                "--",
+                                child,
+                                "--definitely-invalid",
+                            ],
+                        ),
+                    ));
+                    results.push((
+                        "read",
+                        run_protected(config_dir, master, &[], &["usage", "list", "--executions"]),
+                    ));
+                    let name = format!("mixed-{worker}");
+                    results.push((
+                        "write",
+                        run_protected(
+                            config_dir,
+                            master,
+                            &["mixed-value"],
+                            &["add", name.as_str(), "--value-stdin"],
+                        ),
+                    ));
+                    results
+                })
+            })
+            .collect::<Vec<_>>();
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().expect("mixed workload worker"))
+            .collect::<Vec<_>>()
+    });
+
+    let mut successful_run_ids = Vec::new();
+    for (kind, output) in &outcomes {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_ne!(
+            output.status.code(),
+            Some(101),
+            "{kind} panicked\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+        assert!(
+            !stderr.contains("panicked"),
+            "{kind} panicked\nstderr:\n{stderr}"
+        );
+        match *kind {
+            "run-ok" => {
+                assert!(
+                    output.status.success(),
+                    "successful child run failed\nstdout:\n{stdout}\nstderr:\n{stderr}"
+                );
+                let value = json_value(output);
+                assert_eq!(value["status"].as_str(), Some("completed"));
+                successful_run_ids.push(
+                    value["executionId"]
+                        .as_str()
+                        .expect("successful run execution id")
+                        .to_owned(),
+                );
+            }
+            "run-fail" => {
+                assert_eq!(
+                    output.status.code(),
+                    Some(2),
+                    "failing child must surface its code\nstdout:\n{stdout}\nstderr:\n{stderr}"
+                );
+                assert_eq!(json_value(output)["status"].as_str(), Some("failed"));
+            }
+            "read" => {
+                assert!(
+                    output.status.success(),
+                    "usage read failed\nstdout:\n{stdout}\nstderr:\n{stderr}"
+                );
+                let _ = json_value(output);
+            }
+            "write" => {
+                if !output.status.success() {
+                    let value = json_value(output);
+                    assert!(
+                        value.pointer("/error/code").is_some(),
+                        "write failure must be a structured contention result: {value}"
+                    );
+                }
+            }
+            other => panic!("unknown workload kind {other}"),
+        }
+    }
+
+    let executions = json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["usage", "list", "--executions", "--limit", "200"],
+    ));
+    let items = executions["items"].as_array().expect("execution items");
+    for execution_id in &successful_run_ids {
+        let item = items
+            .iter()
+            .find(|item| item["id"].as_str() == Some(execution_id.as_str()))
+            .unwrap_or_else(|| panic!("successful run {execution_id} must have a record"));
+        assert!(
+            item["completedAt"].as_str().is_some(),
+            "successful run {execution_id} must have a terminal record: {item}"
+        );
+    }
+    assert!(
+        items.iter().all(|item| {
+            matches!(
+                item["status"].as_str(),
+                Some(
+                    "completed"
+                        | "failed"
+                        | "denied"
+                        | "timed-out"
+                        | "cancelled"
+                        | "terminated"
+                        | "interrupted"
+                )
+            )
+        }),
+        "every execution must be terminal: {executions}"
+    );
+
+    let active = json_success(&run_protected(
+        &config_dir,
+        master,
+        &[],
+        &["usage", "list", "--active"],
+    ));
+    assert_eq!(
+        active["total"].as_u64(),
+        Some(0),
+        "stale active rows: {active}"
+    );
+
+    // Walk every event page: identity and per-execution sequence must be
+    // unique, so retries never committed an event twice.
+    let mut event_ids = std::collections::HashSet::new();
+    let mut sequences = std::collections::HashSet::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let mut args = vec!["usage", "list", "--limit", "200"];
+        if let Some(cursor) = cursor.as_deref() {
+            args.push("--cursor");
+            args.push(cursor);
+        }
+        let page = json_success(&run_protected(&config_dir, master, &[], &args));
+        for event in page["items"].as_array().expect("event items") {
+            let id = event["id"].as_str().expect("event id").to_owned();
+            assert!(event_ids.insert(id.clone()), "duplicate event {id}");
+            if let Some(execution_id) = event["executionId"].as_str() {
+                let sequence = event["sequence"].as_u64().expect("event sequence");
+                assert!(
+                    sequences.insert((execution_id.to_owned(), sequence)),
+                    "duplicate sequence {sequence} for {execution_id}"
+                );
+            }
+        }
+        cursor = page["nextCursor"].as_str().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+}
+
+#[test]
+fn mixed_workload_at_four_workers_leaves_coherent_history() {
+    mixed_workload_leaves_coherent_history(4);
+}
+
+#[test]
+fn mixed_workload_at_twelve_workers_leaves_coherent_history() {
+    mixed_workload_leaves_coherent_history(12);
 }
 
 #[test]

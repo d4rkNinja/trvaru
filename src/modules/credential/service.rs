@@ -1704,32 +1704,19 @@ impl CredentialService {
         self.mutate_with_snapshot_context(requested_vault, None, operation)
     }
 
-    /// Runs a mutation, retrying vault-level contention (`Conflict` /
-    /// `VaultContention`) with capped jittered backoff. The factory must
-    /// produce a fresh operation per attempt; each attempt re-acquires the
-    /// transition lock, re-reads and re-authenticates the vault, and
-    /// re-applies the operation to the fresh payload, so per-item revision
-    /// preconditions still fail closed and a committed write is never
-    /// applied twice. All other errors fail immediately.
-    pub(crate) fn mutate_retrying<T, F, Op>(
-        &self,
-        requested_vault: Option<&str>,
-        snapshot_context: Option<&SnapshotMutationContext>,
-        mut factory: F,
-    ) -> Result<(T, u64), CredentialError>
-    where
-        F: FnMut() -> Op,
-        Op: FnOnce(
-            &mut StructuredVaultPayload,
-            &str,
-            &dyn CryptoPrimitives,
-        ) -> Result<T, CredentialError>,
-    {
+    /// Retries `attempt` on vault-level contention (`Conflict` /
+    /// `VaultContention`) with capped jittered backoff. Each attempt
+    /// re-acquires the transition lock, re-reads and re-authenticates the
+    /// vault, and re-applies its operation to the fresh payload. All other
+    /// errors fail immediately.
+    fn retry_vault_contention<T>(
+        mut attempt: impl FnMut() -> Result<(T, u64), CredentialError>,
+    ) -> Result<(T, u64), CredentialError> {
         let contention_started = std::time::Instant::now();
         let mut contention_cap = MUTATION_CONTENTION_INITIAL_CAP;
         let mut contention_jitter = mutation_contention_seed();
         loop {
-            match self.mutate_with_snapshot_context(requested_vault, snapshot_context, factory()) {
+            match attempt() {
                 Ok(outcome) => return Ok(outcome),
                 Err(error @ (CredentialError::Conflict | CredentialError::VaultContention)) => {
                     let elapsed = contention_started.elapsed();
@@ -1748,6 +1735,54 @@ impl CredentialService {
                 Err(error) => return Err(error),
             }
         }
+    }
+
+    /// Runs a factory-built mutation under contention retries. The factory
+    /// must produce a fresh operation per attempt; use this when an attempt
+    /// consumes one-shot inputs (secrets, owned evidence) that must be
+    /// rebuilt from fresh copies. Per-item revision preconditions still fail
+    /// closed, and a committed write is never applied twice.
+    pub(crate) fn mutate_retrying<T, F, Op>(
+        &self,
+        requested_vault: Option<&str>,
+        snapshot_context: Option<&SnapshotMutationContext>,
+        mut factory: F,
+    ) -> Result<(T, u64), CredentialError>
+    where
+        F: FnMut() -> Op,
+        Op: FnOnce(
+            &mut StructuredVaultPayload,
+            &str,
+            &dyn CryptoPrimitives,
+        ) -> Result<T, CredentialError>,
+    {
+        Self::retry_vault_contention(|| {
+            self.mutate_with_snapshot_context(requested_vault, snapshot_context, factory())
+        })
+    }
+
+    /// Runs a reusable mutation under contention retries. The operation is
+    /// re-applied to fresh vault state after every conflict, so it must be
+    /// safe to repeat and must not re-run external side effects.
+    pub(crate) fn mutate_retrying_reusable<T, Op>(
+        &self,
+        requested_vault: Option<&str>,
+        mut operation: Op,
+    ) -> Result<(T, u64), CredentialError>
+    where
+        Op: FnMut(
+            &mut StructuredVaultPayload,
+            &str,
+            &dyn CryptoPrimitives,
+        ) -> Result<T, CredentialError>,
+    {
+        Self::retry_vault_contention(|| {
+            self.mutate_with_snapshot_context(
+                requested_vault,
+                None,
+                |payload, timestamp, crypto| operation(payload, timestamp, crypto),
+            )
+        })
     }
 
     pub(crate) fn mutate_with_snapshot_context<T>(
@@ -3465,6 +3500,37 @@ pub(crate) fn reveal_value_public(
     value: &Value,
 ) -> Result<RevealedFieldValue, CredentialError> {
     reveal_value(definition, value)
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::{CredentialError, CredentialService};
+
+    #[test]
+    fn contention_retries_reapply_the_operation_until_it_commits() {
+        let mut attempts = 0u32;
+        let outcome = CredentialService::retry_vault_contention(|| {
+            attempts += 1;
+            if attempts < 3 {
+                Err(CredentialError::Conflict)
+            } else {
+                Ok((attempts, 1u64))
+            }
+        });
+        assert_eq!(outcome.expect("third attempt commits"), (3, 1));
+        assert_eq!(attempts, 3, "every attempt must run the operation again");
+    }
+
+    #[test]
+    fn non_contention_errors_are_not_retried() {
+        let mut attempts = 0u32;
+        let outcome = CredentialService::retry_vault_contention(|| {
+            attempts += 1;
+            Err::<(u32, u64), _>(CredentialError::Validation("malformed".to_owned()))
+        });
+        assert!(matches!(outcome, Err(CredentialError::Validation(_))));
+        assert_eq!(attempts, 1);
+    }
 }
 
 #[cfg(test)]

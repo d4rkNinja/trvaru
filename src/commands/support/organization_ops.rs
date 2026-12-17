@@ -797,22 +797,43 @@ pub(crate) fn run_note_list(
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
     unlock(matches, context, 0)?;
-    let rows = note_service(context)?
-        .list(&ListNotesRequest {
-            vault_id: explicit(matches, "vault"),
-            credential: explicit(matches, "credential").map(CredentialReference::Name),
-            folder: explicit(matches, "folder"),
-            tags: repeated(matches, "tag"),
-            pinned_only: flag(matches, "pinned"),
-            query: explicit(matches, "query"),
-            include_archived: flag(matches, "include-archived"),
-            limit: usize_limit(matches, "limit", 50, 100)?,
-        })
+    let cursor = explicit(matches, "cursor");
+    let page = note_service(context)?
+        .list_page(
+            &ListNotesRequest {
+                vault_id: explicit(matches, "vault"),
+                credential: explicit(matches, "credential").map(CredentialReference::Name),
+                folder: explicit(matches, "folder"),
+                tags: repeated(matches, "tag"),
+                pinned_only: flag(matches, "pinned"),
+                query: explicit(matches, "query"),
+                include_archived: flag(matches, "include-archived"),
+                limit: usize_limit(matches, "limit", 50, 100)?,
+            },
+            cursor.as_deref(),
+        )
         .map_err(credential_error)?;
     if json_requested(matches, invocation.json_requested()) {
-        json_outcome(&json!({"items": rows.iter().map(note_json).collect::<Vec<_>>()}))
+        json_outcome(&json!({
+            "items": page.items.iter().map(note_json).collect::<Vec<_>>(),
+            "total": page.total,
+            "offset": page.offset,
+            "limit": page.limit,
+            "nextCursor": page.next_cursor,
+        }))
     } else {
-        Ok(text_outcome(rows.iter().map(note_text).collect::<String>()))
+        let mut output = page.items.iter().map(note_text).collect::<String>();
+        if page.items.is_empty() {
+            let _ = writeln!(output, "No notes on this page ({} total).", page.total);
+        } else {
+            let start = page.offset.saturating_add(1);
+            let end = page.offset.saturating_add(page.items.len());
+            let _ = writeln!(output, "showing {start}-{end} of {} notes", page.total);
+        }
+        if let Some(cursor) = &page.next_cursor {
+            let _ = writeln!(output, "run again with --cursor {cursor} to continue");
+        }
+        Ok(text_outcome(output))
     }
 }
 

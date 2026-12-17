@@ -1820,6 +1820,259 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // One ordered enumeration proof across both filter modes.
+    fn note_list_pages_enumerate_every_note_once_with_equal_sort_keys() {
+        use crate::modules::note::{
+            CreateNoteRequest, ListNotesRequest, NoteFormat, NoteReference, NoteSensitivity,
+            NoteService,
+        };
+
+        let fixture = Fixture::new();
+        let notes = NoteService::new(fixture.service.clone());
+        for index in 0..220 {
+            // Repeated titles and burst creation produce equal sort keys;
+            // the id tiebreaker must still make the order total.
+            let title = if index % 11 == 0 {
+                format!("Shared title {}", index % 3)
+            } else {
+                format!("Note {index:03}")
+            };
+            notes
+                .create(CreateNoteRequest {
+                    vault_id: None,
+                    title,
+                    content: SecretString::new(format!("synthetic body {index}")),
+                    format: NoteFormat::Plain,
+                    sensitivity: NoteSensitivity::Standard,
+                    credential: None,
+                    folder: None,
+                    tags: vec![],
+                    pinned: index % 17 == 0,
+                })
+                .expect("create paged note");
+        }
+
+        let base = |include_archived: bool, limit: usize| ListNotesRequest {
+            vault_id: None,
+            credential: None,
+            folder: None,
+            tags: vec![],
+            pinned_only: false,
+            query: None,
+            include_archived,
+            limit,
+        };
+
+        // Archive a slice: the default listing excludes it while the
+        // include-archived walk still reaches it.
+        let initial = notes
+            .list_page(&base(true, 100), None)
+            .expect("initial page");
+        assert_eq!(initial.total, 220);
+        for item in initial.items.iter().take(10) {
+            notes
+                .remove(
+                    None,
+                    &NoteReference {
+                        reference: item.id.clone(),
+                        credential: None,
+                    },
+                    item.revision,
+                    true,
+                )
+                .expect("archive note");
+        }
+
+        for include_archived in [false, true] {
+            let expected_count = if include_archived { 220 } else { 210 };
+            for &limit in &[7usize, 50, 100] {
+                let mut cursor: Option<String> = None;
+                let mut seen = std::collections::BTreeSet::new();
+                let mut pages = 0usize;
+                let mut ordered: Vec<String> = Vec::new();
+                loop {
+                    let page = notes
+                        .list_page(&base(include_archived, limit), cursor.as_deref())
+                        .expect("page");
+                    assert_eq!(page.total, expected_count, "total is filter-wide");
+                    assert_eq!(page.limit, limit);
+                    assert!(page.items.len() <= limit);
+                    for item in &page.items {
+                        assert!(
+                            seen.insert(item.id.clone()),
+                            "note {} appeared twice",
+                            item.id
+                        );
+                        ordered.push(item.id.clone());
+                    }
+                    pages += 1;
+                    match page.next_cursor {
+                        Some(next) => cursor = Some(next),
+                        None => break,
+                    }
+                    assert!(pages < 300, "pagination must terminate");
+                }
+                assert_eq!(seen.len(), expected_count, "every note must be enumerated");
+                assert_eq!(
+                    pages,
+                    expected_count.div_ceil(limit),
+                    "page count for limit {limit}"
+                );
+                if include_archived && limit == 100 {
+                    let exhausted = notes
+                        .list_page(&base(true, 10), ordered.last().map(String::as_str))
+                        .expect("exhausted cursor");
+                    assert_eq!(
+                        exhausted.items.len(),
+                        0,
+                        "no rows may follow the final cursor"
+                    );
+                    assert!(exhausted.next_cursor.is_none());
+                    assert_eq!(exhausted.offset, 220);
+                }
+            }
+        }
+
+        // The one-row boundary runs on a small filtered set: every page still
+        // re-reads and decrypts the payload, so walking all 220 notes at limit
+        // 1 would add minutes without covering another code path.
+        let mut one_row = base(true, 1);
+        one_row.query = Some("Shared title 0".to_owned());
+        let mut cursor: Option<String> = None;
+        let mut one_row_pages = 0usize;
+        loop {
+            let page = notes
+                .list_page(&one_row, cursor.as_deref())
+                .expect("one-row page");
+            assert_eq!(page.total, 7);
+            assert_eq!(page.items.len(), 1);
+            one_row_pages += 1;
+            match page.next_cursor {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        assert_eq!(one_row_pages, 7);
+
+        // Pinned notes lead; equal keys stay in one stable total order.
+        let first = notes.list_page(&base(true, 100), None).expect("first page");
+        let pinned = first.items.iter().filter(|note| note.pinned).count();
+        assert!(pinned > 0);
+        assert!(first.items[..pinned].iter().all(|note| note.pinned));
+        assert!(first.items[pinned..].iter().all(|note| !note.pinned));
+        assert!(
+            !format!("{first:?}").contains("synthetic body"),
+            "list output must not carry note content"
+        );
+
+        assert!(matches!(
+            notes.list_page(&base(true, 10), Some("note_missing")),
+            Err(CredentialError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn note_title_search_is_canonically_equivalent_without_rewriting_titles() {
+        use crate::modules::note::{
+            CreateNoteRequest, ListNotesRequest, NoteFormat, NoteReference, NoteSensitivity,
+            NoteService,
+        };
+
+        let fixture = Fixture::new();
+        let notes = NoteService::new(fixture.service.clone());
+        let composed = "Café Résumé QA".to_owned();
+        let decomposed = "Cafe\u{301} Re\u{301}sume\u{301} QA".to_owned();
+        let create = |title: &str| {
+            notes
+                .create(CreateNoteRequest {
+                    vault_id: None,
+                    title: title.to_owned(),
+                    content: SecretString::new("synthetic unicode note".to_owned()),
+                    format: NoteFormat::Plain,
+                    sensitivity: NoteSensitivity::Standard,
+                    credential: None,
+                    folder: None,
+                    tags: vec![],
+                    pinned: false,
+                })
+                .expect("create unicode note")
+                .note_id
+        };
+        let composed_id = create(&composed);
+        // Display text round-trips exactly as entered.
+        let stored = notes
+            .get_metadata(
+                None,
+                &NoteReference {
+                    reference: composed_id.clone(),
+                    credential: None,
+                },
+            )
+            .expect("stored metadata");
+        assert_eq!(stored.title, composed);
+
+        let search = |query: &str| {
+            notes
+                .list_page(
+                    &ListNotesRequest {
+                        vault_id: None,
+                        credential: None,
+                        folder: None,
+                        tags: vec![],
+                        pinned_only: false,
+                        query: Some(query.to_owned()),
+                        include_archived: false,
+                        limit: 50,
+                    },
+                    None,
+                )
+                .expect("search page")
+                .total
+        };
+        for query in [
+            composed.as_str(),
+            decomposed.as_str(),
+            "CAFÉ RÉSUMÉ",
+            "cafe\u{301} re\u{301}sume\u{301}",
+        ] {
+            assert_eq!(search(query), 1, "query {query:?} must find the note");
+        }
+        assert_eq!(search("Cafe Resume QA"), 0, "search must not strip accents");
+
+        // The canonically equivalent spelling is a distinct stored title:
+        // search finds both, while exact-title resolution keeps its existing
+        // uniqueness semantics.
+        let decomposed_id = create(&decomposed);
+        assert_eq!(search(&composed), 2);
+        assert_eq!(
+            notes
+                .get_metadata(
+                    None,
+                    &NoteReference {
+                        reference: composed.clone(),
+                        credential: None,
+                    },
+                )
+                .expect("exact composed resolution")
+                .id,
+            composed_id
+        );
+        assert_eq!(
+            notes
+                .get_metadata(
+                    None,
+                    &NoteReference {
+                        reference: decomposed.clone(),
+                        credential: None,
+                    },
+                )
+                .expect("exact decomposed resolution")
+                .id,
+            decomposed_id
+        );
+    }
+
+    #[test]
     #[allow(clippy::too_many_lines)]
     fn secure_note_history_duplicate_and_restore_are_revision_safe() {
         use crate::modules::note::{

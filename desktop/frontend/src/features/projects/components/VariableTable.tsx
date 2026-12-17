@@ -384,6 +384,12 @@ export function VariableTable({
   const [selectionMode, setSelectionMode] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all")
+  const sourceLabel =
+    sourceFilter === "all"
+      ? "All sources"
+      : sourceFilter === "direct"
+        ? "Direct values"
+        : "Credential references"
   const [requiredOnly, setRequiredOnly] = useState(false)
   const [sortKey, setSortKey] = useState<SortKey>("name")
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc")
@@ -619,16 +625,19 @@ export function VariableTable({
             value={sourceFilter}
             onValueChange={(value) => setSourceFilter((value as SourceFilter | undefined) ?? "all")}
           >
-            <SelectTrigger size="sm" aria-label="Filter by source" className="w-36 max-w-full min-w-0 @max-[28rem]:w-full">
-              <SelectValue>
-                {sourceFilter === "all"
-                  ? "All sources"
-                  : sourceFilter === "direct"
-                    ? "Direct values"
-                    : "Credential references"}
+            <SelectTrigger
+              size="sm"
+              aria-label="Filter by source"
+              title={sourceLabel}
+              className="w-48 max-w-full min-w-0 shrink-0 @max-[28rem]:w-full"
+            >
+              <SelectValue className="min-w-0">
+                <span className="min-w-0 truncate">{sourceLabel}</span>
               </SelectValue>
             </SelectTrigger>
-            <SelectContent>
+            {/* The menu is independent of the trigger width so the longest
+                option stays readable even when the trigger is compressed. */}
+            <SelectContent className="min-w-56">
               <SelectItem value="all">All sources</SelectItem>
               <SelectItem value="direct">Direct values</SelectItem>
               <SelectItem value="credentialReference">Credential references</SelectItem>

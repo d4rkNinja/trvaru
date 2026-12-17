@@ -41,7 +41,7 @@ Profile and key-file paths are protected-path validated. MongoDB requires invoca
 ## CLI, TUI, and desktop interactions
 
 - **CLI** — CLI: `security status|inspect|verify|crypto|integrity` are thin adapters over shared services with protected stdin/masked input and stable errors.
-- **TUI** — TUI: security overview, fixed crypto details, integrity verification, and key workflows use the same services; evidence is recorded only after verification.
+- **TUI** — TUI: security overview, fixed crypto details, integrity verification, and key workflows use the same services. The overview shows one verification status (authenticated success, structure-only check, not checked, or failure), keeps the passive inspection's disclaimer under technical details, and records evidence only after verification.
 - **Desktop** — Desktop: settings security screens use typed Tauri IPC and never webview cryptography; evidence is recorded only after verification.
 ## Service dependencies
 

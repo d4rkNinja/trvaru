@@ -3,5 +3,6 @@
 mod service;
 
 pub(crate) use service::{
-    CryptoInformation, SecurityInspection, SecurityService, SecurityStatus, SecurityVerification,
+    CryptoInformation, PASSIVE_VERIFICATION_DISCLAIMER, SecurityInspection, SecurityService,
+    SecurityStatus, SecurityVerification,
 };

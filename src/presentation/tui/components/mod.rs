@@ -327,17 +327,35 @@ pub(crate) fn render_confirm_dialog(
     frame: &mut Frame,
     theme: Theme,
     dialog: &super::state::ConfirmDialog,
+    workspace: Rect,
 ) {
     let title = &dialog.title;
     let lines = &dialog.lines;
     let scroll = &dialog.scroll;
     let approves_with_enter = dialog.action == super::state::ConfirmAction::RunExecution;
     let height = u16::try_from(lines.len().saturating_add(5)).unwrap_or(u16::MAX);
-    let area = centered(
-        frame.area(),
-        64,
-        height.min(frame.area().height.saturating_sub(2)),
-    );
+    // A confirmation never spills out of the workspace into the status or hint
+    // rows. When it all but fills the workspace, clear the workspace first so
+    // its border cannot sit directly against the dialog's border.
+    let area = centered(workspace, 64, height.min(workspace.height));
+    if area.width.saturating_add(2) >= workspace.width
+        || area.height.saturating_add(1) >= workspace.height
+    {
+        // A taller workspace overlay (the run builder) can spill one row
+        // below the workspace on compact terminals, so clear that row too.
+        let bottom = workspace
+            .y
+            .saturating_add(workspace.height)
+            .saturating_add(1)
+            .min(frame.area().height);
+        let clearance = Rect::new(
+            workspace.x,
+            workspace.y,
+            workspace.width,
+            bottom.saturating_sub(workspace.y),
+        );
+        frame.render_widget(Clear, clearance);
+    }
     frame.render_widget(Clear, area);
     let block = Block::default()
         .title(cell(title))

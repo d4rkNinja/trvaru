@@ -28,36 +28,45 @@ export function DetailHeader({
   description,
   actions,
 }: {
-  /** Item name: app sans, wraps, never truncated. */
+  /** Item name: app sans, wraps at any character, never truncated. */
   name: ReactNode
   /** One type/status line under the name (template, environment, counts). */
   status?: ReactNode
-  /** Small status/context badges beside the name; keep to a few. */
+  /** Small status/context badges on their own line; keep to a few. */
   badges?: ReactNode
   description?: ReactNode
   /** Primary action first, then secondary actions. Never clipped: wraps. */
   actions?: ReactNode
 }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-start justify-between gap-(--spacing-section) @max-[30rem]:flex-col @max-[30rem]:items-start @max-[30rem]:gap-(--spacing-group)">
-      <div className="grid min-w-0 flex-1 gap-(--spacing-group-tight)">
-        <div className="flex min-w-0 flex-wrap items-center gap-(--spacing-group)">
-          <h2 className="min-w-0 flex-1 break-words text-panel-title font-semibold">
-            {name}
-          </h2>
-          {badges ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-(--spacing-group-tight)">{badges}</div>
-          ) : null}
-        </div>
+    // Text owns a bounded column and actions own theirs. Below 48rem the
+    // header stacks, so an extreme title or description can never run under
+    // the controls; at wider sizes actions align to the top of their column.
+    <div className="grid min-w-0 gap-(--spacing-section) @min-[48rem]:grid-cols-[minmax(0,1fr)_auto] @min-[48rem]:items-start">
+      <div className="grid min-w-0 gap-(--spacing-group-tight)">
+        <h2 className="min-w-0 text-panel-title font-semibold [overflow-wrap:anywhere]">
+          {name}
+        </h2>
+        {badges ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-(--spacing-group-tight)">
+            {badges}
+          </div>
+        ) : null}
         {status ? (
-          <p className="text-caption text-muted-foreground">{status}</p>
+          <p className="min-w-0 text-caption text-muted-foreground [overflow-wrap:anywhere]">
+            {status}
+          </p>
         ) : null}
         {description ? (
-          <p className="max-w-prose text-caption break-words">{description}</p>
+          <p className="min-w-0 max-w-prose text-caption [overflow-wrap:anywhere]">
+            {description}
+          </p>
         ) : null}
       </div>
       {actions ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-(--spacing-group)">{actions}</div>
+        <div className="flex min-w-0 flex-wrap items-center gap-(--spacing-group) @max-[48rem]:justify-start @min-[48rem]:justify-end">
+          {actions}
+        </div>
       ) : null}
     </div>
   )

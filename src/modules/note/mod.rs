@@ -113,6 +113,20 @@ pub(crate) struct ListNotesRequest {
     pub limit: usize,
 }
 
+/// One stable page of secret-free note metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoteListPage {
+    pub items: Vec<NoteMetadata>,
+    /// Notes matching the filters, independent of the page.
+    pub total: usize,
+    /// Zero-based index of the first returned row in the stable order.
+    pub offset: usize,
+    /// Page size requested by the caller.
+    pub limit: usize,
+    /// Id of the last returned row when more rows remain.
+    pub next_cursor: Option<String>,
+}
+
 pub(crate) struct UpdateNoteRequest {
     pub vault_id: Option<String>,
     pub reference: NoteReference,
@@ -409,6 +423,19 @@ impl NoteService {
         &self,
         request: &ListNotesRequest,
     ) -> Result<Vec<NoteMetadata>, CredentialError> {
+        self.list_page(request, None).map(|page| page.items)
+    }
+
+    /// One stable page of note metadata. Ordering is pinned-first, then
+    /// update time descending, title, and the unique note id, so equal sort
+    /// keys cannot reorder rows between pages. `cursor` is the `next_cursor`
+    /// of the previous page; an unknown cursor is a validation error rather
+    /// than a silently shifted window.
+    pub(crate) fn list_page(
+        &self,
+        request: &ListNotesRequest,
+        cursor: Option<&str>,
+    ) -> Result<NoteListPage, CredentialError> {
         if request.limit == 0 || request.limit > 100 {
             return Err(invalid("note list limit must be 1-100"));
         }
@@ -430,7 +457,10 @@ impl NoteService {
                     })
                     .transpose()?;
                 let tag_ids = resolve_tag_ids(payload, &request.tags)?;
-                let query = request.query.as_deref().map(str::to_lowercase);
+                let query = request
+                    .query
+                    .as_deref()
+                    .map(crate::shared::text::normalized_search_key);
                 let mut rows = payload
                     .secure_notes
                     .iter()
@@ -444,20 +474,45 @@ impl NoteService {
                                 .is_none_or(|id| note.folder_id.as_ref() == Some(id))
                             && (!request.pinned_only || note.pinned)
                             && tag_ids.iter().all(|id| note.tag_ids.contains(id))
-                            && query
-                                .as_ref()
-                                .is_none_or(|q| note.title.to_lowercase().contains(q))
+                            && query.as_ref().is_none_or(|q| {
+                                crate::shared::text::normalized_search_key(&note.title).contains(q)
+                            })
                     })
-                    .map(|note| Self::metadata(payload, note))
                     .collect::<Vec<_>>();
                 rows.sort_by(|a, b| {
                     b.pinned
                         .cmp(&a.pinned)
                         .then(b.updated_at.cmp(&a.updated_at))
                         .then(a.title.cmp(&b.title))
+                        .then(a.id.cmp(&b.id))
                 });
-                rows.truncate(request.limit);
-                Ok(rows)
+                let total = rows.len();
+                let offset = match cursor {
+                    Some(cursor) => rows
+                        .iter()
+                        .position(|note| note.id == cursor)
+                        .map(|position| position.saturating_add(1))
+                        .ok_or_else(|| invalid("note list cursor is invalid or expired"))?,
+                    None => 0,
+                };
+                let items = rows
+                    .iter()
+                    .skip(offset)
+                    .take(request.limit)
+                    .map(|note| Self::metadata(payload, note))
+                    .collect::<Vec<_>>();
+                let next_cursor = if offset.saturating_add(items.len()) < total {
+                    items.last().map(|note| note.id.clone())
+                } else {
+                    None
+                };
+                Ok(NoteListPage {
+                    items,
+                    total,
+                    offset,
+                    limit: request.limit,
+                    next_cursor,
+                })
             })
     }
 

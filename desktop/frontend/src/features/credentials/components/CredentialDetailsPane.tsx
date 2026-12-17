@@ -490,7 +490,7 @@ export function CredentialActions({
   // Every item opens the same screen-level dialog as the row context menu,
   // so the two entry points can never diverge.
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <Button
         type="button"
         variant="outline"

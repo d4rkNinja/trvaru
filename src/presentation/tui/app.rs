@@ -491,6 +491,7 @@ fn load_security_inspection(org: &OrgServices, state: &mut AppState) {
 fn refresh_security(org: &OrgServices, state: &mut AppState) {
     state.security.key_verification = None;
     state.security.integrity_verification = None;
+    state.security.verification_error = None;
     state.security.operation_receipt = None;
     state.security.flow = None;
     state.security.scroll.set(0);
@@ -2512,10 +2513,16 @@ fn execute_key_flow(org: &OrgServices, state: &mut AppState, flow: KeyFlow) {
             match org.keys.verify(&request, &passphrase) {
                 Ok(verification) => {
                     state.security.key_verification = Some(verification);
+                    state.security.verification_error = None;
                     state.set_status("Protected key file verified.", false);
                     load_security_inspection(org, state);
                 }
-                Err(error) => state.set_status(format!("Key verification failed: {error}"), true),
+                Err(error) => {
+                    state.security.key_verification = None;
+                    state.security.integrity_verification = None;
+                    state.security.verification_error = Some(error.to_string());
+                    state.set_status(format!("Key verification failed: {error}"), true);
+                }
             }
         }
         KeyFlowKind::VerifyIntegrity => {
@@ -2526,10 +2533,14 @@ fn execute_key_flow(org: &OrgServices, state: &mut AppState, flow: KeyFlow) {
             match org.security.verify_integrity(&request, &passphrase) {
                 Ok(verification) => {
                     state.security.integrity_verification = Some(verification);
+                    state.security.verification_error = None;
                     state.set_status("Security and database integrity verified.", false);
                     load_security_inspection(org, state);
                 }
                 Err(error) => {
+                    state.security.key_verification = None;
+                    state.security.integrity_verification = None;
+                    state.security.verification_error = Some(error.to_string());
                     state.set_status(format!("Security verification failed: {error}"), true);
                 }
             }
@@ -5581,7 +5592,7 @@ mod tests {
         let text = buffer_text(&terminal);
         assert!(text.contains("Protection status"));
         assert!(text.contains("Profile binding: matches"));
-        assert!(text.contains("not run; press v to verify"));
+        assert!(text.contains("Verification: structure-only check"));
         assert!(!text.contains("Argon2id bounds"));
 
         state.security.details_expanded = true;

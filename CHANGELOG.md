@@ -4,6 +4,26 @@ All notable Trvaru release changes are documented here. Versions use semantic ve
 
 ## [Unreleased]
 
+## [0.1.0-beta.6] - 2026-12-18
+
+### Added
+
+- **Secure-note pagination.** `trvaru note list` now reports `total`, `offset`, `limit`, and `nextCursor` in JSON and prints a readable range plus the continuation command in text. A new `--cursor` flag resumes after the previous page, so every note can be enumerated without knowing a filter in advance. Ordering is pinned-first, then update time, title, and the unique note id, so equal sort keys cannot duplicate or skip rows.
+
+### Fixed
+
+- **`trvaru generate` no longer hangs at long lengths.** The shuffle asked a single-byte sampler for bounds above 256, where its acceptance window became empty. Sampling now draws as many bytes as the bound needs, and hex/base64url skip the shuffle entirely because every character is already drawn independently.
+- **The Security TUI shows one verification status.** Authenticated success, structure-only check, not checked, and failure are now mutually exclusive; the passive inspection's "cryptographic verification has not been performed" disclaimer moved under technical details, and a failed attempt supersedes an older success receipt.
+- **Compact TUI layouts keep their actions.** At 56x12 Projects advertises Tab pane switching, and a confirmation that fills the workspace no longer has its border touching the pane border.
+- **A finished run stays visible at 56x12.** The run builder pins its outcome and exit reason above the footer and gives the remaining rows to scrollable output without losing the builder or an in-flight run across resizes.
+- **Observability writes retry safely under concurrency.** Execution record mutations are re-applied to fresh vault state on each attempt instead of consuming a single-use callback, so mixed concurrent runs, usage reads, and credential writes no longer panic (exit 101) and leave no duplicate events or stale active rows.
+- **Note-title search is canonically equivalent.** Composed and decomposed accents now match in both directions and remain case-insensitive, while stored titles and exact-title resolution are unchanged.
+- **Release notes render as Markdown.** What's New and update-available notes show real headings, lists, and inline code (raw HTML stays text) inside an internally scrollable region with the changelog link and actions pinned.
+- **Credential detail headers survive extreme text.** Long unbroken names and descriptions wrap inside a bounded column, badges take their own row, and actions stay separate and reachable at 760x600.
+- **The variable source filter keeps its longest label readable.** The trigger is wide enough for "Credential references", truncates intentionally with the full value in its title, and the menu is independent of the trigger width.
+- **Closed project dialogs stay closed.** A one-shot New project request is now consumed when it opens, so switching between Projects and Credentials no longer reopens a dialog the operator dismissed.
+- **The compact navigation drawer is transient.** Resizing across the mobile breakpoint starts it closed instead of restoring a stale open state over the workspace.
+
 ## [0.1.0-beta.5] - 2026-12-17
 
 ### Added

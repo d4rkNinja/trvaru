@@ -11,7 +11,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
 use crate::modules::key::KeyStatus;
-use crate::modules::security::{CryptoInformation, SecurityInspection};
+use crate::modules::security::{
+    CryptoInformation, PASSIVE_VERIFICATION_DISCLAIMER, SecurityInspection,
+};
 
 use super::super::components::{cell, pane_block};
 use super::super::state::AppState;
@@ -30,6 +32,111 @@ fn tri_state(value: Option<bool>) -> &'static str {
         Some(true) => "matches",
         Some(false) => "does not match",
         None => "unknown",
+    }
+}
+
+/// One authoritative verification status for the Security screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VerificationState {
+    /// An authenticated check passed in this session.
+    Authenticated,
+    /// Only the passive, read-only inspection ran.
+    StructureOnly,
+    /// Nothing has inspected or verified the key material yet.
+    NotChecked,
+    /// An inspection or authenticated check failed.
+    Failed,
+}
+
+impl VerificationState {
+    fn style(self, theme: Theme) -> Style {
+        match self {
+            Self::Authenticated => theme.success_style(),
+            Self::StructureOnly | Self::NotChecked => theme.hint(),
+            Self::Failed => theme.danger_style(),
+        }
+    }
+}
+
+/// Derives the single verification status from presentation state. A failed
+/// attempt always wins over an older receipt so the screen cannot claim
+/// success after a later failure.
+fn verification_state(state: &AppState) -> VerificationState {
+    if state.security.verification_error.is_some()
+        || state
+            .security
+            .integrity_verification
+            .as_ref()
+            .is_some_and(|verification| {
+                verification.result != "verified"
+                    || !verification.catalog_verified
+                    || !verification.vaults_verified
+                    || !verification.revision_anchor_verified
+            })
+        || state
+            .security
+            .key_verification
+            .as_ref()
+            .is_some_and(|verification| {
+                !(verification.passphrase_authenticated
+                    && verification.binding_verified
+                    && verification.database_access_verified
+                    && verification.catalog_verified
+                    && verification.vaults_verified
+                    && verification.anchor_verified)
+            })
+    {
+        return VerificationState::Failed;
+    }
+    if state.security.integrity_verification.is_some() || state.security.key_verification.is_some()
+    {
+        return VerificationState::Authenticated;
+    }
+    if state.security.error.is_some() {
+        return VerificationState::Failed;
+    }
+    if state.security.inspection.is_some() {
+        return VerificationState::StructureOnly;
+    }
+    VerificationState::NotChecked
+}
+
+/// The one-line status text for the derived state. The passive inspection's
+/// own disclaimer is never repeated here; it lives under technical details.
+fn verification_description(state: &AppState) -> String {
+    match verification_state(state) {
+        VerificationState::Authenticated => match (
+            state.security.key_verification.is_some(),
+            state.security.integrity_verification.is_some(),
+        ) {
+            (true, true) => {
+                "authenticated success · key file and security/integrity checks passed in this session"
+                    .to_owned()
+            }
+            (true, false) => {
+                "authenticated success · key file check passed in this session; press v for security and integrity"
+                    .to_owned()
+            }
+            (false, true) => {
+                "authenticated success · security and integrity check passed in this session"
+                    .to_owned()
+            }
+            (false, false) => "authenticated success".to_owned(),
+        },
+        VerificationState::StructureOnly => {
+            "structure-only check · read-only inspection; press v for authenticated verification"
+                .to_owned()
+        }
+        VerificationState::NotChecked => "not checked · press R to inspect or v to verify".to_owned(),
+        VerificationState::Failed => {
+            if let Some(error) = state.security.verification_error.as_deref() {
+                format!("failed · {error}; press v to retry")
+            } else if state.security.error.is_some() {
+                "inspection failed · press R to retry".to_owned()
+            } else {
+                "failed · an authenticated stage reported a mismatch; press v to retry".to_owned()
+            }
+        }
     }
 }
 
@@ -62,6 +169,18 @@ pub(super) fn render(frame: &mut Frame, state: &AppState, theme: Theme, area: Re
     let dim = theme.hint();
     let danger = theme.danger_style();
     let mut lines: Vec<Line<'static>> = Vec::new();
+
+    // Exactly one status leads and is independent of the passive inspection,
+    // which can be unavailable. It distinguishes authenticated success, a
+    // structure-only check, an unchecked state, and failure; the passive
+    // inspection's disclaimer is a read-only diagnostic rendered only under
+    // technical details.
+    let verification = verification_state(state);
+    lines.push(line(
+        "Verification",
+        verification_description(state),
+        verification.style(theme),
+    ));
 
     if let Some(error) = &state.security.error {
         lines.push(Line::from(Span::styled(
@@ -108,8 +227,8 @@ fn render_inspection(
     inspection: &SecurityInspection,
     theme: Theme,
 ) {
-    render_protection(lines, state, inspection, theme);
-    render_warnings(lines, state, inspection, theme);
+    render_protection(lines, inspection, theme);
+    render_warnings(lines, inspection, theme);
     if state.security.details_expanded {
         render_technical_details(lines, inspection, theme);
     }
@@ -117,7 +236,6 @@ fn render_inspection(
 
 fn render_protection(
     lines: &mut Vec<Line<'static>>,
-    state: &AppState,
     inspection: &SecurityInspection,
     theme: Theme,
 ) {
@@ -146,44 +264,24 @@ fn render_protection(
             None => theme.hint(),
         },
     ));
-    // One authenticated result leads. The passive read-only inspection
-    // below is a separate structural snapshot; its "not performed" wording
-    // describes that snapshot only and must never read as contradicting a
-    // successful authenticated verification in this session.
-    if let Some(verification) = &state.security.integrity_verification {
-        lines.push(line(
-            "Integrity verification",
-            format!("verified in this session ({})", verification.result),
-            theme.body(),
-        ));
-    } else {
-        lines.push(line(
-            "Integrity verification",
-            "not run; press v to verify",
-            theme.hint(),
-        ));
-    }
-    lines.push(line("Key authentication", key.authentication, theme.hint()));
 }
 
-fn render_warnings(
-    lines: &mut Vec<Line<'static>>,
-    state: &AppState,
-    inspection: &SecurityInspection,
-    theme: Theme,
-) {
-    if inspection.status.warnings.is_empty() {
+fn render_warnings(lines: &mut Vec<Line<'static>>, inspection: &SecurityInspection, theme: Theme) {
+    // The passive inspection's disclaimer describes the diagnostic, not the
+    // key material, so it belongs under technical details rather than in the
+    // operational warning list beside real file findings.
+    let warnings: Vec<&str> = inspection
+        .status
+        .warnings
+        .iter()
+        .map(String::as_str)
+        .filter(|warning| *warning != PASSIVE_VERIFICATION_DISCLAIMER)
+        .collect();
+    if warnings.is_empty() {
         return;
     }
-    // Label the passive snapshot explicitly so its disclaimer cannot be
-    // mistaken for the outcome of an authenticated verification above.
-    let title = if state.security.integrity_verification.is_some() {
-        "Warnings · structural snapshot (read-only inspection)"
-    } else {
-        "Warnings"
-    };
-    section(lines, title, theme);
-    for warning in &inspection.status.warnings {
+    section(lines, "Warnings", theme);
+    for warning in warnings {
         lines.push(Line::from(Span::styled(
             format!("! {}", cell(warning)),
             theme.hint(),
@@ -301,6 +399,7 @@ fn render_key_file_details(lines: &mut Vec<Line<'static>>, key: &KeyStatus, them
         ),
         theme.hint(),
     ));
+    lines.push(line("Key authentication", key.authentication, theme.hint()));
 }
 
 fn render_protection_model(
@@ -324,6 +423,11 @@ fn render_protection_model(
             flag(inspection.inspection_authenticated),
             inspection.status.integrity_verification
         ),
+        theme.hint(),
+    ));
+    lines.push(line(
+        "Read-only diagnostic",
+        PASSIVE_VERIFICATION_DISCLAIMER,
         theme.hint(),
     ));
 }
@@ -457,6 +561,15 @@ mod tests {
             .collect()
     }
 
+    fn render_text(state: &AppState, width: u16, height: u16) -> String {
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| super::super::render(frame, state, theme()))
+            .unwrap();
+        buffer_text(&terminal)
+    }
+
     fn inspection_with_passive_warning() -> SecurityInspection {
         SecurityInspection {
             status: SecurityStatus {
@@ -537,50 +650,122 @@ mod tests {
     }
 
     #[test]
-    fn authenticated_result_leads_and_passive_snapshot_is_labels_separately() {
-        let backend = TestBackend::new(110, 40);
-        let mut terminal = Terminal::new(backend).unwrap();
+    fn authenticated_result_leads_and_passive_snapshot_is_labeled_separately() {
         let mut state = AppState::new(Some("vault_1".to_owned()));
         state.org.view = View::Security;
         state.security.inspection = Some(inspection_with_passive_warning());
         state.security.integrity_verification = Some(authenticated_verification());
 
-        terminal
-            .draw(|frame| super::super::render(frame, &state, theme()))
-            .unwrap();
-        let text = buffer_text(&terminal);
+        let text = render_text(&state, 110, 40);
         assert!(
-            text.contains("Integrity verification: verified in this session (verified)"),
-            "the authenticated result must lead, got: {text}"
+            text.contains("Verification: authenticated success"),
+            "the authenticated status must lead, got: {text}"
         );
         assert!(
-            text.contains("Warnings - structural snapshot (read-only inspection)"),
-            "the passive snapshot must be labeled separately, got: {text}"
-        );
-        assert!(
-            text.contains("cryptographic verification has not been performed"),
-            "the snapshot disclaimer itself stays visible, got: {text}"
+            !text.contains("cryptographic verification has not been performed"),
+            "the passive disclaimer must leave the main view, got: {text}"
         );
         assert!(
             !text.contains("not run; press v to verify"),
             "the not-run prompt must not survive a successful verification, got: {text}"
         );
-        let verified_at = text.find("verified in this session").unwrap();
-        let snapshot_at = text.find("structural snapshot").unwrap();
-        assert!(
-            verified_at < snapshot_at,
-            "the authenticated result must appear before the snapshot disclaimer"
-        );
 
-        // The expanded technical disclosure names the snapshot as such too.
+        // The expanded technical disclosure names the snapshot and carries
+        // the passive disclaimer as a separately labeled diagnostic.
         state.security.details_expanded = true;
-        terminal
-            .draw(|frame| super::super::render(frame, &state, theme()))
-            .unwrap();
-        let text = buffer_text(&terminal);
+        let text = render_text(&state, 110, 40);
         assert!(
             text.contains("Structural snapshot: read-only inspection"),
             "the technical row must label the snapshot, got: {text}"
+        );
+        assert!(
+            text.contains(
+                "Read-only diagnostic: cryptographic verification has not been performed"
+            ),
+            "the read-only diagnostic must be labeled in technical details, got: {text}"
+        );
+        assert!(
+            text.contains("Key authentication: not-authenticated"),
+            "passive key authentication belongs under technical details, got: {text}"
+        );
+        let status_at = text.find("Verification: authenticated success").unwrap();
+        let diagnostic_at = text.find("Read-only diagnostic").unwrap();
+        assert!(
+            status_at < diagnostic_at,
+            "the authenticated status must appear before the passive diagnostic"
+        );
+    }
+
+    #[test]
+    fn one_verification_status_is_unambiguous_at_minimum_sizes() {
+        for (width, height) in [(80u16, 24u16), (56, 12)] {
+            let mut state = AppState::new(Some("vault_1".to_owned()));
+            state.org.view = View::Security;
+
+            let text = render_text(&state, width, height);
+            assert!(
+                text.contains("Verification: not checked"),
+                "{width}x{height} not-checked: {text}"
+            );
+
+            state.security.inspection = Some(inspection_with_passive_warning());
+            let text = render_text(&state, width, height);
+            assert!(
+                text.contains("Verification: structure-only check"),
+                "{width}x{height} structure-only: {text}"
+            );
+            assert!(
+                !text.contains("cryptographic verification has not been performed"),
+                "{width}x{height} passive disclaimer leaked into the main view: {text}"
+            );
+
+            state.security.integrity_verification = Some(authenticated_verification());
+            let text = render_text(&state, width, height);
+            assert!(
+                text.contains("Verification: authenticated success"),
+                "{width}x{height} authenticated: {text}"
+            );
+            assert!(
+                !text.contains("cryptographic verification has not been performed"),
+                "{width}x{height} passive disclaimer leaked after success: {text}"
+            );
+
+            // A later failure supersedes the earlier receipt.
+            state.security.integrity_verification = None;
+            state.security.verification_error = Some("passphrase authentication failed".to_owned());
+            let text = render_text(&state, width, height);
+            assert!(
+                text.contains("Verification: failed"),
+                "{width}x{height} failure: {text}"
+            );
+            assert!(
+                !text.contains("Verification: authenticated success"),
+                "{width}x{height} failure must supersede success: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn real_warnings_stay_in_the_main_view_while_the_passive_disclaimer_moves() {
+        let mut state = AppState::new(Some("vault_1".to_owned()));
+        state.org.view = View::Security;
+        let mut inspection = inspection_with_passive_warning();
+        inspection
+            .status
+            .warnings
+            .push("revision anchor is not protected".to_owned());
+        state.security.inspection = Some(inspection);
+        state.security.integrity_verification = Some(authenticated_verification());
+
+        let text = render_text(&state, 110, 40);
+        assert!(text.contains("Warnings"), "got: {text}");
+        assert!(
+            text.contains("revision anchor is not protected"),
+            "real warnings must stay visible, got: {text}"
+        );
+        assert!(
+            !text.contains("cryptographic verification has not been performed"),
+            "the passive disclaimer is not an operational warning, got: {text}"
         );
     }
 }

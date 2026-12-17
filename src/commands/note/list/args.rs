@@ -21,6 +21,12 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
             crate::commands::support::flag("pinned", "pinned", "Show pinned notes only."),
             crate::commands::support::value("query", "query", "text", "Search note titles."),
             crate::commands::support::value("limit", "limit", "count", "Maximum notes to display."),
+            crate::commands::support::value(
+                "cursor",
+                "cursor",
+                "cursor",
+                "Resume after this note id (nextCursor from a previous page).",
+            ),
             crate::commands::support::flag(
                 "include-archived",
                 "include-archived",

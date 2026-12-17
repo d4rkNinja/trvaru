@@ -30,7 +30,7 @@ The routes below are wired to the shared credential, organization, and migration
 ## Secure-note routes
 
 - `note create <title>` — content exclusively through `--content-stdin` or `--content-stdin-base64` protected frames (never argv; mutually exclusive). `--credential <ref>` attaches the note; otherwise `--folder <ref>`/repeatable `--tag` apply. `--format plain|markdown`, `--sensitivity sensitive|standard` (default sensitive), `--pin`.
-- `note list` — `--credential`/`--folder`/`--tag`/`--pinned`/`--query`/`--include-archived`/`--limit` filters; metadata only.
+- `note list` — `--credential`/`--folder`/`--tag`/`--pinned`/`--query`/`--include-archived`/`--limit`/`--cursor` filters; metadata only. JSON carries `items`, `total`, `offset`, `limit`, and `nextCursor`; text prints the readable range and the continuation command.
 - `note show <ref>` — masked metadata; `--reveal` prints content plaintext after the confirmation gate (sensitive notes always require confirmation).
 - `note edit <ref>` — `--content-stdin`/`--content-stdin-base64` replacement, `--new-title`, `--format`, `--sensitivity` with `--confirm-downgrade`, `--folder`/`--clear-folder`, `--tag`/`--clear-tags`; attached notes reject folder/tag mutation.
 - `note rename <ref> <new-title>`; `note pin|unpin <ref>`; `note remove <ref>` (`--confirm`).

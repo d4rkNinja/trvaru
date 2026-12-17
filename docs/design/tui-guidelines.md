@@ -64,3 +64,11 @@ directly; it never spawns the CLI and never opens local HTTP.
 - Empty: one line explaining what would appear plus the create key.
 - Error: cause + what remains possible (`r retry`, `Esc back`).
 - Loading: a single status line; never a fabricated placeholder row.
+- Verification states are mutually exclusive and explicit: authenticated
+  success, structure-only check, not checked, and failure. A passive
+  read-only inspection's disclaimer never appears as an unqualified warning
+  beside an authenticated result; it belongs under technical details, and a
+  later failure supersedes an older success receipt.
+- A finished managed run pins its outcome and exit reason above the footer at
+  every supported size; captured output scrolls in the remaining rows, and
+  the builder state and an in-flight worker survive resizing.

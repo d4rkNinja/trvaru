@@ -115,6 +115,14 @@ function SidebarProvider({
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
 
+  // The mobile sheet is transient navigation, not the persisted sidebar
+  // preference. A breakpoint change in either direction starts it closed, so
+  // a drawer opened before widening can never reappear over the workspace and
+  // the active tab and focus stay with the content.
+  React.useEffect(() => {
+    setOpenMobile(false)
+  }, [isMobile])
+
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
   // Without a controlled prop, the persisted preference wins over the

@@ -462,3 +462,96 @@ fn parallel_credential_creates_with_distinct_names_all_persist_exactly_once() {
     );
     assert!(!contains_key_recursive(&list, value));
 }
+
+#[test]
+fn note_list_pagination_reports_total_and_continuation_without_duplicates() {
+    let dir = TestDir::new("note-pages");
+    let config = init_vault(&dir);
+    let pass_frames = frames(MASTER, &[]);
+
+    let mut created = Vec::new();
+    for index in 0..6 {
+        // Alternate a repeated title with unique titles so page boundaries
+        // cross notes whose sort keys tie.
+        let title = if index % 2 == 0 {
+            "shared-title".to_owned()
+        } else {
+            format!("note-{index}")
+        };
+        let content = format!("note-content-canary-{index}");
+        let mut args = org_args(&config, &["note", "create", title.as_str()]);
+        args.push("--content-stdin".to_owned());
+        if index % 2 == 0 {
+            args.push("--pin".to_owned());
+        }
+        let output = run(&args, &frames(MASTER, &[content.as_str()]));
+        assert_no_canaries(&output, &[MASTER, RECOVERY, content.as_str()]);
+        let receipt = json_stdout(&output, "create paged note");
+        created.push(receipt["noteId"].as_str().expect("note id").to_owned());
+    }
+
+    for limit in [1usize, 2, 6] {
+        let limit_text = limit.to_string();
+        let mut cursor: Option<String> = None;
+        let mut seen = Vec::new();
+        loop {
+            let mut args = org_args(&config, &["note", "list", "--limit", limit_text.as_str()]);
+            if let Some(cursor) = cursor.as_deref() {
+                args.push("--cursor".to_owned());
+                args.push(cursor.to_owned());
+            }
+            let output = run(&args, &pass_frames);
+            assert_no_canaries(&output, &[MASTER, RECOVERY]);
+            let page = json_stdout(&output, "note page");
+            assert_eq!(page["total"].as_u64(), Some(6));
+            assert_eq!(page["limit"].as_u64(), Some(u64::try_from(limit).unwrap()));
+            for item in page["items"].as_array().expect("note page items") {
+                assert!(!contains_key_recursive(item, "content"));
+                let id = item["id"].as_str().expect("note id").to_owned();
+                assert!(
+                    !seen.contains(&id),
+                    "note {id} appeared twice at limit {limit}"
+                );
+                seen.push(id);
+            }
+            match page["nextCursor"].as_str() {
+                Some(next) => cursor = Some(next.to_owned()),
+                None => break,
+            }
+            assert!(seen.len() <= 6, "pagination must terminate");
+        }
+        assert_eq!(seen.len(), 6, "every note enumerated at limit {limit}");
+        seen.sort();
+        let mut expected = created.clone();
+        expected.sort();
+        assert_eq!(seen, expected);
+    }
+
+    // Human text names the readable range and the continuation.
+    let text_args = [
+        "note".to_owned(),
+        "list".to_owned(),
+        "--limit".to_owned(),
+        "2".to_owned(),
+        "--passphrase-stdin".to_owned(),
+        "--config-dir".to_owned(),
+        config.clone(),
+    ];
+    let text_output = run(&text_args, &pass_frames);
+    assert!(
+        text_output.status.success(),
+        "text list failed: {}",
+        String::from_utf8_lossy(&text_output.stderr)
+    );
+    let text = String::from_utf8_lossy(&text_output.stdout);
+    assert!(text.contains("showing 1-2 of 6 notes"), "got: {text}");
+    assert!(text.contains("run again with --cursor"), "got: {text}");
+
+    // An unknown cursor is a typed usage failure, not a shifted window.
+    let stale_args = org_args(&config, &["note", "list", "--cursor", "note_missing"]);
+    let stale_output = run(&stale_args, &pass_frames);
+    assert_eq!(stale_output.status.code(), Some(2));
+    let error: serde_json::Value =
+        serde_json::from_slice(&stale_output.stdout).expect("error envelope");
+    assert_eq!(error["error"]["code"].as_str(), Some("USAGE_ERROR"));
+}

@@ -25,6 +25,7 @@ import {
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
+import { MarkdownPreview } from "@/features/notes/components/MarkdownPreview"
 import { KAVERIX_CHECK_UPDATES_EVENT } from "@/features/workspace/app-lifecycle"
 
 import {
@@ -107,6 +108,28 @@ function updateFormatNotice(status: UpdaterStatus | null): string | null {
     return `The available update is a ${installerKindLabel(status.updatePackageKind ?? undefined)} but this installation is a ${installerKindLabel(status.installerKind)}. Trvaru never substitutes one installer format for another.`
   }
   return null
+}
+
+/** Scrollable safe-Markdown body for release notes. Raw HTML stays text. */
+function ReleaseNotes({
+  notes,
+  empty,
+  maxHeight,
+}: {
+  notes: string | null
+  empty: string
+  maxHeight: "max-h-48" | "max-h-72"
+}) {
+  return (
+    <div
+      role="region"
+      aria-label="Release notes"
+      tabIndex={0}
+      className={`${maxHeight} overflow-y-auto rounded-control bg-muted p-3 [scrollbar-gutter:stable]`}
+    >
+      <MarkdownPreview content={notes ?? empty} />
+    </div>
+  )
 }
 
 function UpdateFormatNotice({ status }: { status: UpdaterStatus | null }) {
@@ -339,7 +362,13 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
                   </div>
                 </div>
               ) : null}
-              {update.notes ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-control bg-muted p-3 text-xs">{update.notes}</pre> : null}
+              {update.notes ? (
+                <ReleaseNotes
+                  notes={update.notes}
+                  empty="Release notes are available in the full changelog."
+                  maxHeight="max-h-48"
+                />
+              ) : null}
               {error ? <div className="rounded-control border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
               {status && status.activeExecutions > 0 ? <div className="rounded-control bg-muted p-3 text-sm">Installation is paused because {status.activeExecutions} managed execution{status.activeExecutions === 1 ? " is" : "s are"} active.</div> : null}
             </div>
@@ -373,7 +402,11 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
             <DialogTitle>What’s new in Trvaru {preferences.pendingWhatsNew?.version ?? status?.currentVersion}</DialogTitle>
             <DialogDescription>This notice is shown once for this installed version.</DialogDescription>
           </DialogHeader>
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-control bg-muted p-3 text-sm">{preferences.pendingWhatsNew?.notes ?? "Release notes are available in the full changelog."}</pre>
+          <ReleaseNotes
+            notes={preferences.pendingWhatsNew?.notes ?? null}
+            empty="Release notes are available in the full changelog."
+            maxHeight="max-h-72"
+          />
           <DialogFooter>
             <Button type="button" variant="outline" render={<a href="https://github.com/d4rkNinja/trvaru/releases" target="_blank" rel="noreferrer" />}>Complete changelog <ArrowUpRight aria-hidden="true" /></Button>
             <Button type="button" onClick={() => {
