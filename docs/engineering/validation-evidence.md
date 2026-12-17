@@ -1,6 +1,126 @@
 # Validation evidence
 
 This register records current evidence and its limits. It must not be read as a release approval. Evidence is host- and scope-bound; unlisted platforms, deployment shapes, and interface behaviors are unverified.
+## 2026-12-17 Desktop source-filter width and transient drawer state (B5-UI-03/B5-UI-04)
+
+Scope: native Windows x86_64 host, Vite browser preview driven by headless Chromium at 760x600 and 980x760 with the mock IPC backend. Synthetic data only; this is not packaged-webview or cross-platform evidence.
+
+- Variable source filter: the trigger now reserves 192 px (`w-48`), keeps the full value in its `title`, truncates only with an intentional ellipsis, and the menu has a 14rem minimum width independent of the trigger. At 760x600 with the development environment open, keyboard selection (ArrowDown/Enter) chose "Credential references"; the trigger measured 192 px and its 117 px value span was not clipped, and all three options rendered in full. A no-match query produced the zero-result state, and Clear search and filters restored all rows and reset the trigger to "All sources".
+- Sidebar drawer: the transient mobile drawer state is reset on every breakpoint change and stays separate from the persisted sidebar preference. In the preview at 760x600 the drawer opened only when requested, stayed closed after widening to 980x760 and narrowing back, and closed with Escape; the Environments tab remained selected throughout.
+
+Evidence:
+
+- `npm --prefix desktop/frontend run test -- src/features/projects/components/VariableTable.test.tsx`: 13 passed (keyboard selection, 1000-row filtering, zero result, clear).
+- `npm --prefix desktop/frontend run test -- src/components/ui/sidebar.test.tsx`: 2 passed (a breakpoint round trip starts closed; focus stays on workspace content).
+- `npm --prefix desktop/frontend run typecheck`, `run lint` (0 errors, pre-existing warnings), `run build`: passed.
+- Limits: jsdom has no layout engine, so width and ellipsis behavior are proven in the browser preview; the packaged Tauri webview and macOS/Linux were not exercised.
+
+## 2026-12-17 TUI status separation, compact Projects hints, and Markdown release notes
+
+Scope: native Windows x86_64 host. Rust presentation tests render real Ratatui buffers; desktop checks ran against the Vite preview in a headless Chromium session at 760x600 and 980x760. Synthetic data only. No macOS/Linux execution, no packaged desktop webview, and no signed update was exercised.
+
+Defects and fixes:
+
+- Security status contradicted itself: after a successful authenticated verification the passive inspection's "cryptographic verification has not been performed" warning was still shown. The screen now leads with exactly one status (authenticated success, structure-only check, not checked, or failure), keeps real file warnings separate, persists a failed attempt so it supersedes an older receipt, and moves the passive disclaimer and passive key authentication under technical details.
+- At 56x12 the Projects footer fell through to a hint without Tab, and the run confirmation's border sat directly against the workspace border. The compact Projects hint now leads with the pane switch, the minimal fallback keeps Tab for multi-pane views, and a confirmation that fills the workspace clears that band (plus one spill row) and is centered inside the workspace.
+- What's New and update-available notes rendered literal Markdown in a `<pre>`. Both dialogs now use the existing safe `MarkdownPreview` renderer (React nodes only, raw HTML as text) inside a labelled, internally scrollable region while the footer actions and changelog links stay pinned.
+
+Evidence:
+
+- `cargo test --locked --lib presentation::tui`: 194 passed.
+- `cargo clippy --locked --all-targets -- -D warnings`: passed.
+- `npm --prefix desktop/frontend run test -- src/features/updates/updates.test.tsx`: 29 passed.
+- `npm --prefix desktop/frontend run typecheck`, `run lint` (0 errors, pre-existing warnings), and `run build`: passed.
+- Headless Chromium preview at 760x600 and 980x760: What's New rendered headings, bullets, bold, and inline code with `<script>` shown as text; update-available notes rendered the same; footer buttons and changelog links stayed visible in both. Long notes measured 288 px client height against 2292 px scroll height, proving the notes region scrolls internally.
+- Installed surface (tuistory PTY, release binary, disposable vault): at 80x24 the authenticated Security result read "Verification: authenticated success · security and integrity check passed in this session" with no passive disclaimer; at 56x12 the same status wrapped cleanly. Projects at 56x12 advertised "Tab pane · j/k move · n new · x run · Esc back", and a remove-project confirmation rendered as the only bordered surface with a clear margin and a pinned "y confirm · Esc cancel".
+
+## 2026-12-18 closed New project dialog no longer reopens on view switch
+
+Scope: native Windows x86_64 host, jsdom component test only.
+
+Defect: the sidebar/inventory "New project" action increments a one-shot `createProjectSignal` in the shell. `ProjectsScreen` guarded it with a ref that starts at zero on mount, but the signal was never cleared. Closing the dialog and switching to Credentials and back remounted the screen, the ref reset, and the still-set signal reopened the dialog.
+
+Fix: `ProjectsScreen` reports consumption through `onConsumeCreateProjectSignal` as soon as the create dialog opens, and the shell resets the signal to zero. A zero signal is ignored, so a remount cannot replay an already-opened request.
+
+Evidence: `npm --prefix desktop/frontend run test -- src/features/projects/screens/ProjectsScreen.test.tsx`: 15 passed, including the new round-trip test (request, close, unmount, remount, assert closed). Typecheck, lint (0 errors), and build passed.
+
+## 2026-12-18 extreme credential header text at compact desktop widths
+
+Scope: native Windows x86_64 host, Vite browser preview in headless Chromium at 760x600, light and dark themes. Synthetic 100-character unbroken name and 336-character unbroken description. Not packaged-webview or cross-platform evidence.
+
+Defect: the credential detail header let the title, badges, description, and actions share one flex row. With accepted maximum-length text the title ran over Edit fields/Rename/overflow, and badges and description clipped at the right edge.
+
+Fix: `DetailHeader` is a bounded grid: the text column is `minmax(0,1fr)` with any-character wrapping for name, status, and description; badges occupy their own wrapping row; actions occupy a separate column at 48rem and above, and their own wrapping row below it. `CredentialActions` wraps internally.
+
+Evidence:
+
+- `npm --prefix desktop/frontend run test -- src/features/credentials/screens.test.tsx`: 61 passed, including the new extreme-text test (full 100-character accessible heading name, full 336-character description, clicks on Edit fields and Rename, and keyboard Enter on the overflow menu).
+- Browser preview at 760x600: heading 482.5x66 with no horizontal overflow, actions at y459 with no overlap, description 482.5x140 with no overflow, the badge row below the heading, and Edit fields/Rename/overflow all inside the viewport. Repeated in dark and light themes with captured screenshots.
+- Keyboard traversal at 760x600: Edit fields -> Tab -> Rename -> Tab -> More credential actions -> Enter opened the menu.
+- `npm --prefix desktop/frontend run typecheck`, `run lint` (0 errors, pre-existing warnings), `run build`: passed.
+- Limits: jsdom has no layout engine, so overlap and clipping were measured in the browser. A 980x760 spot check was inconclusive after automation state drifted, so only 760x600 is claimed.
+
+## 2026-12-17 canonical-equivalent note-title search
+
+Scope: native Windows x86_64 host, debug test binary, disposable file-backed vault. No cross-platform or release-artifact evidence.
+
+Defect: title search lowercased both sides without Unicode normalization, so a stored precomposed "Café" did not match a combining-accent query and a decomposed "Résumé" only matched an identically decomposed query.
+
+Fix: `shared::text::normalized_search_key` lowercases and then NFKC-normalizes text into a comparison key. `NoteService::list_page` applies it to both the query and each note title. Stored titles, exact-title resolution, and title uniqueness are untouched; the key exists only for matching.
+
+Evidence: `search_keys_treat_canonically_equivalent_text_as_equal` covers composed/decomposed and uppercase forms plus the no-accent-stripping guard. `note_title_search_is_canonically_equivalent_without_rewriting_titles` proves bidirectional matching (composed stored/decomposed query and the reverse), exact metadata round-trip of the stored title, that a non-accent query does not match, and that storing both spellings yields two search hits while exact-title resolution still resolves each one unambiguously.
+
+## 2026-12-17 note-list pagination and compact run outcome
+
+Scope: native Windows x86_64 host, debug test binaries, disposable file-backed vaults. No macOS/Linux, MongoDB, packaged desktop webview, or release-artifact evidence.
+
+Note-list pagination:
+
+- Defect: `note list` returned only `items`; the default page showed 50 of 220 notes and the maximum 100, with no total or continuation, and larger limits or paging flags were rejected. Callers could not enumerate the vault without already knowing a filter.
+- Fix: `NoteService::list_page` orders pinned-first, then update time descending, title, and the unique note id, and returns the filter-wide total, the page offset/limit, and a `next_cursor` (the last returned id). `note list` gains `--cursor` and emits `items/total/offset/limit/nextCursor` in JSON and a readable range plus continuation command in text. An unknown cursor is a typed usage error. `NoteService::list` keeps the metadata-only vector for existing TUI/desktop consumers, and list output never carries note content.
+- Evidence: `note_list_pages_enumerate_every_note_once_with_equal_sort_keys` builds 220 notes with repeated titles, pinned and archived rows, and walks page sizes 7/50/100 in both archive modes plus a one-row walk over a filtered set: every note appears once, totals are filter-wide, pinned rows lead, the final cursor yields an empty page, and an unknown cursor is a validation error. `note_list_pagination_reports_total_and_continuation_without_duplicates` walks the CLI at limits 1/2/6, asserts `total`/`nextCursor`, the text range and continuation, no content keys, and `USAGE_ERROR` for a stale cursor.
+
+Compact run outcome:
+
+- Defect: at 56x12 the run builder's rows consumed the overlay, so a finished run showed no outcome, exit code, or output until the terminal was resized.
+- Fix: the run overlay pins the outcome summary and scroll hint above the footer, stays inside the workspace, keeps the focused builder row in the compact layout, and gives the remaining rows to a clamped, scrollable output window. The builder and in-flight worker survive resize.
+- Evidence: `run_outcome_and_exit_reason_stay_visible_at_every_supported_size` covers completed/failed/timed-out/cancelled at 56x12 and 80x24; `run_outcome_scroll_reaches_late_output_without_panicking` covers scroll clamping; `run_outcome_and_in_flight_worker_survive_resize` covers resizing during and after execution.
+
+Gates: `cargo test --locked --lib presentation::tui` 198 passed; `cargo clippy --locked --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `scripts/check-docs.py`, and `scripts/check-module-boundaries.py` passed. A full frontend run still reports two unrelated pre-existing failures (credential row selected styling and a timing-sensitive VariableTable performance bound).
+
+## 2026-12-17 observability mutation retry safety under mixed concurrent runs
+
+Scope: native Windows x86_64 host, debug test binary, one synthetic file-backed vault per test, repository-local test directories. This is not release-artifact or cross-platform evidence.
+
+Defect: the execution history mutators (`update_execution`, `update_execution_lifecycle_with_event`) wrapped their `FnMut` record mutation in an `Option` and moved it into the first attempt. After vault contention triggered a retry, the factory found `None` and panicked with exit 101, even though the child process had already run. The same path carries the terminal `process-exited` record, so a panic could leave an active row behind.
+
+Fix: `CredentialService` keeps the factory-based retry path for one-shot secret inputs and adds a reusable-operation retry path (`mutate_retrying_reusable`). Every activity mutation now re-applies the same `FnMut` operation to freshly read vault state; the record mutation and its lifecycle event still commit in one payload mutation. A retry never re-executes the child. Non-contention errors still fail immediately.
+
+Evidence:
+
+- `cargo test --locked --lib retry_tests`: 2 passed (contention re-applies the operation until commit; non-contention errors are not retried).
+- `cargo test --locked --lib modules::activity`: 23 passed.
+- `cargo test --locked --test cli_blackbox mixed_workload_at_four_workers_leaves_coherent_history`: passed in 43 s.
+- `cargo test --locked --test cli_blackbox mixed_workload_at_twelve_workers_leaves_coherent_history`: passed in 79 s. Both tests mix managed runs with successful and failing children, usage reads, and credential writes; they assert no exit 101 or panic text, a terminal record with a completion timestamp for every successful run, no active rows, and unique event ids and per-execution sequences across every page.
+- `cargo test --locked` on the concurrency tree: 630 library tests passed (1 ignored live-MongoDB test), 48 CLI black-box tests, and 3 organization-parity tests.
+- Limits: the stress tests cannot prove every interleaving, and no macOS/Linux or MongoDB execution was performed.
+
+## 2026-12-17 generator length-range hang fix (B5-CLI-01)
+
+Scope: native Windows x86_64 host, focused generator unit tests and bounded CLI black-box regressions against both the debug and release binaries. Synthetic passphrases and repository-local test directories only. This is not cross-platform, interactive-TUI, desktop-UI, or release-artifact evidence.
+
+Defect: `trvaru generate` advertised lengths 8-1024, but the Fisher-Yates shuffle asked a single-byte rejection sampler for bounds above 256. With `bound > 256`, `256 % bound == 256`, so the acceptance limit became zero and the loop never returned. Lengths 257-1024 could hang indefinitely, and hex/base64url stalled as well because every format was shuffled.
+
+Fix: `sample_index` now draws the smallest whole number of bytes that can represent `bound - 1` and rejects values at or above the largest multiple of the bound, using u128 arithmetic so the full `usize` range stays exact. The shuffle now runs only for the password format, where the guaranteed class characters need mixing; hex and base64url draw every character independently from a uniform alphabet. The password-class guarantee, OS randomness, and no-plaintext-by-default behavior are unchanged.
+
+Evidence:
+
+- `cargo test --locked --lib modules::credential`: 15 passed.
+- `cargo test --locked --test cli_blackbox generate_`: 3 passed. Bounded reveal covers lengths 8, 256, 257, and 1024 for password, hex, and base64url; named storage at length 257 completes and reads back masked; lengths 7 and 1025 fail as usage errors with empty stdout.
+- `cargo test --locked --release --test cli_blackbox within_a_bound`: 2 passed against the release binary, where the hang reproduced.
+- `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`: passed.
+- Limits: no macOS/Linux execution, no interactive TUI or desktop UI path, and no statistical proof of sampler uniformity beyond the deterministic range, alphabet, and class checks.
+
 ## Cross-cutting real-world stress sweep on Windows (2026-12-12)
 
 Scope: native Windows x86_64 source-tree stress testing of the CLI/engine, raw Tauri IPC probes, the Rust TUI state layer, and the React desktop frontend. Synthetic vaults and passphrases only; every artifact stayed under `target/trvaru-test-tmp/` and was cleaned up by its test. This is not release-artifact, live-MongoDB, interactive-PTY, packaged-desktop-webview, or cross-platform evidence.

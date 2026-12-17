@@ -1800,6 +1800,9 @@ pub(crate) struct SecurityUiState {
     pub(crate) key_verification: Option<KeyVerification>,
     /// Last successful `SecurityService::verify_integrity` result.
     pub(crate) integrity_verification: Option<SecurityVerification>,
+    /// Last failed authenticated verification message. Cleared by a later
+    /// success or a refresh, so the screen never mixes failure with success.
+    pub(crate) verification_error: Option<String>,
     /// Last successful key mutation/copy/share receipt.
     pub(crate) operation_receipt: Option<KeyOperationReceipt>,
     /// Active masked-input workflow.

@@ -121,17 +121,57 @@ describe("VariableTable", () => {
   it("filters by source and required flag, then clears back to all rows", async () => {
     const user = userEvent.setup()
     renderTable({})
-    await user.click(screen.getByRole("combobox", { name: "Filter by source" }))
+    const trigger = screen.getByRole("combobox", { name: "Filter by source" })
+    // The trigger reserves room for the longest label and keeps the full
+    // label available even when the visible text has to truncate.
+    expect(trigger).toHaveClass("w-48")
+    expect(trigger).toHaveAttribute("title", "All sources")
+    await user.click(trigger)
     // The select opens; choose the references option.
     await user.click(await screen.findByRole("option", { name: "Credential references" }))
     expect(screen.queryByText("API_TOKEN")).not.toBeInTheDocument()
     expect(screen.getByText("DB_PASSWORD")).toBeInTheDocument()
+    expect(trigger).toHaveAttribute("title", "Credential references")
+    expect(trigger.querySelector(".truncate")?.textContent).toBe("Credential references")
 
     await user.type(screen.getByRole("textbox", { name: "Search variables" }), "zzz-no-match")
     expect(screen.getByText("No variables match the current filters")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear search and filters" }))
     expect(await screen.findByText("API_TOKEN")).toBeInTheDocument()
     expect(screen.getByText("DB_PASSWORD")).toBeInTheDocument()
+    expect(trigger).toHaveAttribute("title", "All sources")
+  })
+
+  it("selects a source option with the keyboard", async () => {
+    const user = userEvent.setup()
+    renderTable({})
+    const trigger = screen.getByRole("combobox", { name: "Filter by source" })
+    trigger.focus()
+    await user.keyboard("{Enter}")
+    await screen.findByRole("option", { name: "Credential references" })
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}")
+    expect(screen.queryByText("API_TOKEN")).not.toBeInTheDocument()
+    expect(screen.getByText("DB_PASSWORD")).toBeInTheDocument()
+  })
+
+  it("keeps the source filter usable with 1000 rows", async () => {
+    const user = userEvent.setup()
+    const rows = Array.from({ length: 1000 }, (_, index) =>
+      variable({
+        id: `var_${index}`,
+        name: `KEY_${index}`,
+        sourceKind: index % 2 === 0 ? "direct" : "credentialReference",
+        credentialId: index % 2 === 0 ? undefined : "cred_prod_db",
+        fieldKey: index % 2 === 0 ? undefined : "password",
+      }),
+    )
+    renderTable({ variables: rows })
+    const trigger = screen.getByRole("combobox", { name: "Filter by source" })
+    expect(trigger).toHaveClass("w-48")
+    await user.click(trigger)
+    await user.click(await screen.findByRole("option", { name: "Credential references" }))
+    expect(screen.getByText("500 of 1000")).toBeInTheDocument()
+    expect(trigger).toHaveAttribute("title", "Credential references")
   })
 
   it("sorts by name when the header is toggled", async () => {

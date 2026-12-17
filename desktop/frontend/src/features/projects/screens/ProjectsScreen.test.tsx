@@ -1,3 +1,5 @@
+import { useState } from "react"
+
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
@@ -99,6 +101,51 @@ function renderProjects(service: ProjectsService, projects: ProjectSummary[] = [
 }
 
 describe("projects workspace screen", () => {
+  it("does not reopen a closed New project dialog after switching views", async () => {
+    const user = userEvent.setup()
+    function Harness() {
+      const [signal, setSignal] = useState(0)
+      const [shown, setShown] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setSignal((value) => value + 1)}>
+            request create
+          </button>
+          <button type="button" onClick={() => setShown((value) => !value)}>
+            toggle projects
+          </button>
+          {shown ? (
+            <ProjectsScreen
+              service={makeService()}
+              credentialService={credentialService}
+              projects={[project]}
+              onProjectsChanged={vi.fn()}
+              selectedProject="Backend"
+              onSelectProject={vi.fn()}
+              createProjectSignal={signal}
+              onConsumeCreateProjectSignal={() => setSignal(0)}
+            />
+          ) : null}
+        </>
+      )
+    }
+    render(<Harness />)
+    await screen.findByText("API_TOKEN")
+    await user.click(screen.getByRole("button", { name: "request create" }))
+    expect(await screen.findByRole("heading", { name: "New project" })).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "New project" })).not.toBeInTheDocument(),
+    )
+
+    // Leaving Projects unmounts the screen; coming back must not replay the
+    // already-opened request and reopen the dialog the operator closed.
+    await user.click(screen.getByRole("button", { name: "toggle projects" }))
+    await user.click(screen.getByRole("button", { name: "toggle projects" }))
+    await screen.findByText("API_TOKEN")
+    expect(screen.queryByRole("heading", { name: "New project" })).not.toBeInTheDocument()
+  })
+
   it("loads the selected project, default environment, variables and broken-reference status", async () => {
     renderProjects(makeService())
     expect(await screen.findByText("API_TOKEN")).toBeInTheDocument()

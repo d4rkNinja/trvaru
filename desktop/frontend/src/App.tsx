@@ -1536,6 +1536,7 @@ function UnlockedWorkspace({
                     onSelectEnvironment={handleEnvironmentReported}
                     onEnvironmentRequestCleared={handleEnvironmentRequestCleared}
                     createProjectSignal={createProjectSignal}
+                    onConsumeCreateProjectSignal={() => setCreateProjectSignal(0)}
                     dialogRequestSignal={projectDialogSignal}
                     onConsumeDialogRequest={() => setProjectDialogSignal(null)}
                     onDirtyChange={setDirty}

@@ -669,6 +669,46 @@ describe("credentials screens", () => {
     expect(usageReader.listCredentialUsage).toHaveBeenCalledWith("item_1", 5)
   })
 
+  it("CredentialDetailsPane keeps extreme names and descriptions readable with every action reachable", async () => {
+    const user = userEvent.setup()
+    const onEdit = vi.fn()
+    const onCredentialAction = vi.fn()
+    const longName = "N".repeat(100)
+    const longDescription = "D".repeat(336)
+    render(
+      <CredentialDetailsPane
+        credential={{ ...details, name: longName, description: longDescription }}
+        loading={false}
+        service={makeService()}
+        onChanged={() => {}}
+        onEdit={onEdit}
+        onCredentialAction={onCredentialAction}
+      />,
+    )
+    // The full 100-character unbroken title stays the accessible heading
+    // text, and the 336-character description is rendered in full.
+    const heading = screen.getByRole("heading", { name: longName })
+    expect(heading).toBeInTheDocument()
+    expect(heading.className).toContain("[overflow-wrap:anywhere]")
+    expect(screen.getByText(longDescription)).toBeInTheDocument()
+
+    // Primary and secondary actions stay separate and operable by click.
+    await user.click(screen.getByRole("button", { name: "Edit fields" }))
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole("button", { name: "Rename" }))
+    expect(onCredentialAction).toHaveBeenCalledWith(
+      "rename",
+      expect.objectContaining({ name: longName }),
+    )
+
+    // And by keyboard: the overflow control opens with Enter.
+    const overflow = screen.getByRole("button", { name: "More credential actions" })
+    overflow.focus()
+    expect(overflow).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(await screen.findByRole("menuitem", { name: "Duplicate" })).toBeInTheDocument()
+  })
+
   it("CredentialDetailsPane omits the bottom usage panel when no reader is available", () => {
     render(
       <CredentialDetailsPane

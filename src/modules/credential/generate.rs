@@ -1,9 +1,10 @@
 //! Secret generation for `trvaru generate`.
 //!
 //! Generation is unbiased rejection sampling over the OS random source
-//! exposed through [`CryptoPrimitives`]: bytes at or above the largest
-//! multiple of the alphabet size are discarded, so every alphabet character
-//! is equiprobable. For the password format each enabled character class is
+//! exposed through [`CryptoPrimitives`]: enough whole bytes to cover the
+//! bound are drawn and values at or above the largest multiple of the bound
+//! are discarded, so every outcome is equiprobable across the full 8-1024
+//! length range. For the password format each enabled character class is
 //! guaranteed to appear at least once and the result is shuffled, mirroring
 //! the onboarding passphrase generator's class guarantee.
 
@@ -143,17 +144,33 @@ impl GenerateOptions {
 }
 
 /// Draws one unbiased index in `0..bound` by rejection sampling.
+///
+/// Enough whole bytes are drawn to represent `bound - 1`, so bounds above
+/// one byte (the full shuffle range) stay unbiased instead of looping on an
+/// empty acceptance window.
 fn sample_index(crypto: &dyn CryptoPrimitives, bound: usize) -> Result<usize, CredentialError> {
-    debug_assert!(bound > 0 && bound <= 256);
-    let limit = 256 - (256 % bound);
+    if bound == 0 {
+        return Err(CredentialError::Internal);
+    }
+    if bound == 1 {
+        return Ok(0);
+    }
+    // Smallest whole number of bytes that can represent the largest index.
+    let width = ((usize::BITS - (bound - 1).leading_zeros()) as usize).div_ceil(8);
+    // u128 keeps the space exact even when `usize` needs all eight bytes.
+    let space = 1u128 << (width * 8);
+    let bound_wide = bound as u128;
+    let limit = space - (space % bound_wide);
+    let mut buffer = [0u8; 8];
     loop {
-        let mut buffer = [0u8; 1];
         crypto
-            .fill_random(&mut buffer)
+            .fill_random(&mut buffer[..width])
             .map_err(|_| CredentialError::Crypto)?;
-        let byte = usize::from(buffer[0]);
-        if byte < limit {
-            return Ok(byte % bound);
+        let value = buffer[..width].iter().fold(0u128, |accumulated, byte| {
+            (accumulated << 8) | u128::from(*byte)
+        });
+        if value < limit {
+            return usize::try_from(value % bound_wide).map_err(|_| CredentialError::Internal);
         }
     }
 }
@@ -195,10 +212,14 @@ pub(crate) fn generate_secret(
         characters.push(sample_char(crypto, &alphabet)?);
     }
     // Fisher-Yates so the guaranteed class characters are not predictably
-    // positioned at the front of the secret.
-    for index in (1..characters.len()).rev() {
-        let swap_with = sample_index(crypto, index + 1)?;
-        characters.swap(index, swap_with);
+    // positioned at the front of the secret. Hex and base64url draw every
+    // character independently from a uniform alphabet, so a shuffle adds no
+    // value there.
+    if options.format == GenerateFormat::Password {
+        for index in (1..characters.len()).rev() {
+            let swap_with = sample_index(crypto, index + 1)?;
+            characters.swap(index, swap_with);
+        }
     }
     let text = String::from_utf8(characters).map_err(|_| CredentialError::Internal)?;
     Ok(SecretString::new(text))
@@ -374,6 +395,33 @@ mod tests {
                 .bytes()
                 .all(|b| BASE64URL.contains(&b))
         );
+    }
+
+    #[test]
+    fn advertised_length_range_generates_for_every_format() {
+        let crypto = StubCrypto::new(&(0..=255u8).collect::<Vec<_>>());
+        for format in [
+            GenerateFormat::Password,
+            GenerateFormat::Hex,
+            GenerateFormat::Base64Url,
+        ] {
+            for length in [MIN_GENERATED_LENGTH, 256, 257, MAX_GENERATED_LENGTH] {
+                let secret = generate_secret(
+                    &crypto,
+                    &GenerateOptions {
+                        length,
+                        format,
+                        ..options()
+                    },
+                )
+                .expect("generation succeeds");
+                assert_eq!(
+                    secret.expose_secret().len(),
+                    length,
+                    "{format:?} generation at {length} characters"
+                );
+            }
+        }
     }
 
     #[test]

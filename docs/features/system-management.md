@@ -65,10 +65,13 @@ Implemented for the Tauri desktop shell:
   installer-format guidance, and the update preferences, so status, action,
   and timestamps each appear exactly once;
 - the update dialog shows current/available versions, release date/size when
-  present, release notes, real download/verification progress, typed failure
-  state, active-execution blocking, changelog link, and platform-appropriate
-  install/restart actions. The one-time What's New dialog is keyed by the
-  acknowledged installed version;
+  present, release notes rendered as safe Markdown (headings, lists, and
+  inline code; raw HTML stays text) inside an internally scrollable region,
+  real download/verification progress, typed failure state,
+  active-execution blocking, changelog link, and platform-appropriate
+  install/restart actions with the footer pinned. The one-time What's New
+  dialog is keyed by the acknowledged installed version and renders its
+  notes the same way;
 - Settings → About shows the Trvaru mark, product description, version,
   release channel, build profile, platform, update state, verified public
   maintainer information, MIT/license acknowledgement, resource links, and a

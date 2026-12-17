@@ -15,6 +15,12 @@ use crate::security::crypto::{
 };
 use crate::security::secrets::SecretString;
 
+/// Disclaimer appended to passive status warnings. It describes only the
+/// read-only inspection, so interfaces that also show authenticated results
+/// can present it as a separate diagnostic instead of an unqualified warning.
+pub(crate) const PASSIVE_VERIFICATION_DISCLAIMER: &str =
+    "cryptographic verification has not been performed by this read-only status operation";
+
 /// Static, non-secret cryptographic suite information.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CryptoInformation {
@@ -115,10 +121,7 @@ impl SecurityService {
     pub(crate) fn status(&self, request: &KeyContextRequest) -> Result<SecurityStatus, KeyError> {
         let key = self.keys.status(request)?;
         let mut warnings = key.warnings.clone();
-        warnings.push(
-            "cryptographic verification has not been performed by this read-only status operation"
-                .to_owned(),
-        );
+        warnings.push(PASSIVE_VERIFICATION_DISCLAIMER.to_owned());
         Ok(SecurityStatus {
             crypto: self.crypto_information(),
             key,

@@ -149,7 +149,7 @@ pub(crate) fn render(frame: &mut Frame, state: &AppState, theme: Theme) {
         fit_keymap_hint(state, usize::from(rows[3].width)),
     );
 
-    render_overlays(frame, state, theme);
+    render_overlays(frame, state, theme, rows[1]);
 
     // Single rendering-level ASCII guard: every surface above (including
     // overlays and future strings) is already composed into the buffer, so
@@ -756,7 +756,7 @@ fn render_status(frame: &mut Frame, state: &AppState, theme: Theme, area: Rect) 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn render_overlays(frame: &mut Frame, state: &AppState, theme: Theme) {
+fn render_overlays(frame: &mut Frame, state: &AppState, theme: Theme, workspace: Rect) {
     // The run builder is a workspace overlay rather than a `Mode`: it stays
     // visible behind its own text/confirm dialogs so the command under
     // construction never disappears while an input dialog is open.
@@ -768,7 +768,7 @@ fn render_overlays(frame: &mut Frame, state: &AppState, theme: Theme) {
             Some(Dialog::Multiline(dialog)) => render_multiline_dialog(frame, theme, dialog),
             Some(Dialog::Text(dialog)) => render_text_dialog(frame, theme, dialog),
             Some(Dialog::Confirm(dialog)) => {
-                render_confirm_dialog(frame, theme, dialog);
+                render_confirm_dialog(frame, theme, dialog, workspace);
             }
             Some(Dialog::ListPicker(picker)) => {
                 let rows: Vec<String> =
@@ -985,12 +985,18 @@ fn fit_keymap_hint(state: &AppState, width: usize) -> &'static str {
     minimal_keymap_hint(state)
 }
 
+/// Whether Tab currently cycles focus between panes in this view.
+fn tab_switches_panes(state: &AppState) -> bool {
+    state.mode == Mode::Normal && matches!(state.org.view, View::Projects | View::Notes)
+}
+
 /// Last-resort hint for terminals narrower than the compact key map.
 fn minimal_keymap_hint(state: &AppState) -> &'static str {
     if search_filter_applied(state) {
         return "Esc clear filter";
     }
     match state.mode {
+        Mode::Normal if tab_switches_panes(state) => "Tab pane · ? help · Esc back · q quit",
         Mode::Palette => "Up/Down · Enter · Esc",
         Mode::Search => "Enter apply · Esc clear",
         Mode::RevealView => "Esc clear · c copy",
@@ -1099,7 +1105,9 @@ fn compact_keymap_hint(state: &AppState) -> &'static str {
         return "j/k scroll · Tab switch · R refresh · Esc back · q quit";
     }
     if state.org.view == View::Projects && state.mode == Mode::Normal {
-        return "Tab pane · j/k move · n new · e edit · x run · / filter · P back";
+        // Narrow terminals keep the pane switch and primary actions; keys
+        // that a wider footer already covers are dropped first.
+        return "Tab pane · j/k move · n new · x run · Esc back";
     }
     if state.org.view == View::Usage && state.mode == Mode::Normal {
         return "j/k move · Enter detail · p/e/s filter · R refresh · Esc back";
@@ -1793,7 +1801,9 @@ mod tests {
         CredentialDetails, CredentialId, TemplateId, VaultId,
     };
     use crate::presentation::tui::components::display_width;
-    use crate::presentation::tui::state::{AppState, Dialog, Mode, NoteEditor};
+    use crate::presentation::tui::state::{
+        AppState, ConfirmAction, ConfirmDialog, Dialog, Mode, NoteEditor, View,
+    };
     use crate::presentation::tui::theme::{Theme, ThemeId};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -1827,6 +1837,33 @@ mod tests {
             display_width(compact) <= 80,
             "compact hint must fit the 80x24 minimum, got {} cells",
             display_width(compact)
+        );
+    }
+
+    #[test]
+    fn compact_hints_keep_pane_switch_and_confirmation_actions() {
+        let mut state = AppState::new(None);
+        state.org.view = View::Projects;
+        for width in [56usize, 40] {
+            let hint = fit_keymap_hint(&state, width);
+            assert!(
+                hint.contains("Tab pane"),
+                "{width}-column Projects hint must keep the pane switch, got: {hint}"
+            );
+        }
+
+        state.mode = Mode::ConfirmDialog;
+        state.dialog = Some(Dialog::Confirm(ConfirmDialog {
+            title: "Remove project".to_owned(),
+            lines: vec!["Project: platform".to_owned()],
+            action: ConfirmAction::RemoveProject,
+            scroll: std::cell::Cell::new(0),
+            return_mode: Mode::Normal,
+        }));
+        let hint = fit_keymap_hint(&state, 56);
+        assert!(
+            hint.contains("confirm") && hint.contains("cancel"),
+            "the confirmation hint must keep both actions, got: {hint}"
         );
     }
 

@@ -18,15 +18,15 @@ use crate::shared::identifiers::prefixed_uuid4_from_bytes;
 
 pub(crate) type UsageError = CredentialError;
 
-fn mutate_observability<T, F, Op>(
+fn mutate_observability<T>(
     credential: &CredentialService,
     vault_id: Option<&str>,
-    factory: F,
-) -> Result<T, UsageError>
-where
-    F: FnMut() -> Op,
-    Op: FnOnce(&mut StructuredVaultPayload, &str, &dyn CryptoPrimitives) -> Result<T, UsageError>,
-{
+    operation: impl FnMut(
+        &mut StructuredVaultPayload,
+        &str,
+        &dyn CryptoPrimitives,
+    ) -> Result<T, UsageError>,
+) -> Result<T, UsageError> {
     // Cross-process vault locks are intentionally non-blocking and the lock
     // port has no wait primitive, so observability writes retry through the
     // credential service's own contention loop: each attempt re-reads and
@@ -35,7 +35,7 @@ where
     // encrypted-vault commits on slow Windows filesystems/ACL paths).
     // Validation, corruption, lockout, and ambiguous-storage errors still
     // fail immediately and are never retried into a duplicate write.
-    let (output, _) = credential.mutate_retrying(vault_id, None, factory)?;
+    let (output, _) = credential.mutate_retrying_reusable(vault_id, operation)?;
     Ok(output)
 }
 
@@ -688,29 +688,21 @@ fn push_usage_event(
     status: &str,
     metadata: Option<Value>,
 ) -> Result<String, UsageError> {
-    mutate_observability(credential, vault_id, || {
-        let resource_id = resource_id.clone();
-        let execution_id = execution_id.clone();
-        let project_id = project_id.clone();
-        let environment_id = environment_id.clone();
-        let credential_id = credential_id.clone();
-        let metadata = metadata.clone();
-        move |payload, timestamp, crypto| {
-            insert_usage_event_in_payload(
-                payload,
-                timestamp,
-                crypto,
-                event_type,
-                resource_type,
-                resource_id,
-                execution_id,
-                project_id,
-                environment_id,
-                credential_id,
-                status,
-                metadata,
-            )
-        }
+    mutate_observability(credential, vault_id, |payload, timestamp, crypto| {
+        insert_usage_event_in_payload(
+            payload,
+            timestamp,
+            crypto,
+            event_type,
+            resource_type,
+            resource_id.clone(),
+            execution_id.clone(),
+            project_id.clone(),
+            environment_id.clone(),
+            credential_id.clone(),
+            status,
+            metadata.clone(),
+        )
     })
 }
 
@@ -882,20 +874,16 @@ impl UsageService {
         &self,
         vault_id: Option<&str>,
         execution_id: &str,
-        mutate_record: impl FnMut(&mut ExecutionRecord),
+        mut mutate_record: impl FnMut(&mut ExecutionRecord),
     ) -> Result<(), UsageError> {
         let execution_id = execution_id.to_owned();
-        let mut mutate_record =
-            Some(Box::new(mutate_record) as Box<dyn FnMut(&mut ExecutionRecord)>);
-        mutate_observability(&self.credential, vault_id, || {
-            let execution_id = execution_id.clone();
-            let mut mutate_record = mutate_record
-                .take()
-                .expect("execution mutator is consumed by its single mutation call");
-            move |payload, _timestamp, _crypto| {
-                update_execution_in_payload(payload, &execution_id, &mut *mutate_record)
-            }
-        })
+        mutate_observability(
+            &self.credential,
+            vault_id,
+            |payload, _timestamp, _crypto| {
+                update_execution_in_payload(payload, &execution_id, &mut mutate_record)
+            },
+        )
     }
 
     /// Atomically mutates one execution and appends its lifecycle event in the
@@ -909,36 +897,26 @@ impl UsageService {
         event_type: &str,
         status: &str,
         metadata: Option<Value>,
-        mutate_record: impl FnMut(&mut ExecutionRecord),
+        mut mutate_record: impl FnMut(&mut ExecutionRecord),
     ) -> Result<String, UsageError> {
         let execution_id = execution_id.to_owned();
         let project_id = project_id.to_owned();
-        let mut mutate_record =
-            Some(Box::new(mutate_record) as Box<dyn FnMut(&mut ExecutionRecord)>);
-        mutate_observability(&self.credential, vault_id, || {
-            let execution_id = execution_id.clone();
-            let project_id = project_id.clone();
-            let metadata = metadata.clone();
-            let mut mutate_record = mutate_record
-                .take()
-                .expect("execution mutator is consumed by its single mutation call");
-            move |payload, timestamp, crypto| {
-                update_execution_in_payload(payload, &execution_id, &mut *mutate_record)?;
-                insert_usage_event_in_payload(
-                    payload,
-                    timestamp,
-                    crypto,
-                    event_type,
-                    "execution",
-                    Some(execution_id.clone()),
-                    Some(execution_id.clone()),
-                    Some(project_id),
-                    None,
-                    None,
-                    status,
-                    metadata,
-                )
-            }
+        mutate_observability(&self.credential, vault_id, |payload, timestamp, crypto| {
+            update_execution_in_payload(payload, &execution_id, &mut mutate_record)?;
+            insert_usage_event_in_payload(
+                payload,
+                timestamp,
+                crypto,
+                event_type,
+                "execution",
+                Some(execution_id.clone()),
+                Some(execution_id.clone()),
+                Some(project_id.clone()),
+                None,
+                None,
+                status,
+                metadata.clone(),
+            )
         })
     }
 
@@ -960,31 +938,22 @@ impl UsageService {
         status: &str,
         metadata: Option<Value>,
     ) -> Result<String, UsageError> {
-        mutate_observability(&self.credential, vault_id, || {
-            let record = record.clone();
-            let resource_id = resource_id.clone();
-            let execution_id = execution_id.clone();
-            let project_id = project_id.clone();
-            let environment_id = environment_id.clone();
-            let credential_id = credential_id.clone();
-            let metadata = metadata.clone();
-            move |payload, timestamp, crypto| {
-                upsert_execution_in_payload(payload, record)?;
-                insert_usage_event_in_payload(
-                    payload,
-                    timestamp,
-                    crypto,
-                    event_type,
-                    resource_type,
-                    resource_id,
-                    execution_id,
-                    project_id,
-                    environment_id,
-                    credential_id,
-                    status,
-                    metadata,
-                )
-            }
+        mutate_observability(&self.credential, vault_id, |payload, timestamp, crypto| {
+            upsert_execution_in_payload(payload, record.clone())?;
+            insert_usage_event_in_payload(
+                payload,
+                timestamp,
+                crypto,
+                event_type,
+                resource_type,
+                resource_id.clone(),
+                execution_id.clone(),
+                project_id.clone(),
+                environment_id.clone(),
+                credential_id.clone(),
+                status,
+                metadata.clone(),
+            )
         })
     }
 }

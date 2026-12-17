@@ -6,6 +6,7 @@ CLI, TUI, desktop, brokers, and child processes may run concurrently. Process-lo
 
 - Persistent storage is authoritative.
 - Mutations use transactions, exact expected revisions, and backend-supported compare-and-write.
+- Vault-mutation retries re-apply the whole mutation against a freshly read revision. A retry never reuses a consumed one-shot callback and never re-executes an external process to repair a history write; execution records and their lifecycle events commit in one payload mutation.
 - Cross-process locks protect operations that cannot be fully transactional.
 - Authorization state is read fresh at decision time; stored denies apply live.
 - Grant consumption is atomic and concurrency-safe.

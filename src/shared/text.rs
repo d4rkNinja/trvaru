@@ -71,6 +71,18 @@ pub fn matches_user_pattern(value: &str, pattern: &str, case_sensitive: bool) ->
     glob_match(&value, &pattern)
 }
 
+/// Builds a comparison key for case-insensitive search.
+///
+/// Canonically equivalent spellings (a precomposed accent versus a base
+/// character plus combining marks) must compare equal, so compatibility
+/// normalization runs after Unicode lowercase. This key is for matching only:
+/// stored display text and identifier equality are never replaced by it.
+#[must_use]
+pub fn normalized_search_key(value: &str) -> String {
+    use unicode_normalization::UnicodeNormalization as _;
+    value.to_lowercase().nfkc().collect()
+}
+
 /// Iterative glob match with backtracking to the most recent `*`.
 ///
 /// The algorithm keeps one backtrack point, so it is linear in the value length
@@ -109,7 +121,10 @@ fn glob_match(value: &[char], pattern: &[char]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{matches_user_pattern, sanitize_control_text, sanitize_control_text_single_line};
+    use super::{
+        matches_user_pattern, normalized_search_key, sanitize_control_text,
+        sanitize_control_text_single_line,
+    };
 
     #[test]
     fn plain_patterns_keep_substring_matching() {
@@ -159,6 +174,26 @@ mod tests {
         assert!(matches_user_pattern("Éclair QA", "Écl", true));
         assert!(!matches_user_pattern("Éclair QA", "écl", true));
         assert!(!matches_user_pattern("Éclair QA", "écl*", true));
+    }
+
+    #[test]
+    fn search_keys_treat_canonically_equivalent_text_as_equal() {
+        let composed = "Café Résumé QA";
+        let decomposed = "Cafe\u{301} Re\u{301}sume\u{301} QA";
+        assert_eq!(
+            normalized_search_key(composed),
+            normalized_search_key(decomposed)
+        );
+        assert_eq!(
+            normalized_search_key(composed),
+            normalized_search_key("CAFÉ RÉSUMÉ QA")
+        );
+        assert!(normalized_search_key(composed).contains(&normalized_search_key("café")));
+        // Canonical equivalence never strips accents.
+        assert_ne!(
+            normalized_search_key(composed),
+            normalized_search_key("Cafe Resume QA")
+        );
     }
 
     #[test]

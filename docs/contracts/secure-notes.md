@@ -33,7 +33,7 @@ Attached notes (`credential` set) reject folder/tag input with a validation erro
 
 ### `note_list` (`OP-NOTE-002`)
 
-Read-only, metadata-only. Filters: credential scope, folder, tag references (match-all), pinned-only, title substring query, include-archived, limit 1–100 (interfaces default to 50). Ordering: pinned first, then `updated_at` descending, then title. `note_list_for_credential` (desktop IPC command) is the credential-scoped facet of this operation, not a separate operation.
+Read-only, metadata-only. Filters: credential scope, folder, tag references (match-all), pinned-only, title substring query (Unicode case-insensitive after canonical normalization, so composed and decomposed accents match), include-archived, limit 1–100 (interfaces default to 50). Ordering: pinned first, then `updated_at` descending, then title, then the unique note id so equal sort keys stay in one total order. Pagination is by cursor: `cursor` is the previous page's `next_cursor` (the last returned note id), and each page reports the filter-wide `total`, the zero-based `offset` of its first row, and `next_cursor` when more rows remain. An unknown or filtered-out cursor is a validation error rather than a shifted window. `note_list_for_credential` (desktop IPC command) is the credential-scoped facet of this operation, not a separate operation.
 
 ### `note_show` (`OP-NOTE-003`)
 

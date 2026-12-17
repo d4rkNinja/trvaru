@@ -133,6 +133,7 @@ export function ProjectsScreen({
   onSelectEnvironment,
   onEnvironmentRequestCleared,
   createProjectSignal = 0,
+  onConsumeCreateProjectSignal,
   dialogRequestSignal = null,
   onConsumeDialogRequest,
   onDirtyChange,
@@ -164,6 +165,11 @@ export function ProjectsScreen({
    */
   onEnvironmentRequestCleared?: () => void
   createProjectSignal?: number
+  /**
+   * Clears the one-shot create request once its dialog opens, so switching
+   * views never reopens a dialog the operator already closed.
+   */
+  onConsumeCreateProjectSignal?: () => void
   /**
    * One-shot dialog requests raised from the sidebar context menus. The
    * dialogs stay owned here so there is exactly one implementation of each
@@ -285,12 +291,15 @@ export function ProjectsScreen({
 
   // Starts at zero so a create request raised before this screen mounted
   // (for example from the projects inventory) still opens exactly once.
+  // The shell consumes the request when it opens, so a later remount cannot
+  // reopen a dialog the operator already closed.
   const createSignalRef = useRef(0)
   useEffect(() => {
-    if (createSignalRef.current === createProjectSignal) return
+    if (createProjectSignal === 0 || createSignalRef.current === createProjectSignal) return
     createSignalRef.current = createProjectSignal
     setProjectDialog({ kind: "create" })
-  }, [createProjectSignal])
+    onConsumeCreateProjectSignal?.()
+  }, [createProjectSignal, onConsumeCreateProjectSignal])
 
   const loadAgentRunConfigurations = useCallback(
     (projectName: string) => {

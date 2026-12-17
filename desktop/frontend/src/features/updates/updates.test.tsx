@@ -173,6 +173,30 @@ describe("UpdatesProvider update presentation", () => {
     expect(screen.getByRole("link", { name: /full changelog/i })).toHaveAttribute("href", "https://github.com/d4rkNinja/trvaru/releases")
   })
 
+  it("renders update-available notes as safe Markdown in a scrollable region", async () => {
+    await renderOpenedUpdateDialog(updaterStatus({
+      phase: "available",
+      update: updateMetadata({
+        notes: "### Fixes\n\n- **Generator** no longer hangs\n- Use `trvaru generate`\n\n<img src=x onerror=alert(1)>",
+      }),
+    }))
+
+    expect(await screen.findByRole("heading", { level: 3, name: "Fixes" })).toBeInTheDocument()
+    expect(screen.getByText("Generator").tagName).toBe("STRONG")
+    expect(screen.getByText("trvaru generate").tagName).toBe("CODE")
+    expect(screen.getByText(/onerror=alert\(1\)/)).toBeInTheDocument()
+    expect(document.querySelector("img")).toBeNull()
+    const notes = screen.getByRole("region", { name: "Release notes" })
+    expect(notes).toHaveClass("max-h-48")
+    expect(notes).toHaveClass("overflow-y-auto")
+    expect(screen.getByRole("link", { name: /full changelog/i })).toHaveAttribute(
+      "href",
+      "https://github.com/d4rkNinja/trvaru/releases",
+    )
+    expect(screen.getByRole("button", { name: /remind me later/i })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /download and install/i })).toBeInTheDocument()
+  })
+
   it("disables installation while desktop-managed executions are active", async () => {
     await renderOpenedUpdateDialog(updaterStatus({
       phase: "available",
@@ -184,13 +208,13 @@ describe("UpdatesProvider update presentation", () => {
     expect(screen.getByRole("button", { name: /download and install/i })).toBeDisabled()
   })
 
-  it("shows pending What's New once and persists acknowledgement", async () => {
+  it("shows pending What's New once, renders safe Markdown, and persists acknowledgement", async () => {
     window.localStorage.setItem("trvaru.updates.v1", JSON.stringify({
       automaticallyCheck: false,
       showReleaseNotes: true,
       pendingWhatsNew: {
         version: "0.2.0",
-        notes: "Signed updater improvements.",
+        notes: "## Highlights\n\n- **Signed** updater improvements\n- Run `trvaru generate --length 1024` safely\n\n<script>alert(1)</script>",
         date: "2026-12-11T00:00:00Z",
       },
     }))
@@ -200,7 +224,19 @@ describe("UpdatesProvider update presentation", () => {
     render(<UpdatesProvider><div /></UpdatesProvider>)
 
     expect(await screen.findByText(/What’s new in Trvaru 0\.2\.0/)).toBeInTheDocument()
-    expect(screen.getByText(/Signed updater improvements/)).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 2, name: "Highlights" })).toBeInTheDocument()
+    expect(screen.getByText("Signed").tagName).toBe("STRONG")
+    expect(screen.getByText("trvaru generate --length 1024").tagName).toBe("CODE")
+    expect(screen.getByText(/alert\(1\)/)).toBeInTheDocument()
+    expect(document.querySelector("script")).toBeNull()
+    const notes = screen.getByRole("region", { name: "Release notes" })
+    expect(notes).toHaveClass("max-h-72")
+    expect(notes).toHaveClass("overflow-y-auto")
+    expect(screen.getByRole("link", { name: /complete changelog/i })).toHaveAttribute(
+      "href",
+      "https://github.com/d4rkNinja/trvaru/releases",
+    )
+    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Continue" }))
 
     await waitFor(() => {

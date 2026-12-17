@@ -11,7 +11,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph, Wrap};
 
-use super::super::components::{cell, centered, pad, pane_block, window_start};
+use super::super::components::{cell, centered, pad, pane_block, truncate, window_start};
 use super::super::projects::{ProjectFocus, RunDraft, history_rows, report_window};
 use super::super::state::AppState;
 use super::super::theme::Theme;
@@ -387,11 +387,19 @@ pub(super) fn render_run(frame: &mut Frame, state: &AppState, theme: Theme, run:
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
+    // The outcome summary and the scroll hint are pinned above the terminal
+    // footer, so a compact terminal can never hide whether a run finished.
+    let pinned_rows = if run.outcome.is_some() { 2 } else { 0 };
+    let regions =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(pinned_rows)]).split(inner);
+    let content_height = usize::from(regions[0].height);
+    let content_width = usize::from(regions[0].width);
+
     let values = run.row_value();
-    let mut lines = Vec::new();
+    let mut builder = Vec::new();
     for (index, value) in values.iter().enumerate() {
         let focused = index == run.focus;
-        lines.push(Line::from(vec![
+        builder.push(Line::from(vec![
             Span::styled(
                 if focused {
                     theme.glyphs().selected
@@ -414,8 +422,8 @@ pub(super) fn render_run(frame: &mut Frame, state: &AppState, theme: Theme, run:
         .filter(|environment| run.environment_ids.contains(&environment.id))
         .map(|environment| environment.name.clone())
         .collect();
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
+    builder.push(Line::from(""));
+    builder.push(Line::from(Span::styled(
         format!(
             "argv: [{}]  envs: {}",
             run.arguments
@@ -428,34 +436,14 @@ pub(super) fn render_run(frame: &mut Frame, state: &AppState, theme: Theme, run:
         theme.hint(),
     )));
     if let Some(error) = &run.validation_error {
-        lines.push(Line::from(""));
+        builder.push(Line::from(""));
         for line in error.lines() {
-            lines.push(Line::from(Span::styled(cell(line), theme.danger_style())));
+            builder.push(Line::from(Span::styled(cell(line), theme.danger_style())));
         }
     }
+
+    let mut lines: Vec<Line<'static>> = Vec::new();
     if let Some(outcome) = &run.outcome {
-        lines.push(Line::from(""));
-        lines.push(Line::from(Span::styled(
-            format!(
-                "outcome: {} · exit {} · {}ms{}{}",
-                outcome.status,
-                outcome
-                    .exit_code
-                    .map_or_else(|| "-".to_owned(), |code| code.to_string()),
-                outcome.duration_ms,
-                if outcome.timed_out {
-                    " · timed out"
-                } else {
-                    ""
-                },
-                if outcome.output_limit {
-                    " · output limit"
-                } else {
-                    ""
-                }
-            ),
-            theme.title(),
-        )));
         let mut output: Vec<String> = Vec::new();
         if !outcome.stdout.is_empty() {
             output.push("stdout:".to_owned());
@@ -465,18 +453,72 @@ pub(super) fn render_run(frame: &mut Frame, state: &AppState, theme: Theme, run:
             output.push("stderr:".to_owned());
             output.extend(outcome.stderr.iter().cloned());
         }
-        let window = report_window(&output, run.outcome_scroll, 12);
-        lines.extend(
-            window
-                .iter()
-                .map(|line| Line::from(Span::styled(cell(line), theme.body()))),
-        );
-        lines.push(Line::from(Span::styled(
-            "PageUp/PageDown scroll · c clear output",
-            theme.hint(),
-        )));
+        // A compact terminal cannot show every builder row and any output at
+        // once. Keep the focused row visible and give the rest to output; the
+        // builder state itself is untouched and j/k still moves its focus.
+        if content_height < builder.len().saturating_add(2) {
+            let focused = run.focus.min(values.len().saturating_sub(1));
+            let value = values.get(focused).map_or("", String::as_str);
+            lines.push(Line::from(Span::styled(
+                truncate(
+                    &format!(
+                        "{} {} · j/k row · e edit",
+                        RunDraft::row_label(focused),
+                        cell(value)
+                    ),
+                    content_width,
+                ),
+                theme.hint(),
+            )));
+        } else {
+            lines.extend(builder);
+            lines.push(Line::from(""));
+        }
+        let window_height = content_height.saturating_sub(lines.len());
+        let max_scroll = output.len().saturating_sub(window_height);
+        let window = report_window(&output, run.outcome_scroll.min(max_scroll), window_height);
+        lines.extend(window.into_iter().map(|line| {
+            Line::from(Span::styled(
+                truncate(&cell(&line), content_width),
+                theme.body(),
+            ))
+        }));
+    } else {
+        lines.extend(builder);
     }
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), regions[0]);
+
+    if let Some(outcome) = &run.outcome {
+        let summary = format!(
+            "outcome: {} · exit {} · {}ms{}{}",
+            outcome.status,
+            outcome
+                .exit_code
+                .map_or_else(|| "-".to_owned(), |code| code.to_string()),
+            outcome.duration_ms,
+            if outcome.timed_out {
+                " · timed out"
+            } else {
+                ""
+            },
+            if outcome.output_limit {
+                " · output limit"
+            } else {
+                ""
+            }
+        );
+        let width = usize::from(regions[1].width);
+        frame.render_widget(
+            Paragraph::new(vec![
+                Line::from(Span::styled(truncate(&summary, width), theme.title())),
+                Line::from(Span::styled(
+                    truncate("PageUp/PageDown scroll · c clear output", width),
+                    theme.hint(),
+                )),
+            ]),
+            regions[1],
+        );
+    }
 }
 
 #[cfg(test)]
@@ -484,7 +526,7 @@ mod tests {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
-    use super::super::super::projects::{ProjectFocus, RunDraft};
+    use super::super::super::projects::{ProjectFocus, RunDraft, RunOutcome};
     use super::super::super::state::{AppState, ConfirmAction, ConfirmDialog, Dialog, Mode, View};
     use super::super::super::theme::{Theme, ThemeId};
     use crate::modules::environment::{EnvironmentSummary, EnvironmentVariableDetails};
@@ -729,6 +771,30 @@ mod tests {
             text.contains("Managed execution") && text.contains("Executable:"),
             "the confirmation itself must render at 56x12, got: {text}"
         );
+        let rows: Vec<String> = text
+            .chars()
+            .collect::<Vec<_>>()
+            .chunks(56)
+            .map(|row| row.iter().collect())
+            .collect();
+        // The confirmation is the only bordered surface in its band: the
+        // workspace border is cleared instead of touching the dialog.
+        for (index, row) in rows.iter().enumerate().take(10).skip(1) {
+            let cells: Vec<char> = row.chars().collect();
+            assert_eq!(
+                cells[0], ' ',
+                "workspace border touches the confirmation at row {index}: {row}"
+            );
+            assert_eq!(
+                cells[55], ' ',
+                "workspace border touches the confirmation at row {index}: {row}"
+            );
+        }
+        assert!(
+            !rows[10].contains("---"),
+            "no border may remain below the confirmation: {}",
+            rows[10]
+        );
         assert!(
             text.contains("y/Enter confirm") && text.contains("Esc cancel"),
             "the pinned approve/cancel instruction must stay visible, got: {text}"
@@ -770,9 +836,52 @@ mod tests {
         };
         assert_eq!(
             dialog.scroll.get(),
-            2,
+            3,
             "render clamps the offset to the last full page"
         );
+    }
+
+    #[test]
+    fn short_confirmation_at_56x12_is_not_nested_inside_the_workspace_border() {
+        let mut state = projects_state(ProjectFocus::Project);
+        state.mode = Mode::ConfirmDialog;
+        state.dialog = Some(Dialog::Confirm(ConfirmDialog {
+            title: "Remove project".to_owned(),
+            lines: vec![
+                "Remove project 'platform'?".to_owned(),
+                "Associations are removed.".to_owned(),
+            ],
+            action: ConfirmAction::RemoveProject,
+            scroll: std::cell::Cell::new(0),
+            return_mode: Mode::Normal,
+        }));
+        let backend = TestBackend::new(56, 12);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        let rows: Vec<String> = text
+            .chars()
+            .collect::<Vec<_>>()
+            .chunks(56)
+            .map(|row| row.iter().collect())
+            .collect();
+        assert!(
+            text.contains("y confirm") && text.contains("Esc cancel"),
+            "the confirmation must keep both actions, got: {text}"
+        );
+        for (index, row) in rows.iter().enumerate().take(10).skip(1) {
+            let cells: Vec<char> = row.chars().collect();
+            assert_eq!(
+                cells[0], ' ',
+                "workspace border touches the confirmation at row {index}: {row}"
+            );
+            assert_eq!(
+                cells[55], ' ',
+                "workspace border touches the confirmation at row {index}: {row}"
+            );
+        }
     }
 
     #[test]
@@ -792,6 +901,137 @@ mod tests {
         assert!(
             !text.contains("No matching projects"),
             "an empty vault must not claim a filter matched nothing, got: {text}"
+        );
+    }
+
+    /// Run state with a finished outcome for one terminal status.
+    fn run_with_outcome(status: &str, exit_code: Option<i32>, timed_out: bool) -> AppState {
+        let mut state = projects_state(ProjectFocus::Project);
+        let mut run = RunDraft::new(Some("dev"));
+        run.executable = "/usr/bin/true".to_owned();
+        run.outcome = Some(RunOutcome {
+            status: status.to_owned(),
+            exit_code,
+            duration_ms: 12,
+            timed_out,
+            output_limit: false,
+            stdout: vec!["hello-stdout".to_owned()],
+            stderr: vec!["hello-stderr".to_owned()],
+        });
+        state.projects.run = Some(run);
+        state
+    }
+
+    #[test]
+    fn run_outcome_and_exit_reason_stay_visible_at_every_supported_size() {
+        // 56x12 regression: builder rows consumed the whole overlay, so a
+        // finished run showed no status, exit code, or output until resized.
+        for (width, height) in [(56u16, 12u16), (80, 24)] {
+            for (status, exit_code, timed_out) in [
+                ("completed", Some(0), false),
+                ("failed", Some(7), false),
+                ("timed-out", None, true),
+                ("cancelled", None, false),
+            ] {
+                let backend = TestBackend::new(width, height);
+                let mut terminal = Terminal::new(backend).unwrap();
+                let state = run_with_outcome(status, exit_code, timed_out);
+                terminal
+                    .draw(|frame| super::super::render(frame, &state, theme()))
+                    .unwrap();
+                let text = buffer_text(&terminal);
+                assert!(
+                    text.contains(&format!("outcome: {status}")),
+                    "{width}x{height} must pin the outcome for {status}, got: {text}"
+                );
+                assert!(
+                    text.contains("hello-stdout") && text.contains("hello-stderr"),
+                    "{width}x{height} must expose {status} output, got: {text}"
+                );
+                assert!(
+                    text.contains("PageUp/PageDown scroll"),
+                    "{width}x{height} must advertise output scrolling, got: {text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn run_outcome_scroll_reaches_late_output_without_panicking() {
+        let mut state = run_with_outcome("completed", Some(0), false);
+        if let Some(run) = state.projects.run.as_mut() {
+            run.outcome = Some(RunOutcome {
+                status: "completed".to_owned(),
+                exit_code: Some(0),
+                duration_ms: 5,
+                timed_out: false,
+                output_limit: false,
+                stdout: (0..30).map(|index| format!("line-{index:02}")).collect(),
+                stderr: vec![],
+            });
+            run.outcome_scroll = 25;
+        }
+        let backend = TestBackend::new(56, 12);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("line-25"),
+            "the scrolled window must show late rows, got: {text}"
+        );
+        assert!(
+            !text.contains("line-00"),
+            "the scrolled window must not restart at the top, got: {text}"
+        );
+
+        // Overshooting the offset is clamped to the last window.
+        if let Some(run) = state.projects.run.as_mut() {
+            run.outcome_scroll = 999;
+        }
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("line-29"),
+            "the clamped window must reach the tail, got: {text}"
+        );
+    }
+
+    #[test]
+    fn run_outcome_and_in_flight_worker_survive_resize() {
+        let mut state = run_with_outcome("completed", Some(0), false);
+        let (_sender, receiver) = std::sync::mpsc::channel();
+        state.projects.pending_run = Some(receiver);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        state.handle_resize();
+        let mut terminal = Terminal::new(TestBackend::new(56, 12)).unwrap();
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            state
+                .projects
+                .run
+                .as_ref()
+                .and_then(|run| run.outcome.as_ref())
+                .is_some(),
+            "the outcome must survive a resize"
+        );
+        assert!(
+            state.projects.pending_run.is_some(),
+            "an in-flight run must survive a resize"
+        );
+        assert!(
+            text.contains("outcome: completed"),
+            "the pinned outcome must remain visible after resizing, got: {text}"
         );
     }
 }
