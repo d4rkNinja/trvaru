@@ -688,21 +688,29 @@ fn push_usage_event(
     status: &str,
     metadata: Option<Value>,
 ) -> Result<String, UsageError> {
-    mutate_observability(credential, vault_id, |payload, timestamp, crypto| {
-        insert_usage_event_in_payload(
-            payload,
-            timestamp,
-            crypto,
-            event_type,
-            resource_type,
-            resource_id.clone(),
-            execution_id.clone(),
-            project_id.clone(),
-            environment_id.clone(),
-            credential_id.clone(),
-            status,
-            metadata.clone(),
-        )
+    mutate_observability(credential, vault_id, || {
+        let resource_id = resource_id.clone();
+        let execution_id = execution_id.clone();
+        let project_id = project_id.clone();
+        let environment_id = environment_id.clone();
+        let credential_id = credential_id.clone();
+        let metadata = metadata.clone();
+        move |payload, timestamp, crypto| {
+            insert_usage_event_in_payload(
+                payload,
+                timestamp,
+                crypto,
+                event_type,
+                resource_type,
+                resource_id,
+                execution_id,
+                project_id,
+                environment_id,
+                credential_id,
+                status,
+                metadata,
+            )
+        }
     })
 }
 
@@ -938,22 +946,31 @@ impl UsageService {
         status: &str,
         metadata: Option<Value>,
     ) -> Result<String, UsageError> {
-        mutate_observability(&self.credential, vault_id, |payload, timestamp, crypto| {
-            upsert_execution_in_payload(payload, record.clone())?;
-            insert_usage_event_in_payload(
-                payload,
-                timestamp,
-                crypto,
-                event_type,
-                resource_type,
-                resource_id.clone(),
-                execution_id.clone(),
-                project_id.clone(),
-                environment_id.clone(),
-                credential_id.clone(),
-                status,
-                metadata.clone(),
-            )
+        mutate_observability(&self.credential, vault_id, || {
+            let record = record.clone();
+            let resource_id = resource_id.clone();
+            let execution_id = execution_id.clone();
+            let project_id = project_id.clone();
+            let environment_id = environment_id.clone();
+            let credential_id = credential_id.clone();
+            let metadata = metadata.clone();
+            move |payload, timestamp, crypto| {
+                upsert_execution_in_payload(payload, record)?;
+                insert_usage_event_in_payload(
+                    payload,
+                    timestamp,
+                    crypto,
+                    event_type,
+                    resource_type,
+                    resource_id,
+                    execution_id,
+                    project_id,
+                    environment_id,
+                    credential_id,
+                    status,
+                    metadata,
+                )
+            }
         })
     }
 }

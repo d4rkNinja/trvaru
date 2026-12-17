@@ -66,3 +66,5 @@ cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev2/recovery.ki
 cbe669d702af9a06eff6d0bc87d77c37433fd5cf:compat/fixtures/onb001/rev2/recovery.kit.database-anchor:generic-api-key:1
 cbe669d702af9a06eff6d0bc87d77c37433fd5cf:docs/features/credential-templates.md:generic-api-key:82
 d389479a74423888b68b29fff4a2adf7c499afab:src/presentation/tui/screens/security.rs:generic-api-key:464
+# Same reviewed false positive re-exposed by the beta.5 squash merge commit.
+5df689636242572cc24bec28132ea84cbc895ec9:src/presentation/tui/screens/security.rs:generic-api-key:464
