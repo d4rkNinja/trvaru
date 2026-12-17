@@ -1292,77 +1292,26 @@ fn sigint_and_sigterm_stop_the_managed_child_and_persist_cancelled() {
 
     // Run 1: SIGINT to Trvaru's own pid (its process group excludes the
     // child, which lives in a dedicated group — exactly the reported bug).
-    let cancel_run = |signal: rustix::process::Signal, label: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
-            .args([
-                "run",
-                "--project",
-                "Demo",
-                "--environment",
-                "dev",
-                "--confirm",
-                "--working-directory",
-                &working,
-                "--json",
-                "--passphrase-stdin",
-                "--config-dir",
-                config_dir.to_str().expect("utf8 config path"),
-                "--",
-                "/bin/sh",
-                "-c",
-                &script,
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn cancellable run");
-        child
-            .stdin
-            .as_mut()
-            .expect("run stdin")
-            .write_all(format!("{master}\n").as_bytes())
-            .expect("write passphrase frame");
-        // Generous start budget: the signal is only sent after the start
-        // marker is observed, so a longer wait cannot weaken the test;
-        // it only tolerates vault-unlock KDF work starved by CI load.
-        if !wait_for_path(&started_file, std::time::Duration::from_secs(60)) {
-            let _ = child.kill();
-            let output = child.wait_with_output().expect("wait for run");
-            panic!(
-                "{label}: managed child never signalled its start\nstdout:\n{}\nstderr:\n{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-        let raw_pid = i32::try_from(child.id()).expect("child pid fits in pid_t");
-        let pid = rustix::process::Pid::from_raw(raw_pid).expect("child pid is positive");
-        rustix::process::kill_process(pid, signal).expect("signal trvaru run");
-        let output = child.wait_with_output().expect("wait for cancelled run");
-        assert_eq!(
-            output.status.code(),
-            Some(130),
-            "{label}: interrupted CLI must exit 130, not die by signal or run through\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let json = json_value(&output);
-        assert_eq!(
-            json["cancelled"].as_bool(),
-            Some(true),
-            "{label}: result must report cancelled: {json}"
-        );
-        assert_eq!(
-            json["status"].as_str(),
-            Some("cancelled"),
-            "{label}: result status must be cancelled: {json}"
-        );
-    };
-
-    cancel_run(rustix::process::Signal::INT, "SIGINT");
+    cancel_run(
+        &config_dir,
+        &working,
+        &script,
+        &started_file,
+        master,
+        rustix::process::Signal::INT,
+        "SIGINT",
+    );
     // Run 2: SIGTERM parity on the same child programme.
     let _ = std::fs::remove_file(&started_file);
-    cancel_run(rustix::process::Signal::TERM, "SIGTERM");
+    cancel_run(
+        &config_dir,
+        &working,
+        &script,
+        &started_file,
+        master,
+        rustix::process::Signal::TERM,
+        "SIGTERM",
+    );
 
     // Give a wrongly-surviving child its full sleep to reach the finish
     // marker (started at ~1s, sleep 6s): after cancellation returns, waiting
@@ -1407,6 +1356,86 @@ fn sigint_and_sigterm_stop_the_managed_child_and_persist_cancelled() {
     let mut leaks = Vec::new();
     scan_files(dir.path(), &[master, recovery], &mut leaks);
     assert!(leaks.is_empty(), "plaintext canary leaks: {leaks:?}");
+}
+
+/// Starts one confirmed run of the marker child programme, waits for its
+/// start marker, delivers `signal` to the Trvaru pid, and asserts the
+/// interrupted CLI exits 130 with a `cancelled` result.
+#[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
+fn cancel_run(
+    config_dir: &Path,
+    working: &str,
+    script: &str,
+    started_file: &Path,
+    master: &str,
+    signal: rustix::process::Signal,
+    label: &str,
+) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "run",
+            "--project",
+            "Demo",
+            "--environment",
+            "dev",
+            "--confirm",
+            "--working-directory",
+            working,
+            "--json",
+            "--passphrase-stdin",
+            "--config-dir",
+            config_dir.to_str().expect("utf8 config path"),
+            "--",
+            "/bin/sh",
+            "-c",
+            script,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn cancellable run");
+    child
+        .stdin
+        .as_mut()
+        .expect("run stdin")
+        .write_all(format!("{master}\n").as_bytes())
+        .expect("write passphrase frame");
+    // Generous start budget: the signal is only sent after the start
+    // marker is observed, so a longer wait cannot weaken the test; it
+    // only tolerates vault-unlock KDF work starved by CI load.
+    if !wait_for_path(started_file, std::time::Duration::from_secs(60)) {
+        let _ = child.kill();
+        let output = child.wait_with_output().expect("wait for run");
+        panic!(
+            "{label}: managed child never signalled its start\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let raw_pid = i32::try_from(child.id()).expect("child pid fits in pid_t");
+    let pid = rustix::process::Pid::from_raw(raw_pid).expect("child pid is positive");
+    rustix::process::kill_process(pid, signal).expect("signal trvaru run");
+    let output = child.wait_with_output().expect("wait for cancelled run");
+    assert_eq!(
+        output.status.code(),
+        Some(130),
+        "{label}: interrupted CLI must exit 130, not die by signal or run through\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json = json_value(&output);
+    assert_eq!(
+        json["cancelled"].as_bool(),
+        Some(true),
+        "{label}: result must report cancelled: {json}"
+    );
+    assert_eq!(
+        json["status"].as_str(),
+        Some("cancelled"),
+        "{label}: result status must be cancelled: {json}"
+    );
 }
 
 /// Runs one trvaru invocation with the given protected stdin frames and
