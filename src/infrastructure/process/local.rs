@@ -5,7 +5,8 @@ use std::io::Read;
 use std::process::{Child, Command, Stdio};
 
 use crate::modules::execution::process::{
-    ProcessExit, ProcessRunner, ProcessSpawn, ProcessSpawnFailure, RunningProcess, base_environment,
+    ProcessExit, ProcessRunner, ProcessSpawn, ProcessSpawnFailure, RunningProcess,
+    base_environment, launch_size_bytes, launch_size_limit_bytes,
 };
 
 /// Native process runner used by the composition root.
@@ -23,11 +24,20 @@ impl LocalProcessRunner {
 /// Maps a spawn `io::Error` onto the secret-free failure taxonomy. A size
 /// rejection is distinct from a missing executable and from every other
 /// failure: `E2BIG`/`ENOMEM` on Unix, `ERROR_ENVVAR_TOO_LARGE` (203) on
-/// Windows. Rust's `io::ErrorKind` has no arm for these, so the raw OS
-/// code is the only honest signal; the error itself carries no values.
-fn classify_spawn_error(error: &std::io::Error) -> ProcessSpawnFailure {
-    if error.kind() == std::io::ErrorKind::NotFound {
-        return ProcessSpawnFailure::NotFound;
+/// Windows. The raw OS code is checked first because it is unambiguous.
+/// `NotFound` is only honest when the executable really is absent: macOS
+/// `posix_spawn` collapses a size-rejected exec (single string past
+/// `MAX_ARG_STRLEN`, or block past `ARG_MAX`) into `ENOENT`, so an existing
+/// executable plus an oversize launch block classifies `TooLarge`, and an
+/// existing executable with a fitting block classifies generic `Failed`.
+/// The error itself carries no secret values.
+fn classify_spawn_error(
+    error: &std::io::Error,
+    executable_exists: bool,
+    launch_oversize: bool,
+) -> ProcessSpawnFailure {
+    if error.kind() == std::io::ErrorKind::ArgumentListTooLong {
+        return ProcessSpawnFailure::TooLarge;
     }
     #[cfg(windows)]
     {
@@ -46,7 +56,59 @@ fn classify_spawn_error(error: &std::io::Error) -> ProcessSpawnFailure {
             return ProcessSpawnFailure::TooLarge;
         }
     }
+    if error.kind() == std::io::ErrorKind::NotFound {
+        if !executable_exists {
+            return ProcessSpawnFailure::NotFound;
+        }
+        if launch_oversize {
+            return ProcessSpawnFailure::TooLarge;
+        }
+        return ProcessSpawnFailure::Failed;
+    }
     ProcessSpawnFailure::Failed
+}
+
+/// Whether `executable` resolves on this host the way `Command` would
+/// resolve it: a direct path check when it carries a directory component,
+/// otherwise a `PATH` search. Used only to keep a collapsed `ENOENT` from
+/// being reported as a missing executable that demonstrably exists.
+fn executable_exists(executable: &str) -> bool {
+    let path = std::path::Path::new(executable);
+    let has_directory = path
+        .parent()
+        .is_some_and(|parent| !parent.as_os_str().is_empty());
+    if has_directory {
+        return path.exists();
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(executable).exists()))
+}
+
+/// Whether the launch block exceeds what the OS will accept: the combined
+/// total past the probed ceiling, or any single string past the smallest
+/// supported single-string ceiling (64 KiB; macOS `MAX_ARG_STRLEN`). The
+/// single-string arm matters where the total fits the probed share yet the
+/// kernel still rejects one oversize entry. Lengths only; no values.
+fn launch_block_oversize(request: &ProcessSpawn) -> bool {
+    let invocation = request.invocation();
+    let total = launch_size_bytes(
+        invocation.executable(),
+        invocation.args(),
+        request.secret_environment(),
+    );
+    let total_oversize = launch_size_limit_bytes().is_some_and(|limit| total > limit);
+    let single_oversize = {
+        const SINGLE_STRING_CEILING: usize = 64 * 1024;
+        invocation.executable().len() > SINGLE_STRING_CEILING
+            || invocation
+                .args()
+                .iter()
+                .any(|arg| arg.len() > SINGLE_STRING_CEILING)
+            || request.secret_environment().iter().any(|(name, value)| {
+                name.len().saturating_add(value.expose_secret().len()) > SINGLE_STRING_CEILING
+            })
+    };
+    total_oversize || single_oversize
 }
 
 fn exit_from(status: std::process::ExitStatus) -> ProcessExit {
@@ -128,9 +190,11 @@ impl ProcessRunner for LocalProcessRunner {
             // without signalling the Trvaru process itself.
             command.process_group(0);
         }
+        let exe_exists = executable_exists(invocation.executable());
+        let oversize = launch_block_oversize(request);
         let child = command
             .spawn()
-            .map_err(|error| classify_spawn_error(&error))?;
+            .map_err(|error| classify_spawn_error(&error, exe_exists, oversize))?;
         Ok(Box::new(LocalRunningProcess { child }))
     }
 }
@@ -252,17 +316,31 @@ mod tests {
         #[cfg(not(any(windows, unix)))]
         let too_large = std::io::Error::new(std::io::ErrorKind::InvalidInput, "oversize");
         assert_eq!(
-            classify_spawn_error(&too_large),
+            classify_spawn_error(&too_large, false, false),
             ProcessSpawnFailure::TooLarge,
             "an OS size rejection must not collapse into the generic failure"
         );
         let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "no such executable");
         assert_eq!(
-            classify_spawn_error(&missing),
+            classify_spawn_error(&missing, false, false),
             ProcessSpawnFailure::NotFound
         );
+        // macOS posix_spawn collapse: ENOENT for an executable that exists.
+        assert_eq!(
+            classify_spawn_error(&missing, true, true),
+            ProcessSpawnFailure::TooLarge,
+            "existing executable plus oversize block must not claim missing"
+        );
+        assert_eq!(
+            classify_spawn_error(&missing, true, false),
+            ProcessSpawnFailure::Failed,
+            "existing executable with a fitting block is a generic failure, not missing"
+        );
         let other = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied");
-        assert_eq!(classify_spawn_error(&other), ProcessSpawnFailure::Failed);
+        assert_eq!(
+            classify_spawn_error(&other, true, false),
+            ProcessSpawnFailure::Failed
+        );
     }
 
     #[test]
