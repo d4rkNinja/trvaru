@@ -1300,6 +1300,7 @@ fn sigint_and_sigterm_stop_the_managed_child_and_persist_cancelled() {
         master,
         rustix::process::Signal::INT,
         "SIGINT",
+        130,
     );
     // Run 2: SIGTERM parity on the same child programme.
     let _ = std::fs::remove_file(&started_file);
@@ -1311,6 +1312,7 @@ fn sigint_and_sigterm_stop_the_managed_child_and_persist_cancelled() {
         master,
         rustix::process::Signal::TERM,
         "SIGTERM",
+        143,
     );
 
     // Give a wrongly-surviving child its full sleep to reach the finish
@@ -1360,7 +1362,8 @@ fn sigint_and_sigterm_stop_the_managed_child_and_persist_cancelled() {
 
 /// Starts one confirmed run of the marker child programme, waits for its
 /// start marker, delivers `signal` to the Trvaru pid, and asserts the
-/// interrupted CLI exits 130 with a `cancelled` result.
+/// interrupted CLI exits `expected_exit` (130 for SIGINT, 143 for SIGTERM)
+/// with a `cancelled` result recording the received signal.
 #[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
 fn cancel_run(
@@ -1371,6 +1374,7 @@ fn cancel_run(
     master: &str,
     signal: rustix::process::Signal,
     label: &str,
+    expected_exit: i32,
 ) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args([
@@ -1424,8 +1428,8 @@ fn cancel_run(
     let output = child.wait_with_output().expect("wait for cancelled run");
     assert_eq!(
         output.status.code(),
-        Some(130),
-        "{label}: interrupted CLI must exit 130, not die by signal or run through\nstdout:\n{}\nstderr:\n{}",
+        Some(expected_exit),
+        "{label}: interrupted CLI must exit {expected_exit}, not die by signal or run through\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
@@ -1434,6 +1438,11 @@ fn cancel_run(
         json["cancelled"].as_bool(),
         Some(true),
         "{label}: result must report cancelled: {json}"
+    );
+    assert_eq!(
+        json["interruptingSignal"].as_i64(),
+        Some(i64::from(signal.as_raw())),
+        "{label}: result must record the received signal: {json}"
     );
     assert_eq!(
         json["status"].as_str(),

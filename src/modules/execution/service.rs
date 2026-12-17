@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use zeroize::{Zeroize, Zeroizing};
@@ -86,7 +86,49 @@ pub(crate) struct ManagedRunRequest {
     /// is persisted as terminal `cancelled`, and the result reports
     /// `cancelled: true` (mirroring how `timed_out` is reported). Interfaces
     /// without a signal source pass `None` and never observe cancellation.
-    pub cancel_requested: Option<Arc<AtomicBool>>,
+    pub cancel_requested: Option<Arc<CancellationFlag>>,
+}
+
+/// Latching interruption flag shared between an interface's signal handlers
+/// (the only writers) and the supervision loop (the reader). Records the
+/// first interrupting signal number so adapters can mirror the shell
+/// convention for the signal the operator actually sent (SIGINT → 130,
+/// SIGTERM → 143) instead of deriving the exit code from the forwarded
+/// child termination, which is always SIGTERM. All operations are single
+/// atomic loads/stores, safe to call from a signal handler.
+#[derive(Debug, Default)]
+pub struct CancellationFlag {
+    requested: AtomicBool,
+    signal: AtomicI32,
+}
+
+impl CancellationFlag {
+    /// Records an interruption by `signal` (first signal wins; later
+    /// signals keep the original number) and latches the flag.
+    // The only writer is the Unix signal registration in the CLI adapter;
+    // on Windows the method is legitimately uncalled.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub fn request(&self, signal: i32) {
+        let _ = self
+            .signal
+            .compare_exchange(0, signal, Ordering::Relaxed, Ordering::Relaxed);
+        self.requested.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether any interruption has been requested.
+    #[must_use]
+    pub fn is_requested(&self) -> bool {
+        self.requested.load(Ordering::Relaxed)
+    }
+
+    /// The first interrupting signal number, once latched.
+    #[must_use]
+    pub fn interrupting_signal(&self) -> Option<i32> {
+        match self.signal.load(Ordering::Relaxed) {
+            0 => None,
+            signal => Some(signal),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -103,6 +145,10 @@ pub(crate) struct ManagedRunResult {
     /// record is persisted as terminal `cancelled`; the CLI adapter mirrors
     /// the conventional 130/143 exit codes.
     pub cancelled: bool,
+    /// The signal the operator sent (2 = SIGINT, 15 = SIGTERM) when one was
+    /// recorded by the interface; distinct from `signal`, which is how the
+    /// child itself exited (forwarded termination is always SIGTERM).
+    pub interrupting_signal: Option<i32>,
     pub failure_classification: Option<String>,
     pub termination_reason: Option<String>,
     pub duration_ms: u64,
@@ -1221,7 +1267,7 @@ impl ExecutionService {
                     if request
                         .cancel_requested
                         .as_ref()
-                        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                        .is_some_and(|flag| flag.is_requested())
                     {
                         interrupted = true;
                         break child.interrupt();
@@ -1322,6 +1368,14 @@ impl ExecutionService {
             timed_out,
             output_limit,
             cancelled: interrupted,
+            interrupting_signal: if interrupted {
+                request
+                    .cancel_requested
+                    .as_ref()
+                    .and_then(|flag| flag.interrupting_signal())
+            } else {
+                None
+            },
             failure_classification: failure_classification.map(str::to_owned),
             termination_reason: termination_reason.map(str::to_owned),
             duration_ms,
@@ -1538,14 +1592,12 @@ impl FeatureService for ExecutionService {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
     use zeroize::Zeroizing;
 
     use super::{
-        ExecutionService, PlannedVariable, interruption_exit_code_for, launch_budget,
-        launch_too_large_message, reconcile_in_payload, redact_bytes, resolve_executable,
+        CancellationFlag, ExecutionService, PlannedVariable, interruption_exit_code_for,
+        launch_budget, launch_too_large_message, reconcile_in_payload, redact_bytes,
+        resolve_executable,
     };
     use crate::modules::activity::model::ExecutionRecord;
     use crate::modules::credential::legacy::StructuredVaultPayload;
@@ -1667,11 +1719,17 @@ mod tests {
     #[test]
     fn cancellation_flag_is_default_off_and_latches() {
         // The supervision loop polls exactly this shared flag shape; the
-        // signal registration in the CLI adapter is the only writer.
-        let flag = Arc::new(AtomicBool::new(false));
-        assert!(!flag.load(Ordering::Relaxed));
-        flag.store(true, Ordering::Relaxed);
-        assert!(flag.load(Ordering::Relaxed));
+        // signal registration in the CLI adapter is the only writer. The
+        // first signal wins so the exit code mirrors the operator's first
+        // interruption (SIGINT 2 -> 130, SIGTERM 15 -> 143).
+        let flag = CancellationFlag::default();
+        assert!(!flag.is_requested());
+        assert_eq!(flag.interrupting_signal(), None);
+        flag.request(15);
+        assert!(flag.is_requested());
+        assert_eq!(flag.interrupting_signal(), Some(15));
+        flag.request(2);
+        assert_eq!(flag.interrupting_signal(), Some(15));
     }
 
     fn working_directory_root(name: &str) -> std::path::PathBuf {

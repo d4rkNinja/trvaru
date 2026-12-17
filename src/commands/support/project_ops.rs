@@ -1,7 +1,6 @@
 //! Shared thin adapters for project, environment, execution, and usage routes.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use clap::ArgMatches;
 use serde_json::{Value, json};
@@ -22,7 +21,7 @@ use crate::modules::environment::{
     EnvironmentVariableSourceInput, EnvironmentVariableUpdate,
 };
 use crate::modules::execution::{
-    ExecutionService, ManagedRunPreview, ManagedRunRequest, ManagedRunResult,
+    CancellationFlag, ExecutionService, ManagedRunPreview, ManagedRunRequest, ManagedRunResult,
 };
 use crate::modules::project::{
     ProjectError, ProjectService, RunConfigurationPatch, RunConfigurationService,
@@ -1144,17 +1143,26 @@ fn configured_run_environments(
 ///
 /// Registrations are process-lifetime scoped and intentionally never
 /// removed: the CLI executes one command and then exits, and removing the
-/// handler would restore the default abrupt signal death mid-run.
+/// handler would restore the default abrupt signal death mid-run. Each
+/// handler records the number of the signal it received (first wins), so
+/// the exit code mirrors the operator's signal (SIGINT → 130, SIGTERM →
+/// 143) rather than the forwarded child termination, which is always
+/// SIGTERM. Handlers only perform the flag's atomic stores.
 #[cfg(unix)]
-fn run_cancellation_flag() -> Option<Arc<AtomicBool>> {
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let register = |signal| signal_hook::flag::register(signal, Arc::clone(&cancelled)).is_ok();
+fn run_cancellation_flag() -> Option<Arc<CancellationFlag>> {
+    let cancelled = Arc::new(CancellationFlag::default());
+    let register = |signal: i32| {
+        let flag = Arc::clone(&cancelled);
+        // SAFETY of the handler body: it only calls `CancellationFlag::request`,
+        // which is lock-free atomic stores — async-signal-safe.
+        signal_hook::low_level::register(signal, move || flag.request(signal)).is_ok()
+    };
     let armed = register(signal_hook::consts::SIGINT) & register(signal_hook::consts::SIGTERM);
     armed.then_some(cancelled)
 }
 
 #[cfg(not(unix))]
-fn run_cancellation_flag() -> Option<Arc<AtomicBool>> {
+fn run_cancellation_flag() -> Option<Arc<CancellationFlag>> {
     None
 }
 
@@ -1380,9 +1388,10 @@ fn managed_run_outcome(
 ) -> Result<CommandOutcome, AppError> {
     let exit_code = if result.cancelled {
         // Conventional shell interruption codes (mirrors the signals the
-        // operator sent); `signal` carries the child exit's signal when
-        // one was observed, which the interruption paths do not produce.
-        interruption_exit_code(result.signal)
+        // operator sent); `interrupting_signal` carries the received
+        // signal when the interface recorded it, falling back to the
+        // child exit's signal for adapters that did not.
+        interruption_exit_code(result.interrupting_signal.or(result.signal))
     } else if result.timed_out {
         124
     } else if result.output_limit {
@@ -1396,7 +1405,7 @@ fn managed_run_outcome(
     };
     if json_requested(matches, invocation.json_requested()) {
         let outcome = json_outcome(
-            &json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"signal":result.signal,"stdout":result.stdout.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"stderr":result.stderr.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"timedOut":result.timed_out,"outputLimit":result.output_limit,"cancelled":result.cancelled,"failureClassification":result.failure_classification,"terminationReason":result.termination_reason,"durationMs":result.duration_ms}),
+            &json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"signal":result.signal,"stdout":result.stdout.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"stderr":result.stderr.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"timedOut":result.timed_out,"outputLimit":result.output_limit,"cancelled":result.cancelled,"interruptingSignal":result.interrupting_signal,"failureClassification":result.failure_classification,"terminationReason":result.termination_reason,"durationMs":result.duration_ms}),
         )?;
         Ok(CommandOutcome::with_exit_code(
             exit_code,
