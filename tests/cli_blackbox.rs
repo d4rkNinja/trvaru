@@ -1323,7 +1323,10 @@ fn sigint_and_sigterm_stop_the_managed_child_and_persist_cancelled() {
             .expect("run stdin")
             .write_all(format!("{master}\n").as_bytes())
             .expect("write passphrase frame");
-        if !wait_for_path(&started_file, std::time::Duration::from_secs(15)) {
+        // Generous start budget: the signal is only sent after the start
+        // marker is observed, so a longer wait cannot weaken the test;
+        // it only tolerates vault-unlock KDF work starved by CI load.
+        if !wait_for_path(&started_file, std::time::Duration::from_secs(60)) {
             let _ = child.kill();
             let output = child.wait_with_output().expect("wait for run");
             panic!(
@@ -6916,8 +6919,9 @@ fn run_dry_run_missing_executable_fails_preflight_and_matches_real_run() {
 
 #[test]
 #[allow(clippy::too_many_lines)] // Ordered layer-count evidence keeps the budget contract explicit.
-fn run_three_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history() {
+fn run_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history() {
     use std::fmt::Write as _;
+    const MAX_LAYERS: usize = 10;
     let _serial = blackbox_serial();
     let dir = TestDir::new();
     let master = "blackbox-launch-size-master-canary-011";
@@ -6928,9 +6932,22 @@ fn run_three_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history
     let project = run_protected(&config_dir, master, &[], &["project", "create", "Demo"]);
     assert!(project.status.success(), "project create failed");
 
-    let layer_names = ["layer1", "layer2", "layer3"];
-    for (layer, name) in layer_names.iter().enumerate() {
-        let created = run_protected(&config_dir, master, &[], &["env", "create", "Demo", name]);
+    let working = dir.path().to_str().expect("utf8 working path").to_owned();
+    let exe = env!("CARGO_BIN_EXE_trvaru");
+
+    // Compose ~822 kB layers one at a time until the launch estimate
+    // crosses the host ceiling. The crossing count is host-dependent
+    // (a 32,767-byte block on Windows; a probed ARG_MAX share on Unix,
+    // which varies by runner image), so it is discovered from the
+    // preview verdicts instead of assumed: every composition below the
+    // ceiling must preview ready, and the first composition past it
+    // must refuse with exit 18.
+    let mut layer_names: Vec<String> = Vec::new();
+    let mut crossing: Option<(usize, serde_json::Value)> = None;
+    for count in 1..=MAX_LAYERS {
+        let layer = count - 1;
+        let name = format!("layer{count}");
+        let created = run_protected(&config_dir, master, &[], &["env", "create", "Demo", &name]);
         assert!(created.status.success(), "env create {name} failed");
         // Each layer is individually valid: 200 variables of ~4 KiB each,
         // the reported fixture shape. Names are layer-prefixed so layers
@@ -6954,33 +6971,17 @@ fn run_three_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history
                 "env",
                 "import",
                 "Demo",
-                name,
+                &name,
                 fixture_path.to_str().expect("utf8 fixture path"),
             ],
         );
         assert!(imported.status.success(), "layer {name} import failed");
-    }
+        layer_names.push(name);
 
-    let working = dir.path().to_str().expect("utf8 working path").to_owned();
-    let exe = env!("CARGO_BIN_EXE_trvaru");
-    let runs: Vec<(&str, usize)> = [
-        ("one-layer", 1usize),
-        ("two-layer", 2usize),
-        ("three-layer", 3usize),
-    ]
-    .into_iter()
-    .collect();
-
-    let mut previews = Vec::new();
-    for (label, count) in &runs {
-        let envs: Vec<String> = layer_names[..*count]
-            .iter()
-            .map(ToString::to_string)
-            .collect();
         let mut args: Vec<&str> = vec!["run", "-p", "Demo"];
-        for env in &envs {
+        for env in &layer_names {
             args.push("-e");
-            args.push(env);
+            args.push(env.as_str());
         }
         args.extend([
             "--confirm",
@@ -6993,50 +6994,41 @@ fn run_three_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history
         args.push("--version");
         let preview = run_protected(&config_dir, master, &[], &args);
         let value = json_value(&preview);
-        previews.push((*label, preview.status.code(), value.clone()));
         assert_output_has_no_canaries(&preview, &[master, recovery, secret_canary]);
+        if value["preflight"].as_str() == Some("launch_too_large") {
+            assert_eq!(
+                preview.status.code(),
+                Some(18),
+                "{count}-layer preview must exit 18 once oversize"
+            );
+            crossing = Some((count, value));
+            break;
+        }
+        assert_eq!(
+            preview.status.code(),
+            Some(0),
+            "{count}-layer preview must stay ready below the ceiling"
+        );
+        assert_eq!(
+            value["preflight"].as_str(),
+            Some("ready"),
+            "{count}-layer preview must report ready below the ceiling"
+        );
     }
+    let (crossing_count, three) =
+        crossing.expect("composed layers must cross the host launch ceiling");
 
-    // Which layer count crosses depends on the platform ceiling: 32,767
-    // bytes on Windows (one ~822 kB layer is already oversize), ~2 MiB on
-    // Unix (the reported scenario: one and two layers launch, three do
-    // not). Either way the estimate, not the spawn, must say so.
-    let (one_label, one_code, one) = &previews[0];
-    assert_eq!(*one_label, "one-layer");
+    // The crossing composition refuses in the estimate itself: the
+    // preview fails with the specific verdict and byte totals, never a
+    // green light. On Windows the first layer already crosses the
+    // 32,767-byte block; on Unix the crossing is whatever composition
+    // first exceeds the probed ARG_MAX share.
     if cfg!(windows) {
         assert_eq!(
-            *one_code,
-            Some(18),
+            crossing_count, 1,
             "one ~822 kB layer exceeds the 32,767-byte Windows block"
         );
-        assert_eq!(one["preflight"].as_str(), Some("launch_too_large"));
-    } else {
-        assert_eq!(*one_code, Some(0), "one layer must preview ready on Unix");
-        assert_eq!(one["preflight"].as_str(), Some("ready"));
     }
-    let (two_label, two_code, two) = &previews[1];
-    assert_eq!(*two_label, "two-layer");
-    if cfg!(windows) {
-        assert_eq!(
-            *two_code,
-            Some(18),
-            "two-layer preview must exit 18, got: {two}"
-        );
-        assert_eq!(two["preflight"].as_str(), Some("launch_too_large"));
-    } else {
-        assert_eq!(*two_code, Some(0), "two layers must preview ready on Unix");
-        assert_eq!(two["preflight"].as_str(), Some("ready"));
-    }
-
-    // Three layers cross the limit in the estimate itself: the preview
-    // fails with the specific verdict and byte totals, never a green light.
-    let (three_label, three_code, three) = &previews[2];
-    assert_eq!(*three_label, "three-layer");
-    assert_eq!(
-        *three_code,
-        Some(18),
-        "three-layer dry-run must exit with the execution-failed code"
-    );
     assert_eq!(three["preflight"].as_str(), Some("launch_too_large"));
     let (bytes, limit) = (
         three["launchBytes"].as_u64().expect("launchBytes reported"),
@@ -7046,7 +7038,7 @@ fn run_three_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history
     );
     assert!(
         bytes > limit,
-        "three layers must estimate past the limit: {bytes} > {limit}"
+        "composed layers must estimate past the limit: {bytes} > {limit}"
     );
     let failure = three["preflightFailure"]
         .as_str()
@@ -7070,11 +7062,11 @@ fn run_three_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history
     // whose OS enforces its limit (Unix E2BIG), the real run must fail
     // with the specific launch-block error and history must preserve the
     // terminal spawn-too-large classification with zero delivered vars.
-    let envs: Vec<String> = layer_names.iter().map(ToString::to_string).collect();
+    let envs: Vec<String> = layer_names.clone();
     let mut real_args: Vec<&str> = vec!["run", "-p", "Demo"];
     for env in &envs {
         real_args.push("-e");
-        real_args.push(env);
+        real_args.push(env.as_str());
     }
     real_args.extend(["--confirm", "--working-directory", &working, "--"]);
     real_args.push(exe);
@@ -7105,7 +7097,10 @@ fn run_three_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history
             1,
             "history must honestly record the one accepted run: {history}"
         );
-        assert_eq!(succeeded[0]["deliveredVariableCount"].as_u64(), Some(600));
+        assert_eq!(
+            succeeded[0]["deliveredVariableCount"].as_u64(),
+            Some(u64::try_from(crossing_count * 200).expect("count fits u64"))
+        );
         assert!(
             items
                 .iter()
@@ -7116,7 +7111,7 @@ fn run_three_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history
         assert_eq!(
             real.status.code(),
             Some(18),
-            "three-layer real run must fail on a limit-enforcing host"
+            "oversize real run must fail on a limit-enforcing host"
         );
         let real_error = json_error(&real);
         assert_eq!(
