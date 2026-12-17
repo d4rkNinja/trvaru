@@ -357,10 +357,13 @@ mod tests {
         let mut secrets = SecretEnvironment::default();
         let oversize = vec![b'x'; 200_000];
         secrets.insert("TRVARU_OVERSIZE", SecretBytes::from_slice(&oversize));
+        // /usr/bin/true exists on both macOS and Linux; /bin/true does not
+        // exist on macOS, where the honest NotFound mapping would fire before
+        // the oversize rejection was ever exercised.
         let exe = if cfg!(windows) {
             "C:\\Windows\\System32\\cmd.exe"
         } else {
-            "/bin/true"
+            "/usr/bin/true"
         };
         let spawn = ProcessSpawn::new(ProcessInvocation::new(exe, Vec::new()), secrets, false);
         match runner.spawn(&spawn) {

@@ -1402,6 +1402,10 @@ fn cancel_run(
         .expect("run stdin")
         .write_all(format!("{master}\n").as_bytes())
         .expect("write passphrase frame");
+    // The frame reader consumes stdin to end of input before the run can
+    // proceed, so the write side must be closed or the CLI blocks forever
+    // in unlock and the child is never started.
+    drop(child.stdin.take());
     // Generous start budget: the signal is only sent after the start
     // marker is observed, so a longer wait cannot weaken the test; it
     // only tolerates vault-unlock KDF work starved by CI load.
@@ -7083,14 +7087,16 @@ fn run_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history() {
         "failure must never carry a name or value: {failure}"
     );
 
-    // The real run must not greenlight an oversize block. Whether the OS
-    // itself rejects the spawn is host-dependent: this Windows host
-    // accepts a ~2.46 MB environment block despite the documented
-    // 32,767-character ceiling, so there the supported assertion is that
-    // the child ran and history is honest about that success. On a host
-    // whose OS enforces its limit (Unix E2BIG), the real run must fail
-    // with the specific launch-block error and history must preserve the
-    // terminal spawn-too-large classification with zero delivered vars.
+    // The real run must not greenlight an oversize block: the preview
+    // above already refused it on every host. Whether the OS itself
+    // rejects the spawn is host-dependent because the pre-launch probe is
+    // deliberately conservative (ARG_MAX minus a quarter on Unix, while
+    // the kernel may accept more; this Windows host accepts a ~2.46 MB
+    // block despite the documented 32,767-character ceiling). Both honest
+    // outcomes are asserted: an OS rejection must be the specific
+    // launch-block error with a terminal spawn-too-large record and zero
+    // delivered vars, and an OS acceptance must be recorded as one
+    // completed run - never a misclassification or a fabricated failure.
     let envs: Vec<String> = layer_names.clone();
     let mut real_args: Vec<&str> = vec!["run", "-p", "Demo"];
     for env in &envs {
@@ -7110,68 +7116,65 @@ fn run_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history() {
         &["usage", "list", "--executions"],
     ));
     let items = history["items"].as_array().expect("execution items");
-    if cfg!(windows) {
-        assert_eq!(
-            real.status.code(),
-            Some(0),
-            "this Windows host accepts the oversize block at spawn; \
-             preview (above) already refused it pre-launch"
-        );
-        let succeeded: Vec<_> = items
-            .iter()
-            .filter(|row| row["status"].as_str() == Some("completed"))
-            .collect();
-        assert_eq!(
-            succeeded.len(),
-            1,
-            "history must honestly record the one accepted run: {history}"
-        );
-        assert_eq!(
-            succeeded[0]["deliveredVariableCount"].as_u64(),
-            Some(u64::try_from(crossing_count * 200).expect("count fits u64"))
-        );
-        assert!(
-            items
+    match real.status.code() {
+        Some(0) => {
+            let succeeded: Vec<_> = items
                 .iter()
-                .all(|row| row["failureClassification"].as_str() != Some("spawn-too-large")),
-            "no spawn-too-large record may be fabricated when the OS accepted the block: {history}"
-        );
-    } else {
-        assert_eq!(
-            real.status.code(),
-            Some(18),
-            "oversize real run must fail on a limit-enforcing host"
-        );
-        let real_error = json_error(&real);
-        assert_eq!(
-            real_error["error"]["code"].as_str(),
-            Some("EXECUTION_FAILED")
-        );
-        let message = real_error["error"]["message"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        assert!(
-            message.contains("launch block") && message.contains("bytes"),
-            "real failure must be specific, not generic: {message}"
-        );
-        assert!(
-            !message.contains("could not be spawned")
-                && !message.contains(secret_canary)
-                && !message.contains("L0_VAR000"),
-            "real failure must not be generic or leak values: {message}"
-        );
+                .filter(|row| row["status"].as_str() == Some("completed"))
+                .collect();
+            assert_eq!(
+                succeeded.len(),
+                1,
+                "history must honestly record the one accepted run: {history}"
+            );
+            assert_eq!(
+                succeeded[0]["deliveredVariableCount"].as_u64(),
+                Some(u64::try_from(layer_names.len() * 200).expect("count fits u64"))
+            );
+            assert!(
+                items
+                    .iter()
+                    .all(|row| row["failureClassification"].as_str() != Some("spawn-too-large")),
+                "no spawn-too-large record may be fabricated when the OS accepted the block: {history}"
+            );
+        }
+        Some(18) => {
+            let real_error = json_error(&real);
+            assert_eq!(
+                real_error["error"]["code"].as_str(),
+                Some("EXECUTION_FAILED")
+            );
+            let message = real_error["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            assert!(
+                message.contains("launch block") && message.contains("bytes"),
+                "real failure must be specific, not generic: {message}"
+            );
+            assert!(
+                !message.contains("could not be spawned")
+                    && !message.contains(secret_canary)
+                    && !message.contains("L0_VAR000"),
+                "real failure must not be generic or leak values: {message}"
+            );
 
-        let failed: Vec<_> = items
-            .iter()
-            .filter(|row| row["failureClassification"].as_str() == Some("spawn-too-large"))
-            .collect();
-        assert_eq!(
-            failed.len(),
-            1,
-            "history must preserve exactly one spawn-too-large terminal record: {history}"
-        );
-        assert_eq!(failed[0]["status"].as_str(), Some("failed"));
-        assert_eq!(failed[0]["deliveredVariableCount"].as_u64(), Some(0));
+            let failed: Vec<_> = items
+                .iter()
+                .filter(|row| row["failureClassification"].as_str() == Some("spawn-too-large"))
+                .collect();
+            assert_eq!(
+                failed.len(),
+                1,
+                "history must preserve exactly one spawn-too-large terminal record: {history}"
+            );
+            assert_eq!(failed[0]["status"].as_str(), Some("failed"));
+            assert_eq!(failed[0]["deliveredVariableCount"].as_u64(), Some(0));
+        }
+        other => panic!(
+            "oversize real run must be accepted honestly or rejected as too large, got {other:?}\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&real.stdout),
+            String::from_utf8_lossy(&real.stderr)
+        ),
     }
 }
