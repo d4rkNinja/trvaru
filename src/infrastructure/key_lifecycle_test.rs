@@ -625,7 +625,7 @@ mod tests {
             unlock().expect_err("share bootstrap must not bypass a held transition lock");
         assert!(matches!(
             locked_bootstrap,
-            crate::modules::credential::domain::CredentialError::Conflict
+            crate::modules::credential::domain::CredentialError::VaultContention
         ));
         drop(held_transition_lock);
         unlock().expect("first share-key unlock must bootstrap");

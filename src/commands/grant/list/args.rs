@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "list",
         about: "List grants and their live status.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ExecutionRouting],
         options: &[crate::commands::support::flag(

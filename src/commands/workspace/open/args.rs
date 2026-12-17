@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "open",
         about: "Open an existing workspace directory and resolve its owner key.",
-        hidden: true,
+        hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::optional("path")],
         templates: &[],
         options: &[

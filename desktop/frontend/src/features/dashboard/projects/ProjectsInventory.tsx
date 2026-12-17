@@ -46,7 +46,7 @@ export function ProjectsInventory({
       />
       {/* Flush body sits inside this screen's own inset: restoring the page
           gutter on this pane keeps the table aligned with the title row. */}
-      <PageBody flush className="min-w-0 flex-1 overflow-x-clip overflow-y-auto px-(--spacing-page-x) @max-[28rem]:px-2">
+      <PageBody className="min-w-0 flex-1 overflow-x-clip overflow-y-auto">
       {loading ? (
         <div className="grid gap-2" aria-busy="true">
           <Skeleton className="h-10 w-full" />
@@ -86,7 +86,7 @@ export function ProjectsInventory({
                 // width without measuring content.
                 <TableRow key={project.id} className="h-(--density-row)">
                   <TableCell className="min-w-0">
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex min-w-0 items-center gap-(--spacing-group)">
                       <EntityIcon icon={project.icon} color={project.color} className="size-3.5 shrink-0" />
                       <span className="min-w-0 flex-1 truncate font-medium text-sm leading-5" title={project.name}>
                         {project.name}

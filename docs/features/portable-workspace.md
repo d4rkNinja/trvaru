@@ -33,7 +33,7 @@ shared `WorkspaceService`.
 
 Interface status:
 
-- CLI: `trvaru workspace create|open|list|info|verify|switch|move|export|import|locate-key|migrate` and `trvaru vault export|import|verify` are registered. Both command groups are hidden from help, and every route maps arguments onto the shared service.
+- CLI: `trvaru workspace create|open|list|info|verify|switch|move|export|import|locate-key|migrate` and `trvaru vault export|import|verify` are registered. The `workspace` group is listed in parent help (every leaf routes to the shared service); the `vault` group remains hidden. Every route maps arguments onto the shared service.
 - Desktop: twelve Rust IPC commands are registered (`workspace_list`, `workspace_active`, `workspace_info`, `workspace_create`, `workspace_open`, `workspace_verify`, `workspace_switch`, `workspace_export`, `workspace_import`, `workspace_move`, `workspace_locate_key`, `workspace_migrate`) and the Workspace & Storage settings section leads with the active workspace name + location, groups Switch + Verify near it, Import + Export under Transfer, and Move + Migrate under Advanced. Move and Import show source + destination before confirmation, stay open on recoverable errors, and report what changed on success. Desktop onboarding was not redesigned.
 - TUI: three workspace palette actions exist with keybindings H (status), J (verify), and K (export). Create, open, import, move, switch, and recovery flows are planned.
 - Vault transfer: CLI only. It is not exposed in the TUI or the desktop UI.
@@ -85,6 +85,8 @@ verification:
 
 ## Business rules
 
+- Requested authentication never silently degrades to structural success: supplying a passphrase to `workspace verify` makes the `authentication` check fail (and the CLI exit nonzero) when no matching owner key is available, with the classified instruction to restore the key, pass its path, or register its location. Verification without a passphrase is structural-only, reported with `mode: "structural"` and `authenticated: false`; authenticated reports carry `mode: "authenticated"` and `authenticated: true` only after a real unlock.
+- Requested post-import activation never silently degrades to a plain import: `workspace import --open` extracts and verifies the archive into the vacant destination as usual, but when no matching owner key is available the receipt reports `status: "imported-not-opened"` with `activationRequested: true`, `activated: false`, and a typed `activationFailure` (`missing-owner-key`, `incorrect-owner-key`, or `locked-owner-key`), the extracted files stay in place, and the CLI renders plain follow-up guidance (the `workspace locate-key` command for the destination) and exits with the authentication-failed code (10) so scripts can distinguish it from both a completed import and an activation. A plain import reports `status: "imported"` at exit 0, and a requested activation that opens reports `status: "imported-and-opened"` at exit 0; desktop onboarding deliberately never requests activation, so its import remains a plain-import success with registration as the completion proof.
 - Exactly one active workspace per machine, tracked in machine-local state.
 - The workspace directory is authoritative for persistent data; machine-local state is derived and deletable.
 - Absolute external key locations exist only in machine-local state, never in the manifest.
@@ -125,7 +127,7 @@ All interfaces call `WorkspaceService` for workspace behavior and `VaultService`
 for vault transfer. Interfaces map arguments and render outcomes; they do not
 parse manifests, copy files, or derive keys.
 
-### CLI surface (implemented, hidden from help)
+### CLI surface (implemented; `workspace` listed in help, `vault` hidden)
 
 | Command | Options |
 | --- | --- |
@@ -157,7 +159,13 @@ parse manifests, copy files, or derive keys.
 
 `--json` emits one compact, redacted JSON document. Human output is
 control-sanitized. `workspace verify` exits with the security-integrity failure
-code when its report is not `ok`. Workspace failure categories map onto stable
+code when its report is not `ok`. `workspace import` keeps the additive
+`opened` field for compatibility and also reports `activationRequested`,
+`activated`, `status` (`imported`, `imported-and-opened`, or
+`imported-not-opened`), and `activationFailure`; when `--open` was requested
+but activation did not happen, the CLI preserves the rendered receipt on
+stdout, prints the owner-key follow-up command, and exits 10 (the
+authentication-failed code). Workspace failure categories map onto stable
 CLI error codes: `validation` to usage error, `not-found` to missing credential,
 key and authentication failures to authentication failed, integrity and
 unsupported-version failures to security-integrity failure, `conflict` to
@@ -235,7 +243,7 @@ No interface owns workspace business rules.
 - Migration does not change encryption or database identity and keeps legacy artifacts.
 - The word "workspace" collides with the Cargo workspace and the Projects workspace; interface copy must disambiguate.
 - MongoDB profiles remain limited because the URI is supplied per operation.
-- The workspace and vault-transfer command groups are hidden from help, so documentation must not imply discoverability that the CLI does not provide.
+- The `workspace` command group is listed in parent help; the vault-transfer group remains hidden, so documentation must not imply discoverability for `vault` that the CLI does not provide.
 - ADR 0007 remains in force: TypeScript stays confined to `desktop/frontend/` presentation assets.
 
 ## Workspace operation status

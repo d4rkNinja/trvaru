@@ -1,5 +1,8 @@
 //! Shared thin adapters for project, environment, execution, and usage routes.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use clap::ArgMatches;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
@@ -12,7 +15,7 @@ use crate::core::context::AppContext;
 use crate::core::contracts::{
     CommandInvocation, CommandOutcome, ProjectRootStore, ProjectRootStoreError,
 };
-use crate::core::errors::AppError;
+use crate::core::errors::{AppError, ErrorCode};
 use crate::modules::activity::{UsageListRequest, UsageService};
 use crate::modules::environment::{
     DotenvConflictStrategy, EnvironmentService, EnvironmentVariableInput,
@@ -56,6 +59,17 @@ fn usage_service(context: &AppContext) -> Result<std::sync::Arc<UsageService>, A
 }
 fn execution_service(context: &AppContext) -> Result<std::sync::Arc<ExecutionService>, AppError> {
     context.services().execution_service::<ExecutionService>()
+}
+
+/// Best-effort startup reconciliation shared by the run and usage routes:
+/// terminalizes records whose runner provably died (see the execution
+/// service), never touching records owned by live concurrent runners.
+/// Failure is ignored by design — the caller's own operation still proceeds
+/// exactly as before, and a later invocation retries.
+fn reconcile_incomplete(context: &AppContext) {
+    if let Ok(execution) = execution_service(context) {
+        let _ = execution.reconcile_incomplete_executions(None);
+    }
 }
 fn run_configuration_service(
     context: &AppContext,
@@ -585,6 +599,26 @@ pub(crate) fn run_env_compare(
         ))
     }
 }
+/// Renders one dotenv import preview as the dry-run outcome. The preview
+/// JSON stays on stdout either way, but an invalid preview exits with the
+/// usage-error code so scripts can detect preflight failure from the exit
+/// status instead of parsing `valid` (the same code an apply-time refusal
+/// uses).
+fn env_import_preview_outcome(
+    preview: &crate::modules::environment::DotenvImportPreview,
+) -> Result<CommandOutcome, AppError> {
+    let rendered = serde_json::to_string(
+        &json!({"valid":preview.valid,"errors":preview.errors,"unmatched":preview.unmatched,"variables":preview.variables.iter().map(|v|json!({"name":v.name,"action":v.action,"conflict":v.conflict,"sensitive":v.sensitive})).collect::<Vec<_>>() }),
+    )
+    .map_err(|_| AppError::internal("output serialization failed"))?;
+    let exit = if preview.valid {
+        0
+    } else {
+        i32::from(ErrorCode::UsageError.exit_code())
+    };
+    Ok(CommandOutcome::with_exit_code(exit, Some(rendered)))
+}
+
 pub(crate) fn run_env_import(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -620,6 +654,12 @@ pub(crate) fn run_env_import(
             Ok(selected)
         })
         .transpose()?;
+    let allow_missing = flag(matches, "allow-missing");
+    if allow_missing && selected.is_none() {
+        return Err(AppError::usage(
+            "--allow-missing requires an explicit --only selection",
+        ));
+    }
     if flag(matches, "dry-run") {
         let preview = service
             .preview_dotenv_import(
@@ -629,11 +669,10 @@ pub(crate) fn run_env_import(
                 &bytes,
                 strategy,
                 selected,
+                allow_missing,
             )
             .map_err(project_error)?;
-        return json_outcome(
-            &json!({"valid":preview.valid,"errors":preview.errors,"variables":preview.variables.iter().map(|v|json!({"name":v.name,"action":v.action,"conflict":v.conflict,"sensitive":v.sensitive})).collect::<Vec<_>>() }),
-        );
+        return env_import_preview_outcome(&preview);
     }
     let receipt = if let Some(selected) = selected {
         service
@@ -644,6 +683,7 @@ pub(crate) fn run_env_import(
                 &bytes,
                 strategy,
                 selected,
+                allow_missing,
             )
             .map_err(project_error)?
     } else {
@@ -659,13 +699,22 @@ pub(crate) fn run_env_import(
     };
     if json_requested(matches, invocation.json_requested()) {
         json_outcome(
-            &json!({"mutation":env_mutation_json(&receipt.mutation),"added":receipt.added,"updated":receipt.updated,"skipped":receipt.skipped}),
+            &json!({"mutation":env_mutation_json(&receipt.mutation),"added":receipt.added,"updated":receipt.updated,"skipped":receipt.skipped,"unmatched":receipt.unmatched}),
         )
     } else {
-        Ok(text_outcome(format!(
+        let mut text = format!(
             "Imported {} variables ({} updated, {} skipped).",
             receipt.added, receipt.updated, receipt.skipped
-        )))
+        );
+        if !receipt.unmatched.is_empty() {
+            use std::fmt::Write as _;
+            let _ = write!(
+                text,
+                " Not found in file (not imported): {}.",
+                receipt.unmatched.join(", ")
+            );
+        }
+        Ok(text_outcome(text))
     }
 }
 
@@ -867,6 +916,11 @@ fn usage_request(matches: &ArgMatches) -> Result<UsageListRequest, AppError> {
         until: explicit(matches, "until"),
         cursor: explicit(matches, "cursor"),
         limit,
+        // Execution-mode filters ride the same request so the service can
+        // apply them before paging (keeping total/cursor honest). The CLI
+        // sets them only in executions mode below; events ignore them.
+        status: None,
+        active_only: false,
     })
 }
 
@@ -911,16 +965,15 @@ pub(crate) fn run_usage_list(
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
     let _ = crate::commands::support::credential::unlocked_service(matches, context)?;
+    // Same startup reconciliation as `run`: a runner that died mid-run must
+    // not keep showing as Active (or `running`) in this listing. Runs after
+    // unlock, before the read below; best-effort and idempotent.
+    reconcile_incomplete(context);
     let status = explicit(matches, "status");
     let active_only = flag(matches, "active");
     let executions_mode = flag(matches, "executions") || active_only;
-    let request = usage_request(matches)?;
+    let mut request = usage_request(matches)?;
     let (mode, value) = if executions_mode {
-        if request.cursor.is_some() {
-            return Err(AppError::usage(
-                "--cursor paginates events only; execution listings return the most recent rows",
-            ));
-        }
         if let Some(status) = status.as_deref()
             && !crate::modules::activity::model::valid_execution_status(status)
         {
@@ -928,20 +981,18 @@ pub(crate) fn run_usage_list(
                 "--status is not a known execution lifecycle status",
             ));
         }
-        let rows = usage_service(context)?
+        // Status/active filters are applied inside the service before
+        // paging, so `total` counts the filtered set and the cursor walks
+        // exactly that set (parity with the event listing).
+        request.status.clone_from(&status);
+        request.active_only = active_only;
+        let page = usage_service(context)?
             .list_executions(&request)
             .map_err(project_error)?;
-        let rows = rows
-            .into_iter()
-            .filter(|row| {
-                !active_only
-                    || !crate::modules::activity::model::terminal_execution_status(&row.status)
-            })
-            .filter(|row| status.as_deref().is_none_or(|status| row.status == status))
-            .collect::<Vec<_>>();
+        let rows = &page.items;
         (
             "executions",
-            json!({"items":rows.iter().map(|r|json!({"id":r.id,"correlationId":r.correlation_id,"projectId":r.project_id,"projectName":r.project_name,"environmentNames":r.environment_names,"executable":r.executable,"status":r.status,"requestedAt":r.requested_at,"startedAt":r.started_at,"completedAt":r.completed_at,"durationMs":r.duration_ms,"exitCode":r.exit_code,"failureClassification":r.failure_classification,"profileId":r.profile_id,"agentId":r.agent_id,"requestSource":r.request_source,"runConfigurationId":r.run_configuration_id,"runConfigurationName":r.run_configuration_name,"conflictStrategy":r.conflict_strategy,"overriddenVariableCount":r.overridden_variable_count,"authorizedVariableCount":r.authorized_variable_count,"deliveredVariableCount":r.delivered_variable_count,"credentialReferenceCount":r.credential_reference_count})).collect::<Vec<_>>(),"total":rows.len()}),
+            json!({"items":rows.iter().map(|r|json!({"id":r.id,"correlationId":r.correlation_id,"projectId":r.project_id,"projectName":r.project_name,"environmentNames":r.environment_names,"executable":r.executable,"status":r.status,"requestedAt":r.requested_at,"startedAt":r.started_at,"completedAt":r.completed_at,"durationMs":r.duration_ms,"exitCode":r.exit_code,"failureClassification":r.failure_classification,"profileId":r.profile_id,"agentId":r.agent_id,"requestSource":r.request_source,"runConfigurationId":r.run_configuration_id,"runConfigurationName":r.run_configuration_name,"conflictStrategy":r.conflict_strategy,"overriddenVariableCount":r.overridden_variable_count,"authorizedVariableCount":r.authorized_variable_count,"deliveredVariableCount":r.delivered_variable_count,"credentialReferenceCount":r.credential_reference_count})).collect::<Vec<_>>(),"total":page.total,"nextCursor":page.next_cursor}),
         )
     } else {
         let page = usage_service(context)?
@@ -1005,6 +1056,7 @@ pub(crate) fn run_usage_show(
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
     let _ = crate::commands::support::credential::unlocked_service(matches, context)?;
+    reconcile_incomplete(context);
     let details = usage_service(context)?
         .get_execution(vault(matches).as_deref(), positional(matches, "execution")?)
         .map_err(project_error)?;
@@ -1079,6 +1131,33 @@ fn configured_run_environments(
     environments
 }
 
+/// Arms SIGINT/SIGTERM forwarding for one CLI managed run.
+///
+/// The child runs in its own Unix process group, so a terminal Ctrl+C sent
+/// to Trvaru's group never reaches it; this flag is how the operator's
+/// interruption is forwarded into the supervision loop, which interrupts
+/// the child with a bounded grace period and persists the terminal
+/// `cancelled` record. Returns `None` when signal registration is
+/// unavailable (non-Unix currently has no console-control handler): the run
+/// still executes, and a hard-killed Trvaru is covered by restart
+/// reconciliation instead of a fake cancellation claim.
+///
+/// Registrations are process-lifetime scoped and intentionally never
+/// removed: the CLI executes one command and then exits, and removing the
+/// handler would restore the default abrupt signal death mid-run.
+#[cfg(unix)]
+fn run_cancellation_flag() -> Option<Arc<AtomicBool>> {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let register = |signal| signal_hook::flag::register(signal, Arc::clone(&cancelled)).is_ok();
+    let armed = register(signal_hook::consts::SIGINT) & register(signal_hook::consts::SIGTERM);
+    armed.then_some(cancelled)
+}
+
+#[cfg(not(unix))]
+fn run_cancellation_flag() -> Option<Arc<AtomicBool>> {
+    None
+}
+
 fn run_child_invocation(
     child: &[String],
     run_configuration_selected: bool,
@@ -1104,6 +1183,11 @@ fn managed_run_request(
         .status()
         .ok()
         .and_then(|status| status.profile_id);
+    // A previous CLI process may have died mid-run (SIGKILL, power loss) and
+    // left its record non-terminal forever. Reconcile before planning so a
+    // cancelled-by-crash run never masquerades as Active. Best-effort: the
+    // run itself still proceeds exactly as before.
+    reconcile_incomplete(context);
     let cwd = std::env::current_dir()
         .map_err(|_| AppError::usage("the working directory is unavailable"))?;
     let config = context
@@ -1174,6 +1258,10 @@ fn managed_run_request(
         capture_output: json_requested(matches, invocation.json_requested()),
         request_source: "cli".into(),
         agent_id: None,
+        // Armed only for the real run in `run_managed`; request building
+        // (including `--dry-run` previews) must not install process-global
+        // signal handlers as a side effect.
+        cancel_requested: None,
     })
 }
 
@@ -1182,9 +1270,18 @@ fn preview_outcome(
     invocation: &CommandInvocation,
     preview: &ManagedRunPreview,
 ) -> Result<CommandOutcome, AppError> {
+    // A preview is a preflight: when the executable cannot be resolved,
+    // the run would fail at spawn, so the dry-run must fail loudly with
+    // the same execution-failed exit code instead of greenlighting it.
+    let preflight_failed = preview.preflight_status != "ready";
     if json_requested(matches, invocation.json_requested()) {
-        return json_outcome(&json!({
+        let rendered = serde_json::to_string(&json!({
             "dryRun": true,
+            "preflight": preview.preflight_status,
+            "preflightFailure": preview.preflight_failure,
+            "launchBytes": preview.launch_bytes,
+            "launchSecretBytes": preview.launch_secret_bytes,
+            "launchLimitBytes": preview.launch_limit_bytes,
             "vaultId": preview.vault_id,
             "projectId": preview.project_id,
             "projectName": preview.project_name,
@@ -1203,10 +1300,40 @@ fn preview_outcome(
             "sourceKinds": preview.source_kinds.iter().cloned().collect::<std::collections::BTreeMap<_,_>>(),
             "sensitiveVariableCount": preview.sensitive_variable_count,
             "credentialReferenceCount": preview.credential_reference_count,
-        }));
+        }))
+        .map_err(|_| AppError::internal("output serialization failed"))?;
+        let exit = if preflight_failed {
+            i32::from(ErrorCode::ExecutionFailed.exit_code())
+        } else {
+            0
+        };
+        return Ok(CommandOutcome::with_exit_code(exit, Some(rendered)));
     }
-    Ok(text_outcome(format!(
-        "Dry run: no child process will be started and no usage record will be written.\nproject: {}\nenvironments: {}\nexecutable: {} -> {}\nworking directory: {} ({})\nconflict strategy: {} (overridden: {})\nvariables authorized: {} (delivered: {})\nsource kinds: {}\nsensitive variables: {}\ncredential references: {}",
+    let warning = if preflight_failed {
+        format!(
+            "WARNING: preflight failed ({}): {}\n",
+            preview.preflight_status,
+            preview
+                .preflight_failure
+                .as_deref()
+                .unwrap_or("the executable could not be resolved")
+        )
+    } else {
+        String::new()
+    };
+    let launch_line = match (preview.launch_bytes, preview.launch_limit_bytes) {
+        (Some(bytes), Some(limit)) => format!(
+            "\nlaunch block: {bytes} bytes (secret environment {} bytes) of the {limit}-byte OS limit",
+            preview.launch_secret_bytes.unwrap_or(0)
+        ),
+        (Some(bytes), None) => format!(
+            "\nlaunch block: {bytes} bytes (secret environment {} bytes)",
+            preview.launch_secret_bytes.unwrap_or(0)
+        ),
+        (None, _) => String::new(),
+    };
+    let body = format!(
+        "{warning}Dry run: no child process will be started and no usage record will be written.\nproject: {}\nenvironments: {}\nexecutable: {} -> {}\nworking directory: {} ({})\nconflict strategy: {} (overridden: {})\nvariables authorized: {} (delivered: {})\nsource kinds: {}\nsensitive variables: {}\ncredential references: {}{launch_line}",
         preview.project_name,
         preview.environment_names.join(", "),
         preview.executable,
@@ -1228,7 +1355,22 @@ fn preview_outcome(
             .join(", "),
         preview.sensitive_variable_count,
         preview.credential_reference_count,
-    )))
+    );
+    // Human mode carries the same exit contract as JSON: a failed
+    // preflight exits with the execution-failed code, not 0.
+    let exit = if preflight_failed {
+        i32::from(ErrorCode::ExecutionFailed.exit_code())
+    } else {
+        0
+    };
+    Ok(CommandOutcome::with_exit_code(exit, Some(body)))
+}
+
+/// Conventional interruption exit code for a cancelled run: the shared
+/// engine helper (128+signal when the child exit carried the interrupting
+/// signal, otherwise the SIGINT convention 130).
+fn interruption_exit_code(signal: Option<i32>) -> i32 {
+    crate::modules::execution::interruption_exit_code_for(signal)
 }
 
 fn managed_run_outcome(
@@ -1236,7 +1378,12 @@ fn managed_run_outcome(
     invocation: &CommandInvocation,
     result: &ManagedRunResult,
 ) -> Result<CommandOutcome, AppError> {
-    let exit_code = if result.timed_out {
+    let exit_code = if result.cancelled {
+        // Conventional shell interruption codes (mirrors the signals the
+        // operator sent); `signal` carries the child exit's signal when
+        // one was observed, which the interruption paths do not produce.
+        interruption_exit_code(result.signal)
+    } else if result.timed_out {
         124
     } else if result.output_limit {
         143
@@ -1249,7 +1396,7 @@ fn managed_run_outcome(
     };
     if json_requested(matches, invocation.json_requested()) {
         let outcome = json_outcome(
-            &json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"signal":result.signal,"stdout":result.stdout.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"stderr":result.stderr.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"timedOut":result.timed_out,"outputLimit":result.output_limit,"failureClassification":result.failure_classification,"terminationReason":result.termination_reason,"durationMs":result.duration_ms}),
+            &json!({"executionId":result.execution_id,"status":result.status,"exitCode":result.exit_code,"signal":result.signal,"stdout":result.stdout.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"stderr":result.stderr.as_ref().map(|v|String::from_utf8_lossy(v.as_slice()).into_owned()),"timedOut":result.timed_out,"outputLimit":result.output_limit,"cancelled":result.cancelled,"failureClassification":result.failure_classification,"terminationReason":result.termination_reason,"durationMs":result.duration_ms}),
         )?;
         Ok(CommandOutcome::with_exit_code(
             exit_code,
@@ -1265,13 +1412,16 @@ pub(crate) fn run_managed(
     invocation: &CommandInvocation,
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
-    let request = managed_run_request(matches, invocation, context)?;
+    let mut request = managed_run_request(matches, invocation, context)?;
     if flag(matches, "dry-run") {
         let preview = execution_service(context)?
             .preview(&request)
             .map_err(project_error)?;
         return preview_outcome(matches, invocation, &preview);
     }
+    // One vault session, one supervision loop: arm interruption forwarding
+    // only now that a real child is about to run.
+    request.cancel_requested = run_cancellation_flag();
     let result = execution_service(context)?
         .run_managed(request)
         .map_err(project_error)?;

@@ -186,7 +186,7 @@ export function RunConfigurationDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="run-config-name">Name</Label>
             <Input
               id="run-config-name"
@@ -197,7 +197,7 @@ export function RunConfigurationDialog({
               maxLength={128}
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="run-config-description">Description (optional)</Label>
             <Textarea
               id="run-config-description"
@@ -207,7 +207,7 @@ export function RunConfigurationDialog({
               onChange={(event) => setDescription(event.target.value)}
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="run-config-executable">Executable</Label>
             <Input
               id="run-config-executable"
@@ -222,7 +222,7 @@ export function RunConfigurationDialog({
               An executable name or path. Trvaru never runs a shell, so pipes and redirects are not part of the command.
             </p>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="run-config-arguments">Arguments (one exact argument per line)</Label>
             <Textarea
               id="run-config-arguments"
@@ -234,7 +234,7 @@ export function RunConfigurationDialog({
               spellCheck={false}
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label id="run-config-environments-label">Environments (in order, 1–8)</Label>
             <div className="flex flex-wrap gap-1" role="group" aria-labelledby="run-config-environments-label">
               {environments.map((environment) => {
@@ -243,7 +243,7 @@ export function RunConfigurationDialog({
                 return (
                   <label
                     key={environment.id}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-xs outline-none hover:bg-hover has-focus-visible:ring-2 has-focus-visible:ring-ring/50"
+                    className="inline-flex cursor-pointer items-center gap-(--spacing-group) rounded-control border px-(--spacing-section) py-1 text-xs outline-none hover:bg-hover has-focus-visible:ring-2 has-focus-visible:ring-ring/50"
                   >
                     <Checkbox
                       checked={checked}
@@ -269,7 +269,7 @@ export function RunConfigurationDialog({
             ) : null}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="run-config-working-directory">Working directory segment (optional)</Label>
               <Input
                 id="run-config-working-directory"
@@ -288,7 +288,7 @@ export function RunConfigurationDialog({
                 Relative to this project&apos;s directory on this machine. Leave blank to inherit the environment or project directory.
               </p>
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid gap-(--spacing-group)">
               <Label htmlFor="run-config-timeout">Timeout in seconds (optional)</Label>
               <Input
                 id="run-config-timeout"
@@ -306,7 +306,7 @@ export function RunConfigurationDialog({
               ) : null}
             </div>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="run-config-strategy">Same-name variable conflicts</Label>
             <Select
               value={strategy}

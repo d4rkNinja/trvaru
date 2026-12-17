@@ -79,12 +79,12 @@ export function CompletionStep({
       ) : (
         <section aria-label="Verified initialization result" className="flex flex-col gap-4 border-b pb-4">
           <div className="flex items-start gap-3">
-            <CircleCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+            <CircleCheck className="mt-(--spacing-group-tight) size-5 shrink-0 text-primary" aria-hidden="true" />
             <div className="min-w-0">
               <h2 className="text-section-title font-semibold tracking-tight">
                 {registered ? "Existing vault registered" : "Vault initialized"}
               </h2>
-              <p className="mt-1 text-sm leading-5 text-muted-foreground">
+              <p className="mt-1 text-caption text-muted-foreground">
                 {registered
                   ? `Your passphrase opened the owner key file and the key is bound to a database in this ${result.storageType === "local" ? "local" : "MongoDB"} storage. The vault itself was not changed.`
                   : `The engine verified every protected artifact before reporting this ${result.storageType === "local" ? "local" : "MongoDB"} result.`}
@@ -122,7 +122,7 @@ export function CompletionStep({
 
       {result !== null ? (
         <section className="flex flex-col gap-3" aria-label="Open a workspace">
-          <p className="text-sm leading-5 text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             Unlock the vault once, then land in the workspace you choose.
             Both options open the same {registered ? "registered" : "initialized"} vault.
           </p>
@@ -187,7 +187,7 @@ export function CompletionStep({
             ) : null}
             Re-check installation status
           </Button>
-          <p className="text-xs leading-5 text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             Asks the engine to report the current installation state again; it
             does not change anything.
           </p>

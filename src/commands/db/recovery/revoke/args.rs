@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "revoke",
         about: "Revoke one non-final recovery slot.",
-        hidden: false,
+        hidden: true,
         positionals: &[crate::commands::support::PositionalSpec::required("slotId")],
         templates: &[
             crate::commands::support::OptionTemplate::DatabaseOwnerRouting,

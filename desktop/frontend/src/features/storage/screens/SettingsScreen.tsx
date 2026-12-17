@@ -293,7 +293,7 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
             and WorkspaceSection — this rail is page nav only. */}
         <nav
           aria-label="Settings sections"
-          className="flex flex-col gap-0.5 self-start"
+          className="flex flex-col gap-(--spacing-group-tight) self-start"
         >
           {SETTINGS_SECTIONS.map((section) => {
             const Icon = section.icon

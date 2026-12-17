@@ -3,7 +3,6 @@ import type { CSSProperties, ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import type { TagDetails } from "../contracts"
 import { safeCssColor } from "@/components/pickers"
-import { tagBadgeForeground } from "../tag-color"
 
 /** Managed-tag badge whose entire surface uses the authoritative tag color. */
 export function TagBadge({
@@ -25,10 +24,7 @@ export function TagBadge({
       className={className}
       style={
         surfaceColor
-          ? ({
-              "--tag-badge-bg": surfaceColor,
-              "--tag-badge-fg": tagBadgeForeground(surfaceColor),
-            } as CSSProperties)
+          ? ({ "--tag-badge-bg": surfaceColor } as CSSProperties)
           : undefined
       }
     >

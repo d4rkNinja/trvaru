@@ -35,11 +35,12 @@ import {
 // Most workspace interaction tests exercise the desktop split layout. The
 // narrow single-column contract has a dedicated test file with this hook
 // controlled to false; container width is presentation-only test input.
+const splitLayoutState = vi.hoisted(() => ({ isSplit: true }))
 vi.mock("@/hooks/use-media-query", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-media-query")>()
   return {
     ...actual,
-    useContainerMinWidth: () => true,
+    useContainerMinWidth: () => splitLayoutState.isSplit,
   }
 })
 
@@ -1541,6 +1542,71 @@ describe("credentials screens", () => {
     // Breadcrumb segments navigate by folder.
     await user.click(screen.getByRole("button", { name: "Home" }))
     expect(onOpenFolder).toHaveBeenCalledWith(expect.objectContaining({ id: "folder_home" }))
+  })
+
+  it("CredentialsScreen preserves the Details tab, technical disclosure, and scroll when the layout crosses the split threshold", async () => {
+    const user = userEvent.setup()
+    splitLayoutState.isSplit = true
+    try {
+      const { rerender } = render(
+        <CredentialsScreen service={makeService()} organizationSelection={{ kind: "all" }} />,
+      )
+      await waitFor(() => expect(screen.getByText("Router admin")).toBeInTheDocument())
+      // Select the row (the reported flow), then open Details, disclose the
+      // technical identifiers, and scroll.
+      await user.click(screen.getByText("Router admin"))
+      await user.click(await screen.findByRole("tab", { name: "Details" }))
+      expect(screen.getByText("Lifecycle")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: /Technical details/ }))
+      expect(screen.getByText("Credential ID")).toBeInTheDocument()
+      const wideViewport = document.querySelector<HTMLElement>(
+        '[data-slot="scroll-area-viewport"]',
+      )
+      expect(wideViewport).not.toBeNull()
+      let storedTop = 0
+      if (wideViewport) {
+        Object.defineProperty(wideViewport, "scrollTop", {
+          configurable: true,
+          get: () => storedTop,
+          set: (next: number) => {
+            storedTop = next
+          },
+        })
+        Object.defineProperty(wideViewport, "scrollHeight", {
+          configurable: true,
+          get: () => 1000,
+        })
+        Object.defineProperty(wideViewport, "clientHeight", {
+          configurable: true,
+          get: () => 200,
+        })
+        wideViewport.scrollTop = 400
+        fireEvent.scroll(wideViewport)
+      }
+
+      // Resize below the split threshold: the wide ResizablePanelGroup
+      // unmounts and the narrow branch mounts the pane at a new tree
+      // position. Opening the detail (as a row selection would) must land
+      // back on Details, still expanded, at the same reading position.
+      splitLayoutState.isSplit = false
+      rerender(
+        <CredentialsScreen service={makeService()} organizationSelection={{ kind: "all" }} />,
+      )
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Back to list" })).toBeInTheDocument(),
+      )
+      expect(screen.getByRole("tab", { name: "Details" })).toHaveAttribute("data-active")
+      expect(screen.getByText("Credential ID")).toBeInTheDocument()
+      const narrowViewport = document.querySelector<HTMLElement>(
+        '[data-slot="scroll-area-viewport"]',
+      )
+      expect(narrowViewport).not.toBeNull()
+      if (narrowViewport) {
+        expect(storedTop).toBe(400)
+      }
+    } finally {
+      splitLayoutState.isSplit = true
+    }
   })
 
   it("CredentialsScreen consumes the create request exactly once", async () => {

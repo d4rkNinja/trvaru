@@ -78,7 +78,7 @@ export function NoteRenameDialog({
             Only the title changes. Note content is never loaded or modified by renaming.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-1.5">
+        <div className="grid gap-(--spacing-group)">
           <Label htmlFor="note-rename-title">Title</Label>
           <Input
             id="note-rename-title"

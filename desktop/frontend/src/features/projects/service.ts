@@ -125,6 +125,12 @@ export interface UsageEventPage {
   nextCursor?: string
 }
 
+export interface UsageExecutionPage {
+  items: UsageExecution[]
+  total: number
+  nextCursor?: string
+}
+
 export interface UsageCount {
   id: string
   count: number
@@ -192,6 +198,8 @@ export interface ImportPreview {
   valid: boolean
   errors: string[]
   variables: ImportPreviewVariable[]
+  /** Selected names absent from the file; empty for the full preview. */
+  unmatched: string[]
   total: number
   newCount: number
   existingCount: number
@@ -202,6 +210,8 @@ export interface ImportReceipt extends MutationReceipt {
   added: number
   updated: number
   skipped: number
+  /** Selected names absent from the file; empty unless explicitly allowed. */
+  unmatched: string[]
 }
 
 export interface BatchAddReceipt extends MutationReceipt {
@@ -271,12 +281,14 @@ export interface ExecutionFilters {
   since?: string
   until?: string
   limit?: number
+  cursor?: string
+  status?: string
+  activeOnly?: boolean
 }
 
 export interface UsageEventFilters extends ExecutionFilters {
   credentialId?: string
   executionId?: string
-  cursor?: string
 }
 
 export interface RunInput {
@@ -370,6 +382,13 @@ export interface RunPreview {
   environmentRevisions: number[]
   executable: string
   resolvedExecutable?: string
+  /** Engine preflight verdict: "ready", "executable_unresolved", or "launch_too_large". */
+  preflight: "ready" | "executable_unresolved" | "launch_too_large"
+  preflightFailure?: string
+  /** Combined argv + environment launch block in bytes; absent on legacy payloads. */
+  launchBytes?: number
+  launchSecretBytes?: number
+  launchLimitBytes?: number
   arguments: string[]
   workingDirectory: string
   workingDirectorySource: "oneTime" | "runConfiguration" | "environment" | "project"
@@ -418,7 +437,7 @@ export interface ProjectsService {
   cloneEnvironment(project: string, environment: string, name: string): Promise<MutationReceipt>
   importPreview(project: string, environment: string, content: string, conflictStrategy?: ConflictStrategy): Promise<ImportPreview>
   importEnvironment(project: string, environment: string, content: string, conflictStrategy?: ConflictStrategy): Promise<ImportReceipt>
-  importEnvironmentSelected(project: string, environment: string, content: string, selected: string[], conflictStrategy?: ConflictStrategy): Promise<ImportReceipt>
+  importEnvironmentSelected(project: string, environment: string, content: string, selected: string[], conflictStrategy?: ConflictStrategy, allowMissing?: boolean): Promise<ImportReceipt>
   compareEnvironments(project: string, environment: string, otherEnvironment: string): Promise<CompareReport>
   validateEnvironment(project: string, environment: string, strict?: boolean): Promise<ValidationReport>
   addVariable(project: string, environment: string, input: { variable: string; source: VariableSourceInput; sensitive?: boolean; required?: boolean; description?: string }): Promise<MutationReceipt>
@@ -427,6 +446,7 @@ export interface ProjectsService {
   updateVariable(project: string, environment: string, variable: string, update: VariableUpdateInput): Promise<MutationReceipt>
   removeVariable(project: string, environment: string, variable: string): Promise<MutationReceipt>
   listExecutions(filters?: ExecutionFilters): Promise<UsageExecution[]>
+  listExecutionPage(filters?: ExecutionFilters): Promise<UsageExecutionPage>
   listUsageEvents(filters?: UsageEventFilters): Promise<UsageEventPage>
   listCredentialUsage(credentialId: string, limit?: number): Promise<UsageEvent[]>
   usageStats(): Promise<UsageStats>
@@ -779,6 +799,18 @@ function parseRunPreview(value: unknown): RunPreview {
   }
   const strategy = executionConflictStrategy(v.conflictStrategy, operation)
   if (!strategy) throw malformed(operation)
+  // Older engines omit the preflight verdict; treat a resolved
+  // executable as ready and an absent one as unresolved so a missing
+  // executable can never read as a green light through this parser.
+  const preflightRaw = v.preflight
+  const preflight: RunPreview["preflight"] =
+    preflightRaw === "ready" ||
+    preflightRaw === "executable_unresolved" ||
+    preflightRaw === "launch_too_large"
+      ? preflightRaw
+      : v.resolvedExecutable == null && v.executable != null
+        ? "executable_unresolved"
+        : "ready"
   return {
     vaultId: text(v.vaultId, operation, 128),
     projectId: text(v.projectId, operation, 128),
@@ -788,6 +820,11 @@ function parseRunPreview(value: unknown): RunPreview {
     environmentRevisions: array(v.environmentRevisions, operation, 8).map((item) => num(item, operation)),
     executable: text(v.executable, operation),
     resolvedExecutable: optText(v.resolvedExecutable, operation),
+    preflight,
+    preflightFailure: optText(v.preflightFailure, operation, 512),
+    launchBytes: v.launchBytes == null ? undefined : num(v.launchBytes, operation),
+    launchSecretBytes: v.launchSecretBytes == null ? undefined : num(v.launchSecretBytes, operation),
+    launchLimitBytes: v.launchLimitBytes == null ? undefined : num(v.launchLimitBytes, operation),
     arguments: textArray(v.arguments, operation, 128),
     workingDirectory: text(v.workingDirectory, operation, 4096),
     workingDirectorySource: source,
@@ -858,6 +895,33 @@ export function createTauriProjectsService(transport: ProjectsTransport = {}): P
       request.value = input.source.value ?? ""
     }
     return call("variable add", "environment_variable_add", request, (value) => receipt(value, "variable add"))
+  }
+
+  async function listExecutionPage(filters: ExecutionFilters = {}): Promise<UsageExecutionPage> {
+    return call(
+      "usage list",
+      "usage_list",
+      {
+        executions: true,
+        limit: filters.limit ?? 50,
+        projectId: filters.projectId,
+        environmentId: filters.environmentId,
+        agentId: filters.agentId,
+        since: filters.since,
+        until: filters.until,
+        cursor: filters.cursor,
+        status: filters.status,
+        activeOnly: filters.activeOnly,
+      },
+      (value) => {
+        const root = rec(value, "usage list")
+        return {
+          items: array(root.items, "usage list", 500).map((item) => execution(item, "usage list")),
+          total: num(root.total, "usage list"),
+          nextCursor: optText(root.nextCursor, "usage list", 256),
+        }
+      },
+    )
   }
 
   async function listUsageEvents(filters: UsageEventFilters = {}): Promise<UsageEventPage> {
@@ -987,6 +1051,7 @@ export function createTauriProjectsService(transport: ProjectsTransport = {}): P
               empty: bool(row.empty, operation),
             }
           }),
+          unmatched: textArray(v.unmatched, operation, 1000, 256),
           total: num(v.total, operation),
           newCount: num(v.newCount, operation),
           existingCount: num(v.existingCount, operation),
@@ -998,14 +1063,14 @@ export function createTauriProjectsService(transport: ProjectsTransport = {}): P
       return call("environment import", "environment_import", { project: projectName, environment: environmentName, content, conflictStrategy: conflictStrategy ?? "reject" }, (value) => {
         const operation = "environment import"
         const v = rec(value, operation)
-        return { ...receipt(value, operation), added: num(v.added, operation), updated: num(v.updated, operation), skipped: num(v.skipped, operation) }
+        return { ...receipt(value, operation), added: num(v.added, operation), updated: num(v.updated, operation), skipped: num(v.skipped, operation), unmatched: textArray(v.unmatched, operation, 1000, 256) }
       })
     },
-    async importEnvironmentSelected(projectName, environmentName, content, selected, conflictStrategy) {
-      return call("environment selective import", "environment_import_selected", { project: projectName, environment: environmentName, content, selected: [...selected], conflictStrategy: conflictStrategy ?? "reject" }, (value) => {
+    async importEnvironmentSelected(projectName, environmentName, content, selected, conflictStrategy, allowMissing) {
+      return call("environment selective import", "environment_import_selected", { project: projectName, environment: environmentName, content, selected: [...selected], conflictStrategy: conflictStrategy ?? "reject", ...(allowMissing === undefined ? {} : { allowMissing }) }, (value) => {
         const operation = "environment selective import"
         const v = rec(value, operation)
-        return { ...receipt(value, operation), added: num(v.added, operation), updated: num(v.updated, operation), skipped: num(v.skipped, operation) }
+        return { ...receipt(value, operation), added: num(v.added, operation), updated: num(v.updated, operation), skipped: num(v.skipped, operation), unmatched: textArray(v.unmatched, operation, 1000, 256) }
       })
     },
     async compareEnvironments(projectName, environmentName, otherEnvironment) {
@@ -1089,11 +1154,14 @@ export function createTauriProjectsService(transport: ProjectsTransport = {}): P
     async removeVariable(projectName, environmentName, variableName) {
       return call("variable remove", "environment_variable_remove", { project: projectName, environment: environmentName, variable: variableName }, (value) => receipt(value, "variable remove"))
     },
+    listExecutionPage,
     async listExecutions(filters = {}) {
-      return call("usage list", "usage_list", { executions: true, limit: filters.limit ?? 200, projectId: filters.projectId, environmentId: filters.environmentId, agentId: filters.agentId, since: filters.since, until: filters.until }, (value) => {
-        const root = rec(value, "usage list")
-        return array(root.items, "usage list", 500).map((item) => execution(item, "usage list"))
-      })
+      // Compatibility wrapper for existing one-page consumers (project
+      // history). It deliberately preserves the prior default-limit
+      // behavior; callers needing a complete, honestly counted result set
+      // must use listExecutionPage and follow nextCursor to exhaustion.
+      const page = await listExecutionPage({ ...filters, limit: filters.limit ?? 200 })
+      return page.items
     },
     listUsageEvents,
     async listCredentialUsage(credentialId, limit = 20) {

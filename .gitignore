@@ -16,3 +16,7 @@ __pycache__/
 # Locally produced installers (never commit release binaries)
 /Trvaru*.exe
 /Trvaru*.msi
+
+# skills CLI agent sandboxes (canonical copies live in .factory/skills/)
+/.agents/
+/.claude/

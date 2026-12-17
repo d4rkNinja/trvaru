@@ -182,6 +182,11 @@ pub(crate) struct DotenvImportPreview {
     pub valid: bool,
     pub errors: Vec<String>,
     pub variables: Vec<DotenvImportVariablePreview>,
+    /// Explicit selection names that match no parsed dotenv entry, in the
+    /// caller's original spelling. Empty for a full (unselected) import.
+    /// A non-empty list makes the preview invalid unless the caller
+    /// explicitly allowed missing names.
+    pub unmatched: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -262,6 +267,11 @@ pub(crate) struct DotenvImportReceipt {
     pub added: usize,
     pub updated: usize,
     pub skipped: usize,
+    /// Explicit selection names that matched no parsed dotenv entry, in
+    /// the caller's original spelling. Only non-empty when the caller
+    /// explicitly allowed missing names; otherwise the import fails
+    /// before any mutation. Empty for a full (unselected) import.
+    pub unmatched: Vec<String>,
 }
 
 pub(crate) struct EnvironmentService {
@@ -545,6 +555,51 @@ fn normalize_dotenv_selection(selected: Vec<String>) -> Result<BTreeSet<String>,
         return Err(invalid("duplicate names in import selection"));
     }
     Ok(selected_lower)
+}
+
+/// Selection names (original spelling, caller order) that match no parsed
+/// dotenv entry. Matching is case-insensitive, mirroring the plan filter,
+/// so a name reported here is one the plan would silently have dropped.
+fn unmatched_dotenv_selection(
+    parsed: &BTreeMap<String, String>,
+    requested: &[String],
+) -> Vec<String> {
+    requested
+        .iter()
+        .filter(|name| {
+            !parsed
+                .keys()
+                .any(|candidate| candidate.eq_ignore_ascii_case(name.as_str()))
+        })
+        .cloned()
+        .collect()
+}
+
+fn unmatched_selection_message(unmatched: &[String]) -> String {
+    format!(
+        "selected variable(s) not found in the dotenv file: {}",
+        unmatched.join(", ")
+    )
+}
+
+/// Parses a dotenv document for import, keeping the parser's specific,
+/// secret-free reason (bound, line, duplicate name) instead of collapsing
+/// every failure into one misleading refusal.
+fn parse_dotenv_for_import(input: &[u8]) -> Result<BTreeMap<String, String>, CredentialError> {
+    super::dotenv::parse_dotenv(input)
+        .map_err(|error| CredentialError::Validation(format!("dotenv import rejected: {error}")))
+}
+
+/// Destination-environment capacity check shared by preview and apply: the
+/// selected plan must fit under the 1,000-variable per-environment cap.
+/// Replacements and skips add nothing; only net-new names consume capacity.
+fn dotenv_destination_overflow_message(existing_count: usize, additions: usize) -> Option<String> {
+    let total = existing_count + additions;
+    (total > MAX_VARIABLES_PER_ENVIRONMENT).then(|| {
+        format!(
+            "dotenv import would exceed the destination limit: {existing_count} existing + {additions} new = {total} variables, but an environment holds at most {MAX_VARIABLES_PER_ENVIRONMENT}"
+        )
+    })
 }
 
 impl EnvironmentService {
@@ -1488,6 +1543,7 @@ impl EnvironmentService {
         })
     }
 
+    #[allow(clippy::too_many_arguments)] // Stable service signature; selection + missing policy are explicit.
     pub(crate) fn preview_dotenv_import(
         &self,
         vault_id: Option<&str>,
@@ -1496,7 +1552,9 @@ impl EnvironmentService {
         input: &[u8],
         strategy: DotenvConflictStrategy,
         selected: Option<Vec<String>>,
+        allow_missing: bool,
     ) -> Result<DotenvImportPreview, EnvironmentError> {
+        let requested = selected.clone();
         let selected = selected.map(normalize_dotenv_selection).transpose()?;
         let parsed = match super::dotenv::parse_dotenv(input) {
             Ok(parsed) => parsed,
@@ -1505,9 +1563,13 @@ impl EnvironmentService {
                     valid: false,
                     errors: vec![error.to_string()],
                     variables: Vec::new(),
+                    unmatched: Vec::new(),
                 });
             }
         };
+        let unmatched = requested
+            .as_ref()
+            .map_or_else(Vec::new, |names| unmatched_dotenv_selection(&parsed, names));
         self.credential().read_payload(vault_id, |payload| {
             let project = &payload.projects[project_index(payload, project_reference)?];
             let environment =
@@ -1519,7 +1581,7 @@ impl EnvironmentService {
                 .filter(|entry| entry.action == DotenvImportAction::Reject)
                 .map(|entry| entry.name.clone())
                 .collect::<Vec<_>>();
-            let errors = if rejected.is_empty() {
+            let mut errors = if rejected.is_empty() {
                 Vec::new()
             } else {
                 vec![format!(
@@ -1528,9 +1590,33 @@ impl EnvironmentService {
                     rejected.join(", ")
                 )]
             };
+            // An explicit selection that names variables absent from the
+            // file is reported, never silently dropped. It invalidates
+            // the preview unless the caller explicitly allowed missing
+            // names (the desktop picker revalidates its reviewed
+            // selection this way; a typed CLI `--only` list opts in
+            // explicitly instead).
+            let unmatched_invalid = !unmatched.is_empty() && !allow_missing;
+            if unmatched_invalid {
+                errors.push(unmatched_selection_message(&unmatched));
+            }
+            // Capacity is evaluated on the planned (selected) subset, not
+            // the raw file: an oversized file can still contribute a small
+            // selection, while a full import that would overflow the
+            // destination is invalid in preview exactly as at apply.
+            let additions = plan
+                .iter()
+                .filter(|entry| entry.action == DotenvImportAction::Add)
+                .count();
+            let overflow =
+                dotenv_destination_overflow_message(environment.variables.len(), additions);
+            if let Some(message) = &overflow {
+                errors.push(message.clone());
+            }
             Ok(DotenvImportPreview {
-                valid: rejected.is_empty(),
+                valid: rejected.is_empty() && !unmatched_invalid && overflow.is_none(),
                 errors,
+                unmatched,
                 variables: plan
                     .into_iter()
                     .map(|entry| DotenvImportVariablePreview {
@@ -1553,8 +1639,7 @@ impl EnvironmentService {
         input: &[u8],
         strategy: DotenvConflictStrategy,
     ) -> Result<DotenvImportReceipt, EnvironmentError> {
-        let parsed = super::dotenv::parse_dotenv(input)
-            .map_err(|_error| invalid("dotenv file is malformed or unsafe"))?;
+        let parsed = parse_dotenv_for_import(input)?;
         self.import_parsed_dotenv(
             vault_id,
             project_reference,
@@ -1566,9 +1651,14 @@ impl EnvironmentService {
     }
 
     /// Selective import: `selected` names (case-insensitive) exactly what the
-    /// user chose in the preview. Names that no longer exist in the file are
-    /// ignored — a selection cannot invent values. Conflicts among selected
-    /// names still follow `strategy`; unselected conflicts never abort.
+    /// user chose in the preview. A selection cannot invent values, so a
+    /// name absent from the file is an error by default and the whole
+    /// import is rejected before any mutation; callers that reviewed the
+    /// names against this exact content may pass `allow_missing` and
+    /// receive the unmatched names on the receipt instead. Conflicts among
+    /// selected names still follow `strategy`; unselected conflicts never
+    /// abort.
+    #[allow(clippy::too_many_arguments)] // Stable service signature; selection + missing policy are explicit.
     pub(crate) fn import_dotenv_selected(
         &self,
         vault_id: Option<&str>,
@@ -1577,18 +1667,26 @@ impl EnvironmentService {
         input: &[u8],
         strategy: DotenvConflictStrategy,
         selected: Vec<String>,
+        allow_missing: bool,
     ) -> Result<DotenvImportReceipt, EnvironmentError> {
+        let parsed = parse_dotenv_for_import(input)?;
+        let unmatched = unmatched_dotenv_selection(&parsed, &selected);
+        if !unmatched.is_empty() && !allow_missing {
+            return Err(CredentialError::Validation(unmatched_selection_message(
+                &unmatched,
+            )));
+        }
         let selected = normalize_dotenv_selection(selected)?;
-        let parsed = super::dotenv::parse_dotenv(input)
-            .map_err(|_error| invalid("dotenv file is malformed or unsafe"))?;
-        self.import_parsed_dotenv(
+        let mut receipt = self.import_parsed_dotenv(
             vault_id,
             project_reference,
             environment_reference,
             &parsed,
             strategy,
             Some(selected),
-        )
+        )?;
+        receipt.unmatched = unmatched;
+        Ok(receipt)
     }
 
     #[allow(clippy::needless_pass_by_value)] // Copy conflict strategy; callers pass it by value.
@@ -1630,8 +1728,11 @@ impl EnvironmentService {
                     .iter()
                     .filter(|entry| entry.action == DotenvImportAction::Add)
                     .count();
-                if environment.variables.len() + additions > MAX_VARIABLES_PER_ENVIRONMENT {
-                    return Err(invalid("environment variable count exceeds the bound"));
+                if let Some(message) = dotenv_destination_overflow_message(
+                    environment.variables.len(),
+                    additions,
+                ) {
+                    return Err(CredentialError::Validation(message));
                 }
                 for entry in &plan {
                     let value = parsed.get(&entry.name).ok_or(CredentialError::Internal)?;
@@ -1716,6 +1817,7 @@ impl EnvironmentService {
             added,
             updated,
             skipped,
+            unmatched: Vec::new(),
         })
     }
 

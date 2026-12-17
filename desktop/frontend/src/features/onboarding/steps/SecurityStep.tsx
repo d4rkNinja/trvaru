@@ -68,7 +68,7 @@ export function SecurityStep({
       <section className="flex flex-col gap-4">
         <div>
           <h2 className="text-section-title font-semibold">Owner key</h2>
-          <p className="mt-1 text-sm leading-5 text-muted-foreground">
+          <p className="mt-1 text-caption text-muted-foreground">
             {existingMode
               ? "Point to the owner key file created when this vault was initialized. Registration proves your passphrase opens it and that it belongs to the container you chose."
               : "The owner key controls the encrypted database. It is stored in a protected file and encrypted with the master passphrase below."}
@@ -95,7 +95,7 @@ export function SecurityStep({
       <section className="flex flex-col gap-4 border-t pt-4">
         <div>
           <h2 className="text-section-title font-semibold">Master passphrase</h2>
-          <p className="mt-1 text-sm leading-5 text-muted-foreground">
+          <p className="mt-1 text-caption text-muted-foreground">
             {existingMode
               ? "Enter the passphrase that protects this owner key file. It is checked by the engine during registration and is never saved by this window."
               : "It protects the owner key file. It is not a vault item password and is never displayed in the review."}

@@ -1,15 +1,17 @@
-//! Execution adapter for `trvaru doctor`.
+//! Execution adapter for `trvaru doctor`...
 
 use clap::ArgMatches;
 
 use crate::core::context::AppContext;
-use crate::core::contracts::{CommandInvocation, CommandOutcome, FeatureArea};
+use crate::core::contracts::{CommandInvocation, CommandOutcome};
 use crate::core::errors::AppError;
 
 pub(crate) fn execute(
     _matches: &ArgMatches,
-    invocation: &CommandInvocation,
-    context: &AppContext,
+    _invocation: &CommandInvocation,
+    _context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
-    crate::commands::support::delegate(FeatureArea::Utility, invocation, context)
+    Err(AppError::usage(
+        "The 'trvaru doctor' command is unavailable in this build and performs no operation. Use 'trvaru security verify' and 'trvaru workspace verify' for integrity and health checks.",
+    ))
 }

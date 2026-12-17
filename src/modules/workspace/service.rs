@@ -158,12 +158,19 @@ pub(crate) struct WorkspaceCheck {
 }
 
 /// Aggregate structural (and optional authenticated) verification.
+///
+/// `mode` is `"authenticated"` when authentication was requested with a
+/// passphrase and `"structural"` when only layout/integrity facts were
+/// checked. `authenticated` is true only when an actual unlock succeeded;
+/// requested authentication that could not run fails (`ok == false`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WorkspaceVerification {
     pub(crate) ok: bool,
     pub(crate) workspace_id: Option<String>,
     pub(crate) owner_key: Option<String>,
     pub(crate) unlocked: bool,
+    pub(crate) authenticated: bool,
+    pub(crate) mode: &'static str,
     pub(crate) checks: Vec<WorkspaceCheck>,
 }
 
@@ -904,8 +911,12 @@ impl WorkspaceService {
         })
     }
 
-    /// Verifies one workspace without decrypting it, plus an optional
-    /// authenticated unlock check when a passphrase is supplied.
+    /// Verifies one workspace without decrypting it, plus an authenticated
+    /// unlock check when a passphrase is supplied. Supplying a passphrase
+    /// explicitly requests authentication: if no matching owner key is
+    /// available the `authentication` check fails rather than being
+    /// silently skipped, so `ok` can never report unauthenticated success
+    /// for an authenticated request.
     #[allow(clippy::too_many_lines)] // Each check is an independent, explicit integrity fact.
     pub(crate) fn verify(
         &self,
@@ -938,6 +949,12 @@ impl WorkspaceService {
                 workspace_id: None,
                 owner_key: None,
                 unlocked: false,
+                authenticated: false,
+                mode: if passphrase.is_some() {
+                    "authenticated"
+                } else {
+                    "structural"
+                },
                 checks,
             });
         };
@@ -1130,17 +1147,26 @@ impl WorkspaceService {
                     }
                 }
             } else {
+                // Authentication was explicitly requested with a passphrase,
+                // so a missing/unusable owner key is a failed verification,
+                // never a silent downgrade to structural-only success. The
+                // classified message carries the recovery instruction.
+                let failure = Self::classify_key_failure(&key_discovery);
                 checks.push(check(
                     "authentication",
-                    "skipped",
-                    "no matching owner key is available to authenticate with".to_owned(),
+                    "fail",
+                    format!(
+                        "no matching owner key is available to authenticate with: {} ({})",
+                        failure.message(),
+                        failure.kind().as_str()
+                    ),
                 ));
             }
         } else {
             checks.push(check(
                 "authentication",
                 "skipped",
-                "pass a passphrase to authenticate the database, catalog, vault payload, and anchor".to_owned(),
+                "structural verification only; pass a passphrase to authenticate the database, catalog, vault payload, and anchor".to_owned(),
             ));
         }
 
@@ -1149,6 +1175,12 @@ impl WorkspaceService {
             workspace_id: Some(manifest.workspace_id().to_owned()),
             owner_key,
             unlocked,
+            authenticated: unlocked,
+            mode: if passphrase.is_some() {
+                "authenticated"
+            } else {
+                "structural"
+            },
             checks,
         })
     }
@@ -1694,6 +1726,7 @@ impl WorkspaceService {
 
         let mut owner_key_present = false;
         let mut opened = false;
+        let mut activation_failure = None;
         if request.open_after {
             match self.open(&OpenWorkspaceRequest {
                 path: destination.clone(),
@@ -1712,10 +1745,35 @@ impl WorkspaceService {
                         WorkspaceFailure::MissingOwnerKey
                             | WorkspaceFailure::IncorrectOwnerKey
                             | WorkspaceFailure::LockedOwnerKey
-                    ) => {}
+                    ) =>
+                {
+                    // The verified files stay in place. Surface the typed
+                    // reason instead of collapsing every requested-open
+                    // outcome into a bare `opened: false`, which scripts
+                    // (and operators) previously read as success.
+                    activation_failure = Some(match error.kind() {
+                        WorkspaceFailure::MissingOwnerKey => {
+                            super::archive::ImportActivationFailure::Missing
+                        }
+                        WorkspaceFailure::IncorrectOwnerKey => {
+                            super::archive::ImportActivationFailure::Incorrect
+                        }
+                        WorkspaceFailure::LockedOwnerKey => {
+                            super::archive::ImportActivationFailure::Locked
+                        }
+                        _ => unreachable!("activation failures are narrowed above"),
+                    });
+                }
                 Err(error) => return Err(error),
             }
         }
+        let status = if opened {
+            super::archive::ImportStatus::ImportedAndOpened
+        } else if activation_failure.is_some() {
+            super::archive::ImportStatus::ImportedNotOpened
+        } else {
+            super::archive::ImportStatus::Imported
+        };
         Ok(ImportReceipt {
             path: destination.to_string_lossy().into_owned(),
             workspace_id: manifest.workspace_id().to_owned(),
@@ -1723,6 +1781,10 @@ impl WorkspaceService {
             bytes: total,
             owner_key_present,
             opened,
+            activation_requested: request.open_after,
+            activated: opened,
+            status,
+            activation_failure,
         })
     }
 }

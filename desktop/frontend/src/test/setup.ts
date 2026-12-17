@@ -37,6 +37,12 @@ if (typeof window !== "undefined") {
     Element.prototype.scrollIntoView = () => {}
   }
 
+  if (!Element.prototype.hasPointerCapture) {
+    Element.prototype.hasPointerCapture = () => false
+    Element.prototype.setPointerCapture = () => {}
+    Element.prototype.releasePointerCapture = () => {}
+  }
+
   // jsdom elements have no Web Animations API; Base UI ScrollArea probes
   // getAnimations() and would otherwise throw unhandled timer errors.
   if (!("getAnimations" in Element.prototype)) {

@@ -124,7 +124,7 @@ export function CompareEnvironmentSheet({
         </SheetHeader>
         <SheetBody>
         <div className="grid gap-3">
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="compare-other">Compare with</Label>
             <Select
               value={other}
@@ -180,20 +180,22 @@ export function CompareEnvironmentSheet({
                   Every compared variable is the same in both environments.
                 </p>
               ) : (
-              <div className="rounded-surface border text-xs">
-                <Table>
+              <div className="min-w-0 rounded-surface border text-xs">
+                <Table wide>
                   <TableHeader tone="muted" className="sticky top-0">
                     <TableRow>
                       <TableHead>Variable</TableHead>
                       <TableHead>State</TableHead>
-                      <TableHead>Value changed</TableHead>
-                      <TableHead>Sensitivity changed</TableHead>
+                      <TableHead className="whitespace-normal">Value changed</TableHead>
+                      <TableHead className="whitespace-normal">Sensitivity changed</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {visibleEntries.map((entry) => (
                       <TableRow key={entry.variableName}>
-                        <TableCell family="mono">{entry.variableName}</TableCell>
+                        <TableCell family="mono" className="whitespace-nowrap">
+                          {entry.variableName}
+                        </TableCell>
                         <TableCell>
                           <Badge variant={entry.state === "same" ? "outline" : "secondary"}>
                             {stateLabel(entry)}

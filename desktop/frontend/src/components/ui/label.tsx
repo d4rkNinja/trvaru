@@ -29,7 +29,7 @@ function Label({
         size === "xs" && "text-xs",
         plain && "font-normal",
         relaxed && "leading-5",
-        tight && "gap-1.5",
+        tight && "gap-(--spacing-group)",
         className
       )}
       {...props}

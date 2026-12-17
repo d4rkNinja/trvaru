@@ -67,7 +67,6 @@ export interface StepperProps {
 
 type GlyphKind = "number" | "check" | "error"
 
-const blur = (radius: number) => `blur(${radius}px)`
 const still = { duration: 0 } as const
 const leave = {
   duration: motionTokens.duration.fast,
@@ -77,22 +76,21 @@ const settle = {
   duration: motionTokens.duration.standard,
   ease: [...motionTokens.ease.enter],
 } as const
-const textFrom = { opacity: 0, y: "0.3em", filter: blur(motionTokens.blur.soft) }
-const textRest = { opacity: 1, y: 0, filter: blur(0) }
+// Opacity + rise only (AS-004/AS-017): no blur channel on text swaps.
+const textFrom = { opacity: 0, y: "0.3em" }
+const textRest = { opacity: 1, y: 0 }
 const textGone = {
   opacity: 0,
   y: "-0.3em",
-  filter: blur(motionTokens.blur.subtle),
 }
 const glyphFrom = {
   opacity: 0,
   scale: 0.5,
-  filter: blur(motionTokens.blur.subtle),
 }
-const glyphRest = { opacity: 1, scale: 1, filter: blur(0) }
+const glyphRest = { opacity: 1, scale: 1 }
 
 /**
- * Text that rises in with a small blur when it changes. Its slot springs to
+ * Text that rises in when it changes. Its slot springs to
  * the new height, so a message that wraps eases the steps below it down
  * instead of pushing them; unrelated resizes (fonts, container width) follow
  * exactly.

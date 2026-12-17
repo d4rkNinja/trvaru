@@ -5,15 +5,15 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "verify",
-        about: "Verify workspace structure and optionally authenticate it.",
-        hidden: true,
+        about: "Verify workspace structure; with --passphrase-stdin also authenticate it (fails if no owner key is available).",
+        hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::optional("path")],
         templates: &[],
         options: &[
             crate::commands::support::flag(
                 "passphrase-stdin",
                 "passphrase-stdin",
-                "Read the owner-key passphrase as the first protected stdin frame.",
+                "Read the owner-key passphrase as the first protected stdin frame and require authenticated verification.",
             ),
             crate::commands::support::JSON,
         ],

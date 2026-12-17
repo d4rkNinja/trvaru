@@ -22,6 +22,7 @@ function Command({
   return (
     <CommandPrimitive
       data-slot="command"
+      // list over the shared popover surface.
       className={cn(
         "flex size-full flex-col overflow-hidden rounded-overlay! bg-popover p-1 text-popover-foreground",
         className
@@ -126,7 +127,7 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "overflow-hidden p-1 text-foreground **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
+        "overflow-hidden p-1 text-foreground **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-(--spacing-group) **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
         className
       )}
       {...props}
@@ -186,7 +187,7 @@ function CommandShortcut({
     <span
       data-slot="command-shortcut"
       className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground group-data-selected/command-item:text-selected-foreground",
+        "ml-auto text-xs text-muted-foreground group-data-selected/command-item:text-selected-foreground",
         className
       )}
       {...props}

@@ -7,10 +7,12 @@ import { cn } from "@/lib/utils"
  *
  * Headings and descriptions carry the hierarchy. The frame is deliberately
  * borderless: each widget is separated from its neighbours by the grid
- * gap and a hairline divider on its top edge, never by its own bordered
- * box, so dashboard sections read as one continuous workspace instead of
- * a grid of cards. The padding keeps content off the divider; the
- * surrounding grid gap keeps neighbouring sections apart.
+ * gap and one hairline on its top edge, never by its own bordered box,
+ * so dashboard sections read as one continuous workspace instead of a
+ * grid of cards. The first frame in a grid sits directly under the page
+ * header rule, so it drops its own top border (`first:`) instead of
+ * doubling it; the padding keeps content off the divider and the grid
+ * gap keeps neighbouring sections apart.
  */
 export function ChartFrame({
   title,
@@ -31,10 +33,10 @@ export function ChartFrame({
   return (
     <section
       aria-labelledby={id}
-      className={cn("@container flex min-w-0 flex-col gap-2.5 border-t border-border pt-3", className)}
+      className={cn("@container flex min-w-0 flex-col gap-(--spacing-section) border-t border-border pt-3 first:border-t-0 first:pt-0", className)}
     >
       <header className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-0 space-y-(--spacing-group-tight)">
           <h3 id={id} className="text-sm font-medium">
             {title}
           </h3>

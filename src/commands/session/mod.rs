@@ -6,7 +6,7 @@ pub(crate) mod status;
 pub(crate) fn command() -> clap::Command {
     clap::Command::new("session")
         .about("Manage OS session unlock.")
-        .hide(false)
+        .hide(true)
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(enable::command())

@@ -244,7 +244,7 @@ export function UnlockScreen({
                 {storageKind === "mongodb" ? " (remote database)" : ""}
               </p>
             ) : !storageMissing && !keyMissing ? (
-              <p className="pt-1 text-xs leading-5 text-muted-foreground">
+              <p className="pt-1 text-caption text-muted-foreground">
                 This unlocks the vault stored on this computer. If the
                 passphrase does not work, use the options below the form.
               </p>
@@ -313,7 +313,7 @@ export function UnlockScreen({
                     placeholder="Optional"
                     disabled={busy}
                   />
-                  <p className="text-xs leading-5 text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     Needed only for vaults stored in a remote database. It is
                     used once to unlock and never saved.
                   </p>
@@ -359,7 +359,7 @@ export function UnlockScreen({
           </form>
           {onStartOver ? (
             <div className="mt-8 border-t pt-5">
-              <p className="text-xs leading-5 text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 {authFailures > 0
                   ? "Still locked out? The vault above keeps its own passphrase. "
                   : "Not your vault, or you don't remember its passphrase? "}

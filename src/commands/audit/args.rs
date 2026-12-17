@@ -5,8 +5,8 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "audit",
-        about: "Show recent security-relevant audit events without secret material.",
-        hidden: false,
+        about: "Unavailable: the legacy audit command is not implemented in this build. Use 'trvaru usage list' for recorded usage and security events.",
+        hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ExecutionRouting],
         options: &[

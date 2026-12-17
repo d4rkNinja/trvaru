@@ -16,11 +16,11 @@ export function OnboardingStepHeader({
   summary: string
 }) {
   return (
-    <header className="flex flex-col gap-1.5">
+    <header className="flex flex-col gap-(--spacing-group)">
       <h1 className="text-3xl leading-tight font-semibold tracking-tight text-balance">
         {heading}
       </h1>
-      <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+      <p className="max-w-xl text-caption text-muted-foreground">
         {summary}
       </p>
       <p className="sr-only">

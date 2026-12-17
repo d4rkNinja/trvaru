@@ -50,15 +50,18 @@ pub fn sanitize_control_text_single_line(value: &str) -> String {
 ///
 /// A pattern containing `*` or `?` is matched as a glob: `*` matches any
 /// sequence (including none) and `?` matches exactly one character. Any other
-/// pattern keeps the historical substring behavior. ASCII case folding is
-/// applied unless `case_sensitive` is set, matching how stored names are
-/// compared elsewhere in the app.
+/// pattern keeps the historical substring behavior. Unless `case_sensitive`
+/// is set, both sides are folded with Unicode lowercase, so accented queries
+/// match regardless of the case the user typed (for example `écl`, `ÉCL`, and
+/// `Éclair` coincide). ASCII-only folding would leave `É` uppercase in the
+/// value while folding a lowercase query to `é`, making search depend on
+/// the case the user happened to type.
 #[must_use]
 pub fn matches_user_pattern(value: &str, pattern: &str, case_sensitive: bool) -> bool {
     let (value, pattern) = if case_sensitive {
         (value.to_owned(), pattern.to_owned())
     } else {
-        (value.to_ascii_lowercase(), pattern.to_ascii_lowercase())
+        (value.to_lowercase(), pattern.to_lowercase())
     };
     if !pattern.contains(['*', '?']) {
         return value.contains(&pattern);
@@ -135,6 +138,36 @@ mod tests {
         // Character-aware, not byte-aware, for non-ASCII names.
         assert!(matches_user_pattern("café-1", "caf?-1", false));
         assert!(!matches_user_pattern("café-1", "caf-?", false));
+    }
+
+    #[test]
+    fn accented_names_match_case_insensitively_in_both_directions() {
+        // Reported asymmetry: "Éclair QA" matched query "ÉCL" but not "écl"
+        // under ASCII-only folding (É stayed uppercase in the value while
+        // the query folded to é). Unicode folding on both sides makes the
+        // typed case irrelevant.
+        for query in ["écl", "ÉCL", "Écl", "éCL", "ÉCLAIR", "éclair qa"] {
+            assert!(
+                matches_user_pattern("Éclair QA", query, false),
+                "query {query:?} must match Éclair QA case-insensitively"
+            );
+        }
+        // Glob patterns fold the same way, and case-sensitive mode stays
+        // exact for accented text.
+        assert!(matches_user_pattern("Éclair QA", "écl*", false));
+        assert!(matches_user_pattern("Éclair QA", "É*QA", false));
+        assert!(matches_user_pattern("Éclair QA", "Écl", true));
+        assert!(!matches_user_pattern("Éclair QA", "écl", true));
+        assert!(!matches_user_pattern("Éclair QA", "écl*", true));
+    }
+
+    #[test]
+    fn mixed_case_ascii_still_matches_case_insensitively() {
+        for query in ["burst", "BURST", "BuRsT", "PROD", "prod"] {
+            assert!(matches_user_pattern("Burst-Prod", query, false));
+        }
+        assert!(matches_user_pattern("Burst-Prod", "bUrSt-*", false));
+        assert!(!matches_user_pattern("Burst-Prod", "burst", true));
     }
 
     #[test]

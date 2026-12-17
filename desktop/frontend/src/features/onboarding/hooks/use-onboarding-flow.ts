@@ -57,6 +57,7 @@ export function useOnboardingFlow(service: OnboardingService) {
   const initializationInFlightRef = useRef(false)
   const cancellationInFlightRef = useRef(false)
   const connectionInFlightRef = useRef(false)
+  const importInFlightRef = useRef(false)
 
   const {
     latestProgress,
@@ -161,7 +162,11 @@ export function useOnboardingFlow(service: OnboardingService) {
   const getActiveSteps = useCallback(
     () =>
       ONBOARDING_STEPS.filter(
-        (step) => !(state.draft.mode === "existing" && step.id === "recovery"),
+        (step) =>
+          !(
+            (state.draft.mode === "existing" || state.draft.mode === "import") &&
+            step.id === "recovery"
+          ),
       ),
     [state.draft.mode],
   )
@@ -272,6 +277,22 @@ export function useOnboardingFlow(service: OnboardingService) {
     step: Exclude<ValidatableOnboardingStepId, "review">,
   ): Promise<BackendValidationOutcome> => {
     if (step === "storage") {
+      if (state.draft.mode === "import") {
+        // Import mode never reaches storage validation as "import": a
+        // successful unpack flips the draft to existing-vault registration
+        // (see the import-completed reducer case), and before that the
+        // Storage step's Import action is the only way forward. If the
+        // step validates anyway (validation unavailable path), accepting
+        // complete paths keeps the stepper honest without inventing an
+        // engine check that does not exist.
+        const complete =
+          state.draft.importArchive.trim().length > 0 &&
+          state.draft.importDestination.trim().length > 0
+        return {
+          result: { valid: complete, issues: [] },
+          strength: null,
+        }
+      }
       const storage = buildStorageConfig(state.draft)
       if (state.draft.mode === "existing" && storage.type === "local") {
         // onboarding_validate_storage checks for a *new* file destination,
@@ -314,7 +335,7 @@ export function useOnboardingFlow(service: OnboardingService) {
     }
 
     if (step === "vault") {
-      if (state.draft.mode === "existing") {
+      if (state.draft.mode === "existing" || state.draft.mode === "import") {
         return { result: { valid: true, issues: [] }, strength: null }
       }
       const result = await service.validateVault({
@@ -371,11 +392,13 @@ export function useOnboardingFlow(service: OnboardingService) {
       return false
     }
 
-    if (state.draft.mode === "existing") {
+    if (state.draft.mode === "existing" || state.draft.mode === "import") {
       // No engine preview exists for registering an existing vault: the
       // registration call itself is the proof. Treat complete form inputs
       // as the preview so review unlocks the final action, and let
-      // registration surface authoritative failures.
+      // registration surface authoritative failures. (A successful import
+      // already flipped the draft to "existing", so "import" here is only
+      // reachable if the user went back before importing.)
       dispatch({
         type: "preview-settled",
         status: "valid",
@@ -638,7 +661,8 @@ export function useOnboardingFlow(service: OnboardingService) {
     }
 
     initializationInFlightRef.current = true
-    const existingMode = state.draft.mode === "existing"
+    const existingMode =
+      state.draft.mode === "existing" || state.draft.mode === "import"
     const operationId = existingMode ? null : createOnboardingOperationId()
     if (operationId !== null) {
       beginOperation(operationId)
@@ -798,11 +822,16 @@ export function useOnboardingFlow(service: OnboardingService) {
           ? state.draft.localDataFile
           : purpose === "owner-key-file"
             ? state.draft.keyFile
-            : state.draft.recoveryFile
+            : purpose === "workspace-archive-file"
+              ? state.draft.importArchive
+              : state.draft.recoveryFile
 
       try {
         const result = await service.pickFile({
           purpose,
+          // Save prompts are the artifact-creation default; the import
+          // archive already exists, so it must be picked in open mode.
+          ...(purpose === "workspace-archive-file" ? { mode: "open" as const } : {}),
           ...(defaultPath.length > 0 ? { defaultPath } : {}),
         })
         if (result.path === null) {
@@ -812,6 +841,8 @@ export function useOnboardingFlow(service: OnboardingService) {
           updateDraft("storage", { localDataFile: result.path })
         } else if (purpose === "owner-key-file") {
           updateDraft("security", { keyFile: result.path })
+        } else if (purpose === "workspace-archive-file") {
+          updateDraft("storage", { importArchive: result.path })
         } else {
           updateDraft("recovery", { recoveryFile: result.path })
         }
@@ -835,9 +866,52 @@ export function useOnboardingFlow(service: OnboardingService) {
       state.draft.keyFile,
       state.draft.localDataFile,
       state.draft.recoveryFile,
+      state.draft.importArchive,
       updateDraft,
     ],
   )
+
+  const importArchive = useCallback(async (): Promise<boolean> => {
+    if (
+      importInFlightRef.current ||
+      state.draft.importArchive.trim().length === 0 ||
+      state.draft.importDestination.trim().length === 0
+    ) {
+      return false
+    }
+    if (!service.isBackendAvailable()) {
+      dispatch({
+        type: "import-failed",
+        message:
+          "The Trvaru backend is not connected to this window, so the archive cannot be imported.",
+      })
+      return false
+    }
+
+    importInFlightRef.current = true
+    const startEpoch = inputEpochRef.current
+    dispatch({ type: "import-started" })
+    try {
+      const receipt = await service.importWorkspace({
+        archive: state.draft.importArchive,
+        destination: state.draft.importDestination,
+      })
+      if (inputEpochRef.current !== startEpoch) {
+        return false
+      }
+      dispatch({ type: "import-completed", receipt })
+      return true
+    } catch (error) {
+      if (inputEpochRef.current !== startEpoch) {
+        return false
+      }
+      const normalized = normalizeOnboardingError(error)
+      dispatch({ type: "import-failed", message: normalized.message })
+      return false
+    } finally {
+      importInFlightRef.current = false
+    }
+  }, [service, state.draft.importArchive, state.draft.importDestination])
 
   const pickDirectory = useCallback(
     async (
@@ -847,6 +921,14 @@ export function useOnboardingFlow(service: OnboardingService) {
         const result = await service.pickDirectory({ purpose })
         if (result.path === null) {
           return { status: "cancelled" }
+        }
+        if (purpose === "local-storage-directory") {
+          // Import destination: the picker chooses a parent folder; the
+          // workspace folder name is appended so the destination stays
+          // vacant (the engine refuses occupied destinations).
+          updateDraft("storage", {
+            importDestination: `${result.path.replace(/[\\/]+$/, "")}/Trvaru-workspace`,
+          })
         }
         return { status: "picked", path: result.path }
       } catch (error) {
@@ -863,7 +945,7 @@ export function useOnboardingFlow(service: OnboardingService) {
         }
       }
     },
-    [service],
+    [service, updateDraft],
   )
 
   const canValidatePreview =
@@ -874,7 +956,7 @@ export function useOnboardingFlow(service: OnboardingService) {
     state.validation.review.status === "valid" &&
     state.validation.review.authoritative &&
     state.preview.revision === state.formRevision &&
-    (state.draft.mode === "existing"
+    (state.draft.mode === "existing" || state.draft.mode === "import"
       ? state.backend.status?.state !== "incomplete"
       : state.backend.status?.canInitialize !== false) &&
     state.initialization.phase !== "submitting" &&
@@ -896,6 +978,7 @@ export function useOnboardingFlow(service: OnboardingService) {
     initialize,
     cancelInitialization,
     testMongoConnection,
+    importArchive,
     pickFile,
     pickDirectory,
     canValidatePreview,

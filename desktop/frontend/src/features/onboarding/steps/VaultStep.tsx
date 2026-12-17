@@ -1,4 +1,4 @@
-﻿import { FolderKanban, KeyRound } from "lucide-react"
+import { FolderKanban, KeyRound } from "lucide-react"
 
 import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -109,21 +109,21 @@ export function VaultStep({
         <h2 className="text-section-title font-semibold">What lives in this vault</h2>
         <ul className="grid gap-3 sm:grid-cols-2">
           {workspaces.map((workspace) => (
-            <li key={workspace.title} className="flex min-w-0 items-start gap-2.5">
+            <li key={workspace.title} className="flex min-w-0 items-start gap-(--spacing-section)">
               <workspace.icon
-                className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                className="mt-(--spacing-group-tight) size-4 shrink-0 text-muted-foreground"
                 aria-hidden="true"
               />
               <div className="min-w-0">
                 <h3 className="text-section-title font-semibold">{workspace.title}</h3>
-                <p className="mt-0.5 text-sm leading-5 text-muted-foreground">
+                <p className="mt-(--spacing-group-tight) text-caption text-muted-foreground">
                   {workspace.description}
                 </p>
               </div>
             </li>
           ))}
         </ul>
-        <p className="text-xs leading-5 text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           {existingMode
             ? "Both workspaces use the same encrypted vault. Registration does not create a project or change the vault; the engine verifies your owner key against it before completing."
             : "Both workspaces use the same encrypted vault. Setup does not create a project, and the vault is verified before setup can complete."}

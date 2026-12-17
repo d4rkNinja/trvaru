@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::modules::project::model::{
-    MAX_ENV_VALUE_BYTES, MAX_VARIABLES_PER_ENVIRONMENT, valid_environment_variable_name,
+    MAX_DOTENV_ENTRIES, MAX_ENV_VALUE_BYTES, valid_environment_variable_name,
 };
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub(crate) enum DotenvParseError {
     UnsupportedInterpolation { line: usize },
     #[error("duplicate variable `{name}`")]
     Duplicate { name: String },
-    #[error("dotenv variable count exceeds the per-environment bound")]
+    #[error("dotenv file exceeds the 10000-entry input bound")]
     TooManyVariables,
     #[error("line {line}: value exceeds the per-variable bound or contains NUL")]
     InvalidValue { line: usize },
@@ -129,6 +129,10 @@ pub(crate) fn parse_dotenv(input: &[u8]) -> Result<BTreeMap<String, String>, Dot
         return Err(DotenvParseError::TooLarge);
     }
     let text = std::str::from_utf8(input).map_err(|_| DotenvParseError::InvalidUtf8)?;
+    // Editor-saved UTF-8 files may carry a byte-order mark (U+FEFF). Strip
+    // exactly one leading BOM so it cannot poison the first variable name;
+    // a BOM anywhere else still fails closed on its own line.
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let lines = text.lines().collect::<Vec<_>>();
     let mut output = BTreeMap::new();
     let mut seen = BTreeSet::new();
@@ -172,7 +176,7 @@ pub(crate) fn parse_dotenv(input: &[u8]) -> Result<BTreeMap<String, String>, Dot
         }
         output.insert(name.to_owned(), value);
         index += 1;
-        if output.len() > MAX_VARIABLES_PER_ENVIRONMENT {
+        if output.len() > MAX_DOTENV_ENTRIES {
             return Err(DotenvParseError::TooManyVariables);
         }
     }
@@ -192,6 +196,59 @@ mod tests {
         assert_eq!(parsed["B"], "x\ny");
         assert_eq!(parsed["C"], "line\nnext");
         assert_eq!(parsed["EMPTY"], "");
+    }
+
+    #[test]
+    fn destination_cap_is_not_a_parse_bound_but_the_input_bound_is() {
+        // 1,001 entries parse fine: the 1,000-variable destination cap is
+        // evaluated later, against the selected subset, so a small
+        // selection from an oversized file stays importable.
+        let over_destination = (0..1001)
+            .map(|index| format!("VAR_{index:04}=value-{index}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let parsed = parse_dotenv(over_destination.as_bytes()).expect("1001 entries parse");
+        assert_eq!(parsed.len(), 1001);
+
+        // The independent input-file safety bound still fails closed with
+        // its numeric limit stated.
+        let over_input = (0..10_001)
+            .map(|index| format!("VAR_{index:05}=value-{index}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let error = parse_dotenv(over_input.as_bytes()).expect_err("input bound must fail");
+        assert_eq!(
+            error.to_string(),
+            "dotenv file exceeds the 10000-entry input bound"
+        );
+    }
+
+    #[test]
+    fn leading_utf8_bom_is_stripped_for_lf_and_crlf() {
+        // Editor-saved UTF-8 files (commonly from Windows tools) may start
+        // with EF BB BF. Without stripping, U+FEFF becomes part of the
+        // first variable name and import fails on line 1 even though the
+        // content is otherwise identical to a working file.
+        let lf = parse_dotenv(b"\xEF\xBB\xBFA=one\nB=two\n").expect("LF BOM fixture parses");
+        assert_eq!(lf["A"], "one");
+        assert_eq!(lf["B"], "two");
+
+        let crlf =
+            parse_dotenv(b"\xEF\xBB\xBFA=one\r\nB=two\r\n").expect("CRLF BOM fixture parses");
+        assert_eq!(crlf["A"], "one");
+        assert_eq!(crlf["B"], "two");
+
+        // A BOM-only document is an empty, valid import rather than a
+        // line-one name error.
+        let only_bom = parse_dotenv(b"\xEF\xBB\xBF").expect("BOM-only document parses empty");
+        assert!(only_bom.is_empty());
+
+        // Only the leading BOM is stripped: a BOM before a later variable
+        // still fails closed as an invalid name on its own line.
+        assert!(matches!(
+            parse_dotenv(b"A=one\n\xEF\xBB\xBFB=two"),
+            Err(DotenvParseError::InvalidName { line: 2 })
+        ));
     }
 
     #[test]

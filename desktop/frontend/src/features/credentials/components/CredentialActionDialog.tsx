@@ -137,7 +137,7 @@ export function CredentialActionDialog({
               name to confirm.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="credential-action-name">Confirm name</Label>
             <Input
               id="credential-action-name"
@@ -179,7 +179,7 @@ export function CredentialActionDialog({
               : "Enter the new name."}
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-1.5">
+        <div className="grid gap-(--spacing-group)">
           <Label htmlFor="credential-action-name">Name</Label>
           <Input
             id="credential-action-name"

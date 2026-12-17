@@ -7,7 +7,7 @@ pub(crate) mod rename;
 pub(crate) fn command() -> clap::Command {
     clap::Command::new("context")
         .about("Manage project contexts in a database vault.")
-        .hide(false)
+        .hide(true)
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(create::command())

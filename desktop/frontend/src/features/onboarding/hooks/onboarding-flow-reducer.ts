@@ -10,6 +10,7 @@ import {
   type OnboardingDefaultsResult,
   type OnboardingDraft,
   type OnboardingFlowState,
+  type OnboardingImportWorkspaceReceipt,
   type OnboardingInitializationResult,
   type OnboardingPassphraseStrength,
   type OnboardingPreviewResult,
@@ -84,6 +85,11 @@ export function createInitialOnboardingFlowState(): OnboardingFlowState {
       message: null,
     },
     connectionCheck: createInitialConnectionCheckState(),
+    importState: {
+      phase: "idle",
+      message: null,
+      receipt: null,
+    },
   }
 }
 
@@ -138,20 +144,30 @@ function invalidateForEdit(
       step === "storage"
         ? createInitialConnectionCheckState()
         : state.connectionCheck,
+    // Editing the archive or destination after a successful import voids
+    // the receipt: the unpacked folder no longer matches the form.
+    importState:
+      step === "storage" &&
+      (draft.importArchive !== state.draft.importArchive ||
+        draft.importDestination !== state.draft.importDestination)
+        ? { phase: "idle" as const, message: null, receipt: null }
+        : state.importState,
   }
 }
 
 /**
  * Steps that exist in the active mode. Existing-vault registration skips the
  * recovery-kit step: registration creates no recovery artifact, so asking
- * for one would be meaningless. Every other step keeps its canonical index
+ * for one would be meaningless. Import mode is also recovery-free, and its
+ * registration half runs as `existing` (see `import-completed`), so it
+ * skips the recovery step too. Every other step keeps its canonical index
  * into ONBOARDING_STEPS so maxStepIndex comparisons stay valid.
  */
 export function getActiveOnboardingStepIds(
   mode: OnboardingFlowState["draft"]["mode"],
 ): OnboardingStepId[] {
   return ONBOARDING_STEPS.map((step) => step.id).filter(
-    (id) => !(mode === "existing" && id === "recovery"),
+    (id) => !((mode === "existing" || mode === "import") && id === "recovery"),
   )
 }
 
@@ -326,6 +342,17 @@ export type OnboardingFlowAction =
       status: "succeeded" | "failed" | "unavailable"
       transactionCapable: boolean | null
       message: string | null
+    }
+  | {
+      type: "import-started"
+    }
+  | {
+      type: "import-failed"
+      message: string
+    }
+  | {
+      type: "import-completed"
+      receipt: OnboardingImportWorkspaceReceipt
     }
 
 export function onboardingFlowReducer(
@@ -579,7 +606,7 @@ export function onboardingFlowReducer(
           ? (["storage"] as ValidatableOnboardingStepId[])
           : []),
         "security",
-        ...(state.draft.mode === "existing"
+        ...(state.draft.mode === "existing" || state.draft.mode === "import"
           ? []
           : (["recovery"] as ValidatableOnboardingStepId[])),
         "review",
@@ -653,6 +680,75 @@ export function onboardingFlowReducer(
           message: action.message,
         },
       }
+    case "import-started":
+      return {
+        ...state,
+        importState: {
+          phase: "importing",
+          message: null,
+          receipt: null,
+        },
+      }
+    case "import-failed":
+      return {
+        ...state,
+        importState: {
+          phase: "failed",
+          message: action.message,
+          receipt: null,
+        },
+      }
+    case "import-completed": {
+      // The engine unpacked and verified the archive (hashes, manifest,
+      // container, anchor). Hand the draft over to existing-vault
+      // registration with the imported workspace paths prefilled, so the
+      // Security step only asks for the master passphrase proof. Paths are
+      // derived from the receipt's destination using the canonical
+      // workspace layout; registration still proves key binding before
+      // anything completes.
+      const root = action.receipt.path.replace(/[\\/]+$/, "")
+      const separator = root.includes("\\") ? "\\" : "/"
+      const draft: OnboardingDraft = {
+        ...state.draft,
+        mode: "existing",
+        storageType: "local",
+        localDataFile: `${root}${separator}storage${separator}data.db`,
+        keyFile: `${root}${separator}keys${separator}owner.key`,
+        recoveryFile: `${root}${separator}recovery${separator}recovery-kit.json`,
+        importCompleted: true,
+      }
+      const stepOutcomes = {
+        ...state.stepOutcomes,
+        storage: "complete" as const,
+        security: "in-progress" as const,
+      }
+      const advanced = advanceFromStep(
+        { ...state, draft },
+        "storage",
+      )
+      return {
+        ...state,
+        draft,
+        stepOutcomes,
+        validation: {
+          ...state.validation,
+          storage: {
+            status: "valid",
+            authoritative: true,
+            issues: [],
+            message: null,
+            strength: null,
+          },
+        },
+        importState: {
+          phase: "idle",
+          message: null,
+          receipt: action.receipt,
+        },
+        formRevision: state.formRevision + 1,
+        ...advanced,
+      }
+    }
   }
 }
 

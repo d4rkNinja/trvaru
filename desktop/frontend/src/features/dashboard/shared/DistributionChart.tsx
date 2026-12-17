@@ -280,7 +280,7 @@ export function GroupedDistributionChart({
       </ChartContainer>
       <ul className="flex flex-wrap gap-x-4 gap-y-1">
         {series.map((entry) => (
-          <li key={entry.id} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <li key={entry.id} className="flex items-center gap-(--spacing-group) text-xs text-muted-foreground">
             <span
               aria-hidden="true"
               className="size-2.5 rounded-xs bg-(--series-color)"

@@ -80,7 +80,7 @@ export function OnboardingHeader({
               Nothing is created or approved by this window alone.
             </PopoverDescription>
           </PopoverHeader>
-          <p className="text-xs leading-5 text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             A connected indicator means only that the window can reach the
             engine; it does not mean every setup operation is available in this
             build.

@@ -69,7 +69,7 @@ export function FolderMoveDialog({
             boundaries. The engine rejects cycles and depth violations.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-1.5">
+        <div className="grid gap-(--spacing-group)">
           <Label htmlFor="folder-move-target">New parent</Label>
           <FolderPicker
             id="folder-move-target"

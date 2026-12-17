@@ -410,9 +410,16 @@ mod tests {
             .expect("test transition lock acquisition");
         let conflict = fixture
             .service
-            .create_credential(login_create("locked-transition", "synthetic-password"))
+            .mutate(None, |payload, _timestamp, _crypto| {
+                payload
+                    .items
+                    .push(payload.items.first().cloned().expect("seed item"));
+                Ok(())
+            })
             .expect_err("mutation must not bypass a held transition lock");
-        assert!(matches!(conflict, CredentialError::Conflict));
+        // A held transition lock is vault-level contention, not a revision
+        // conflict on the addressed credential.
+        assert!(matches!(conflict, CredentialError::VaultContention));
         drop(held_lock);
         fixture
             .service
@@ -506,6 +513,37 @@ mod tests {
             .list_credentials(&list("example-?", true))
             .expect("question-mark glob");
         assert_eq!(too_short.total, 0);
+
+        // Accented names fold on both sides: every typed case of the query
+        // matches "Éclair QA" in case-insensitive mode (previously the
+        // lowercase query "écl" missed because ASCII folding left É
+        // uppercase in the stored name), while case-sensitive mode stays
+        // exact.
+        fixture
+            .service
+            .create_credential(login_create("Éclair QA", "synthetic-password"))
+            .expect("create accented credential");
+        for query in ["écl", "ÉCL", "Écl", "éCLAIR", "Éclair QA"] {
+            let page = fixture
+                .service
+                .list_credentials(&list(query, false))
+                .expect("accented list");
+            assert_eq!(
+                page.total, 1,
+                "query {query:?} must match Éclair QA case-insensitively"
+            );
+            assert_eq!(page.items[0].name, "Éclair QA");
+        }
+        let exact_accent = fixture
+            .service
+            .list_credentials(&list("écl", true))
+            .expect("accented exact list");
+        assert_eq!(exact_accent.total, 0);
+        let exact_accent_upper = fixture
+            .service
+            .list_credentials(&list("Écl", true))
+            .expect("accented exact list");
+        assert_eq!(exact_accent_upper.total, 1);
 
         let denied = fixture.service.reveal_field(&RevealFieldRequest {
             vault_id: None,

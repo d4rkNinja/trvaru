@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 import {
-  badgeForeground,
   colorLabel,
   colorOptions,
   isHexColor,
@@ -104,11 +103,6 @@ describe("color vocabulary", () => {
     expect(safeCssColor(undefined)).toBeNull()
   })
 
-  it("picks readable badge foregrounds and tolerates legacy values", () => {
-    expect(badgeForeground("#eab308")).toBe("#171717")
-    expect(badgeForeground("#3b82f6")).toBe("#171717")
-    expect(badgeForeground("brand-blue")).toBe("#ffffff")
-  })
 })
 
 describe("icon catalog", () => {

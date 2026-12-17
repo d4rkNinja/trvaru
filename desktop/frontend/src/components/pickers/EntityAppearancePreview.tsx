@@ -19,7 +19,7 @@ export function EntityAppearancePreview({
   className?: string
 }) {
   return (
-    <span className={cn("inline-flex min-w-0 items-center gap-1.5 text-sm", className)}>
+    <span className={cn("inline-flex min-w-0 items-center gap-(--spacing-group) text-sm", className)}>
       <EntityIcon icon={icon} color={color} className="size-4" />
       <span className="max-w-48 truncate font-medium">{name?.trim() || "Untitled"}</span>
     </span>

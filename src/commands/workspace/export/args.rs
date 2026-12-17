@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "export",
         about: "Export the workspace as an integrity-indexed ZIP archive.",
-        hidden: true,
+        hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::optional("output")],
         templates: &[],
         options: &[

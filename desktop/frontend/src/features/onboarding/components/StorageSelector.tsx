@@ -60,7 +60,7 @@ export function StorageSelector({
               <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                 Local encrypted container
               </span>
-              <span className="mt-1 block text-sm leading-5 text-muted-foreground">
+              <span className="mt-1 block text-caption text-muted-foreground">
                 Keeps the encrypted database on this device. Best for a first
                 installation and does not require a remote service.
               </span>
@@ -109,7 +109,7 @@ export function StorageSelector({
                   <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     User-managed MongoDB
                   </span>
-                  <span className="mt-1 block text-sm leading-5 text-muted-foreground">
+                  <span className="mt-1 block text-caption text-muted-foreground">
                     Uses your own MongoDB deployment, which must support
                     transactions. Records are encrypted before they leave this
                     device, and the connection URI is never written to the

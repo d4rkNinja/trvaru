@@ -9,7 +9,6 @@ import {
   FileText,
   Info,
   Menu,
-  Minus,
   Moon,
   Palette,
   Power,
@@ -17,10 +16,8 @@ import {
   Rocket,
   Search,
   Settings2,
-  Square,
   Sun,
   TriangleAlert,
-  X,
 } from "lucide-react"
 
 import { BrandIcon } from "@/components/brand"
@@ -66,6 +63,46 @@ import {
 } from "@/features/workspace/app-lifecycle"
 import { modifierShortcut } from "@/features/workspace/keyboard-shortcuts"
 import { cn } from "@/lib/utils"
+
+/**
+ * Native-style caption glyphs. Lucide's Square/Minus/X carry soft joins
+ * and a 2px stroke at these sizes, which reads as soft/wired next to the
+ * square shell. These are straight 1px strokes on a 10px grid — the same
+ * geometry Windows uses for its own captions — and restore draws both
+ * offset rectangles in one svg so the pair stays optically centered.
+ */
+function MinimizeGlyph() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+      <path d="M1 5 H9" stroke="currentColor" strokeWidth="1" />
+    </svg>
+  )
+}
+
+function MaximizeGlyph() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+      <rect x="1" y="1" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="1" />
+    </svg>
+  )
+}
+
+function RestoreGlyph() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true" focusable="false">
+      <path d="M3.5 1 H10 V7.5" fill="none" stroke="currentColor" strokeWidth="1" />
+      <rect x="1" y="3.5" width="7" height="7" fill="none" stroke="currentColor" strokeWidth="1" />
+    </svg>
+  )
+}
+
+function CloseGlyph() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+      <path d="M1 1 L9 9 M9 1 L1 9" stroke="currentColor" strokeWidth="1" />
+    </svg>
+  )
+}
 
 /**
  * Window caption button (minimize / maximize / restore / close). Flush
@@ -463,27 +500,20 @@ export function AppTitleBar({
                 label="Minimize window"
                 onClick={() => act("minimize")}
               >
-                <Minus className="size-3.5" aria-hidden="true" />
+                <MinimizeGlyph />
               </WindowCaptionButton>
               <WindowCaptionButton
                 label={maximized ? "Restore window" : "Maximize window"}
                 onClick={() => act("toggle")}
               >
-                {maximized ? (
-                  <>
-                    <Square aria-hidden="true" className="absolute size-3 translate-x-1 -translate-y-1" />
-                    <Square aria-hidden="true" className="absolute size-3 -translate-x-1 translate-y-1" />
-                  </>
-                ) : (
-                  <Square className="size-3.5" aria-hidden="true" />
-                )}
+                {maximized ? <RestoreGlyph /> : <MaximizeGlyph />}
               </WindowCaptionButton>
               <WindowCaptionButton
                 label="Close window"
                 destructive
                 onClick={() => act("close")}
               >
-                <X className="size-3.5" aria-hidden="true" />
+                <CloseGlyph />
               </WindowCaptionButton>
             </div>
           ) : null}

@@ -183,6 +183,18 @@ mod tests {
             strategy: DotenvConflictStrategy,
             selected: Option<Vec<String>>,
         ) -> (bool, Vec<String>, Vec<(String, String, bool)>) {
+            let (valid, errors, rows, _) = self.preview_full(content, strategy, selected, false);
+            (valid, errors, rows)
+        }
+
+        #[allow(clippy::type_complexity)] // Test-local summary tuple keeps assertions readable.
+        fn preview_full(
+            &self,
+            content: &str,
+            strategy: DotenvConflictStrategy,
+            selected: Option<Vec<String>>,
+            allow_missing: bool,
+        ) -> (bool, Vec<String>, Vec<(String, String, bool)>, Vec<String>) {
             let preview = self
                 .environments
                 .preview_dotenv_import(
@@ -192,6 +204,7 @@ mod tests {
                     content.as_bytes(),
                     strategy,
                     selected,
+                    allow_missing,
                 )
                 .expect("preview");
             (
@@ -202,6 +215,7 @@ mod tests {
                     .into_iter()
                     .map(|variable| (variable.name, variable.action, variable.conflict))
                     .collect(),
+                preview.unmatched,
             )
         }
     }
@@ -266,6 +280,192 @@ mod tests {
             Some(vec!["new".to_owned()]),
         );
         assert_eq!(rows, vec![("NEW".to_owned(), "add".to_owned(), false)]);
+    }
+
+    #[test]
+    fn dotenv_selection_unmatched_names_are_reported_and_fail_closed() {
+        let fixture = Fixture::new();
+        let content = "A=alpha\n";
+
+        // All-missing selection: invalid preview naming the typo, no rows.
+        let (valid, errors, rows, unmatched) = fixture.preview_full(
+            content,
+            DotenvConflictStrategy::Reject,
+            Some(vec!["WRONG".to_owned()]),
+            false,
+        );
+        assert!(!valid, "all-missing selection preview must be invalid");
+        assert_eq!(unmatched, vec!["WRONG".to_owned()]);
+        assert_eq!(rows, Vec::<(String, String, bool)>::new());
+        assert!(
+            errors.iter().any(|line| line.contains("WRONG")),
+            "preview error must name the unmatched selection: {errors:?}"
+        );
+
+        // Partial selection: the matched row is still planned, but the
+        // preview is invalid and names only the missing name.
+        let (valid, errors, rows, unmatched) = fixture.preview_full(
+            content,
+            DotenvConflictStrategy::Reject,
+            Some(vec!["a".to_owned(), "WRONG".to_owned()]),
+            false,
+        );
+        assert!(
+            !valid,
+            "partially missing selection preview must be invalid"
+        );
+        assert_eq!(unmatched, vec!["WRONG".to_owned()]);
+        assert_eq!(rows, vec![("A".to_owned(), "add".to_owned(), false)]);
+        assert!(
+            errors.iter().any(|line| line.contains("WRONG")),
+            "preview error must name the unmatched selection: {errors:?}"
+        );
+
+        // Explicit allow-missing: preview stays valid and still lists the
+        // unmatched name for the caller to surface.
+        let (valid, errors, rows, unmatched) = fixture.preview_full(
+            content,
+            DotenvConflictStrategy::Reject,
+            Some(vec!["A".to_owned(), "WRONG".to_owned()]),
+            true,
+        );
+        assert!(valid, "allow-missing preview must stay valid: {errors:?}");
+        assert_eq!(unmatched, vec!["WRONG".to_owned()]);
+        assert_eq!(rows, vec![("A".to_owned(), "add".to_owned(), false)]);
+
+        // Apply without allow-missing rejects the whole import and
+        // changes nothing (no partial import of the matched name).
+        let error = fixture
+            .environments
+            .import_dotenv_selected(
+                None,
+                &fixture.project_id,
+                &fixture.environment_id,
+                content.as_bytes(),
+                DotenvConflictStrategy::Reject,
+                vec!["A".to_owned(), "WRONG".to_owned()],
+                false,
+            )
+            .expect_err("partially missing selection must fail closed");
+        assert!(
+            matches!(
+                error,
+                crate::modules::credential::domain::CredentialError::Validation(ref message)
+                    if message.contains("WRONG")
+            ),
+            "apply error must name the unmatched selection: {error:?}"
+        );
+        let details = fixture
+            .environments
+            .get(None, &fixture.project_id, &fixture.environment_id)
+            .expect("environment retained");
+        assert!(
+            !details
+                .variables
+                .iter()
+                .any(|variable| variable.name == "A"),
+            "rejected selective import must not partially apply"
+        );
+
+        // Apply with allow-missing imports the matched name and reports
+        // the unmatched one on the receipt.
+        let receipt = fixture
+            .environments
+            .import_dotenv_selected(
+                None,
+                &fixture.project_id,
+                &fixture.environment_id,
+                content.as_bytes(),
+                DotenvConflictStrategy::Reject,
+                vec!["A".to_owned(), "WRONG".to_owned()],
+                true,
+            )
+            .expect("allow-missing selective import");
+        assert_eq!(receipt.unmatched, vec!["WRONG".to_owned()]);
+        assert_eq!(receipt.added, 1);
+        let details = fixture
+            .environments
+            .get(None, &fixture.project_id, &fixture.environment_id)
+            .expect("environment after import");
+        assert!(
+            details
+                .variables
+                .iter()
+                .any(|variable| variable.name == "A"),
+            "allow-missing import must land the matched name"
+        );
+    }
+
+    #[test]
+    fn dotenv_oversize_subset_is_evaluated_against_the_destination_bound() {
+        let fixture = Fixture::new();
+        let content = (0..1001)
+            .map(|index| format!("VAR_{index:04}=value-{index}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        // Full import: preview is invalid with the numeric destination
+        // limit (1 existing + 1001 new > 1000), and apply fails with the
+        // same numbers — never a generic malformed refusal.
+        let (valid, errors, rows, _) =
+            fixture.preview_full(&content, DotenvConflictStrategy::Reject, None, false);
+        assert!(!valid, "destination-overflow preview must be invalid");
+        assert_eq!(rows.len(), 1001);
+        assert!(
+            errors.iter().any(|line| line.contains("1001")
+                && line.contains("1000")
+                && line.contains("destination")),
+            "preview error must state the destination limit numerically: {errors:?}"
+        );
+        let error = fixture
+            .environments
+            .import_dotenv(
+                None,
+                &fixture.project_id,
+                &fixture.environment_id,
+                content.as_bytes(),
+                DotenvConflictStrategy::Reject,
+            )
+            .expect_err("destination-overflow apply must fail");
+        assert!(
+            matches!(
+                error,
+                crate::modules::credential::domain::CredentialError::Validation(ref message)
+                    if message.contains("1001") && message.contains("1000")
+                        && !message.contains("malformed or unsafe")
+            ),
+            "apply error must state the destination limit numerically: {error:?}"
+        );
+
+        // A one-name selection from the same oversized file is evaluated
+        // on its own subset: previews valid and imports exactly one row.
+        let (valid, errors, rows, unmatched) = fixture.preview_full(
+            &content,
+            DotenvConflictStrategy::Reject,
+            Some(vec!["VAR_0000".to_owned()]),
+            false,
+        );
+        assert!(valid, "subset preview must be valid: {errors:?}");
+        assert_eq!(rows, vec![("VAR_0000".to_owned(), "add".to_owned(), false)]);
+        assert_eq!(unmatched, Vec::<String>::new());
+        let receipt = fixture
+            .environments
+            .import_dotenv_selected(
+                None,
+                &fixture.project_id,
+                &fixture.environment_id,
+                content.as_bytes(),
+                DotenvConflictStrategy::Reject,
+                vec!["VAR_0000".to_owned()],
+                false,
+            )
+            .expect("subset import from oversized file");
+        assert_eq!(receipt.added, 1);
+        let details = fixture
+            .environments
+            .get(None, &fixture.project_id, &fixture.environment_id)
+            .expect("environment after subset import");
+        assert_eq!(details.variables.len(), 2, "EXISTING seed + VAR_0000 only");
     }
 
     #[test]

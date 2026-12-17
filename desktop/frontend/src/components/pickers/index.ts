@@ -6,7 +6,6 @@
  */
 export {
   COLOR_PALETTE,
-  badgeForeground,
   colorLabel,
   colorOptions,
   isHexColor,

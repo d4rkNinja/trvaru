@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "candidates",
         about: "Review inert policy definitions from a structured import.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ExecutionRouting],
         options: &[crate::commands::support::flag(

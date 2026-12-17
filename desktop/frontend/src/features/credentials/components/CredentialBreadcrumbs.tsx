@@ -54,9 +54,9 @@ export function CredentialBreadcrumb({
 
   return (
     <nav aria-label={`Location of ${credentialName}`} className="min-w-0">
-      <ol className="flex flex-wrap items-center gap-0.5 text-xs text-muted-foreground">
+      <ol className="flex flex-wrap items-center gap-(--spacing-group-tight) text-xs text-muted-foreground">
         {items.map((item, index) => (
-          <li key={item.id} className="flex min-w-0 items-center gap-0.5">
+          <li key={item.id} className="flex min-w-0 items-center gap-(--spacing-group-tight)">
             {index > 0 ? (
               <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
             ) : null}
@@ -70,15 +70,15 @@ export function CredentialBreadcrumb({
                     : null,
                 )
               }
-              className="max-w-40 truncate rounded-control-inset px-1 py-0.5 transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
+              className="max-w-40 truncate rounded-control-inset px-1 py-(--spacing-group-tight) transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
             >
               {item.label}
             </button>
           </li>
         ))}
-        <li className="flex min-w-0 items-center gap-0.5">
+        <li className="flex min-w-0 items-center gap-(--spacing-group-tight)">
           <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
-          <span aria-current="page" className="max-w-56 truncate px-1 py-0.5 font-medium text-foreground" title={credentialName}>
+          <span aria-current="page" className="max-w-56 truncate px-1 py-(--spacing-group-tight) font-medium text-foreground" title={credentialName}>
             {credentialName}
           </span>
         </li>

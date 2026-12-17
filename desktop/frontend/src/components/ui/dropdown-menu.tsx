@@ -19,7 +19,8 @@ function DropdownMenuContent({
   align = "start",
   alignOffset = 0,
   side = "bottom",
-  sideOffset = 4,
+  // touches surrounding text; 8px collision padding bounds the window.
+  sideOffset = 6,
   collisionPadding = 8,
   className,
   ...props
@@ -40,7 +41,8 @@ function DropdownMenuContent({
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
-          className={cn("z-(--layer-popover) max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-surface bg-popover p-1 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)", className )}
+          // overlay radius, single popover shadow + hairline ring.
+          className={cn("z-(--layer-popover) max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-overlay bg-popover p-1 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)", className )}
           {...props}
         />
       </MenuPrimitive.Positioner>
@@ -138,7 +140,7 @@ function DropdownMenuSubContent({
   return (
     <DropdownMenuContent
       data-slot="dropdown-menu-sub-content"
-      className={cn("w-auto min-w-24 rounded-surface bg-popover p-1 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)", className )}
+      className={cn("w-auto min-w-24 rounded-overlay bg-popover p-1 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)", className )}
       align={align}
       alignOffset={alignOffset}
       side={side}
@@ -244,7 +246,7 @@ function DropdownMenuShortcut({
     <span
       data-slot="dropdown-menu-shortcut"
       className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground",
+        "ml-auto text-xs text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground",
         className
       )}
       {...props}

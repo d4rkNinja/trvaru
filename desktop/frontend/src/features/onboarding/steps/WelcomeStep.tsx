@@ -1,4 +1,4 @@
-import { ChevronDown, Code2, FolderOpen, KeyRound, LifeBuoy, Sparkles } from "lucide-react"
+import { ChevronDown, Code2, FileArchive, FolderOpen, KeyRound, LifeBuoy, Vault } from "lucide-react"
 
 import {
   Collapsible,
@@ -50,7 +50,11 @@ export function WelcomeStep({
         value={draft.mode}
         disabled={disabled}
         onValueChange={(nextValue) => {
-          if (nextValue === "create" || nextValue === "existing") {
+          if (
+            nextValue === "create" ||
+            nextValue === "existing" ||
+            nextValue === "import"
+          ) {
             onDraftChange({ mode: nextValue as OnboardingMode })
           }
         }}
@@ -66,13 +70,13 @@ export function WelcomeStep({
           <RadioGroupItem value="create" aria-label="Create a new vault" className="mt-1" />
           <span className="flex min-w-0 flex-1 items-start gap-3">
             <span className={ICON_CLASS}>
-              <Sparkles className="size-4" aria-hidden="true" />
+              <Vault className="size-4" aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                 Create a new vault
               </span>
-              <span className="mt-1 block text-sm leading-5 text-muted-foreground">
+              <span className="mt-1 block text-caption text-muted-foreground">
                 Initialize a brand-new encrypted vault, owner key, and recovery
                 kit on this device.
               </span>
@@ -95,10 +99,35 @@ export function WelcomeStep({
               <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                 Use an existing vault
               </span>
-              <span className="mt-1 block text-sm leading-5 text-muted-foreground">
+              <span className="mt-1 block text-caption text-muted-foreground">
                 Register a vault you already initialized (for example on another
                 machine) by giving its container path, owner key file, and
                 master passphrase. Nothing is created or overwritten.
+              </span>
+            </span>
+          </span>
+        </label>
+
+        <label
+          className={cn(
+            OPTION_CLASS,
+            draft.mode === "import" && "border-ring bg-selected",
+          )}
+        >
+          <RadioGroupItem value="import" aria-label="Import a workspace archive" className="mt-1" />
+          <span className="flex min-w-0 flex-1 items-start gap-3">
+            <span className={ICON_CLASS}>
+              <FileArchive className="size-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                Import a workspace archive
+              </span>
+              <span className="mt-1 block text-caption text-muted-foreground">
+                Restore a vault from a Trvaru workspace export archive (.zip)
+                made on another machine. The archive is verified and unpacked
+                into a new folder, then you prove the master passphrase to
+                finish setup. No vault needs to exist first.
               </span>
             </span>
           </span>
@@ -108,12 +137,12 @@ export function WelcomeStep({
       <ul className="flex flex-col gap-4">
         {capabilities.map((item) => (
           <li key={item.title} className="flex items-start gap-3">
-            <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-control border bg-card text-muted-foreground">
+            <span className="mt-(--spacing-group-tight) flex size-7 shrink-0 items-center justify-center rounded-control border bg-card text-muted-foreground">
               <item.icon className="size-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
               <h2 className="text-sm font-medium">{item.title}</h2>
-              <p className="mt-0.5 text-sm leading-5 text-muted-foreground">
+              <p className="mt-(--spacing-group-tight) text-caption text-muted-foreground">
                 {item.description}
               </p>
             </div>
@@ -130,7 +159,7 @@ export function WelcomeStep({
           How passphrases are handled in this window
         </CollapsibleTrigger>
         <CollapsibleContent inset="sm">
-          <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
+          <p className="max-w-2xl text-caption text-muted-foreground">
             Passphrases exist in this window&rsquo;s memory while you type them.
             The form clears them as soon as initialization finishes or fails,
             but no application can guarantee erasure of every copy made by the

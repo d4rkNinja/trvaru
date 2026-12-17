@@ -49,7 +49,8 @@ function TooltipTrigger({
 function TooltipContent({
   className,
   side = "top",
-  sideOffset = 4,
+  // Placement: 6px clear of the trigger edge.
+  sideOffset = 6,
   align = "center",
   alignOffset = 0,
   pretty = false,
@@ -74,8 +75,10 @@ function TooltipContent({
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
+          // Reversed micro-label (foreground field, background type) on a
+          // bounded slip, driven by the appearance tokens.
           className={cn(
-            "z-(--layer-popover) inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-control bg-foreground px-3 py-1.5 text-xs text-background duration-(--motion-instant) ease-(--ease-enter) has-data-[slot=kbd]:pr-1.5 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-(--layer-popover) **:data-[slot=kbd]:rounded-control-inset data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit) data-instant:duration-0",
+            "z-(--layer-popover) inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-(--spacing-group) rounded-control bg-foreground px-3 py-(--spacing-group) text-xs text-background duration-(--motion-instant) ease-(--ease-enter) has-data-[slot=kbd]:pr-(--spacing-group) **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-(--layer-popover) **:data-[slot=kbd]:rounded-control-inset data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit) data-instant:duration-0",
             pretty && "text-pretty",
             className
           )}

@@ -65,7 +65,7 @@ export function ExecutionHistorySection({
   }, [service, projectId])
 
   return (
-    <div className="grid gap-3 p-4">
+    <div className="@container grid gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-prose text-sm text-muted-foreground">
           Recorded managed executions for this project. Records that never finished are shown as recorded — absence of a finish time is not proof a process is still running.
@@ -90,14 +90,14 @@ export function ExecutionHistorySection({
           No executions recorded for this project yet.
         </p>
       ) : (
-        <Table>
+        <Table wide>
           <TableHeader>
             <TableRow>
               <TableHead>Status</TableHead>
               <TableHead>Executable</TableHead>
-              <TableHead>Environments</TableHead>
+              <TableHead className="hidden @min-[40rem]:table-cell">Environments</TableHead>
               <TableHead>Started</TableHead>
-              <TableHead className="text-right">Duration</TableHead>
+              <TableHead className="hidden text-right @min-[36rem]:table-cell">Duration</TableHead>
               <TableHead className="text-right">Exit</TableHead>
             </TableRow>
           </TableHeader>
@@ -110,7 +110,7 @@ export function ExecutionHistorySection({
                 <TableCell family="mono" className="max-w-48">
                   <span className="block truncate" title={execution.executable}>{execution.executable}</span>
                 </TableCell>
-                <TableCell className="max-w-40">
+                <TableCell className="hidden max-w-40 @min-[40rem]:table-cell">
                   <span className="block truncate" title={execution.environmentNames.join(", ")}>
                     {execution.environmentNames.join(", ")}
                   </span>
@@ -118,7 +118,7 @@ export function ExecutionHistorySection({
                 <TableCell className="whitespace-nowrap">
                   {formatTimestamp(execution.requestedAt)}
                 </TableCell>
-                <TableCell numeric className="text-right">
+                <TableCell numeric className="hidden text-right whitespace-nowrap @min-[36rem]:table-cell">
                   {execution.durationMs !== undefined ? `${execution.durationMs} ms` : "—"}
                 </TableCell>
                 <TableCell numeric className="text-right">{execution.exitCode ?? "—"}</TableCell>

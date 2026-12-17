@@ -123,6 +123,15 @@ export function CredentialsScreen({
   // Below the split width the list and the detail pane share one column, so
   // only one of them is shown at a time: selecting a credential opens details.
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
+  // The split/narrow branches mount the detail pane at different tree
+  // positions, so crossing the threshold remounts it. The active tab and the
+  // technical-details disclosure live here, above both branches, so a mere
+  // resize preserves the reading position instead of resetting to Fields.
+  const [detailTab, setDetailTab] = useState<"fields" | "notes" | "usage" | "details">("fields")
+  const [detailTechnicalOpen, setDetailTechnicalOpen] = useState(false)
+  const detailScrollRef = useRef<HTMLDivElement>(null)
+  const detailScrollTop = useRef(0)
+  const detailScrollHeight = useRef(0)
   const [loadingList, setLoadingList] = useState(true)
   const [loadingDetails, setLoadingDetails] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -149,6 +158,43 @@ export function CredentialsScreen({
       [DETAIL_PANEL_ID]: 100 - clampListPct(readCredentialsLayout().listPct),
     }
   }
+
+  // A new credential starts at the top of its details: the saved reading
+  // position belongs to the previous credential only.
+  const lastRestoredCredentialId = useRef<string | null>(null)
+  useEffect(() => {
+    const credentialId = details?.id ?? null
+    if (credentialId !== lastRestoredCredentialId.current) {
+      lastRestoredCredentialId.current = credentialId
+      detailScrollTop.current = 0
+      detailScrollHeight.current = 0
+    }
+  }, [details?.id])
+
+  // After a remount caused by crossing the split threshold, restore the
+  // reading position in the new viewport. A large height change means the
+  // content reflowed; the saved fraction keeps the same relative position
+  // without inventing a pixel offset the new layout cannot hold.
+  useEffect(() => {
+    const viewport = detailScrollRef.current?.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    )
+    if (!viewport) return
+    const saved = detailScrollTop.current
+    if (saved <= 0) return
+    const apply = () => {
+      const previous = detailScrollHeight.current
+      const next = viewport.scrollHeight
+      const target =
+        previous > 0 && next > 0 && Math.abs(next - previous) > viewport.clientHeight * 0.5
+          ? (saved / previous) * next
+          : saved
+      viewport.scrollTop = Math.min(target, Math.max(0, next - viewport.clientHeight))
+    }
+    apply()
+    const frame = window.requestAnimationFrame(apply)
+    return () => window.cancelAnimationFrame(frame)
+  }, [isSplit, detailTab, details?.id, loadingDetails, mobileDetailOpen])
 
   const foldersById = useMemo(
     () => new Map(folders.map((folder) => [folder.id, folder])),
@@ -570,16 +616,27 @@ export function CredentialsScreen({
   const detailPanel = (showBackButton: boolean) => (
     <div className="flex h-full min-h-0 flex-col">
       {showBackButton ? (
-        <div className="flex items-center border-b px-3 py-1.5">
+        <div className="flex items-center border-b px-3 py-(--spacing-group)">
           <Button type="button" variant="ghost" size="sm" onClick={() => setMobileDetailOpen(false)}>
             <ArrowLeft className="size-4" aria-hidden="true" /> Back to list
           </Button>
         </div>
       ) : null}
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea
+        className="min-h-0 flex-1"
+        ref={detailScrollRef}
+        onScrollCapture={(event) => {
+          detailScrollTop.current = event.currentTarget.scrollTop
+          detailScrollHeight.current = event.currentTarget.scrollHeight
+        }}
+      >
         <CredentialDetailsPane
           credential={details}
           loading={loadingDetails}
+          activeTab={detailTab}
+          onActiveTabChange={setDetailTab}
+          technicalOpen={detailTechnicalOpen}
+          onTechnicalOpenChange={setDetailTechnicalOpen}
           service={service}
           usageReader={usageReader}
           folders={folders}

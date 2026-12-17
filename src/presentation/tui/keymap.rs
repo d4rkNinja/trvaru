@@ -526,6 +526,7 @@ fn projects_help() -> HelpGroup {
             local("s", "set default environment"),
             local("x", "run environment"),
             local("/", "filter projects"),
+            local("u", "clear filter"),
             local("R", "refresh"),
             local("P or Esc", "back to credentials"),
         ],

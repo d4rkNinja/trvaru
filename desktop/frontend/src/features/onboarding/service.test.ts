@@ -674,6 +674,115 @@ describe("inspectIncomplete mongodbServer parser shape", () => {
       { ...profileOut, current: "yes" },
     )
   })
+
+  it("imports a workspace archive via workspace_import without opening afterwards", async () => {
+    const receipt = {
+      path: "/tmp/restored-workspace",
+      workspaceId: "ws_imported_one",
+      files: 9,
+      bytes: 2048,
+      ownerKeyPresent: false,
+      opened: false,
+      activationRequested: false,
+      activated: false,
+      status: "imported",
+      activationFailure: null,
+    }
+    const invokeFn = vi.fn(async () => receipt)
+    const service = createTauriOnboardingService({
+      invokeFn: invokeFn as never,
+      isTauriFn: () => true,
+    })
+
+    await expect(
+      service.importWorkspace({
+        archive: "/tmp/trvaru-workspace-2026-01-01.zip",
+        destination: "/tmp/restored-workspace",
+      }),
+    ).resolves.toEqual(receipt)
+    expect(invokeFn).toHaveBeenCalledTimes(1)
+    expect(invokeFn).toHaveBeenCalledWith("workspace_import", {
+      request: {
+        archive: "/tmp/trvaru-workspace-2026-01-01.zip",
+        destination: "/tmp/restored-workspace",
+        openAfter: false,
+        keyPath: null,
+      },
+    })
+  })
+
+  it("maps workspace failure categories onto onboarding categories", async () => {
+    const conflictService = createTauriOnboardingService({
+      invokeFn: vi.fn(async () => {
+        throw {
+          category: "conflict",
+          code: "CONFLICT",
+          message: "import destination already exists; nothing was overwritten",
+        }
+      }) as never,
+      isTauriFn: () => true,
+    })
+    await expect(
+      conflictService.importWorkspace({
+        archive: "/tmp/archive.zip",
+        destination: "/tmp/occupied",
+      }),
+    ).rejects.toMatchObject({
+      category: "conflict",
+      message: "import destination already exists; nothing was overwritten",
+    })
+
+    const unsafeService = createTauriOnboardingService({
+      invokeFn: vi.fn(async () => {
+        throw {
+          category: "unsafe",
+          code: "UNSAFE",
+          message: "archive path is a link",
+        }
+      }) as never,
+      isTauriFn: () => true,
+    })
+    await expect(
+      unsafeService.importWorkspace({
+        archive: "/tmp/link.zip",
+        destination: "/tmp/restored-workspace",
+      }),
+    ).rejects.toMatchObject({
+      category: "unsafe-destination",
+      message: "archive path is a link",
+    })
+  })
+
+  it("rejects malformed import receipts instead of treating them as success", async () => {
+    const receipt = {
+      path: "/tmp/restored-workspace",
+      workspaceId: "ws_imported_one",
+      files: 9,
+      bytes: 2048,
+      ownerKeyPresent: false,
+      opened: false,
+      activationRequested: false,
+      activated: false,
+      status: "imported",
+      activationFailure: null,
+    }
+    await expectMalformedResponse(
+      (service) =>
+        service.importWorkspace({
+          archive: "/tmp/archive.zip",
+          destination: "/tmp/restored-workspace",
+        }),
+      { ...receipt, masterPassphrase: "leaked" },
+    )
+    await expectMalformedResponse(
+      (service) =>
+        service.importWorkspace({
+          archive: "/tmp/archive.zip",
+          destination: "/tmp/restored-workspace",
+        }),
+      { ...receipt, files: "nine" },
+    )
+  })
 })
 
 })

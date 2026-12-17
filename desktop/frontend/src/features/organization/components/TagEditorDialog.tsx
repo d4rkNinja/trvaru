@@ -119,7 +119,7 @@ export function TagEditorDialog({
             void submit()
           }}
         >
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="tag-editor-name">Tag name</Label>
             <Input
               id="tag-editor-name"
@@ -139,7 +139,7 @@ export function TagEditorDialog({
               <p className="text-xs text-muted-foreground">1–64 bytes. Spaces inside the name are fine.</p>
             )}
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <span id="tag-editor-color-label" className="text-sm font-medium">
               Color <span className="font-normal text-muted-foreground">(optional)</span>
             </span>

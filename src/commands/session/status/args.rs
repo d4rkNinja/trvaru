@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "status",
         about: "Show whether a session unlock is enabled for the selected profile.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ProfileSelection],
         options: &[crate::commands::support::flag(

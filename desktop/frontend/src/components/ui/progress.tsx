@@ -25,10 +25,11 @@ function Progress({
 }
 
 function ProgressTrack({ className, ...props }: ProgressPrimitive.Track.Props) {
+  // ruled field; the indicator carries the completion step.
   return (
     <ProgressPrimitive.Track
       className={cn(
-        "relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted",
+        "relative flex h-1.5 w-full items-center overflow-x-clip rounded-control bg-muted shadow-[inset_0_0_0_1px_var(--border)]",
         className
       )}
       data-slot="progress-track"

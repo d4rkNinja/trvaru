@@ -15,7 +15,10 @@ function PopoverContent({
   align = "center",
   alignOffset = 0,
   side = "bottom",
-  sideOffset = 4,
+  // Placement: 6px side gap keeps the panel off its trigger/text; 8px
+  // collision padding keeps every overlay inside the window at the
+  // minimum size.
+  sideOffset = 6,
   collisionPadding = 8,
   padding,
   ...props
@@ -44,10 +47,10 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            "z-(--layer-popover) flex max-h-(--available-height) w-72 max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col gap-2.5 overflow-x-clip overflow-y-auto rounded-surface bg-popover p-4 text-sm text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 outline-hidden duration-(--motion-instant) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)",
+            "z-(--layer-popover) flex max-h-(--available-height) w-72 max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col gap-(--spacing-section) overflow-x-clip overflow-y-auto rounded-overlay bg-popover p-(--spacing-panel-lg) text-sm text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 outline-hidden duration-(--motion-instant) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)",
             padding === "sm" && "p-1",
             padding === "md" && "p-2",
-            padding === "lg" && "p-3",
+            padding === "lg" && "p-(--spacing-panel)",
             padding === "none" && "gap-0 p-0",
             className
           )}
@@ -62,7 +65,7 @@ function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="popover-header"
-      className={cn("flex flex-col gap-0.5 text-sm", className)}
+      className={cn("flex flex-col gap-(--spacing-group-tight) text-sm", className)}
       {...props}
     />
   )

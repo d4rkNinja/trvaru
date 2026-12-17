@@ -17,7 +17,10 @@ mod migration;
 mod paths;
 mod service;
 
-pub(crate) use archive::{ExportMode, ImportRequest, WorkspaceExportRequest};
+pub(crate) use archive::{
+    ExportMode, ImportActivationFailure, ImportReceipt, ImportRequest, ImportStatus,
+    WorkspaceExportRequest,
+};
 pub(crate) use error::{WorkspaceError, WorkspaceFailure};
 pub(crate) use local::LocalWorkspaceRegistry;
 pub(crate) use migration::MigrateWorkspaceRequest;

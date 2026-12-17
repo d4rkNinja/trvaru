@@ -25,14 +25,14 @@ function Row({
 }) {
   if (block) {
     return (
-      <div className="border-b py-1.5 last:border-0">
+      <div className="border-b py-(--spacing-group) last:border-0">
         <dt className="text-xs text-muted-foreground">{label}</dt>
         <dd className="mt-1 min-w-0">{value}</dd>
       </div>
     )
   }
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3 border-b py-1.5 last:border-0">
+    <div className="flex min-w-0 items-baseline justify-between gap-3 border-b py-(--spacing-group) last:border-0">
       <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-right font-mono text-xs break-words">{value}</dd>
     </div>
@@ -47,10 +47,10 @@ function Row({
 function ArgumentTokens({ arguments: args }: { arguments: string[] }) {
   if (args.length === 0) return <span className="text-xs text-muted-foreground">none</span>
   return (
-    <ol aria-label="Arguments in execution order" className="flex min-w-0 flex-wrap gap-1.5">
+    <ol aria-label="Arguments in execution order" className="flex min-w-0 flex-wrap gap-(--spacing-group)">
       {args.map((argument, index) => (
         <li key={`${index}-${argument}`} className="min-w-0 max-w-full">
-          <code className="inline-block max-w-full rounded-control bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+          <code className="inline-block max-w-full rounded-control bg-muted px-(--spacing-group) py-(--spacing-group-tight) font-mono text-xs whitespace-pre-wrap wrap-anywhere">
             {argument.length > 0 ? argument : '""'}
           </code>
         </li>
@@ -63,15 +63,15 @@ function ArgumentTokens({ arguments: args }: { arguments: string[] }) {
 function EnvironmentTokens({ environments }: { environments: string[] }) {
   if (environments.length === 0) return <span className="text-xs text-muted-foreground">none</span>
   return (
-    <ol aria-label="Environments in execution order" className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <ol aria-label="Environments in execution order" className="flex min-w-0 flex-wrap items-center gap-(--spacing-group)">
       {environments.map((environment, index) => (
-        <li key={`${index}-${environment}`} className="flex min-w-0 items-center gap-1.5">
+        <li key={`${index}-${environment}`} className="flex min-w-0 items-center gap-(--spacing-group)">
           {index > 0 ? (
             <span aria-hidden="true" className="text-xs text-muted-foreground">
               →
             </span>
           ) : null}
-          <code className="min-w-0 rounded-control bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+          <code className="min-w-0 rounded-control bg-muted px-(--spacing-group) py-(--spacing-group-tight) font-mono text-xs whitespace-pre-wrap wrap-anywhere">
             {environment}
           </code>
         </li>

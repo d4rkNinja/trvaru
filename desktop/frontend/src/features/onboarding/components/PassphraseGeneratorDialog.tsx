@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Eye, EyeOff, RefreshCw, Sparkles } from "lucide-react"
+import { Check, Eye, EyeOff, RefreshCw } from "lucide-react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -112,7 +112,7 @@ export function PassphraseGeneratorDialog({
                 )
               }
             />
-            <p className="text-xs leading-5 text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               Exactly 8 letters or digits. It becomes the memorable part of a{" "}
               {length}-character passphrase; everything around it is random,
               including symbols.
@@ -151,7 +151,7 @@ export function PassphraseGeneratorDialog({
                   </InputGroupButton>
                 </InputGroupAddon>
               </InputGroup>
-              <p className="text-xs leading-5 text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 Generated in the Trvaru backend from the operating system
                 random source. It is shown only in this window and is not
                 saved anywhere.
@@ -195,7 +195,7 @@ export function PassphraseGeneratorDialog({
               }
             }}
           >
-            <Sparkles aria-hidden="true" /> Use this passphrase
+            <Check aria-hidden="true" /> Use this passphrase
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -55,6 +55,18 @@ fn non_tty_stdout() -> bool {
     !std::io::stdout().is_terminal()
 }
 
+/// Parses the optional `--offset` page-start for list routes. Absent means
+/// the first page (0). Unlike `--limit`, any non-negative whole number is
+/// accepted at the adapter; the service still bounds the page size.
+fn usize_offset(matches: &ArgMatches) -> Result<usize, AppError> {
+    match explicit(matches, "offset") {
+        Some(raw) => raw
+            .parse::<usize>()
+            .map_err(|_| usage("--offset expects a whole number")),
+        None => Ok(0),
+    }
+}
+
 fn usize_limit(
     matches: &ArgMatches,
     id: &str,
@@ -96,6 +108,7 @@ pub(crate) fn run_list(
 ) -> Result<CommandOutcome, AppError> {
     let service = unlocked_service(matches, context)?;
     let limit = usize_limit(matches, "limit", 50, 100)?;
+    let offset = usize_offset(matches)?;
     let query = positional(matches, &["pattern", "query"]).map(str::to_owned);
     let page = service
         .list_credentials(&ListCredentialsRequest {
@@ -134,10 +147,16 @@ pub(crate) fn run_list(
             } else {
                 SortDirection::Ascending
             },
-            offset: 0,
+            offset,
             limit,
         })
         .map_err(credential_error)?;
+    // Continuation is explicit in every output shape: a page that does not
+    // reach the total reports hasMore/nextOffset instead of truncating
+    // silently. nextOffset is null on the final page.
+    let returned_end = page.offset.saturating_add(page.items.len());
+    let has_more = returned_end < page.total;
+    let next_offset = has_more.then_some(returned_end);
     // Case-insensitive matching is the default, so --ignore-case needs no
     // extra handling; --case-sensitive is carried into the list request.
     let machine_output = json_requested(matches, invocation.json_requested())
@@ -151,6 +170,11 @@ pub(crate) fn run_list(
                     .iter()
                     .map(|item| crate::presentation::terminal::sanitize_control_text(&item.name))
                     .collect::<Vec<_>>(),
+                "total": page.total,
+                "offset": page.offset,
+                "limit": page.limit,
+                "hasMore": has_more,
+                "nextOffset": next_offset,
             }))
         } else {
             json_outcome(&json!({
@@ -158,11 +182,25 @@ pub(crate) fn run_list(
                 "total": page.total,
                 "offset": page.offset,
                 "limit": page.limit,
+                "hasMore": has_more,
+                "nextOffset": next_offset,
                 "vaultRevision": page.vault_revision,
             }))
         }
     } else {
-        Ok(text_outcome(summary_text(&page.items)))
+        let mut output = summary_text(&page.items);
+        if has_more {
+            use std::fmt::Write as _;
+            let _ = writeln!(
+                output,
+                "... and {} more (showing {} of {}); run again with --offset {} to continue.",
+                page.total - returned_end,
+                returned_end,
+                page.total,
+                returned_end,
+            );
+        }
+        Ok(text_outcome(output))
     }
 }
 
@@ -1047,6 +1085,106 @@ pub(crate) fn run_create(
     } else {
         mutation_outcome(matches, invocation, &receipt)
     }
+}
+
+/// `trvaru generate [name]`.
+///
+/// With `--reveal` the generated value is printed and nothing is stored; a
+/// name together with `--reveal` is a usage error. Without `--reveal` the
+/// value is stored as the credential's primary secret field (creating the
+/// credential, or replacing its value with `--overwrite`) and is never
+/// printed. Length range and format validation run in the credential
+/// engine; this adapter only collects arguments and maps outcomes.
+pub(crate) fn run_generate(
+    matches: &ArgMatches,
+    invocation: &CommandInvocation,
+    context: &AppContext,
+) -> Result<CommandOutcome, AppError> {
+    use crate::modules::credential::generate::{GenerateFormat, GenerateOptions};
+
+    let length = usize_limit(matches, "length", 32, usize::MAX)?;
+    let format =
+        GenerateFormat::parse(explicit(matches, "format").as_deref().unwrap_or("password"))
+            .map_err(credential_error)?;
+    let options = GenerateOptions {
+        length,
+        format,
+        lowercase: !flag(matches, "no-lowercase"),
+        uppercase: !flag(matches, "no-uppercase"),
+        digits: !flag(matches, "no-digits"),
+        symbols: !flag(matches, "no-symbols"),
+        exclude_ambiguous: flag(matches, "exclude-ambiguous"),
+    };
+    let name = positional(matches, &["name"]);
+
+    if flag(matches, "reveal") {
+        if name.is_some() {
+            return Err(usage(
+                "a credential name cannot be combined with --reveal (nothing is stored in reveal mode)",
+            ));
+        }
+        // Reveal mode reads no secret input and opens no vault: generation
+        // needs only the service's random source.
+        let service = credential::service(context)?;
+        let value = service.generate_value(&options).map_err(credential_error)?;
+        return if json_requested(matches, invocation.json_requested()) {
+            json_outcome(&json!({ "value": value.expose_secret() }))
+        } else {
+            Ok(text_outcome(format!("{}\n", value.expose_secret())))
+        };
+    }
+
+    let Some(name) = name.map(str::to_owned) else {
+        return Err(usage(
+            "a credential name is required to store a generated secret (or use --reveal to print one without storing)",
+        ));
+    };
+    let (service, _frames) = unlock(matches, context, 0)?;
+    let value = service.generate_value(&options).map_err(credential_error)?;
+    let field_value = field_value_from_frame(
+        crate::modules::credential::domain::CredentialFieldType::Secret,
+        true,
+        value.expose_secret(),
+    );
+
+    if flag(matches, "overwrite") {
+        let reference = CredentialReference::Name(name.clone());
+        let existing = details_for(&service, matches, &reference)?;
+        let receipt = service
+            .update_field(UpdateFieldRequest {
+                vault_id: vault_opt(matches),
+                reference,
+                expected_revision: existing.revision,
+                field_key: "value".to_owned(),
+                value: MaskedUpdate::Replace(field_value),
+            })
+            .map_err(credential_error)?;
+        return mutation_outcome(matches, invocation, &receipt);
+    }
+
+    let receipt = service
+        .create_credential(CreateCredentialRequest {
+            vault_id: vault_opt(matches),
+            name,
+            description: None,
+            folder: None,
+            tags: Vec::new(),
+            expires_at: None,
+            rotation_interval_days: None,
+            custom_fields: vec![CustomFieldInput {
+                key: "value".to_owned(),
+                label: "Value".to_owned(),
+                description: None,
+                field_type: crate::modules::credential::domain::CredentialFieldType::Secret,
+                required: true,
+                repeatable: false,
+                sensitive: Some(true),
+                validation: ValidationConstraints::default(),
+                value: Some(field_value),
+            }],
+        })
+        .map_err(credential_error)?;
+    mutation_outcome(matches, invocation, &receipt)
 }
 
 struct DefinitionFrame {

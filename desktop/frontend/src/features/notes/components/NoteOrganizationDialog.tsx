@@ -85,11 +85,11 @@ export function NoteOrganizationDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="note-organize-folder">Folder</Label>
             <FolderPicker id="note-organize-folder" service={organizationService} value={folder} onChange={setFolder} />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-(--spacing-group)">
             <Label htmlFor="note-organize-tags">Tags</Label>
             <TagPicker id="note-organize-tags" service={organizationService} selected={tags} onChange={setTags} />
           </div>

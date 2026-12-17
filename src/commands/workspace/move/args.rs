@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "move",
         about: "Copy a workspace to a new location with verification.",
-        hidden: true,
+        hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::required(
             "destination",
         )],

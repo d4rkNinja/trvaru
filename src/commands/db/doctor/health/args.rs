@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "health",
         about: "Verify encrypted database binding, snapshot authenticity, and rollback anchor.",
-        hidden: false,
+        hidden: true,
         positionals: &[],
         templates: &[
             crate::commands::support::OptionTemplate::DatabaseOwnerRouting,

@@ -241,8 +241,8 @@ export function CredentialField({
   }
 
   return (
-    <div role="listitem" className="grid min-w-0 gap-1.5 py-3">
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+    <div role="listitem" className="grid min-w-0 gap-(--spacing-group) py-3">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-(--spacing-group-tight)">
         <span className="min-w-0 flex-1 text-sm font-medium break-words">{field.label}</span>
         <span className="shrink-0 text-xs text-muted-foreground">
           {[
@@ -257,8 +257,8 @@ export function CredentialField({
       {field.description ? (
         <p className="text-xs break-words">{field.description}</p>
       ) : null}
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-(--spacing-group)">
+        <div className="min-w-40 flex-1">
           <SensitiveValue
             field={field}
             reference={{ id: credential.id }}
@@ -276,7 +276,7 @@ export function CredentialField({
           />
         ) : null}
         {onMove && (canMoveUp || canMoveDown) ? (
-          <span className="flex shrink-0 gap-0.5">
+          <span className="flex shrink-0 gap-(--spacing-group-tight)">
             {canMoveUp ? (
               <Button
                 type="button"
@@ -555,6 +555,10 @@ export function CredentialDetailsPane({
   onManageTags,
   onSelectTag,
   onOpenFolder,
+  activeTab,
+  onActiveTabChange,
+  technicalOpen,
+  onTechnicalOpenChange,
 }: {
   credential: CredentialDetails | null
   loading: boolean
@@ -574,8 +578,18 @@ export function CredentialDetailsPane({
   onSelectTag?: (tag: TagDetails) => void
   /** Clicking a breadcrumb folder segment navigates the location there. */
   onOpenFolder?: (folder: FolderDetails | null) => void
+  /** Controlled active tab. Omitting it keeps pane-local state. */
+  activeTab?: "fields" | "notes" | "usage" | "details"
+  onActiveTabChange?: (tab: "fields" | "notes" | "usage" | "details") => void
+  /** Controlled Technical-details disclosure (collapsed by default). */
+  technicalOpen?: boolean
+  onTechnicalOpenChange?: (open: boolean) => void
 }) {
   const noteService = useMemo(() => createTauriNoteService(), [])
+  const [uncontrolledTab, setUncontrolledTab] = useState("fields")
+  const [uncontrolledTechnicalOpen, setUncontrolledTechnicalOpen] = useState(false)
+  const tabValue = activeTab ?? uncontrolledTab
+  const technicalValue = technicalOpen ?? uncontrolledTechnicalOpen
   const [reorderBusy, setReorderBusy] = useState(false)
   const [reorderError, setReorderError] = useState<string | null>(null)
   if (loading) {
@@ -636,7 +650,7 @@ export function CredentialDetailsPane({
   )
 
   return (
-    <div className="grid w-full min-w-0 gap-4 p-4">
+    <div className="@container grid w-full min-w-0 gap-4 p-4">
       <DetailHeader
         name={credential.name}
         status={`${credential.templateId} · Updated ${formatTimestamp(credential.updatedAt)}`}
@@ -665,7 +679,15 @@ export function CredentialDetailsPane({
           </>
         }
       />
-      <Tabs gap="lg" defaultValue="fields">
+      <Tabs
+        gap="lg"
+        value={tabValue}
+        onValueChange={(value) => {
+          const next = String(value ?? "fields")
+          if (onActiveTabChange) onActiveTabChange(next as typeof activeTab & string)
+          else setUncontrolledTab(next)
+        }}
+      >
         <TabsList variant="line" className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="fields">Fields</TabsTrigger>
           <TabsTrigger value="notes">Notes</TabsTrigger>
@@ -813,7 +835,13 @@ export function CredentialDetailsPane({
                 <dl className="divide-y">
                   <DetailMetaRow label="Revision">{String(credential.revision)}</DetailMetaRow>
                 </dl>
-                <DetailTechnical>
+                <DetailTechnical
+                  open={technicalValue}
+                  onOpenChange={(open) => {
+                    if (onTechnicalOpenChange) onTechnicalOpenChange(open)
+                    else setUncontrolledTechnicalOpen(open)
+                  }}
+                >
                   <DetailMetaRow label="Credential ID" mono copyValue={credential.id} copyLabel="credential ID">
                     {credential.id}
                   </DetailMetaRow>

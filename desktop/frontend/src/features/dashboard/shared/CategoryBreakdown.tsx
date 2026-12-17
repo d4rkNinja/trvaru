@@ -46,7 +46,7 @@ export function CategoryBreakdown({
 
   return (
     <div className="grid gap-3">
-      <div className="flex h-3 w-full gap-0.5 overflow-hidden bg-muted" role="img" aria-label={`${ariaLabel}: ${summary}`}>
+      <div className="flex h-3 w-full gap-(--spacing-group-tight) overflow-hidden bg-muted" role="img" aria-label={`${ariaLabel}: ${summary}`}>
         {categories.map((row) => (
           <div
             key={row.id}

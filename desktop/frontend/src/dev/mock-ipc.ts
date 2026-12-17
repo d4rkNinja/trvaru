@@ -33,6 +33,12 @@ const PREVIEW_LOCKED =
 const PREVIEW_UNLOCK_FAIL =
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).get("unlock") === "fail"
+/** Preview-only missing-files state: `?vault=missing` reports the registered
+ * vault/key files as absent so the onboarding warning banner can be exercised
+ * in the browser. Never compiled into the production bundle. */
+const PREVIEW_VAULT_MISSING =
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("vault") === "missing"
 let previewUnlocked = !PREVIEW_LOCKED
 let previewUnlockAttempts = 0
 
@@ -476,8 +482,8 @@ const ENVIRONMENTS = [
     vaultId: VAULT,
     name: "development",
     description: "Local development",
-    variableCount: 2,
-    sensitiveCount: 1,
+    variableCount: 3,
+    sensitiveCount: 2,
     revision: 2,
     createdAt: NOW,
     updatedAt: NOW,
@@ -825,7 +831,18 @@ const handlers: Record<string, Handler> = {
   desktop_request_close: () => undefined,
   desktop_request_quit: () => undefined,
   desktop_request_relaunch: () => undefined,
-  onboarding_status: () => ({ state: "configured", canInitialize: false, profileId: PROFILE_ID }),
+  onboarding_status: () =>
+    PREVIEW_VAULT_MISSING
+      ? {
+          state: "configured",
+          canInitialize: false,
+          profileId: PROFILE_ID,
+          storageFilePresent: false,
+          keyFilePresent: false,
+          message:
+            "This device has a Trvaru profile, but its vault or owner key file is not on this computer.",
+        }
+      : { state: "configured", canInitialize: false, profileId: PROFILE_ID },
   onboarding_defaults: () => ({
     profileId: "default",
     storage: { type: "local", dataFile: "/Users/preview/.Trvaru/container.kvx" },
@@ -834,6 +851,21 @@ const handlers: Record<string, Handler> = {
     vault: { name: "Personal" },
   }),
   onboarding_validate_storage: () => ({ valid: true, issues: [] }),
+  onboarding_test_connection: () => ({
+    connected: true,
+    transactionCapable: true,
+  }),
+  onboarding_generate_passphrase: () => ({
+    passphrase: "preview-passphrase-42",
+  }),
+  onboarding_cancel_initialization: () => undefined,
+  onboarding_inspect_incomplete: () => ({
+    state: "none",
+    retrySafe: true,
+    artifacts: [],
+    guidance: [],
+  }),
+  onboarding_pick_file: () => null,
   onboarding_validate_passphrase: () => ({
     valid: true,
     issues: [],
@@ -899,7 +931,14 @@ const handlers: Record<string, Handler> = {
   credential_status: () =>
     previewUnlocked
       ? { locked: false, profileId: PROFILE_ID, databaseId: DATABASE, vaultId: VAULT, storageKind: "local", storageLocation: "/Users/preview/.Trvaru/Trvaru.db", storageFilePresent: true, keyFilePresent: true }
-      : { locked: true, profileId: PROFILE_ID, storageKind: "local", storageLocation: "/Users/preview/.Trvaru/Trvaru.db", storageFilePresent: true, keyFilePresent: true },
+      : {
+          locked: true,
+          profileId: PROFILE_ID,
+          storageKind: "local",
+          storageLocation: "/Users/preview/.Trvaru/Trvaru.db",
+          storageFilePresent: !PREVIEW_VAULT_MISSING,
+          keyFilePresent: !PREVIEW_VAULT_MISSING,
+        },
   credential_lock: () => {
     previewUnlocked = false
     return null
@@ -1183,12 +1222,13 @@ const handlers: Record<string, Handler> = {
       { name: "NEW_SETTING", action: "create", conflict: false, sensitive: false, empty: false },
       { name: "EXTRA_FLAG", action: "create", conflict: false, sensitive: false, empty: false },
     ],
+    unmatched: [],
     total: 3,
     newCount: 2,
     existingCount: 1,
     conflictCount: 1,
   }),
-  environment_import: () => ({ ...receipt(), added: 1, updated: 1, skipped: 0 }),
+  environment_import: () => ({ ...receipt(), added: 1, updated: 1, skipped: 0, unmatched: [] }),
   environment_import_selected: (args) => {
     const selected = request(args).selected
     const names = Array.isArray(selected) ? selected : []
@@ -1199,7 +1239,7 @@ const handlers: Record<string, Handler> = {
     const updated = names.includes("DATABASE_URL") && request(args).conflictStrategy === "replace" ? 1 : 0
     const skipped = names.includes("DATABASE_URL") ? 1 - updated : 0
     const added = names.filter((name) => name !== "DATABASE_URL").length
-    return { ...receipt(), added, updated, skipped }
+    return { ...receipt(), added, updated, skipped, unmatched: [] }
   },
   environment_variable_add_batch: (args) => {
     const rows = request(args).variables
@@ -1243,13 +1283,13 @@ const handlers: Record<string, Handler> = {
     ...fixture,
     overview: {
       ...credentialsDashboard.overview,
-      totalCredentials: 8,
+      totalCredentials: CREDENTIALS.length,
       recordedReferences: series.totals.references,
       credentialsReferenced: series.totals.references > 0 ? 3 : 0,
       deniedExecutions: series.totals.denied,
       projectReferenced: series.totals.references > 0 ? 3 : 0,
       totalSecureNotes: 2,
-      noRecordedUsage: 5,
+      noRecordedUsage: Math.max(0, CREDENTIALS.length - 3),
       expiringSoon: 1,
       rotationOverdue: 1,
       recordedDeniedAttempts: series.totals.denied,
@@ -1352,7 +1392,7 @@ const handlers: Record<string, Handler> = {
 
   usage_list: (args) => {
     const req = request(args)
-    if (req.executions === true) return { items: EXECUTIONS }
+    if (req.executions === true) return { items: EXECUTIONS, total: EXECUTIONS.length, nextCursor: undefined }
     return { items: USAGE_EVENTS }
   },
   usage_stats: () => ({
@@ -1470,6 +1510,8 @@ const handlers: Record<string, Handler> = {
   project_pick_directory: () => ({ path: "/Users/preview/projects/api" }),
 
   profile_list: () => [PROFILE_SUMMARY],
+  profile_status: () => PROFILE_SUMMARY,
+  workspace_locate_key: () => ({ found: false, path: null }),
   database_status: () => DATABASE_STATUS,
   database_ping: () => ({ ok: true, transactionCapable: true, detail: "Preview datastore reachable." }),
   profile_use: () => PROFILE_SUMMARY,
@@ -1554,6 +1596,8 @@ const handlers: Record<string, Handler> = {
     workspaceId: "ws_preview_alpha",
     ownerKey: "present",
     unlocked: false,
+    authenticated: false,
+    mode: "structural",
     checks: [
       { name: "manifest", status: "pass", detail: "Canonical manifest validates." },
       { name: "container", status: "pass", detail: "Encrypted container is structurally readable." },
@@ -1608,6 +1652,10 @@ const handlers: Record<string, Handler> = {
       bytes: 4096,
       ownerKeyPresent: false,
       opened: req.openAfter === true,
+      activationRequested: req.openAfter === true,
+      activated: req.openAfter === true,
+      status: req.openAfter === true ? "imported-not-opened" : "imported",
+      activationFailure: req.openAfter === true ? "missing-owner-key" : null,
     }
   },
   workspace_move: (args) => {

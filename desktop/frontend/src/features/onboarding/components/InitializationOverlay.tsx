@@ -170,12 +170,12 @@ export function InitializationOverlay({
         ) : null}
 
         <div className="mt-5 flex flex-col gap-3">
-          <p className="text-xs leading-5 text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             Initialization is running in the secure backend. Keep this window
             open — cancellation is only possible at safe points between stages.
           </p>
           {cancellationPhase === "requested" ? (
-            <p className="text-xs leading-5 text-muted-foreground" role="status">
+            <p className="text-caption text-muted-foreground" role="status">
               The backend accepted the cancellation request. Waiting for the
               next safe stopping point; cancellation is not confirmed until
               initialization finishes and reports its outcome.
@@ -183,7 +183,7 @@ export function InitializationOverlay({
           ) : null}
           {cancellationPhase === "failed" ? (
             <p className="flex items-start gap-2 text-xs leading-5 text-destructive" role="alert">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <TriangleAlert className="mt-(--spacing-group-tight) size-3.5 shrink-0" aria-hidden="true" />
               The cancellation request could not be sent
               {cancellation.message ? `: ${cancellation.message}` : "."}{" "}
               Initialization is still running.

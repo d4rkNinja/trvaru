@@ -5,8 +5,15 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
 
-function Sheet({ ...props }: SheetPrimitive.Root.Props) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />
+/**
+ * Sheet — Base UI dialog semantics (shadcn sheet over Base UI).
+ */
+function Sheet({ children, ...props }: SheetPrimitive.Root.Props) {
+  return (
+    <SheetPrimitive.Root data-slot="sheet" {...props}>
+      {children}
+    </SheetPrimitive.Root>
+  )
 }
 
 function SheetTrigger({ ...props }: SheetPrimitive.Trigger.Props) {
@@ -89,7 +96,7 @@ function SheetHeader({
   return (
     <div
       data-slot="sheet-header"
-      className={cn("flex flex-col gap-0.5 p-4 pe-12", ruled && "border-b", className)}
+      className={cn("flex flex-col gap-(--spacing-group-tight) p-4 pe-12", ruled && "border-b", className)}
       {...props}
     />
   )

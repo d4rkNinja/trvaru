@@ -172,7 +172,7 @@ export function DateTimePicker({
   const label = formatPickedDateTime(stored, withTime)
 
   return (
-    <div className={cn("flex items-center gap-1.5", className)}>
+    <div className={cn("flex items-center gap-(--spacing-group)", className)}>
       <Popover
         open={open}
         onOpenChange={(next) => {

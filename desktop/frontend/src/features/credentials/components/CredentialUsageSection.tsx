@@ -107,7 +107,7 @@ export function CredentialUsageSection({
           Usage metadata is unavailable in this window.
         </p>
       ) : loading && events.length === 0 ? (
-        <div className="mt-2 grid gap-1.5" aria-busy="true">
+        <div className="mt-2 grid gap-(--spacing-group)" aria-busy="true">
           <Skeleton className="h-4 w-2/3" />
           <Skeleton className="h-4 w-1/2" />
         </div>
@@ -120,10 +120,10 @@ export function CredentialUsageSection({
           No recorded usage references this credential.
         </p>
       ) : (
-        <ul className="mt-2 grid gap-1.5">
+        <ul className="mt-2 grid gap-(--spacing-group)">
           {events.map((event) => (
             <li key={event.id} className="flex min-w-0 items-center justify-between gap-2 text-xs">
-              <span className="flex min-w-0 items-baseline gap-1.5">
+              <span className="flex min-w-0 items-baseline gap-(--spacing-group)">
                 <span className="truncate font-medium">{event.eventType}</span>
                 <Badge variant={recordedOutcomeVariant(event.status)} className="shrink-0">
                   {event.status}

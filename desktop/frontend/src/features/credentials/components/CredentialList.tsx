@@ -1,5 +1,19 @@
 import { useRef } from "react"
-import { CalendarClock, Folder, KeyRound, MoreHorizontal, Plus } from "lucide-react"
+import {
+  Braces,
+  CalendarClock,
+  Cloud,
+  Database,
+  FileKey2,
+  Folder,
+  KeyRound,
+  MoreHorizontal,
+  NotebookPen,
+  Plus,
+  ScanFace,
+  Terminal,
+  type LucideIcon,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -29,6 +43,49 @@ import {
   CredentialRowMenuItems,
   type CredentialRowMenuActions,
 } from "./CredentialRowContextMenu"
+
+/**
+ * Row glyph by real template family (AS-025): database, cloud, terminal,
+ * key file, note, identity, and structured/JSON credentials each show
+ * their own glyph; the key glyph is reserved for genuinely unknown
+ * templates. Matching is by template-id family, never by credential name.
+ */
+function credentialTemplateIcon(templateId: string): LucideIcon {
+  const id = templateId.trim().toLowerCase()
+  if (id.includes("database") || id.includes("sql")) return Database
+  if (id.includes("cloud")) return Cloud
+  if (id.includes("terminal") || id.includes("ssh") || id.includes("cli")) return Terminal
+  if (id.includes("key") && (id.includes("file") || id.includes("pair"))) return FileKey2
+  if (id.includes("note")) return NotebookPen
+  if (id.includes("identity") || id.includes("login") || id.includes("account")) return ScanFace
+  if (id.includes("json") || id.includes("structured") || id.includes("map")) return Braces
+  return KeyRound
+}
+
+function TemplateGlyph({ templateId }: { templateId: string }) {
+  // Each glyph is rendered as a direct JSX element (never a component
+  // variable), so the React Compiler static-components rule stays clean
+  // and the stable module-level Lucide types never remount.
+  const className = "size-4 text-muted-foreground"
+  switch (credentialTemplateIcon(templateId)) {
+    case Database:
+      return <Database className={className} aria-hidden="true" />
+    case Cloud:
+      return <Cloud className={className} aria-hidden="true" />
+    case Terminal:
+      return <Terminal className={className} aria-hidden="true" />
+    case FileKey2:
+      return <FileKey2 className={className} aria-hidden="true" />
+    case NotebookPen:
+      return <NotebookPen className={className} aria-hidden="true" />
+    case ScanFace:
+      return <ScanFace className={className} aria-hidden="true" />
+    case Braces:
+      return <Braces className={className} aria-hidden="true" />
+    default:
+      return <KeyRound className={className} aria-hidden="true" />
+  }
+}
 
 function isExpiringSoon(iso: string | undefined): boolean {
   if (!iso) return false
@@ -140,8 +197,12 @@ export function CredentialListItem({
   const expired = isExpired(item.expiresAt)
   const expiringSoon = !expired && isExpiringSoon(item.expiresAt)
 
+  // One ruled list, not stacked cards (AS-002): rows are square-edged
+  // full-width lines separated by the list's hairlines; hover is a quiet
+  // surface step, selection the stepped-up selected surface spanning the
+  // row. Focus keeps the canonical ring inside the row bounds.
   const rowClass = cn(
-    "flex w-full items-center gap-2 overflow-hidden rounded-control px-2 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring/50 motion-reduce:transition-none",
+    "flex w-full items-center gap-2 overflow-hidden px-4 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring/50 has-focus-within:ring-2 has-focus-within:ring-ring/50 motion-reduce:transition-none",
     compact ? "h-12" : "h-14",
     selected ? "bg-selected text-selected-foreground" : "hover:bg-hover active:bg-pressed",
   )
@@ -178,15 +239,16 @@ export function CredentialListItem({
         className="min-w-0 flex-1 items-start justify-start overflow-hidden text-left"
       >
         {/* Icon box matches the title line height so the icon aligns with the
-            credential name, not the two-line block's midpoint. */}
+            credential name, not the two-line block's midpoint. The glyph
+            is the template family's own icon (AS-025), key only if unknown. */}
         <span className="flex h-5 shrink-0 items-center">
-          <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
+          <TemplateGlyph templateId={item.templateId} />
         </span>
         {/* Name first, expiry state beside it; folder line below. Long
             names truncate with a title; the badge never wraps or pushes
             the name out of the row. */}
         <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 items-center gap-(--spacing-group)">
             <span className="min-w-0 flex-1 truncate text-sm leading-5" title={item.name}>{item.name}</span>
             {expired ? (
               <Badge variant="destructive" className="shrink-0" title={`Expired ${item.expiresAt}`}>
@@ -199,7 +261,7 @@ export function CredentialListItem({
             ) : null}
             {item.deletedAt ? <Badge variant="secondary" className="shrink-0">removed</Badge> : null}
           </span>
-          <span className="mt-0.5 flex h-5 min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground">
+          <span className="mt-(--spacing-group-tight) flex h-5 min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground">
             <span className="flex min-w-0 items-center gap-1" title={folderLabel}>
               <Folder className="size-3 shrink-0" aria-hidden="true" />
               <span className="min-w-0 truncate">{folderLabel}</span>
@@ -295,13 +357,20 @@ export function CredentialList({
 }) {
   const rowRefs = useRef(new Map<string, HTMLButtonElement>())
   if (loading && items === null) {
+    // Ruled placeholder rows matching the loaded list geometry; the
+    // Skeleton primitive keeps its own shape (no border restyle).
     return (
-      <div className="grid gap-1 p-2" aria-busy="true" aria-label="Loading credentials">
+      <div className="grid" aria-busy="true" aria-label="Loading credentials">
         {Array.from({ length: 6 }, (_, index) => (
-          <Skeleton
+          <div
             key={index}
-            className={cn("w-full", density === "compact" ? "h-13" : "h-14")}
-          />
+            className={cn(
+              "flex items-center border-b border-border px-4 last:border-b-0",
+              density === "compact" ? "h-13" : "h-14",
+            )}
+          >
+            <Skeleton className="h-5 w-48 max-w-full" />
+          </div>
         ))}
       </div>
     )
@@ -350,7 +419,7 @@ export function CredentialList({
 
   return (
     <ul
-      className="grid gap-1 p-2"
+      className="grid"
       aria-label="Credentials"
       onKeyDown={(event) => {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -374,7 +443,7 @@ export function CredentialList({
       }}
     >
       {listItems.map((item, index) => (
-        <li key={item.id}>
+        <li key={item.id} className="border-b border-border last:border-b-0">
           <CredentialListItem
             item={item}
             selected={item.id === selectedId}

@@ -24,11 +24,9 @@ export {
   useDashboardLayout,
 } from "./customization"
 export type { DashboardLayout, DashboardWidgetDef } from "./customization"
-export { DonutChart } from "./DonutChart"
 export { EmptyAnalytics } from "./EmptyAnalytics"
 export { ForecastChart } from "./ForecastChart"
 export { CredentialActivityTable, ExecutionTable } from "./RecentActivity"
-export { Sparkline } from "./Sparkline"
 export { StackedOutcomeChart } from "./StackedOutcomeChart"
 export { TimeSeriesChart } from "./TimeSeriesChart"
 export type { TimeSeriesSeries } from "./time-series-chart-data"

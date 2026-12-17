@@ -9,6 +9,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::modules::credential::domain::{CredentialField, FieldValueState};
 
@@ -17,6 +18,7 @@ use super::components::{
     render_keymap, render_palette, render_picker, render_text_dialog, truncate, window_start,
 };
 use super::keymap::{CREDENTIALS_NAV, NavBinding, PROJECTS_NAV, SHARED_NAV, help_groups};
+use super::spacing::{GROUP_TIGHT, PANEL, SECTION};
 use super::state::{
     AppState, CreateFlow, Dialog, Mode, MultilineDialog, PAGE_SIZE, Pane, View, Workspace,
     filter_palette, palette_entries, value_state_text,
@@ -66,10 +68,10 @@ pub(crate) fn render(frame: &mut Frame, state: &AppState, theme: Theme) {
     }
 
     let rows = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(5),
-        Constraint::Length(1),
-        Constraint::Length(1),
+        Constraint::Length(GROUP_TIGHT),
+        Constraint::Min(SECTION + GROUP_TIGHT),
+        Constraint::Length(GROUP_TIGHT),
+        Constraint::Length(GROUP_TIGHT),
     ])
     .split(area);
 
@@ -95,6 +97,11 @@ pub(crate) fn render(frame: &mut Frame, state: &AppState, theme: Theme) {
         if rows[1].width < 100 {
             if state.mode == Mode::Details && state.details.is_some() {
                 render_details(frame, state, theme, rows[1]);
+            } else if state.org.pane == Pane::Tree {
+                // The focused pane must stay visible at every width:
+                // operating an off-screen tree selection would silently
+                // change the folder filter the operator cannot see.
+                render_tree(frame, state, theme, rows[1]);
             } else {
                 render_list(frame, state, theme, rows[1]);
             }
@@ -112,7 +119,11 @@ pub(crate) fn render(frame: &mut Frame, state: &AppState, theme: Theme) {
             let panes =
                 Layout::horizontal([Constraint::Percentage(38), Constraint::Percentage(62)])
                     .split(rows[1]);
-            render_list(frame, state, theme, panes[0]);
+            if state.org.pane == Pane::Tree {
+                render_tree(frame, state, theme, panes[0]);
+            } else {
+                render_list(frame, state, theme, panes[0]);
+            }
             render_details(frame, state, theme, panes[1]);
         }
     } else {
@@ -356,12 +367,11 @@ fn render_list(frame: &mut Frame, state: &AppState, theme: Theme, area: Rect) {
     frame.render_widget(block, area);
 
     if state.credentials.is_empty() {
-        let lines = if state.query.is_empty() {
-            vec![Line::from(Span::styled(
-                "No credentials. Press 'n' to create one.",
-                theme.hint(),
-            ))]
-        } else {
+        let org_filtered = state.org.folder_filter.is_some()
+            || state.org.unfiled_only
+            || !state.org.tag_filter.is_empty()
+            || state.org.note_credential_filter.is_some();
+        let lines = if !state.query.is_empty() {
             vec![
                 Line::from(Span::styled(
                     format!("No credentials match \"{}\".", cell(&state.query)),
@@ -369,8 +379,26 @@ fn render_list(frame: &mut Frame, state: &AppState, theme: Theme, area: Rect) {
                 )),
                 Line::from(Span::styled("Esc: clear filter", theme.hint())),
             ]
+        } else if org_filtered {
+            // Organization-filtered empty must not claim the vault is
+            // empty; name the remedy instead.
+            vec![
+                Line::from(Span::styled(
+                    "No credentials match the active organization filter.",
+                    theme.hint(),
+                )),
+                Line::from(Span::styled(
+                    "Press 'u' to clear organization filters.",
+                    theme.hint(),
+                )),
+            ]
+        } else {
+            vec![Line::from(Span::styled(
+                "No credentials. Press 'n' to create one.",
+                theme.hint(),
+            ))]
         };
-        frame.render_widget(Paragraph::new(lines), inner);
+        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
         return;
     }
 
@@ -424,37 +452,61 @@ fn render_details(frame: &mut Frame, state: &AppState, theme: Theme, area: Rect)
         return;
     };
 
-    let header = Layout::vertical([Constraint::Length(5), Constraint::Min(3)]).split(inner);
     let width = usize::from(inner.width);
     let description = details.description.as_deref().unwrap_or("-");
-    let meta = vec![
-        Line::from(truncate(&format!("Name: {}", cell(&details.name)), width)),
-        Line::from(truncate(
-            &format!("Description: {}", cell(description)),
-            width,
-        )),
-        Line::from(truncate(
-            &format!(
-                "Created: {}   Updated: {}",
-                cell(&details.created_at),
-                cell(&details.updated_at)
-            ),
-            width,
-        )),
-        Line::from(truncate(
-            &format!(
-                "Tags: {}",
-                if details.tags.is_empty() {
-                    "-".to_owned()
-                } else {
-                    cell(&details.tags.join(", "))
-                }
-            ),
-            width,
-        )),
-        Line::from(""),
+    // Metadata is information the user came to read, so it wraps instead of
+    // truncating. Name, Description, the combined Created/Updated row, and
+    // Tags stay in that order; the header takes the rows the wrapped text
+    // needs up to half the pane (never shrinking the fields table below
+    // its header plus one row), and any remainder scrolls with Ctrl+J/K.
+    // Field values are untouched by this layout: they remain masked.
+    let logical_meta = [
+        format!("Name: {}", cell(&details.name)),
+        format!("Description: {}", cell(description)),
+        format!(
+            "Created: {}   Updated: {}",
+            cell(&details.created_at),
+            cell(&details.updated_at)
+        ),
+        format!(
+            "Tags: {}",
+            if details.tags.is_empty() {
+                "-".to_owned()
+            } else {
+                cell(&details.tags.join(", "))
+            }
+        ),
     ];
-    frame.render_widget(Paragraph::new(meta), header[0]);
+    let meta: Vec<Line<'static>> = logical_meta
+        .iter()
+        .flat_map(|line| wrap_metadata_line(line, width))
+        .collect();
+    let inner_height = usize::from(inner.height);
+    // The metadata header gets its wrapped rows plus the tight blank-row
+    // separator, bounded below by one panel step and above by half the
+    // pane so the fields table always keeps its header and a row.
+    let wanted = meta
+        .len()
+        .saturating_add(usize::from(GROUP_TIGHT))
+        .min((usize::from(PANEL) + usize::from(GROUP_TIGHT)).max(inner_height / 2));
+    let header_height = wanted
+        .min(inner_height.saturating_sub(usize::from(GROUP_TIGHT) * 2))
+        .max(inner_height.min(1));
+    let header = Layout::vertical([
+        Constraint::Length(u16::try_from(header_height).unwrap_or(u16::MAX)),
+        Constraint::Min(SECTION),
+    ])
+    .split(inner);
+    let visible_meta = usize::from(header[0].height);
+    let max_meta_scroll = meta.len().saturating_sub(visible_meta);
+    state.clamp_details_meta_scroll(max_meta_scroll);
+    let meta_offset = state.details_meta_offset();
+    let visible_lines: Vec<Line<'static>> = meta
+        .into_iter()
+        .skip(meta_offset)
+        .take(visible_meta)
+        .collect();
+    frame.render_widget(Paragraph::new(visible_lines), header[0]);
 
     let visible = usize::from(header[1].height.saturating_sub(1)).max(1);
     let start = window_start(details.fields.len(), state.field_index, visible);
@@ -478,6 +530,77 @@ fn render_details(frame: &mut Frame, state: &AppState, theme: Theme, area: Rect)
         .header(Row::new(vec!["key", "label", "type", "value"]).style(theme.hint())),
         header[1],
     );
+}
+
+/// Wraps one already-sanitized metadata line into visual rows of at most
+/// `width` terminal cells. Words break at spaces when they fit; a single
+/// word longer than the pane (a 170-character description with no spaces)
+/// hard-breaks by grapheme so wide glyphs are never split and no character
+/// is lost. An empty result still yields one blank row.
+fn wrap_metadata_line(value: &str, width: usize) -> Vec<Line<'static>> {
+    if width == 0 {
+        return vec![Line::from("")];
+    }
+    let mut rows: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut used = 0usize;
+    let mut word = String::new();
+    let mut word_width = 0usize;
+    // Flush the pending word into the current row, wrapping or hard-
+    // breaking it as needed. A word that exactly fills the row stays whole.
+    let flush_word = |rows: &mut Vec<String>,
+                      current: &mut String,
+                      used: &mut usize,
+                      word: String,
+                      word_width: usize| {
+        if word_width == 0 {
+            return;
+        }
+        let needs_space = *used > 0;
+        if needs_space && *used + 1 + word_width <= width {
+            current.push(' ');
+            current.push_str(&word);
+            *used += 1 + word_width;
+            return;
+        }
+        if needs_space {
+            rows.push(std::mem::take(current));
+            *used = 0;
+        }
+        if word_width <= width {
+            current.push_str(&word);
+            *used = word_width;
+            return;
+        }
+        // Hard-break an overlong word by grapheme.
+        for grapheme in word.graphemes(true) {
+            let glyph_width = display_width(grapheme);
+            if *used > 0 && *used + glyph_width > width {
+                rows.push(std::mem::take(current));
+                *used = 0;
+            }
+            current.push_str(grapheme);
+            *used += glyph_width;
+        }
+    };
+    for grapheme in value.graphemes(true) {
+        if grapheme == " " {
+            flush_word(
+                &mut rows,
+                &mut current,
+                &mut used,
+                std::mem::take(&mut word),
+                word_width,
+            );
+            word_width = 0;
+        } else {
+            word.push_str(grapheme);
+            word_width += display_width(grapheme);
+        }
+    }
+    flush_word(&mut rows, &mut current, &mut used, word, word_width);
+    rows.push(current);
+    rows.into_iter().map(Line::from).collect()
 }
 
 /// One details-table row. Only a required field that is actually missing or
@@ -645,7 +768,7 @@ fn render_overlays(frame: &mut Frame, state: &AppState, theme: Theme) {
             Some(Dialog::Multiline(dialog)) => render_multiline_dialog(frame, theme, dialog),
             Some(Dialog::Text(dialog)) => render_text_dialog(frame, theme, dialog),
             Some(Dialog::Confirm(dialog)) => {
-                render_confirm_dialog(frame, theme, &dialog.title, &dialog.lines);
+                render_confirm_dialog(frame, theme, dialog);
             }
             Some(Dialog::ListPicker(picker)) => {
                 let rows: Vec<String> =
@@ -873,6 +996,9 @@ fn minimal_keymap_hint(state: &AppState) -> &'static str {
         Mode::RevealView => "Esc clear · c copy",
         Mode::Help => "Esc close",
         Mode::ConfirmDialog => "y confirm · Esc cancel",
+        // Details at minimum width must still advertise the metadata
+        // scroll, or the wrapped remainder is undiscoverable there.
+        Mode::Details => "Ctrl+J/K meta · Esc back",
         _ => "? help · Esc back · q quit",
     }
 }
@@ -881,8 +1007,23 @@ fn keymap_hint(state: &AppState) -> &'static str {
     if search_filter_applied(state) {
         return "Esc clear filter · / edit filter · j/k move · Enter details · : palette · ? help";
     }
+    // An open dialog owns the keyboard: its hint must beat the run builder's,
+    // or the builder instructions stay on screen over the confirmation that
+    // replaced them.
+    if state.mode == Mode::ConfirmDialog {
+        return match state.dialog {
+            Some(Dialog::Confirm(_)) => "j/k scroll · y confirm · Enter run · Esc cancel",
+            Some(Dialog::Text(_)) => "type value · Enter submit · Esc cancel",
+            Some(Dialog::Multiline(_)) => "Ctrl+S apply · Enter newline · Esc cancel",
+            Some(Dialog::NoteEditor(_)) => "Ctrl+S save · Ctrl+P preview · Esc cancel",
+            Some(Dialog::ListPicker(_) | Dialog::TypePicker(_)) => {
+                "j/k move · Enter select · Esc cancel"
+            }
+            None => "Esc cancel",
+        };
+    }
     if state.projects.run.is_some() {
-        return "j/k row · Enter edit · a arg · v envs · t timeout · o capture · r run · x pop arg · Esc close";
+        return "j/k row · Enter edit · a arg · w wd · v envs · t timeout · o capture · r run · x pop arg · Esc close";
     }
     if matches!(
         state.org.view,
@@ -917,7 +1058,7 @@ fn keymap_hint(state: &AppState) -> &'static str {
             "j/k move · g/G first/last · Enter details · Tab focus · / search · : palette · n new · m rename · d dup · D del · [/] pages · R refresh · L lock · q quit · ? help"
         }
         Mode::Details => {
-            "j/k fields · g/G first/last · e edit · x clear · a add · l relabel · r reveal · c copy · m rename · i descr · : palette · [/] pages · Esc back"
+            "j/k fields · Ctrl+J/K metadata · g/G first/last · e edit · x clear · a add · l relabel · r reveal · c copy · m rename · i descr · : palette · [/] pages · Esc back"
         }
         Mode::Search => "type to filter · Enter apply · Esc clear",
         Mode::Create => "Enter select/submit · Tab next · Esc cancel",
@@ -941,8 +1082,14 @@ fn compact_keymap_hint(state: &AppState) -> &'static str {
     if search_filter_applied(state) {
         return "Esc clear filter · / edit · j/k move · ? help";
     }
+    if state.mode == Mode::ConfirmDialog {
+        return match state.dialog {
+            Some(Dialog::Confirm(_)) => "j/k scroll · y/Enter confirm · Esc cancel",
+            _ => "Enter submit · Esc cancel",
+        };
+    }
     if state.projects.run.is_some() {
-        return "j/k row · Enter edit · a arg · r run · Esc close";
+        return "j/k row · Enter edit · a arg · w wd · r run · Esc close";
     }
     if matches!(
         state.org.view,
@@ -976,7 +1123,9 @@ fn compact_keymap_hint(state: &AppState) -> &'static str {
         Mode::Normal => {
             "j/k move · g/G ends · Enter · / search · : palette · D del · q quit · ? help"
         }
-        Mode::Details => "j/k fields · e edit · x clear · r reveal · c copy · : palette · Esc back",
+        Mode::Details => {
+            "j/k fields · Ctrl+J/K meta · e edit · x clear · r reveal · c copy · : palette · Esc back"
+        }
         Mode::Search => "type to filter · Enter apply · Esc clear",
         Mode::Create => "Enter select/submit · Esc cancel",
         Mode::ConfirmDialog => match state.dialog {
@@ -1637,7 +1786,12 @@ fn parse_italic(text: &str, base: Style) -> Vec<Span<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compact_keymap_hint, fit_keymap_hint, keymap_hint, render_details};
+    use super::{
+        compact_keymap_hint, fit_keymap_hint, keymap_hint, render_details, wrap_metadata_line,
+    };
+    use crate::modules::credential::domain::{
+        CredentialDetails, CredentialId, TemplateId, VaultId,
+    };
     use crate::presentation::tui::components::display_width;
     use crate::presentation::tui::state::{AppState, Dialog, Mode, NoteEditor};
     use crate::presentation::tui::theme::{Theme, ThemeId};
@@ -1730,6 +1884,192 @@ mod tests {
         }
     }
 
+    /// A credential whose 170-character description used to be clipped to
+    /// one ellipsis row at every size. Head and tail markers make the
+    /// wrapped remainder directly observable in the rendered buffer.
+    fn long_description_details() -> (CredentialDetails, String, String) {
+        let head = "DESC-HEAD-".to_owned();
+        let tail = "-DESC-TAIL".to_owned();
+        let filler = "x".repeat(170 - head.len() - tail.len());
+        let description = format!("{head}{filler}{tail}");
+        assert_eq!(description.chars().count(), 170);
+        let details = CredentialDetails {
+            id: CredentialId::new("id_alpha").unwrap(),
+            vault_id: VaultId::new("vault_1").unwrap(),
+            name: "alpha".to_owned(),
+            description: Some(description),
+            template_id: TemplateId::new("login").unwrap(),
+            template_version: 1,
+            fields: Vec::new(),
+            tags: Vec::new(),
+            folder_id: None,
+            tag_ids: Vec::new(),
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-02T00:00:00Z".to_owned(),
+            expires_at: None,
+            rotation_interval_days: None,
+            last_rotated_at: None,
+            last_verified_at: None,
+            revision: 2,
+            deleted_at: None,
+            favorite: false,
+            production_sensitive: false,
+        };
+        (details, head, tail)
+    }
+
+    fn details_state(details: CredentialDetails) -> AppState {
+        let mut state = AppState::new(None);
+        state.credentials = Vec::new();
+        state.details = Some(details);
+        state.mode = Mode::Details;
+        state
+    }
+
+    fn render_text(state: &AppState, width: u16, height: u16) -> String {
+        let theme = Theme::resolve(ThemeId::default_platform(), false, false);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
+        terminal
+            .draw(|frame| super::render(frame, state, theme))
+            .expect("draw details");
+        buffer_text(&terminal)
+    }
+
+    #[test]
+    fn long_description_wraps_fully_at_100x24() {
+        let (details, head, tail) = long_description_details();
+        let state = details_state(details);
+        let text = render_text(&state, 100, 24);
+        assert!(
+            text.contains(&head),
+            "description head must render at 100x24:\n{text}"
+        );
+        assert!(
+            text.contains(&tail),
+            "description tail must wrap into view at 100x24:\n{text}"
+        );
+        assert!(
+            text.contains("2024-01-02T00:00:00Z"),
+            "Updated date must render at 100x24:\n{text}"
+        );
+        assert!(
+            !text.contains("..."),
+            "metadata must not be ellipsized at 100x24:\n{text}"
+        );
+    }
+
+    #[test]
+    fn long_description_wraps_fully_at_80x24() {
+        let (details, head, tail) = long_description_details();
+        let state = details_state(details);
+        let text = render_text(&state, 80, 24);
+        assert!(
+            text.contains(&head),
+            "description head must render at 80x24:\n{text}"
+        );
+        assert!(
+            text.contains(&tail),
+            "description tail must wrap into view at 80x24:\n{text}"
+        );
+        assert!(
+            text.contains("2024-01-02T00:00:00Z"),
+            "Updated date must render at 80x24:\n{text}"
+        );
+    }
+
+    #[test]
+    fn metadata_scrolls_into_reach_at_56x12() {
+        let (details, head, tail) = long_description_details();
+        let state = details_state(details);
+        // First frame clamps and records the maximum offset for 56x12. The
+        // header leads with Name and the wrapped description; the date row
+        // starts below the fold and becomes reachable by scrolling.
+        let first = render_text(&state, 56, 12);
+        assert!(
+            first.contains(&head),
+            "description head must render first at 56x12:\n{first}"
+        );
+        assert!(
+            !first.contains("2024-01-01T00:00:00Z"),
+            "date row starts below the fold at 56x12:\n{first}"
+        );
+        // Scroll the metadata to its last useful row; the description tail
+        // and the Updated date must become reachable without touching the
+        // field table (which stays masked/empty here).
+        state.scroll_details_meta_by(100);
+        let scrolled = render_text(&state, 56, 12);
+        // The wrap hard-breaks the 170-char word mid-row, so the visible
+        // fragment is the tail's suffix after the break point.
+        let tail_fragment = &tail[tail.len() - 8..];
+        assert!(
+            scrolled.contains(tail_fragment),
+            "description tail fragment must be reachable by scrolling metadata at 56x12:\n{scrolled}"
+        );
+        assert!(
+            scrolled.contains("2024-01-02T00:00:00Z"),
+            "Updated date must be reachable by scrolling metadata at 56x12:\n{scrolled}"
+        );
+        assert!(
+            scrolled.contains("Ctrl+J/K"),
+            "the metadata scroll keys must stay visible at 56x12:\n{scrolled}"
+        );
+    }
+
+    #[test]
+    fn wrap_metadata_line_keeps_every_character_and_respects_width() {
+        let long_word = "a".repeat(170);
+        let rows = wrap_metadata_line(&format!("Description: {long_word}"), 40);
+        let joined: String = rows
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        assert_eq!(joined.replace(' ', ""), format!("Description:{long_word}"));
+        for line in &rows {
+            assert!(
+                display_width(
+                    &line
+                        .spans
+                        .iter()
+                        .map(|span| span.content.as_ref())
+                        .collect::<String>()
+                ) <= 40,
+                "wrapped row must fit 40 cells: {line:?}"
+            );
+        }
+        // Word wrapping keeps whole words together when they fit.
+        let words = wrap_metadata_line("one two three four five", 11);
+        assert_eq!(words.len(), 3);
+        // Wide graphemes are never split across rows.
+        let wide = wrap_metadata_line("日本語テスト日本語", 5);
+        for line in &wide {
+            let text: String = line
+                .spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect();
+            assert!(display_width(&text) <= 5, "wide row overflow: {text}");
+        }
+        let wide_joined: String = wide
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        assert_eq!(wide_joined, "日本語テスト日本語");
+        // Width zero still yields one (blank) row rather than panicking.
+        assert_eq!(wrap_metadata_line("x", 0).len(), 1);
+    }
+
     #[test]
     fn details_placeholder_clears_the_previous_credentials_rows() {
         let state = AppState::new(None);
@@ -1760,6 +2100,72 @@ mod tests {
         assert!(
             !rendered.contains("STALE-DETAIL-ROW"),
             "placeholder must clear retained rows from the previous selection"
+        );
+    }
+
+    /// Regression: at widths below 140 the folder tree pane was never
+    /// rendered even when focused (`5` set pane=Tree), so j/k moved an
+    /// invisible selection and Enter filtered by a folder the operator
+    /// could not see. The focused pane must render at every width.
+    #[test]
+    fn folder_tree_pane_is_visible_at_every_width_when_focused() {
+        use crate::presentation::tui::state::{Pane, TreeRow, View};
+
+        fn tree_state() -> AppState {
+            let mut state = AppState::new(None);
+            state.org.view = View::Credentials;
+            state.org.pane = Pane::Tree;
+            state.org.tree_rows = vec![TreeRow {
+                id: "folder_prod".to_owned(),
+                parent_id: None,
+                name: "prod".to_owned(),
+                path: "prod".to_owned(),
+                depth: 0,
+                credential_count: 3,
+                has_children: false,
+                expanded: false,
+                revision: 1,
+            }];
+            state.org.tree_selected = 0;
+            state.credentials = Vec::new();
+            state
+        }
+
+        for (width, height) in [(80u16, 24u16), (100, 30), (120, 30), (150, 34)] {
+            let text = render_text(&tree_state(), width, height);
+            assert!(
+                text.contains("Folders"),
+                "{width}x{height} must render the focused folder tree title, got: {text}"
+            );
+            assert!(
+                text.contains("prod"),
+                "{width}x{height} must render the selected folder row, got: {text}"
+            );
+        }
+    }
+
+    /// Regression: organization-filtered empty results reused the
+    /// empty-vault copy ("Press 'n' to create one"), falsely implying the
+    /// vault held no credentials. Filtered-empty must name the remedy.
+    #[test]
+    fn organization_filtered_empty_names_the_clear_remedy() {
+        let mut state = AppState::new(None);
+        state.credentials = Vec::new();
+        state.org.folder_filter = Some(("folder_prod".to_owned(), "prod".to_owned()));
+        let text = render_text(&state, 100, 30);
+        assert!(
+            text.contains("organization filter"),
+            "filtered-empty must say a filter is active, got: {text}"
+        );
+        // The remedy wraps across two rows in the narrow pane; assert both
+        // fragments rather than one unwrapped substring.
+        assert!(
+            text.contains("Press 'u' to clear organization") && text.contains("filters."),
+            "filtered-empty must name the clear remedy, got: {text}"
+        );
+        assert!(
+            !text.contains("Press 'n' to create one"),
+            "filtered-empty must not claim the vault is empty, got: {text}"
         );
     }
 }

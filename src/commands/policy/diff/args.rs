@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "diff",
         about: "Preview the semantic change before replacing a policy.",
-        hidden: false,
+        hidden: true,
         positionals: &[crate::commands::support::PositionalSpec::required("id")],
         templates: &[crate::commands::support::OptionTemplate::ExecutionRouting],
         options: &[

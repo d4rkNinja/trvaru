@@ -11,6 +11,7 @@ pub mod keymap;
 pub mod note_editor;
 pub mod projects;
 pub mod screens;
+pub mod spacing;
 pub mod state;
 pub mod theme;
 pub mod transition;

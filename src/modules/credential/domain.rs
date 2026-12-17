@@ -10,6 +10,8 @@ pub(crate) const MAX_CREDENTIAL_FIELDS: usize = 100;
 pub(crate) const MAX_CREDENTIAL_TAGS: usize = 100;
 /// Maximum credentials returned by one list page.
 pub(crate) const MAX_LIST_LIMIT: usize = 100;
+/// Maximum list page-start offset accepted by the service.
+pub(crate) const MAX_LIST_OFFSET: usize = 1_000_000;
 
 /// Stable credential identifier.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -533,6 +535,44 @@ pub(crate) enum FieldValueInput {
     EnvironmentMap(Vec<EnvironmentMapEntryInput>),
 }
 
+impl FieldValueInput {
+    /// Creates an explicit independently zeroized copy for one mutation
+    /// attempt. Mutation retries re-apply the operation per attempt, so
+    /// each attempt consumes its own copy; the source is never exposed.
+    #[must_use]
+    pub(crate) fn clone_for_attempt(&self) -> Self {
+        match self {
+            Self::Text(value) => Self::Text(value.clone()),
+            Self::Secret(value) => Self::Secret(value.clone_secret()),
+            Self::Number(value) => Self::Number(*value),
+            Self::Boolean(value) => Self::Boolean(*value),
+            Self::MultipleText(values) => Self::MultipleText(values.clone()),
+            Self::MultipleSecret(values) => {
+                Self::MultipleSecret(values.iter().map(SecretString::clone_secret).collect())
+            }
+            Self::RecoveryCodes(values) => {
+                Self::RecoveryCodes(values.iter().map(SecretString::clone_secret).collect())
+            }
+            Self::EnvironmentMap(entries) => Self::EnvironmentMap(
+                entries
+                    .iter()
+                    .map(|entry| EnvironmentMapEntryInput {
+                        key: entry.key.clone(),
+                        value: match &entry.value {
+                            EnvironmentMapValueInput::Text(value) => {
+                                EnvironmentMapValueInput::Text(value.clone())
+                            }
+                            EnvironmentMapValueInput::Secret(value) => {
+                                EnvironmentMapValueInput::Secret(value.clone_secret())
+                            }
+                        },
+                    })
+                    .collect(),
+            ),
+        }
+    }
+}
+
 impl std::fmt::Debug for FieldValueInput {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("FieldValueInput(<redacted>)")
@@ -624,6 +664,20 @@ pub(crate) enum CredentialError {
     /// stable CLI taxonomy uses the supervised-execution failure class.
     #[error("managed executable was not found")]
     ExecutableNotFound,
+    /// Preflight could not resolve the requested executable to a usable
+    /// file. Distinct from `ExecutableNotFound` (a spawn-time failure
+    /// after a usage record exists): this is validation-class, so a
+    /// dry-run surfaces it before anything is written.
+    #[error("executable could not be resolved during preflight")]
+    ExecutableUnresolved,
+    /// The combined argv + environment launch block exceeds the OS size
+    /// limit, detected by preflight estimation or by the OS rejecting the
+    /// spawn. The payload carries counts and byte totals only, never a
+    /// value. Deliberately distinct from `Validation` (a caller-input
+    /// problem) and from the generic spawn failure: the fix is fewer
+    /// layers or smaller values, not a corrected path.
+    #[error("launch block exceeds the OS size limit: {0}")]
+    LaunchTooLarge(String),
     /// The requested non-id reference is ambiguous.
     #[error("credential reference is ambiguous")]
     Ambiguous,
@@ -636,6 +690,12 @@ pub(crate) enum CredentialError {
     /// Revision precondition or concurrent mutation conflict.
     #[error("credential revision conflict")]
     Conflict,
+    /// Another writer held the vault mutation/transition lock, so this
+    /// operation could not start. This is vault-level contention, not a
+    /// change to the addressed credential; it is retryable once the other
+    /// writer commits.
+    #[error("vault is busy with a concurrent writer")]
+    VaultContention,
     /// The same environment variable name is defined by more than one merged
     /// environment under the reject strategy. This is a durable configuration
     /// conflict, not a retryable revision conflict, so the message names the

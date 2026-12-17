@@ -988,7 +988,7 @@ export function ProjectsDashboardScreen({
                   .map((edge) => (
                     <div
                       key={`${edge.credentialId}-${edge.projectId}`}
-                      className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b py-1 text-xs last:border-0"
+                      className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-(--spacing-group-tight) border-b py-1 text-xs last:border-0"
                     >
                       <span className="min-w-0 flex-1 truncate font-medium" title={edge.credentialName}>
                         {edge.credentialName}
@@ -998,7 +998,7 @@ export function ProjectsDashboardScreen({
                         {edge.projectName}
                       </span>
                       <span className="font-mono tabular-nums text-muted-foreground">
-                        {edge.references} refs Â· {edge.executions} runs
+                        {edge.references} refs · {edge.executions} runs
                       </span>
                       <span className="text-muted-foreground">
                         {edge.lastRecordedAt ? formatTimestamp(edge.lastRecordedAt) : "Not recorded"}
@@ -1473,7 +1473,7 @@ export function ProjectsDashboardScreen({
               if (sectionWidgets.length === 0) return null
               return (
                 <section key={section.id} aria-labelledby={"projects-section-" + section.id} className="grid gap-2">
-                  <header className="grid gap-0.5 border-b pb-1.5">
+                  <header className="grid gap-(--spacing-group-tight) border-b pb-(--spacing-group)">
                     <h2 id={"projects-section-" + section.id} className="text-sm font-medium">
                       {section.title}
                     </h2>

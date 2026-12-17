@@ -282,8 +282,39 @@ pub(crate) struct ConfirmDialog {
     pub(crate) title: String,
     pub(crate) lines: Vec<String>,
     pub(crate) action: ConfirmAction,
+    /// First visible body row when the details overflow the dialog. Layout
+    /// owns the page height, so the renderer clamps and writes this back
+    /// through interior mutability (the same pattern as the reveal and help
+    /// scroll offsets); a resize that grows the terminal therefore cannot
+    /// leave the page scrolled past the new end.
+    pub(crate) scroll: Cell<usize>,
     /// Interaction mode to restore when the dialog is cancelled or completed.
     pub(crate) return_mode: Mode,
+}
+
+impl ConfirmDialog {
+    /// Scrolls the body by signed rows. Clamping to the rendered page count
+    /// happens at render time; this only bounds the offset at zero.
+    pub(crate) fn scroll_by(&mut self, delta: isize) {
+        let magnitude = delta.unsigned_abs();
+        let current = self.scroll.get();
+        let next = if delta.is_negative() {
+            current.saturating_sub(magnitude)
+        } else {
+            current.saturating_add(magnitude)
+        };
+        self.scroll.set(next);
+    }
+
+    /// Clamps the offset so the last body row can reach the bottom of the
+    /// visible page but never scroll past it. Called from the render path
+    /// through interior mutability; the offset carries no secret data.
+    pub(crate) fn clamp_scroll(&self, total_rows: usize, height: usize) {
+        let max_scroll = total_rows.saturating_sub(height);
+        if self.scroll.get() > max_scroll {
+            self.scroll.set(max_scroll);
+        }
+    }
 }
 
 /// Field-type picker used by the add-custom-field flow.
@@ -1821,6 +1852,12 @@ pub(crate) struct AppState {
     pub(crate) details: Option<CredentialDetails>,
     /// Selected row in the fields table.
     pub(crate) field_index: usize,
+    /// First visible metadata row in the Details header. Renderer-clamped
+    /// because the wrapped row count depends on the current pane width.
+    pub(crate) details_meta_scroll: Cell<usize>,
+    /// Maximum useful Details metadata offset for the last rendered
+    /// pane size.
+    pub(crate) details_meta_scroll_max: Cell<usize>,
     /// Live search query.
     pub(crate) query: String,
     /// When set, the search query changed at this instant and the list will
@@ -1887,6 +1924,8 @@ impl AppState {
             selected: 0,
             details: None,
             field_index: 0,
+            details_meta_scroll: Cell::new(0),
+            details_meta_scroll_max: Cell::new(0),
             query: String::new(),
             search_pending: None,
             total: 0,
@@ -1926,6 +1965,7 @@ impl AppState {
         if self.selected + 1 < self.credentials.len() {
             self.selected += 1;
             self.details = None;
+            self.reset_details_meta_scroll();
         }
     }
 
@@ -1933,6 +1973,42 @@ impl AppState {
     pub(crate) fn select_prev(&mut self) {
         self.selected = self.selected.saturating_sub(1);
         self.details = None;
+        self.reset_details_meta_scroll();
+    }
+
+    /// Scrolls the Details metadata block by a signed row delta.
+    pub(crate) fn scroll_details_meta_by(&self, delta: isize) {
+        let current = self.details_meta_scroll.get();
+        let max = self.details_meta_scroll_max.get();
+        let next = if delta.is_negative() {
+            current.saturating_sub(delta.unsigned_abs())
+        } else {
+            current.saturating_add(delta.unsigned_abs())
+        };
+        self.details_meta_scroll.set(next.min(max));
+    }
+
+    /// Clamps the Details metadata offset after a render pass and records
+    /// the maximum useful offset for the current pane size.
+    pub(crate) fn clamp_details_meta_scroll(&self, max: usize) {
+        self.details_meta_scroll_max.set(max);
+        self.details_meta_scroll
+            .set(self.details_meta_scroll.get().min(max));
+    }
+
+    /// Returns the clamped Details metadata offset for this frame.
+    #[must_use]
+    pub(crate) fn details_meta_offset(&self) -> usize {
+        self.details_meta_scroll
+            .get()
+            .min(self.details_meta_scroll_max.get())
+    }
+
+    /// Reset helper kept inline at selection changes: a new credential must
+    /// start at its own Name row, never mid-scroll in the previous one.
+    fn reset_details_meta_scroll(&self) {
+        self.details_meta_scroll.set(0);
+        self.details_meta_scroll_max.set(0);
     }
 
     /// Keeps the selection inside the list after a refresh.
@@ -2049,6 +2125,19 @@ impl AppState {
     /// worse than re-rendering them (or showing the size notice) on the next
     /// frame. Their mode is preserved so the form returns when the terminal
     /// expands again.
+    ///
+    /// Credential Details is a non-secret route, not an overlay: the split
+    /// closing or opening must preserve it (with its selection) exactly like
+    /// a draft, while any reveal or palette overlay sitting above it is
+    /// still discarded. The narrow layout renders Details full-width from
+    /// the same mode, so no route change is needed when the split closes.
+    ///
+    /// A confirmation dialog is likewise preserved exactly as authored: it
+    /// becomes actionable only through an explicit approve key, and the
+    /// pending action, its lines, and its scroll offset hold no geometry.
+    /// Dropping it on resize would silently discard an authorization the
+    /// operator may have been about to grant or refuse, and the dialog
+    /// re-renders (scroll clamped) at the new size.
     pub(crate) fn handle_resize(&mut self) {
         // A transition is anchored to the old geometry; drop it rather than
         // masking a mismatched region.
@@ -2057,13 +2146,38 @@ impl AppState {
             &self.dialog,
             Some(Dialog::NoteEditor(editor)) if editor.has_unsaved_changes()
         );
+        let confirm_pending = matches!(self.dialog, Some(Dialog::Confirm(_)));
         let create_in_progress = self.create.is_some();
+        // Where the credential details route was underneath a dropped
+        // overlay (or directly active) before this resize.
+        let underlying_details = match self.mode {
+            Mode::Details => true,
+            Mode::RevealView => self
+                .reveal
+                .as_ref()
+                .is_some_and(|reveal| reveal.return_to == Mode::Details),
+            Mode::Palette => self
+                .palette
+                .as_ref()
+                .is_some_and(|palette| palette.return_mode == Mode::Details),
+            Mode::ConfirmDialog => match &self.dialog {
+                Some(Dialog::Confirm(dialog)) => dialog.return_mode == Mode::Details,
+                Some(Dialog::TypePicker(picker)) => picker.return_mode == Mode::Details,
+                Some(Dialog::NoteEditor(editor)) => editor.return_mode == Mode::Details,
+                _ => false,
+            },
+            _ => false,
+        };
         self.reveal = None;
         self.palette = None;
-        if !dirty_note_editor {
+        if !dirty_note_editor && !confirm_pending {
             self.dialog = None;
         }
-        if !dirty_note_editor && !create_in_progress && self.mode != Mode::Normal {
+        if dirty_note_editor || confirm_pending || create_in_progress {
+            // Drafts keep their own mode untouched.
+        } else if self.mode == Mode::Details || underlying_details {
+            self.mode = Mode::Details;
+        } else if self.mode != Mode::Normal {
             self.mode = Mode::Normal;
         }
         // Staged import/variable buffers may hold plaintext secrets.
@@ -2468,6 +2582,47 @@ mod tests {
     }
 
     #[test]
+    fn metadata_scroll_is_independent_of_field_selection() {
+        // Ctrl+J/K scroll only the wrapped Details metadata; the field
+        // selection path (plain j/k) is untouched by it, and selecting a
+        // different credential resets the metadata to its first row.
+        let mut state = AppState::new(None);
+        state.credentials = vec![summary("alpha"), summary("beta")];
+        state.total = 2;
+        state.mode = Mode::Details;
+        state.details = Some(details_with_fields(&[
+            FieldOrigin::Template,
+            FieldOrigin::Custom,
+        ]));
+        state.clamp_details_meta_scroll(7);
+        state.scroll_details_meta_by(3);
+        assert_eq!(state.details_meta_offset(), 3);
+        assert_eq!(state.field_index, 0, "metadata scroll must not move fields");
+        state.scroll_details_meta_by(100);
+        assert_eq!(
+            state.details_meta_offset(),
+            7,
+            "scroll clamps at the maximum"
+        );
+        state.scroll_details_meta_by(-2);
+        assert_eq!(state.details_meta_offset(), 5);
+        state.field_next();
+        assert_eq!(state.field_index, 1);
+        assert_eq!(
+            state.details_meta_offset(),
+            5,
+            "field movement must not scroll metadata"
+        );
+        state.select_next();
+        assert_eq!(
+            state.details_meta_offset(),
+            0,
+            "new credential starts at the top"
+        );
+        assert!(state.details.is_none());
+    }
+
+    #[test]
     fn palette_open_from_details_keeps_field_actions_available() {
         let mut state = AppState::new(None);
         state.credentials = vec![summary("alpha")];
@@ -2699,7 +2854,9 @@ mod tests {
             "resize must drop revealed plaintext"
         );
         assert!(state.palette.is_none(), "resize must clear stale overlays");
-        assert_eq!(state.mode, Mode::Normal);
+        // The reveal was opened from Details: the non-secret route survives
+        // the resize even though its plaintext overlay does not.
+        assert_eq!(state.mode, Mode::Details);
     }
 
     #[test]
@@ -2746,5 +2903,92 @@ mod tests {
             "a dirty editor is never discarded silently"
         );
         assert_eq!(state.mode, Mode::ConfirmDialog);
+    }
+
+    #[test]
+    fn resize_preserves_a_pending_confirmation_exactly_as_authored() {
+        // A confirmation becomes actionable only through an explicit approve
+        // key. Resizing must neither answer it nor discard the authorization
+        // the operator was about to grant or refuse: action, lines, scroll,
+        // and mode all survive unchanged.
+        let mut state = AppState::new(None);
+        state.mode = Mode::ConfirmDialog;
+        state.dialog = Some(super::Dialog::Confirm(super::ConfirmDialog {
+            title: "Managed execution".to_owned(),
+            lines: vec![
+                "Project: platform".to_owned(),
+                "Executable: /usr/bin/true".to_owned(),
+                "Enter runs the command; Esc cancels.".to_owned(),
+            ],
+            action: super::ConfirmAction::RunExecution,
+            scroll: std::cell::Cell::new(2),
+            return_mode: Mode::Normal,
+        }));
+        state.handle_resize();
+        let Some(super::Dialog::Confirm(dialog)) = &state.dialog else {
+            panic!("resize must not discard a pending confirmation");
+        };
+        assert_eq!(dialog.action, super::ConfirmAction::RunExecution);
+        assert_eq!(dialog.title, "Managed execution");
+        assert_eq!(dialog.lines.len(), 3);
+        assert_eq!(
+            dialog.lines[2], "Enter runs the command; Esc cancels.",
+            "the authorized details are unchanged by the resize"
+        );
+        assert_eq!(dialog.scroll.get(), 2, "the scroll offset is preserved");
+        assert_eq!(state.mode, Mode::ConfirmDialog);
+    }
+
+    #[test]
+    fn resize_keeps_the_details_route_and_selection_but_drops_reveal_overlays() {
+        // Closing the split (80x24 -> 56x12) must keep the operator on the
+        // non-secret Details route with the same selection, while a reveal
+        // overlay above it is still discarded with its plaintext.
+        let mut state = AppState::new(None);
+        state.credentials = vec![summary("alpha"), summary("beta")];
+        state.selected = 1;
+        state.details = Some(details_with_fields(&[]));
+        state.field_index = 1;
+        state.mode = Mode::RevealView;
+        state.reveal = Some(RevealState {
+            title: "password".to_owned(),
+            body: SecretString::new("split-close-canary".to_owned()),
+            return_to: Mode::Details,
+            scroll: 0,
+            visible: std::cell::Cell::new(10),
+        });
+        state.handle_resize();
+        assert!(
+            state.reveal.is_none(),
+            "resize must drop revealed plaintext even when Details survives"
+        );
+        assert_eq!(
+            state.mode,
+            Mode::Details,
+            "the split closing must not drop the operator back to the list"
+        );
+        assert_eq!(state.selected, 1, "the credential selection is preserved");
+        assert_eq!(state.field_index, 1, "the field selection is preserved");
+        assert!(state.details.is_some(), "loaded details are preserved");
+
+        // A direct Details mode (no overlay) survives the same transition.
+        let mut direct = AppState::new(None);
+        direct.credentials = vec![summary("alpha")];
+        direct.details = Some(details_with_fields(&[]));
+        direct.mode = Mode::Details;
+        direct.handle_resize();
+        assert_eq!(direct.mode, Mode::Details);
+
+        // A palette opened from the list still falls back to the list.
+        let mut palette = AppState::new(None);
+        palette.mode = Mode::Palette;
+        palette.palette = Some(PaletteState {
+            query: "queued".to_owned(),
+            index: 0,
+            return_mode: Mode::Normal,
+        });
+        palette.handle_resize();
+        assert!(palette.palette.is_none());
+        assert_eq!(palette.mode, Mode::Normal);
     }
 }

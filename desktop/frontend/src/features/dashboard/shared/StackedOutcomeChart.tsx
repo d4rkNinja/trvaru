@@ -18,7 +18,7 @@ export function StackedOutcomeChart({ outcomes }: { outcomes: OutcomeCount[] }) 
     <div className="grid gap-3">
       {total > 0 ? (
         <div
-          className="flex h-3 w-full gap-0.5 overflow-hidden bg-muted"
+          className="flex h-3 w-full gap-(--spacing-group-tight) overflow-hidden bg-muted"
           role="img"
           aria-label={`Execution outcomes: ${summary}`}
         >
@@ -42,7 +42,7 @@ export function StackedOutcomeChart({ outcomes }: { outcomes: OutcomeCount[] }) 
         {outcomes.map((outcome) => {
           const color = OUTCOME_COLORS[outcome.id] ?? SEMANTIC_COLORS.muted
           return (
-            <li key={outcome.id} className="flex items-center gap-1.5 text-xs">
+            <li key={outcome.id} className="flex items-center gap-(--spacing-group) text-xs">
               <span
                 className="size-2 shrink-0 rounded-xs bg-(--swatch)"
                 style={{ "--swatch": color } as CSSProperties}

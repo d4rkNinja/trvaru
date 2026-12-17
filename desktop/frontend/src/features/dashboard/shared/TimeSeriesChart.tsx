@@ -78,6 +78,9 @@ export function TimeSeriesChart({
   )
   const labels = new Map(keyedPoints.map((point) => [String(point[xKey]), String(point.label ?? point[xKey])]))
   const tick = (value: unknown) => labels.get(String(value)) ?? String(value)
+  // Tooltip heading uses the same human tick text as the axis, never the
+  // raw ISO bucket key Recharts hands the label formatter.
+  const tooltipLabel = (value: unknown) => tick(value)
   const tooltipFormatter = valueFormatter
     ? (value: unknown) => valueFormatter(Number(value))
     : undefined
@@ -132,7 +135,7 @@ export function TimeSeriesChart({
       />
       <ChartTooltip
         cursor={false}
-        content={<ChartTooltipContent formatter={tooltipFormatter} />}
+        content={<ChartTooltipContent formatter={tooltipFormatter} labelFormatter={tooltipLabel} />}
       />
       {seriesNodes}
     </>

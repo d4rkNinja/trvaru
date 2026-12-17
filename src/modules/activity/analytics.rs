@@ -18,6 +18,17 @@ use crate::modules::credential::domain::CredentialError;
 use crate::modules::credential::legacy::{LegacyItem, StructuredVaultPayload};
 use crate::modules::project::model::{EnvironmentValueSourceRecord, ProjectRecord};
 
+/// Parses a canonical RFC3339 timestamp to epoch milliseconds.
+pub(crate) fn parse_timestamp_ms(value: &str) -> Option<i64> {
+    parse_ms(value)
+}
+
+/// An execution can be presented as active for at most this long before its
+/// presentation layer must stop calling it running. Shared with restart
+/// reconciliation, which uses the same bound when a recorded runner pid was
+/// reused by an unrelated process.
+pub(crate) const STALE_EXECUTION_BOUND_MS: u64 = 3_600_000;
+
 /// Current wall-clock time in epoch milliseconds for a dashboard request.
 pub(crate) fn now_millis() -> i64 {
     std::time::SystemTime::now()

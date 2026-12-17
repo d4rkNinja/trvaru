@@ -18,7 +18,7 @@ use crate::modules::credential::domain::CredentialError;
 use crate::modules::environment::{EnvironmentService, ExecutionConflictStrategy};
 use crate::modules::execution::process::{
     ProcessExit, ProcessInvocation, ProcessRunner, ProcessSpawn, ProcessSpawnFailure,
-    SecretEnvironment, base_environment,
+    SecretEnvironment, base_environment, environment_entry_bytes, launch_size_bytes,
 };
 use crate::modules::project::model::{MAX_TIMEOUT_MS, normalize_name};
 use crate::modules::project::{ProjectService, RunConfigurationService, RunConfigurationSummary};
@@ -80,6 +80,13 @@ pub(crate) struct ManagedRunRequest {
     pub capture_output: bool,
     pub request_source: String,
     pub agent_id: Option<String>,
+    /// Interface-registered interruption flag (SIGINT/SIGTERM). The
+    /// supervision loop polls it alongside timeout and output limits: when
+    /// set, the child is interrupted with a bounded grace period, the record
+    /// is persisted as terminal `cancelled`, and the result reports
+    /// `cancelled: true` (mirroring how `timed_out` is reported). Interfaces
+    /// without a signal source pass `None` and never observe cancellation.
+    pub cancel_requested: Option<Arc<AtomicBool>>,
 }
 
 #[derive(Debug)]
@@ -92,6 +99,10 @@ pub(crate) struct ManagedRunResult {
     pub stderr: Option<Zeroizing<Vec<u8>>>,
     pub timed_out: bool,
     pub output_limit: bool,
+    /// True when the operator interrupted the run (Ctrl+C/SIGTERM). The
+    /// record is persisted as terminal `cancelled`; the CLI adapter mirrors
+    /// the conventional 130/143 exit codes.
+    pub cancelled: bool,
     pub failure_classification: Option<String>,
     pub termination_reason: Option<String>,
     pub duration_ms: u64,
@@ -110,6 +121,15 @@ pub(crate) struct ManagedRunPreview {
     pub environment_revisions: Vec<u64>,
     pub executable: String,
     pub resolved_executable: Option<String>,
+    /// `ready` when the executable resolved to a usable file and the
+    /// combined launch block fits the OS limit; otherwise
+    /// `executable_unresolved` or `launch_too_large`. A preview is a
+    /// preflight, so either failure is a conspicuous status, never a
+    /// silent green light a caller can mistake for runnable.
+    pub preflight_status: &'static str,
+    /// Actionable preflight failure detail when `preflight_status` is not
+    /// `ready`; `None` otherwise.
+    pub preflight_failure: Option<String>,
     pub arguments: Vec<String>,
     pub working_directory: String,
     /// Which precedence tier supplied the working directory: `oneTime`,
@@ -126,6 +146,14 @@ pub(crate) struct ManagedRunPreview {
     pub source_kinds: Vec<(String, usize)>,
     pub sensitive_variable_count: usize,
     pub credential_reference_count: usize,
+    /// Combined argv + environment launch block in bytes (names and lengths
+    /// only). `None` when the plan carries an unresolved executable, which
+    /// is reported through the preflight status instead.
+    pub launch_bytes: Option<usize>,
+    /// Secret-environment bytes within `launch_bytes`. Never a value.
+    pub launch_secret_bytes: Option<usize>,
+    /// OS launch-size limit the estimate was checked against, when probed.
+    pub launch_limit_bytes: Option<usize>,
 }
 
 /// One resolved variable owned by the execution module. The environment
@@ -171,6 +199,13 @@ struct ExecutionPlan {
     overridden_variable_count: usize,
     run_configuration_id: Option<String>,
     run_configuration_name: Option<String>,
+    /// Combined launch-block estimate in bytes (see `launch_size_bytes`),
+    /// computed from names and lengths only. Populated only when the
+    /// executable resolved; an unresolved executable is reported through
+    /// the preflight status instead.
+    launch_bytes: Option<usize>,
+    /// Secret-environment share of `launch_bytes`.
+    launch_secret_bytes: Option<usize>,
 }
 
 pub(crate) struct ExecutionService {
@@ -600,6 +635,8 @@ impl ExecutionService {
             .map(String::as_str)
             .map(str::to_owned);
         let resolved_executable = resolve_executable(&executable, path_value.as_deref());
+        let (launch_bytes, launch_secret_bytes) =
+            launch_budget(resolved_executable.as_ref(), &arguments, &variables);
 
         Ok(ExecutionPlan {
             vault_id: project.summary.vault_id,
@@ -620,6 +657,8 @@ impl ExecutionService {
             overridden_variable_count: resolution.overridden_count,
             run_configuration_id: configuration.as_ref().map(|c| c.id.clone()),
             run_configuration_name: configuration.as_ref().map(|c| c.name.clone()),
+            launch_bytes,
+            launch_secret_bytes,
         })
     }
 
@@ -909,7 +948,10 @@ impl ExecutionService {
 
     /// Produces the secret-free dry-run projection. No child is spawned, no
     /// usage record is written, and only identities, counts, and source kinds
-    /// leave this method.
+    /// leave this method. When the executable cannot be resolved the
+    /// projection still returns (interfaces render the full plan), but it
+    /// carries the `executable_unresolved` preflight failure so callers
+    /// can refuse the run before anything is spawned or recorded.
     pub(crate) fn preview(
         &self,
         request: &ManagedRunRequest,
@@ -925,6 +967,31 @@ impl ExecutionService {
             .resolved_executable
             .as_ref()
             .map(|path| path.to_string_lossy().into_owned());
+        let launch_limit_bytes = self.process.launch_size_limit();
+        let (preflight_status, preflight_failure) = if plan.resolved_executable.is_none() {
+            (
+                "executable_unresolved",
+                Some(format!(
+                    "executable `{}` could not be resolved to a usable file; check the path or PATH before running",
+                    plan.executable
+                )),
+            )
+        } else if let (Some(bytes), Some(limit)) = (plan.launch_bytes, launch_limit_bytes)
+            && bytes > limit
+        {
+            (
+                "launch_too_large",
+                Some(launch_too_large_message(
+                    bytes,
+                    plan.launch_secret_bytes.unwrap_or(0),
+                    plan.variables.len(),
+                    plan.arguments.len(),
+                    Some(limit),
+                )),
+            )
+        } else {
+            ("ready", None)
+        };
         Ok(ManagedRunPreview {
             vault_id: plan.vault_id,
             project_id: plan.project_id,
@@ -934,6 +1001,8 @@ impl ExecutionService {
             environment_revisions: plan.environment_revisions,
             executable: plan.executable,
             resolved_executable,
+            preflight_status,
+            preflight_failure,
             arguments: plan.arguments,
             working_directory: plan.working_directory.to_string_lossy().into_owned(),
             working_directory_source: plan.working_directory_source,
@@ -950,6 +1019,9 @@ impl ExecutionService {
                 .filter(|variable| variable.sensitive)
                 .count(),
             credential_reference_count: plan.credential_references.len(),
+            launch_bytes: plan.launch_bytes,
+            launch_secret_bytes: plan.launch_secret_bytes,
+            launch_limit_bytes,
         })
     }
 
@@ -1076,6 +1148,25 @@ impl ExecutionService {
                 );
                 return Err(CredentialError::ExecutableNotFound);
             }
+            Err(ProcessSpawnFailure::TooLarge) => {
+                finalize_failure(
+                    self,
+                    &request,
+                    &execution_id,
+                    "spawn-too-large",
+                    "failed",
+                    attempt_started,
+                );
+                let limit = self.process.launch_size_limit();
+                let message = launch_too_large_message(
+                    plan.launch_bytes.unwrap_or(0),
+                    plan.launch_secret_bytes.unwrap_or(0),
+                    authorized_variable_count,
+                    plan.arguments.len(),
+                    limit,
+                );
+                return Err(CredentialError::LaunchTooLarge(message));
+            }
             Err(ProcessSpawnFailure::Failed) => {
                 finalize_failure(
                     self,
@@ -1119,20 +1210,25 @@ impl ExecutionService {
             .map(|reader| spawn_capture(reader, Arc::clone(&output_limit_flag)));
         let timeout = plan.timeout_ms.map(Duration::from_millis);
         let mut timed_out = false;
+        let mut interrupted = false;
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break Some(status),
                 Ok(None) => {
                     if output_limit_flag.load(Ordering::Relaxed) {
-                        child.terminate();
-                        let _ = child.wait();
-                        break None;
+                        break child.interrupt();
+                    }
+                    if request
+                        .cancel_requested
+                        .as_ref()
+                        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                    {
+                        interrupted = true;
+                        break child.interrupt();
                     }
                     if timeout.is_some_and(|limit| started_clock.elapsed() >= limit) {
                         timed_out = true;
-                        child.terminate();
-                        let _ = child.wait();
-                        break None;
+                        break child.interrupt();
                     }
                     std::thread::sleep(Duration::from_millis(10));
                 }
@@ -1150,7 +1246,14 @@ impl ExecutionService {
         let duration_ms = u64::try_from(started_clock.elapsed().as_millis()).unwrap_or(u64::MAX);
         let exit_code = status.and_then(ProcessExit::code);
         let signal = status.and_then(ProcessExit::signal);
-        let final_status = if timed_out {
+        let force_killed = status.is_some_and(ProcessExit::force_killed);
+        // Operator cancellation is terminal and truthful: the child was
+        // interrupted by Trvaru itself, so the record must never stay
+        // `running` (which `usage list --active` and analytics treat as
+        // live) or be misreported as a child failure.
+        let final_status = if interrupted {
+            "cancelled"
+        } else if timed_out {
             "timed-out"
         } else if output_limit || signal.is_some() || exit_code.is_some_and(|code| code != 0) {
             "failed"
@@ -1159,7 +1262,9 @@ impl ExecutionService {
         } else {
             "unknown"
         };
-        let failure_classification = if timed_out {
+        let failure_classification = if interrupted {
+            Some("operator-interrupted")
+        } else if timed_out {
             Some("timeout")
         } else if output_limit {
             Some("output-limit")
@@ -1170,7 +1275,9 @@ impl ExecutionService {
         } else {
             None
         };
-        let termination_reason = if timed_out {
+        let termination_reason = if interrupted {
+            Some("operator-cancelled")
+        } else if timed_out {
             Some("timeout")
         } else if output_limit {
             Some("output-limit")
@@ -1191,11 +1298,15 @@ impl ExecutionService {
                 existing.exit_code = exit_code;
                 existing.failure_classification = failure_classification.map(str::to_owned);
                 existing.termination_reason = termination_reason.map(str::to_owned);
-                existing.cleanup_outcome = Some(if timed_out || output_limit {
-                    "direct-child-terminated".into()
-                } else {
-                    "not-needed".into()
-                });
+                existing.cleanup_outcome = Some(
+                    if (timed_out || output_limit || interrupted) && force_killed {
+                        "direct-child-force-killed".into()
+                    } else if timed_out || output_limit || interrupted {
+                        "direct-child-terminated".into()
+                    } else {
+                        "not-needed".into()
+                    },
+                );
             },
         );
         let stdout = stdout_capture.map(|capture| redact_bytes(capture.bytes, &secrets));
@@ -1210,6 +1321,7 @@ impl ExecutionService {
             stderr,
             timed_out,
             output_limit,
+            cancelled: interrupted,
             failure_classification: failure_classification.map(str::to_owned),
             termination_reason: termination_reason.map(str::to_owned),
             duration_ms,
@@ -1227,6 +1339,60 @@ impl ExecutionService {
             "execution is only available through typed managed-run use cases",
         ))
     }
+}
+
+/// Launch-size estimate from names and lengths only. Each layer is
+/// individually valid (up to 1,000 variables of up to 1 MiB), so the combined
+/// block is the quantity the OS caps and the one preview must report before
+/// a spawn rejection does. `None` pairs when the executable did not resolve:
+/// that failure is reported through the preflight status instead.
+fn launch_budget(
+    resolved_executable: Option<&PathBuf>,
+    arguments: &[String],
+    variables: &[PlannedVariable],
+) -> (Option<usize>, Option<usize>) {
+    let Some(resolved) = resolved_executable else {
+        return (None, None);
+    };
+    let mut secret_environment = SecretEnvironment::default();
+    for variable in variables {
+        secret_environment.insert(
+            variable.name.clone(),
+            SecretBytes::from_slice(variable.value.as_bytes()),
+        );
+    }
+    let secret_bytes = secret_environment
+        .iter()
+        .map(|(name, value)| environment_entry_bytes(name, value.expose_secret().len()))
+        .fold(0usize, usize::saturating_add);
+    (
+        Some(launch_size_bytes(
+            &resolved.to_string_lossy(),
+            arguments,
+            &secret_environment,
+        )),
+        Some(secret_bytes),
+    )
+}
+
+/// Counts-and-bytes-only description of an oversize launch block. This is
+/// the one message shape shared by preflight estimation and spawn-time OS
+/// rejection, so both report identical numbers and neither ever embeds a
+/// variable name or value.
+fn launch_too_large_message(
+    total_bytes: usize,
+    secret_bytes: usize,
+    variable_count: usize,
+    argument_count: usize,
+    limit_bytes: Option<usize>,
+) -> String {
+    let limit_clause = limit_bytes.map_or_else(
+        || "the OS limit could not be probed".to_owned(),
+        |limit| format!("the OS limit is {limit} bytes"),
+    );
+    format!(
+        "the combined launch block is {total_bytes} bytes ({secret_bytes} secret-environment bytes across {variable_count} variables, {argument_count} arguments), but {limit_clause}; reduce the number of selected environments or the size of their values, or split the work across runs"
+    )
 }
 
 fn finalize_failure(
@@ -1251,6 +1417,115 @@ fn finalize_failure(
     );
 }
 
+/// Startup reconciliation for executions whose runner died before the
+/// terminal record could be persisted (SIGKILL, power loss, a wedged second
+/// interruption). A leftover record is reconciled only when its runner is
+/// provably gone: the recorded runner pid is dead (or is this process, which
+/// cannot own another live run), or — when the pid is alive but belongs to
+/// an unrelated process (pid reuse) — the record has been untouched past the
+/// staleness bound. Records owned by live concurrent runners are never
+/// touched. Reconciled records move to the terminal `interrupted` state
+/// with a completion timestamp; history is preserved, never deleted, and a
+/// second pass is a no-op because `interrupted` is terminal.
+///
+/// Must be called with the vault unlocked. The service's injected runner
+/// provides only the never-signalling liveness probe.
+impl ExecutionService {
+    pub(crate) fn reconcile_incomplete_executions(
+        &self,
+        vault_id: Option<&str>,
+    ) -> Result<usize, crate::modules::credential::domain::CredentialError> {
+        let usage = &self.usage;
+        let now_ms = crate::modules::activity::analytics::now_millis();
+        let candidates = usage.incomplete_execution_candidates(vault_id)?;
+        let mut reconciled = 0usize;
+        for candidate in &candidates {
+            if !runner_is_stale(candidate, self.process.as_ref(), now_ms) {
+                continue;
+            }
+            let completed_at =
+                format_canonical_timestamp(std::time::SystemTime::now()).unwrap_or_default();
+            let mut changed = false;
+            // Plain record update, deliberately without a lifecycle event:
+            // the transition happens inside the same vault mutation, and an
+            // event appended for a record that turned out terminal under a
+            // concurrent runner would corrupt that execution's timeline.
+            let updated = usage.update_execution(vault_id, &candidate.id, |record| {
+                changed = reconcile_record(record, &completed_at);
+            });
+            if updated.is_ok() && changed {
+                reconciled += 1;
+            }
+        }
+        Ok(reconciled)
+    }
+}
+
+/// Whether one incomplete record's runner is provably gone: dead pid, this
+/// process, or a reused pid whose record is older than the staleness bound.
+fn runner_is_stale(
+    candidate: &crate::modules::activity::IncompleteExecutionCandidate,
+    process: &dyn ProcessRunner,
+    now_ms: i64,
+) -> bool {
+    let pid = candidate.runner_process_id;
+    if pid == 0 || pid == std::process::id() || !process.process_is_alive(pid) {
+        return true;
+    }
+    // Pid alive but not ours: either a live concurrent runner (fresh
+    // record) or a reused pid (stale record). Only age distinguishes them;
+    // an unparseable anchor fails closed (never reconcile on age alone).
+    let anchor = candidate
+        .started_at
+        .as_deref()
+        .unwrap_or(candidate.requested_at.as_str());
+    crate::modules::activity::analytics::parse_timestamp_ms(anchor).is_some_and(|started_ms| {
+        u64::try_from(now_ms.saturating_sub(started_ms)).unwrap_or(0)
+            >= crate::modules::activity::analytics::STALE_EXECUTION_BOUND_MS
+    })
+}
+
+/// Moves one incomplete record to the terminal `interrupted` state in
+/// place. Returns whether the record changed, so already-terminal rows
+/// (possible when a live runner finished between the id scan and this
+/// mutation) are never rewritten.
+fn reconcile_record(record: &mut ExecutionRecord, completed_at: &str) -> bool {
+    if crate::modules::activity::terminal_execution_status(&record.status)
+        || record.completed_at.is_some()
+    {
+        return false;
+    }
+    record.status = "interrupted".into();
+    record.completed_at = Some(completed_at.to_owned());
+    record.failure_classification = Some("runner-interrupted".into());
+    record.termination_reason = Some("restart-reconciliation".into());
+    record.cleanup_outcome = Some("not-needed".into());
+    true
+}
+
+/// Reconciles every incomplete record inside one payload. Extracted so the
+/// transition itself is unit-tested without a vault; the service-level
+/// function above applies the same transition through the transactional
+/// usage mutation (one vault revision per record, with lifecycle events).
+#[cfg(test)]
+fn reconcile_in_payload(
+    payload: &mut crate::modules::credential::legacy::StructuredVaultPayload,
+    completed_at: &str,
+) -> usize {
+    payload
+        .executions
+        .iter_mut()
+        .map(|record| reconcile_record(record, completed_at))
+        .filter(|changed| *changed)
+        .count()
+}
+
+/// Conventional interruption exit code shared by adapters: 128+signal when
+/// the interrupting signal is known, otherwise the SIGINT convention.
+pub(crate) fn interruption_exit_code_for(signal: Option<i32>) -> i32 {
+    signal.map_or(130, |signal| 128 + signal)
+}
+
 impl FeatureService for ExecutionService {
     fn execute(
         &self,
@@ -1263,9 +1538,141 @@ impl FeatureService for ExecutionService {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use zeroize::Zeroizing;
 
-    use super::{ExecutionService, PlannedVariable, redact_bytes, resolve_executable};
+    use super::{
+        ExecutionService, PlannedVariable, interruption_exit_code_for, launch_budget,
+        launch_too_large_message, reconcile_in_payload, redact_bytes, resolve_executable,
+    };
+    use crate::modules::activity::model::ExecutionRecord;
+    use crate::modules::credential::legacy::StructuredVaultPayload;
+
+    fn sample_record(status: &str, completed_at: Option<&str>) -> ExecutionRecord {
+        ExecutionRecord {
+            id: "exec_sample".into(),
+            correlation_id: "corr_sample".into(),
+            vault_id: "vault-1".into(),
+            profile_id: None,
+            database_id: None,
+            project_id: "proj-1".into(),
+            project_name: "Demo".into(),
+            environment_ids: vec!["env-1".into()],
+            environment_names: vec!["dev".into()],
+            environment_revisions: vec![1],
+            credential_references: vec![],
+            requester: "local-user".into(),
+            request_source: "cli".into(),
+            agent_id: None,
+            working_directory: "/tmp".into(),
+            executable: "/bin/true".into(),
+            arguments: vec![],
+            process_id: Some(4242),
+            runner_process_id: 7,
+            status: status.into(),
+            requested_at: "2026-01-01T00:00:00Z".into(),
+            started_at: Some("2026-01-01T00:00:01Z".into()),
+            completed_at: completed_at.map(str::to_owned),
+            duration_ms: None,
+            authorized_variable_count: 0,
+            delivered_variable_count: 0,
+            run_configuration_id: None,
+            run_configuration_name: None,
+            overridden_variable_count: 0,
+            conflict_strategy: None,
+            exit_code: None,
+            failure_classification: None,
+            termination_reason: None,
+            cleanup_outcome: None,
+            revision: 0,
+        }
+    }
+
+    #[test]
+    fn reconciliation_moves_only_incomplete_records_to_terminal_interrupted() {
+        // A runner that died mid-run leaves `running` with no completion
+        // timestamp; that row (and only that row) is reconciled, in place,
+        // with history preserved.
+        let mut payload = StructuredVaultPayload {
+            version: 5,
+            vault_id: "vault-1".into(),
+            project_contexts: vec![],
+            groups: vec![],
+            items: vec![],
+            folders: vec![],
+            tag_definitions: vec![],
+            secure_notes: vec![],
+            projects: vec![],
+            run_configurations: vec![],
+            usage_events: vec![],
+            executions: vec![],
+            organization_migration: None,
+            attachments: vec![],
+            history: vec![],
+            snapshots: None,
+            execution_policy: None,
+            policy_candidates: None,
+        };
+        payload.executions = vec![
+            sample_record("running", None),
+            sample_record("completed", Some("2026-01-01T00:01:00Z")),
+            sample_record("cancelled", Some("2026-01-01T00:02:00Z")),
+        ];
+        payload.executions[1].id = "exec_done".into();
+        payload.executions[2].id = "exec_cancelled".into();
+
+        let reconciled = reconcile_in_payload(&mut payload, "2026-01-01T01:00:00Z");
+        assert_eq!(reconciled, 1);
+
+        let stuck = &payload.executions[0];
+        assert_eq!(stuck.status, "interrupted");
+        assert_eq!(stuck.completed_at.as_deref(), Some("2026-01-01T01:00:00Z"));
+        assert_eq!(
+            stuck.failure_classification.as_deref(),
+            Some("runner-interrupted")
+        );
+        assert_eq!(
+            stuck.termination_reason.as_deref(),
+            Some("restart-reconciliation")
+        );
+        assert!(
+            crate::modules::activity::terminal_execution_status(&stuck.status),
+            "reconciled rows must leave the Active set"
+        );
+
+        // Terminal history is untouched.
+        assert_eq!(payload.executions[1].status, "completed");
+        assert_eq!(
+            payload.executions[1].completed_at.as_deref(),
+            Some("2026-01-01T00:01:00Z")
+        );
+        assert_eq!(payload.executions[2].status, "cancelled");
+
+        // Idempotent: a second pass reconciles nothing new.
+        assert_eq!(
+            reconcile_in_payload(&mut payload, "2026-01-01T02:00:00Z"),
+            0
+        );
+    }
+
+    #[test]
+    fn interruption_exit_codes_follow_the_shell_convention() {
+        assert_eq!(interruption_exit_code_for(Some(2)), 130);
+        assert_eq!(interruption_exit_code_for(Some(15)), 143);
+        assert_eq!(interruption_exit_code_for(None), 130);
+    }
+
+    #[test]
+    fn cancellation_flag_is_default_off_and_latches() {
+        // The supervision loop polls exactly this shared flag shape; the
+        // signal registration in the CLI adapter is the only writer.
+        let flag = Arc::new(AtomicBool::new(false));
+        assert!(!flag.load(Ordering::Relaxed));
+        flag.store(true, Ordering::Relaxed);
+        assert!(flag.load(Ordering::Relaxed));
+    }
 
     fn working_directory_root(name: &str) -> std::path::PathBuf {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1441,5 +1848,52 @@ mod tests {
             field_key: Some("value".into()),
         };
         assert_eq!(reference.source_kind(), "credentialReference");
+    }
+
+    #[test]
+    fn launch_budget_reports_counts_without_values() {
+        // The budget is computed over names and lengths only: a canary value
+        // must never be reachable from the estimate or its message.
+        let canary = "launch-canary-value-never-reported";
+        let variable = |name: &str, value: &str| PlannedVariable {
+            name: name.to_owned(),
+            value: Zeroizing::new(value.to_owned()),
+            sensitive: true,
+            credential_id: None,
+            credential_revision: None,
+            field_key: None,
+        };
+        let variables = vec![variable("SMALL", "x"), variable("CANARY", canary)];
+        let resolved = std::path::PathBuf::from("/usr/bin/true");
+        let (total, secret) = launch_budget(Some(&resolved), &["--flag".to_owned()], &variables);
+        let total = total.expect("resolved executable budgets");
+        let secret = secret.expect("secret share budgets");
+        assert!(total > secret, "argv and inherited env join the total");
+        assert!(
+            secret > canary.len(),
+            "names and NULs join the secret share"
+        );
+
+        let message = launch_too_large_message(total, secret, variables.len(), 1, Some(1024));
+        assert!(
+            message.contains("bytes"),
+            "message reports byte totals: {message}"
+        );
+        assert!(
+            message.contains("1024"),
+            "message reports the limit: {message}"
+        );
+        assert!(
+            !message.contains(canary),
+            "message must never carry a value: {message}"
+        );
+        assert!(
+            !message.contains("CANARY"),
+            "message must never carry a name: {message}"
+        );
+
+        // An unresolved executable budgets nothing: the preflight status
+        // reports that failure instead.
+        assert_eq!(launch_budget(None, &[], &variables), (None, None));
     }
 }

@@ -199,7 +199,7 @@ export function CredentialReferencePicker({
             <CommandInput placeholder="Search credentials…" />
             {organizationService ? (
               <div className="grid gap-2 border-b px-3 py-2">
-                <div className="grid gap-1.5 sm:grid-cols-2">
+                <div className="grid gap-(--spacing-group) sm:grid-cols-2">
                   <div className="grid gap-1">
                     <Label htmlFor="reference-folder-filter" size="xs">
                       Folder
@@ -275,7 +275,7 @@ export function CredentialReferencePicker({
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{credential.name}</span>
                         {credential.folderId || credential.tags.length > 0 ? (
-                          <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                          <span className="mt-(--spacing-group-tight) flex flex-wrap items-center gap-1">
                             {credential.folderId ? (
                               <span className="text-xs text-muted-foreground">
                                 {folderPaths.get(credential.folderId) ?? "Folder"}
@@ -301,7 +301,7 @@ export function CredentialReferencePicker({
         </PopoverContent>
       </Popover>
       {selection.credentialId ? (
-        <div className="grid gap-1.5">
+        <div className="grid gap-(--spacing-group)">
           <Label htmlFor="credential-field-key">Field</Label>
           <Select
             value={selection.fieldKey ?? ""}
@@ -345,7 +345,7 @@ export function CredentialReferencePicker({
           {selectedField && selectedValidity ? (
             <div
               className={cn(
-                "flex items-start gap-1.5 text-xs",
+                "flex items-start gap-(--spacing-group) text-xs",
                 selectedValidity.usability === "usable"
                   ? "text-muted-foreground"
                   : "text-destructive",
@@ -353,9 +353,9 @@ export function CredentialReferencePicker({
               role={selectedValidity.usability === "usable" ? undefined : "alert"}
             >
               {selectedValidity.usability === "usable" ? (
-                <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <ShieldCheck className="mt-(--spacing-group-tight) size-3.5 shrink-0" aria-hidden="true" />
               ) : (
-                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <TriangleAlert className="mt-(--spacing-group-tight) size-3.5 shrink-0" aria-hidden="true" />
               )}
               <span>
                 {fieldMetaLine(selectedField)}

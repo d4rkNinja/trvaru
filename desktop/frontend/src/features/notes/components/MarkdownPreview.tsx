@@ -133,7 +133,7 @@ function renderInline(source: string, keyPrefix: string): React.ReactNode[] {
     const [full, codeTicks, codeText, boldItalicMark, boldItalicText, boldMark, boldText, italicMark, italicText, strikeMark, strikeText, imageBang, linkLabel, linkUrl, autolink] = match
     if (codeText !== undefined) {
       nodes.push(
-        <code key={`${keyPrefix}-c${key++}`} className="rounded-xs bg-muted px-1 py-0.5 font-technical text-sm">
+        <code key={`${keyPrefix}-c${key++}`} className="rounded-xs bg-muted px-1 py-(--spacing-group-tight) font-technical text-sm">
           {textnode(codeText)}
         </code>,
       )
@@ -159,7 +159,7 @@ function renderInline(source: string, keyPrefix: string): React.ReactNode[] {
         nodes.push(
           <span
             key={`${keyPrefix}-img${key++}`}
-            className="inline-flex items-center gap-1 rounded-xs bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+            className="inline-flex items-center gap-1 rounded-xs bg-muted px-(--spacing-group) py-(--spacing-group-tight) text-xs text-muted-foreground"
             title="Images are not loaded in secure notes"
           >
             <ImageOff className="size-3 shrink-0" aria-hidden="true" />

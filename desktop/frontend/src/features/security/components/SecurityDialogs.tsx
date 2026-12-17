@@ -72,7 +72,7 @@ function ContextFields({
         />
       </CollapsibleTrigger>
       <CollapsibleContent stack="3" inset="md">
-        <p className="text-xs leading-5 text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           Only change these if Trvaru cannot find your installation
           automatically. Leave empty to use the active profile.
         </p>

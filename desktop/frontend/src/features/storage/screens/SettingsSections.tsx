@@ -97,9 +97,9 @@ function databaseState(database: DatabaseStatus) {
 }
 
 /**
- * Storage summary + definition list. The bordered summary card is the one
- * status surface; detail rows below stay flat (no card-in-card) and
- * technical identifiers sit behind an expandable advanced block.
+ * Storage summary + definition list. The summary is flat status text
+ * (no bordered card, AS-002); detail rows below stay flat and technical
+ * identifiers sit behind an expandable advanced block.
  */
 export function StorageDatabaseSection({
   data,
@@ -139,7 +139,7 @@ export function StorageDatabaseSection({
         </div>
       ) : database && state ? (
         <div className="grid gap-3">
-          <div className="grid gap-1 rounded-surface border p-3">
+          <div className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="font-medium">{backendLabel(database.backend)}</span>
@@ -315,8 +315,8 @@ export function ProfilesSection({
                     profile.current && "bg-muted/40",
                   )}
                 >
-              <UserRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <div className="grid min-w-0 flex-1 gap-0.5">
+              <UserRound className="mt-(--spacing-group-tight) size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="grid min-w-0 flex-1 gap-(--spacing-group-tight)">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{profile.id}</span>
                   {profile.current ? <Badge variant="secondary">Current profile</Badge> : null}
@@ -444,8 +444,8 @@ export function VaultsSection({
                 vault.active && "bg-muted/40",
               )}
             >
-              <Folder className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <div className="grid min-w-0 flex-1 gap-0.5">
+              <Folder className="mt-(--spacing-group-tight) size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="grid min-w-0 flex-1 gap-(--spacing-group-tight)">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{vault.name}</span>
                   {vault.active ? <Badge variant="secondary">Active</Badge> : null}
@@ -516,7 +516,7 @@ function VaultTechnicalDetails({ vault }: { vault: VaultMetadata }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger
-        render={<Button type="button" variant="ghost" size="bare-text" className="-ml-1.5" aria-label={`Toggle technical details for ${vault.name}`} />}
+        render={<Button type="button" variant="ghost" size="bare-text" className="-ml-(--spacing-group)" aria-label={`Toggle technical details for ${vault.name}`} />}
       >
         Technical details
         <ChevronDown

@@ -28,11 +28,28 @@ directly; it never spawns the CLI and never opens local HTTP.
 ## Rendering
 
 - Minimum 80x24; degrade by hiding the detail pane, never by truncating keys.
+  At short heights a workspace shows only the focused pane full-size rather
+  than percentage-splitting into border-only strips: every pane in the focus
+  order must render its title, the active selection, and at least one row.
 - Measure all text with `unicode-width`; support CJK/emoji-width content from
   user data without breaking alignment.
+- Credential Details metadata (name, description, created/updated dates,
+  tags) wraps instead of truncating: the header grows to fit the wrapped
+  rows up to half the pane, and any remainder scrolls with `Ctrl+J/K`
+  (advertised in the Details hint at every width tier) without moving the
+  field selection that plain `j/k` owns. Values stay masked; only the
+  information layout changes.
 - ASCII mode (`--ascii`): borders and markers fall back to `+ - |` and text.
 - No-color mode: every state remains distinguishable through markers and words.
-- Clear all dialogs/overlays on resize and mode switch; no stale frames.
+- Clear dialogs/overlays on resize and mode switch; no stale frames.
+  The credential Details route and its selection are not overlays: closing
+  or opening the split on resize preserves them (the narrow layout renders
+  Details full-width from the same mode), while any reveal/palette overlay
+  above Details is still dropped with its plaintext. A pending confirmation
+  dialog is likewise preserved exactly as authored — action, lines, and
+  scroll offset hold no geometry — and re-renders clamped at the new size;
+  resizing never answers it. Dirty drafts (note editor, create form) also
+  survive resize for the same reason.
 - Redraw only on state change or input; avoid per-frame allocation in hot paths.
 
 ## Secret handling

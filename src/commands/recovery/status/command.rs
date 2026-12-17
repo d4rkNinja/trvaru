@@ -1,15 +1,17 @@
-//! Execution adapter for `trvaru recovery status`.
+//! Execution adapter for `trvaru recovery status`...
 
 use clap::ArgMatches;
 
 use crate::core::context::AppContext;
-use crate::core::contracts::{CommandInvocation, CommandOutcome, FeatureArea};
+use crate::core::contracts::{CommandInvocation, CommandOutcome};
 use crate::core::errors::AppError;
 
 pub(crate) fn execute(
     _matches: &ArgMatches,
-    invocation: &CommandInvocation,
-    context: &AppContext,
+    _invocation: &CommandInvocation,
+    _context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
-    crate::commands::support::delegate(FeatureArea::Recovery, invocation, context)
+    Err(AppError::usage(
+        "The 'trvaru recovery status' command is unavailable in this build and performs no operation. Standalone recovery-kit maintenance is not available in this build. Use 'trvaru workspace verify' to check recovery material, or re-onboard from a workspace archive with 'trvaru workspace import'.",
+    ))
 }

@@ -5,5 +5,5 @@ mod service;
 
 pub(crate) use service::{
     ExecutionService, ManagedRunPreview, ManagedRunRequest, ManagedRunResult, ProjectRootResolver,
-    WorkingDirectoryStatus,
+    WorkingDirectoryStatus, interruption_exit_code_for,
 };

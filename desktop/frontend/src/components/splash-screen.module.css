@@ -32,12 +32,6 @@
   opacity: var(--splash-opacity, 0.06);
 }
 
-/* A handful of field specks breathe; the rest stay still. */
-.breathe {
-  animation: speck-breathe 5s ease-in-out infinite alternate;
-  animation-delay: var(--splash-delay, 0s);
-}
-
 @keyframes splash-in {
   from {
     opacity: 0;
@@ -87,15 +81,6 @@
   }
 }
 
-@keyframes speck-breathe {
-  from {
-    opacity: 0.04;
-  }
-  to {
-    opacity: 0.12;
-  }
-}
-
 /* AS-017: motion is feedback only. Users who ask for less motion get none. */
 @media (prefers-reduced-motion: reduce) {
   .root,
@@ -103,7 +88,6 @@
   .wordmark,
   .wordmark [data-brand-pixel],
   .caption,
-  .breathe,
   .exiting {
     animation: none;
   }

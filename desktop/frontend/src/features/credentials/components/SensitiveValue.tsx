@@ -169,8 +169,8 @@ export function SensitiveValue({
   const shown = isRevealed ? (revealedEmpty ? "(empty)" : revealedText) : stateText(field)
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <span className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-sm">
+    <div className="flex min-w-0 flex-wrap items-center gap-(--spacing-group)">
+      <span className="min-w-24 flex-1 whitespace-pre-wrap break-all font-mono text-sm">
         {shown}
       </span>
       {canReveal ? (

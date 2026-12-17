@@ -35,7 +35,7 @@ export function IconColorPicker({
 
   return (
     <div className="grid gap-3">
-      <div className="grid gap-1.5">
+      <div className="grid gap-(--spacing-group)">
         <span className="text-sm font-medium">{iconLabelText}</span>
         <IconPicker
           value={icon}
@@ -44,7 +44,7 @@ export function IconColorPicker({
           onChange={onIconChange}
         />
       </div>
-      <div className="grid gap-1.5">
+      <div className="grid gap-(--spacing-group)">
         <span className="text-sm font-medium">{colorLabelText}</span>
         <ColorPicker
           value={color}

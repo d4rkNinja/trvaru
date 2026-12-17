@@ -657,7 +657,7 @@ export const NoteEditorPane = forwardRef<
       </div>
 
       {/* Formatting toolbar (Markdown only) + view modes */}
-      <div className="flex flex-wrap items-center gap-0.5 border-b px-2 py-1">
+      <div className="flex flex-wrap items-center gap-(--spacing-group-tight) border-b px-2 py-1">
         {isMarkdown ? (
           <>
             {toolbarButton("Heading 1", <Heading1 className="size-4" />, () => applyHeading(1))}
@@ -688,7 +688,7 @@ export const NoteEditorPane = forwardRef<
             requestAnimationFrame(() => findInputRef.current?.focus())
           },
         )}
-        <div className="ml-auto flex items-center gap-0.5" role="group" aria-label="View mode">
+        <div className="ml-auto flex items-center gap-(--spacing-group-tight)" role="group" aria-label="View mode">
           {toolbarButton("Edit", <PencilLine className="size-4" />, () => switchViewMode("edit"))}
           {isMarkdown ? toolbarButton("Preview", <Eye className="size-4" />, () => switchViewMode("preview")) : null}
           {isMarkdown ? toolbarButton("Split view", <Columns2 className="size-4" />, () => switchViewMode("split")) : null}
@@ -699,7 +699,7 @@ export const NoteEditorPane = forwardRef<
       </div>
 
       {showFind ? (
-        <div className="flex flex-wrap items-center gap-2 border-b px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-2 border-b px-3 py-(--spacing-group)">
           <div className="relative min-w-44 flex-1 sm:max-w-64">
             <Search className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
@@ -790,7 +790,7 @@ export const NoteEditorPane = forwardRef<
       ) : null}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col @min-[52rem]:flex-row">
-        <div className="flex min-h-[180px] min-w-0 flex-1 flex-col">
+        <div className="flex min-h-44 min-w-0 flex-1 flex-col">
           <div className={cn("flex min-h-0 flex-1", viewMode === "split" && "flex-col @min-[45rem]:flex-row")}>
             {viewMode !== "preview" ? (
               <div
@@ -807,7 +807,7 @@ export const NoteEditorPane = forwardRef<
                   maxLength={1_048_576}
                   spellCheck={false}
                   aria-label="Content"
-                  placeholder={isMarkdown ? "Write Markdown…" : "Write plain text…"}
+                  placeholder={isMarkdown ? "Write Markdown" : "Write plain text"}
                   editor
                   className="min-h-0 min-w-0 flex-1 resize-none overflow-auto field-sizing-fixed"
                 />
@@ -827,7 +827,7 @@ export const NoteEditorPane = forwardRef<
               </div>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-center gap-3 border-t px-3 py-1.5 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-3 border-t px-3 py-(--spacing-group) text-xs text-muted-foreground">
             <span>{wordCount(content)} words</span>
             <span>{content.length.toLocaleString()} characters</span>
             <span>{isMarkdown ? "Markdown" : "Plain text"}</span>
@@ -846,7 +846,7 @@ export const NoteEditorPane = forwardRef<
           <aside className="max-h-64 shrink-0 overflow-x-clip overflow-y-auto border-t px-3 py-3 @min-[52rem]:max-h-none @min-[52rem]:w-70 @min-[52rem]:border-l @min-[52rem]:border-t-0" aria-label="Note properties">
             <div className="grid gap-3">
               {isNew ? (
-                <div className="grid gap-1.5">
+                <div className="grid gap-(--spacing-group)">
                   <Label htmlFor="note-template">Template</Label>
                   <Select value={templateId} onValueChange={(next) => { if (next) applyTemplate(next) }}>
                     <SelectTrigger id="note-template">
@@ -865,7 +865,7 @@ export const NoteEditorPane = forwardRef<
                   </p>
                 </div>
               ) : null}
-              <div className="grid gap-1.5">
+              <div className="grid gap-(--spacing-group)">
                 <Label htmlFor="note-format">Format</Label>
                 <Select
                   value={format}
@@ -882,11 +882,11 @@ export const NoteEditorPane = forwardRef<
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-1.5">
+              <div className="grid gap-(--spacing-group)">
                 <Label htmlFor="note-folder">Folder</Label>
                 <FolderPicker id="note-folder" service={organizationService} value={folder} onChange={setFolder} disabled={Boolean(credential)} />
               </div>
-              <div className="grid gap-1.5">
+              <div className="grid gap-(--spacing-group)">
                 <Label htmlFor="note-tags">Tags</Label>
                 <TagPicker id="note-tags" service={organizationService} selected={tags} onChange={setTags} disabled={Boolean(credential)} />
               </div>
@@ -900,8 +900,8 @@ export const NoteEditorPane = forwardRef<
                   <Label htmlFor="note-pinned" plain>Pinned</Label>
                 </div>
               </div>
-              <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <p className="flex items-start gap-(--spacing-group) text-xs text-muted-foreground">
+                <FileText className="mt-(--spacing-group-tight) size-3.5 shrink-0" aria-hidden="true" />
                 <span>
                   “Sensitive content” controls the confirmation gate for reveal, copy, and edit. It never changes
                   encryption: every note is stored encrypted in the vault either way.

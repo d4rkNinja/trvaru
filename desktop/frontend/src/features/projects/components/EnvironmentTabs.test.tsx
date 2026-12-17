@@ -48,4 +48,22 @@ describe("EnvironmentTabs", () => {
     await user.click(screen.getByRole("menuitem", { name: /Clone/ }))
     expect(handlers.onClone).toHaveBeenCalledWith(environment)
   })
+
+  it("drops the tab strip to its own row below 48rem in a host header", () => {
+    render(
+      <EnvironmentTabs
+        bare
+        environments={[environment]}
+        activeId={environment.id}
+        actions={actions()}
+      />,
+    )
+    // Bare mode is hosted by the project header row: at narrow pane width
+    // the strip takes a full-width second row instead of colliding with
+    // the title and primary actions.
+    expect(screen.getByRole("tablist", { name: "Environments" }).closest("[data-slot=tabs]")).toHaveClass(
+      "@max-[48rem]:order-4",
+      "@max-[48rem]:basis-full",
+    )
+  })
 })

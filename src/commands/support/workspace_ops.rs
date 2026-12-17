@@ -17,10 +17,10 @@ use crate::core::context::AppContext;
 use crate::core::contracts::CommandOutcome;
 use crate::core::errors::{AppError, ErrorCode};
 use crate::modules::workspace::{
-    CreateWorkspaceRequest, ExportMode, ImportRequest, KeyLocationReceipt, KeyLocationRequest,
-    MigrateWorkspaceRequest, OpenWorkspaceRequest, RelocateWorkspaceRequest,
-    WorkspaceExportRequest, WorkspaceFailure, WorkspaceInfo, WorkspaceRelocation, WorkspaceService,
-    WorkspaceSummary, WorkspaceVerification,
+    CreateWorkspaceRequest, ExportMode, ImportActivationFailure, ImportReceipt, ImportRequest,
+    ImportStatus, KeyLocationReceipt, KeyLocationRequest, MigrateWorkspaceRequest,
+    OpenWorkspaceRequest, RelocateWorkspaceRequest, WorkspaceExportRequest, WorkspaceFailure,
+    WorkspaceInfo, WorkspaceRelocation, WorkspaceService, WorkspaceSummary, WorkspaceVerification,
 };
 use crate::security::secrets::SecretString;
 use crate::shared::time::format_canonical_timestamp;
@@ -393,6 +393,8 @@ fn verification_json(report: &WorkspaceVerification) -> Value {
         "workspaceId": report.workspace_id,
         "ownerKey": report.owner_key,
         "unlocked": report.unlocked,
+        "authenticated": report.authenticated,
+        "mode": report.mode,
         "checks": report.checks.iter().map(|check| json!({
             "name": check.name,
             "status": check.status,
@@ -541,6 +543,75 @@ pub(crate) fn run_export(
     )))
 }
 
+fn import_json(receipt: &ImportReceipt) -> Value {
+    json!({
+        "path": receipt.path,
+        "workspaceId": receipt.workspace_id,
+        "files": receipt.files,
+        "bytes": receipt.bytes,
+        "ownerKeyPresent": receipt.owner_key_present,
+        "opened": receipt.opened,
+        "activationRequested": receipt.activation_requested,
+        "activated": receipt.activated,
+        "status": receipt.status.as_str(),
+        "activationFailure": receipt
+            .activation_failure
+            .map(ImportActivationFailure::as_str),
+    })
+}
+
+fn import_exit_code(receipt: &ImportReceipt) -> i32 {
+    // A caller that explicitly asked for `--open` must be able to script
+    // the distinction between "imported and activated" and "files safely
+    // imported, activation still pending". The owner-key failures all map
+    // to the existing authentication-failed class (10).
+    if receipt.status == ImportStatus::ImportedNotOpened {
+        ErrorCode::AuthenticationFailed.exit_code().into()
+    } else {
+        0
+    }
+}
+
+fn import_text(receipt: &ImportReceipt) -> String {
+    let mut output = match receipt.status {
+        ImportStatus::Imported => format!(
+            "Workspace imported and verified.\nLocation: {}\nIdentifier: {}\nFiles: {}  bytes: {}\nOwner key present: {}  opened: {}\nStatus: imported\nThe workspace was not activated, because --open was not requested.",
+            receipt.path,
+            receipt.workspace_id,
+            receipt.files,
+            receipt.bytes,
+            receipt.owner_key_present,
+            receipt.opened
+        ),
+        ImportStatus::ImportedAndOpened => format!(
+            "Workspace imported and verified.\nLocation: {}\nIdentifier: {}\nFiles: {}  bytes: {}\nOwner key present: {}  opened: {}\nStatus: imported-and-opened\nThe workspace has been opened and activated.",
+            receipt.path,
+            receipt.workspace_id,
+            receipt.files,
+            receipt.bytes,
+            receipt.owner_key_present,
+            receipt.opened
+        ),
+        ImportStatus::ImportedNotOpened => {
+            let reason = receipt
+                .activation_failure
+                .map_or("owner-key unavailable", ImportActivationFailure::as_str);
+            format!(
+                "Workspace imported but not opened.\nLocation: {}\nIdentifier: {}\nFiles: {}  bytes: {}\nOwner key present: {}  opened: {}\nStatus: imported-not-opened\nActivation requested with --open did not happen ({reason}). The extracted files are preserved; only activation is pending.\nNext step: supply the matching owner key file: workspace locate-key <owner-key-path> --workspace {}\nThen open the workspace with that key.",
+                receipt.path,
+                receipt.workspace_id,
+                receipt.files,
+                receipt.bytes,
+                receipt.owner_key_present,
+                receipt.opened,
+                receipt.path
+            )
+        }
+    };
+    output.push('\n');
+    output
+}
+
 pub(crate) fn run_import(
     matches: &ArgMatches,
     _invocation: &crate::core::contracts::CommandInvocation,
@@ -558,25 +629,16 @@ pub(crate) fn run_import(
             key_path: path_option(matches, "key"),
         })
         .map_err(workspace_error)?;
-    if json_requested(matches) {
-        return crate::commands::support::credential::json_outcome(&json!({
-            "path": receipt.path,
-            "workspaceId": receipt.workspace_id,
-            "files": receipt.files,
-            "bytes": receipt.bytes,
-            "ownerKeyPresent": receipt.owner_key_present,
-            "opened": receipt.opened,
-        }));
-    }
-    Ok(crate::commands::support::credential::text_outcome(format!(
-        "Workspace imported and verified.\nLocation: {}\nIdentifier: {}\nFiles: {}  bytes: {}\nOwner key present: {}  opened: {}",
-        receipt.path,
-        receipt.workspace_id,
-        receipt.files,
-        receipt.bytes,
-        receipt.owner_key_present,
-        receipt.opened
-    )))
+    let rendered = if json_requested(matches) {
+        serde_json::to_string(&import_json(&receipt))
+            .map_err(|_| AppError::internal("output serialization failed"))?
+    } else {
+        import_text(&receipt)
+    };
+    Ok(CommandOutcome::with_exit_code(
+        import_exit_code(&receipt),
+        Some(rendered),
+    ))
 }
 
 fn key_receipt_json(receipt: &KeyLocationReceipt) -> Value {

@@ -170,7 +170,7 @@ export function NotificationsButton({ service }: { service?: DashboardService })
                   <li key={item.id} className="flex gap-3 px-4 py-3">
                     <Icon
                       aria-hidden="true"
-                      className={cn("mt-0.5 size-4 shrink-0", severityClass(item.severity))}
+                      className={cn("mt-(--spacing-group-tight) size-4 shrink-0", severityClass(item.severity))}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline justify-between gap-3">

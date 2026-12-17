@@ -160,7 +160,13 @@ function makeService(overrides: Partial<StorageService> = {}): StorageService {
     workspaceOpen: vi.fn(async () => {
       throw new Error("not used")
     }),
-    workspaceVerify: vi.fn(async () => ({ ok: true, unlocked: false, checks: [] })),
+    workspaceVerify: vi.fn(async () => ({
+      ok: true,
+      unlocked: false,
+      authenticated: false,
+      mode: "structural" as const,
+      checks: [],
+    })),
     workspaceSwitch: vi.fn(async () => {
       throw new Error("not used")
     }),
@@ -621,6 +627,10 @@ describe("settings screen", () => {
       bytes: 4096,
       ownerKeyPresent: false,
       opened: false,
+      activationRequested: false,
+      activated: false,
+      status: "imported" as const,
+      activationFailure: null,
     }))
     render(<AppearanceProvider><UpdatesProvider><StorageScreen
         service={workspaceService({ workspaceImport })}
@@ -653,6 +663,55 @@ describe("settings screen", () => {
         archive: "D:\\Backups\\trvaru-ws.zip",
         destination: "D:\\Portable\\Trvaru",
         openAfter: false,
+      }),
+    )
+  })
+
+  it("reports a requested-open import that did not activate as imported but not opened", async () => {
+    const user = userEvent.setup()
+    // StorageScreen forwards onProfileChanged as WorkspaceSection's
+    // onWorkspaceChanged callback, so that is the observable seam here.
+    const onProfileChanged = vi.fn()
+    const workspaceImport = vi.fn(async () => ({
+      path: "D:\\Portable\\Trvaru",
+      workspaceId: "ws_9",
+      files: 12,
+      bytes: 4096,
+      ownerKeyPresent: false,
+      opened: false,
+      activationRequested: true,
+      activated: false,
+      status: "imported-not-opened" as const,
+      activationFailure: "missing-owner-key" as const,
+    }))
+    render(<AppearanceProvider><UpdatesProvider><StorageScreen
+        service={workspaceService({ workspaceImport })}
+        onProfileChanged={onProfileChanged}
+        onVaultChanged={vi.fn()}
+      /></UpdatesProvider></AppearanceProvider>,
+    )
+    await openWorkspaceSection(user)
+    await user.click(await screen.findByRole("button", { name: "Import workspace archive" }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText("Archive file"), "D:\\Backups\\trvaru-ws.zip")
+    await user.type(within(dialog).getByLabelText(/Destination directory/), "D:\\Portable\\Trvaru")
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: /Open and activate the imported workspace after verification/,
+      }),
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Import workspace" }))
+    expect(await within(dialog).findByText("Imported, but not opened.")).toBeInTheDocument()
+    expect(within(dialog).getByText("Activation is still pending")).toBeInTheDocument()
+    expect(within(dialog).getByText(/are preserved/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Locate owner key/)).toBeInTheDocument()
+    expect(within(dialog).queryByText("Import complete.")).not.toBeInTheDocument()
+    expect(onProfileChanged).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(workspaceImport).toHaveBeenCalledWith({
+        archive: "D:\\Backups\\trvaru-ws.zip",
+        destination: "D:\\Portable\\Trvaru",
+        openAfter: true,
       }),
     )
   })
@@ -741,6 +800,15 @@ describe("settings screen", () => {
     )
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
     await openTab(user, "Appearance")
+
+    // Heading hierarchy: the page owns one h1, the Appearance region is
+    // h2, and its nested groups demote to h3 instead of repeating h2.
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
+    expect(screen.getByRole("heading", { level: 2, name: "Appearance" })).toBeInTheDocument()
+    for (const title of ["Theme", "Visual style", "Accent color", "Typography", "Size and density", "Motion", "Reset"]) {
+      expect(screen.getByRole("heading", { level: 3, name: title })).toBeInTheDocument()
+      expect(screen.queryByRole("heading", { level: 2, name: title })).not.toBeInTheDocument()
+    }
 
     // Theme preview cards apply and persist immediately.
     await user.click(screen.getByRole("button", { name: "Dark theme (Carbon)" }))

@@ -159,12 +159,37 @@ mod tests {
             .filter(|subcommand| !subcommand.is_hide_set())
             .map(clap::Command::get_name)
             .collect::<Vec<_>>();
-        for command in ["backup", "status", "doctor", "export"] {
+        for command in [
+            "backup", "status", "doctor", "export", "policy", "grant", "session", "agent",
+            "context", "service", "update",
+        ] {
             assert!(!visible.contains(&command), "{command} must be hidden");
         }
-        for command in ["auth", "security", "run", "import"] {
+        for command in ["auth", "security", "run", "import", "generate", "db"] {
             assert!(visible.contains(&command), "{command} must stay visible");
         }
+        let db = root.find_subcommand("db").expect("db group");
+        let visible_db = db
+            .get_subcommands()
+            .filter(|subcommand| !subcommand.is_hide_set())
+            .map(clap::Command::get_name)
+            .collect::<Vec<_>>();
+        for leaf in ["recovery", "init", "migrate"] {
+            assert!(
+                !visible_db.contains(&leaf),
+                "db {leaf} must be hidden (Phase 1 stub)"
+            );
+        }
+        let doctor = db.find_subcommand("doctor").expect("db doctor group");
+        let visible_doctor = doctor
+            .get_subcommands()
+            .filter(|subcommand| !subcommand.is_hide_set())
+            .map(clap::Command::get_name)
+            .collect::<Vec<_>>();
+        assert!(
+            !visible_doctor.contains(&"health"),
+            "db doctor health must be hidden (Phase 1 stub)"
+        );
         let import = root.find_subcommand("import").expect("import group");
         let visible_imports = import
             .get_subcommands()

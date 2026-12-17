@@ -24,6 +24,7 @@ import { VaultStep } from "../steps/VaultStep"
 import { WelcomeStep } from "../steps/WelcomeStep"
 import {
   ONBOARDING_EXISTING_STEP_COPY,
+  ONBOARDING_IMPORT_STEP_COPY,
   ONBOARDING_STEP_COPY,
 } from "./onboarding-copy"
 
@@ -53,7 +54,9 @@ export function OnboardingScreen({
   const copy =
     state.draft.mode === "existing"
       ? ONBOARDING_EXISTING_STEP_COPY[state.currentStep]
-      : ONBOARDING_STEP_COPY[state.currentStep]
+      : state.draft.mode === "import"
+        ? ONBOARDING_IMPORT_STEP_COPY[state.currentStep]
+        : ONBOARDING_STEP_COPY[state.currentStep]
   const initializing = state.initialization.phase === "submitting"
   const completed = state.initialization.phase === "completed"
 
@@ -96,13 +99,19 @@ export function OnboardingScreen({
             mongoUri={state.secrets.mongoUri}
             validation={state.validation.storage}
             connectionCheck={state.connectionCheck}
+            importState={state.importState}
             disabled={initializing}
             onDraftChange={(patch) => flow.updateDraft("storage", patch)}
             onMongoUriChange={(value) =>
               flow.updateSecrets("storage", { mongoUri: value })
             }
             onPickFile={() => flow.pickFile("local-data-file")}
+            onPickArchive={() => flow.pickFile("workspace-archive-file")}
+            onPickDestination={() =>
+              flow.pickDirectory("local-storage-directory")
+            }
             onTestConnection={flow.testMongoConnection}
+            onImport={flow.importArchive}
           />
         )
       case "security":
@@ -177,7 +186,8 @@ export function OnboardingScreen({
     flow.canInitialize &&
     state.preview.status === "valid" &&
     state.preview.revision === state.formRevision
-  const existingMode = state.draft.mode === "existing"
+  const existingMode =
+    state.draft.mode === "existing" || state.draft.mode === "import"
   const primaryLabel = onReview
     ? reviewReady
       ? existingMode
@@ -185,9 +195,11 @@ export function OnboardingScreen({
         : "Create vault"
       : "Review configuration"
     : state.currentStep === "welcome"
-      ? existingMode
-        ? "Continue with existing vault"
-        : "Begin setup"
+      ? state.draft.mode === "import"
+        ? "Continue with archive import"
+        : existingMode
+          ? "Continue with existing vault"
+          : "Begin setup"
       : state.currentStep === "recovery"
         ? "Configure recovery"
         : "Continue"

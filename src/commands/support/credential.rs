@@ -75,6 +75,11 @@ pub(crate) fn credential_error(error: CredentialError) -> AppError {
             ErrorCode::ExecutionFailed,
             "The managed executable was not found or could not be started.".to_owned(),
         ),
+        CredentialError::ExecutableUnresolved => (
+            ErrorCode::ExecutionFailed,
+            "preflight failed: executable could not be resolved to a usable file; check the path or PATH before running".to_owned(),
+        ),
+        CredentialError::LaunchTooLarge(message) => (ErrorCode::ExecutionFailed, message),
         CredentialError::ArtifactMissing => (
             ErrorCode::CredentialMissing,
             "The vault or owner key file for this profile is missing from this device. Restore the files before unlocking.".to_owned(),
@@ -102,6 +107,10 @@ pub(crate) fn credential_error(error: CredentialError) -> AppError {
         CredentialError::Conflict => (
             ErrorCode::RevisionConflict,
             "The credential changed concurrently; retry the operation.".to_owned(),
+        ),
+        CredentialError::VaultContention => (
+            ErrorCode::RevisionConflict,
+            "The vault is busy with a concurrent writer; retry the operation. This is vault-level contention, not a change to this credential.".to_owned(),
         ),
         CredentialError::EnvironmentVariableConflict(message) => (
             ErrorCode::UsageError,

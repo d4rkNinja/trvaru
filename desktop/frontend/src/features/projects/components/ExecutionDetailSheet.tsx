@@ -140,13 +140,13 @@ export function ExecutionDetailSheet({
             </Alert>
           ) : execution ? (
             <>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-(--spacing-group)">
                 <Badge variant={executionStatusVariant(execution.status)}>{execution.status}</Badge>
-                {execution.exitCode !== undefined ? <Badge variant="outline">exit {execution.exitCode}</Badge> : null}
-                {execution.durationMs !== undefined ? <Badge variant="outline">{execution.durationMs} ms</Badge> : null}
+                {execution.exitCode !== undefined ? <span className="text-xs text-muted-foreground">exit {execution.exitCode}</span> : null}
+                {execution.durationMs !== undefined ? <span className="text-xs text-muted-foreground tabular-nums">{execution.durationMs} ms</span> : null}
                 {execution.failureClassification ? <Badge variant="destructive">{execution.failureClassification}</Badge> : null}
-                {execution.terminationReason ? <Badge variant="outline">terminated: {execution.terminationReason}</Badge> : null}
-                {execution.cleanupOutcome ? <Badge variant="outline">cleanup: {execution.cleanupOutcome}</Badge> : null}
+                {execution.terminationReason ? <span className="text-xs text-muted-foreground">terminated: {execution.terminationReason}</span> : null}
+                {execution.cleanupOutcome ? <span className="text-xs text-muted-foreground">cleanup: {execution.cleanupOutcome}</span> : null}
               </div>
               <section className="grid gap-2 rounded-surface border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -257,7 +257,7 @@ export function ExecutionDetailSheet({
                   {execution.environmentIds.map((id, index) => (
                     <li key={id} className="flex items-center gap-2 rounded-control border px-2 py-1">
                       <span title={id} className="truncate font-mono">{id}</span>
-                      <Badge variant="outline" className="ml-auto">rev {execution.environmentRevisions[index] ?? "?"}</Badge>
+                      <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">rev {execution.environmentRevisions[index] ?? "?"}</span>
                     </li>
                   ))}
                   {execution.environmentIds.length === 0 ? <li className="text-muted-foreground">No environment bindings recorded.</li> : null}
@@ -274,7 +274,7 @@ export function ExecutionDetailSheet({
                     <li key={`${reference.credentialId}-${reference.fieldKey}`} className="flex min-w-0 items-center gap-2 rounded-control border px-2 py-1">
                       <span title={reference.credentialId} className="truncate font-mono">{reference.credentialId}</span>
                       <span className="font-mono text-muted-foreground">{reference.fieldKey}</span>
-                      <Badge variant="outline" className="ml-auto shrink-0">rev {reference.credentialRevision}</Badge>
+                      <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">rev {reference.credentialRevision}</span>
                     </li>
                   ))}
                   {execution.credentialReferences.length === 0 ? <li className="text-muted-foreground">No credential references recorded.</li> : null}
@@ -300,10 +300,10 @@ export function ExecutionDetailSheet({
                 {timeline.length === 0 ? (
                   <p className="rounded-control border p-2 text-xs text-muted-foreground">No timeline events stored for this execution.</p>
                 ) : (
-                  <ol className="grid gap-1.5">
+                  <ol className="grid gap-(--spacing-group)">
                     {timeline.map((event) => (
                       <li key={event.id} className="rounded-surface border p-2 text-xs">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-(--spacing-group)">
                           <span className="flex size-5 items-center justify-center rounded-full bg-muted font-mono text-xs">
                             {event.sequence}
                           </span>
@@ -311,7 +311,7 @@ export function ExecutionDetailSheet({
                           <Badge variant={recordedOutcomeVariant(event.status)}>{event.status}</Badge>
                           <span className="ml-auto text-xs text-muted-foreground">{formatTimestamp(event.timestamp)}</span>
                         </div>
-                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs text-muted-foreground">
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-(--spacing-group-tight) font-mono text-xs text-muted-foreground">
                           <span>resource: {event.resourceType}</span>
                           {event.resourceId ? <span>id: {event.resourceId}</span> : null}
                           {event.projectId ? <span>project: {event.projectId}</span> : null}
@@ -320,7 +320,7 @@ export function ExecutionDetailSheet({
                           {event.agentId ? <span>agent: {event.agentId}</span> : null}
                         </div>
                         {event.metadata !== undefined ? (
-                          <pre className="mt-1 max-h-24 overflow-auto rounded-control bg-muted p-1.5 font-mono text-xs break-all whitespace-pre-wrap">
+                          <pre className="mt-1 max-h-24 overflow-auto rounded-control bg-muted p-(--spacing-group) font-mono text-xs break-all whitespace-pre-wrap">
                             {JSON.stringify(event.metadata, null, 2)}
                           </pre>
                         ) : null}

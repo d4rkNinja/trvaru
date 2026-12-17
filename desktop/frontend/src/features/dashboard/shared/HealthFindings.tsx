@@ -59,7 +59,7 @@ export function CredentialHealthFindings({
         const isOpen = expanded[group.kind] ?? false
         const visible = isOpen ? items : items.slice(0, 5)
         return (
-          <section key={group.kind} aria-label={group.title} className="grid gap-1.5">
+          <section key={group.kind} aria-label={group.title} className="grid gap-(--spacing-group)">
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="text-xs font-medium">{group.title}</h4>
               <Badge
@@ -76,7 +76,7 @@ export function CredentialHealthFindings({
               <span className="font-medium text-foreground">What:</span> {group.what}{" "}
               <span className="font-medium text-foreground">Why it matters:</span> {group.why}
             </p>
-            <ul className="grid gap-0.5">
+            <ul className="grid gap-(--spacing-group-tight)">
               {visible.map((finding, index) => (
                 <li
                   key={`${finding.credentialId}-${index}`}

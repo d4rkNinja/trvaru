@@ -30,7 +30,7 @@ export function CommandPreview({
   }
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-(--spacing-group)">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium">{label}</span>
         {clipboardAvailable ? (

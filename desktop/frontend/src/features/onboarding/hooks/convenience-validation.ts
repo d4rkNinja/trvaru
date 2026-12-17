@@ -72,11 +72,33 @@ function artifactCollisionIssues(
     : []
 }
 
+function importIssues(
+  draft: OnboardingDraft,
+): OnboardingValidationIssue[] {
+  const issues: OnboardingValidationIssue[] = []
+  requireText(issues, "import.archive", draft.importArchive, "The workspace archive")
+  requireText(
+    issues,
+    "import.destination",
+    draft.importDestination,
+    "The import destination folder",
+  )
+  issues.push(
+    ...artifactCollisionIssues("import.archive", draft.importArchive, [
+      ["import.destination", draft.importDestination],
+    ]),
+  )
+  return issues
+}
+
 function storageIssues(
   draft: OnboardingDraft,
   secrets: OnboardingSecretDraft,
 ): OnboardingValidationIssue[] {
   const issues: OnboardingValidationIssue[] = []
+  if (draft.mode === "import") {
+    return importIssues(draft)
+  }
   if (draft.storageType === "local") {
     requireText(
       issues,
@@ -147,11 +169,11 @@ function securityIssues(
     issues,
     "masterPassphrase",
     secrets.masterPassphrase,
-    draft.mode === "existing"
+    draft.mode === "existing" || draft.mode === "import"
       ? "The existing master passphrase"
       : "The master passphrase",
   )
-  if (draft.mode === "existing") {
+  if (draft.mode === "existing" || draft.mode === "import") {
     // Registration proves the passphrase against the owner key in the
     // engine; there is no confirmation to collect.
     return issues
@@ -176,7 +198,9 @@ function vaultIssues(draft: OnboardingDraft): OnboardingValidationIssue[] {
   const issues: OnboardingValidationIssue[] = []
   requireText(issues, "profileId", draft.profileId, "The profile id")
   if (
-    (draft.additionalProfile || draft.mode === "existing") &&
+    (draft.additionalProfile ||
+      draft.mode === "existing" ||
+      draft.mode === "import") &&
     draft.profileId.trim().length > 0 &&
     draft.existingProfileIds.includes(draft.profileId.trim())
   ) {
@@ -188,7 +212,7 @@ function vaultIssues(draft: OnboardingDraft): OnboardingValidationIssue[] {
       ),
     )
   }
-  if (draft.mode === "existing") {
+  if (draft.mode === "existing" || draft.mode === "import") {
     // The vault already exists in the supplied storage; no new vault name
     // is created during registration.
     return issues
@@ -295,7 +319,9 @@ export function collectConvenienceIssues(
         ...storageIssues(draft, secrets),
         ...securityIssues(draft, secrets),
         ...vaultIssues(draft),
-        ...(draft.mode === "existing" ? [] : recoveryIssues(draft, secrets)),
+        ...(draft.mode === "existing" || draft.mode === "import"
+          ? []
+          : recoveryIssues(draft, secrets)),
       ])
   }
 }

@@ -147,6 +147,22 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
+    "pixel-ui": {
+      "commit": "27cd3a8aebd08f4176610fc046ba126e249c02f3",
+      "computedHash": "25fc69d9e16dd50629c366297201799143743d2d9abfd9f89f9bea72f269b736",
+      "installMode": "copy",
+      "skillPath": "skills/pixel-ui/SKILL.md",
+      "source": "d4rkNinja/ui",
+      "sourceType": "github"
+    },
+    "pixelcn-overlays": {
+      "commit": "27cd3a8aebd08f4176610fc046ba126e249c02f3",
+      "computedHash": "cfcdbee52094ca55bf0fcb0748e6171dd7a049fdccdd4f5c84568527170865bf",
+      "installMode": "copy",
+      "skillPath": "skills/pixelcn-overlays/SKILL.md",
+      "source": "d4rkNinja/ui",
+      "sourceType": "github"
+    },
     "prototype": {
       "commit": "1251a9da920a3bb161f5210fa812c0d5e3405712",
       "computedHash": "00fb13a91dbb746e2be91ae4dd67c4cc1f9907351f2d404a0cc6c849be1ebd95",

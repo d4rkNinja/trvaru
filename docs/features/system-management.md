@@ -30,8 +30,8 @@ Implemented in `desktop/frontend/src/features/appearance/`:
 - Settings → Appearance with visual theme cards, preset and accent choices,
   font selectors with a live preview, size/density/motion controls, a compact
   demonstration preview, and a reset that leaves vault data untouched;
-- locally bundled Fontsource families (Doto, Pixelify Sans, Geist Sans,
-  Inter, IBM Plex Sans, JetBrains Mono, Geist Mono, IBM Plex Mono); no CDN.
+- locally bundled Fontsource families (Geist Sans, Inter, IBM Plex Sans,
+  JetBrains Mono, Geist Mono, IBM Plex Mono); no CDN.
 
 Deferred: TUI preference parity, user-defined themes, and OS high-contrast
 mode beyond the existing system theme and reduced-motion signals.

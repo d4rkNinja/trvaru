@@ -109,7 +109,7 @@ fn render_inspection(
     theme: Theme,
 ) {
     render_protection(lines, state, inspection, theme);
-    render_warnings(lines, inspection, theme);
+    render_warnings(lines, state, inspection, theme);
     if state.security.details_expanded {
         render_technical_details(lines, inspection, theme);
     }
@@ -146,27 +146,43 @@ fn render_protection(
             None => theme.hint(),
         },
     ));
-    lines.push(line(
-        "Integrity verification",
-        if state.security.integrity_verification.is_some() {
-            "verified in this session"
-        } else {
-            "not run; press v to verify"
-        },
-        if state.security.integrity_verification.is_some() {
-            theme.body()
-        } else {
-            theme.hint()
-        },
-    ));
+    // One authenticated result leads. The passive read-only inspection
+    // below is a separate structural snapshot; its "not performed" wording
+    // describes that snapshot only and must never read as contradicting a
+    // successful authenticated verification in this session.
+    if let Some(verification) = &state.security.integrity_verification {
+        lines.push(line(
+            "Integrity verification",
+            format!("verified in this session ({})", verification.result),
+            theme.body(),
+        ));
+    } else {
+        lines.push(line(
+            "Integrity verification",
+            "not run; press v to verify",
+            theme.hint(),
+        ));
+    }
     lines.push(line("Key authentication", key.authentication, theme.hint()));
 }
 
-fn render_warnings(lines: &mut Vec<Line<'static>>, inspection: &SecurityInspection, theme: Theme) {
+fn render_warnings(
+    lines: &mut Vec<Line<'static>>,
+    state: &AppState,
+    inspection: &SecurityInspection,
+    theme: Theme,
+) {
     if inspection.status.warnings.is_empty() {
         return;
     }
-    section(lines, "Warnings", theme);
+    // Label the passive snapshot explicitly so its disclaimer cannot be
+    // mistaken for the outcome of an authenticated verification above.
+    let title = if state.security.integrity_verification.is_some() {
+        "Warnings · structural snapshot (read-only inspection)"
+    } else {
+        "Warnings"
+    };
+    section(lines, title, theme);
     for warning in &inspection.status.warnings {
         lines.push(Line::from(Span::styled(
             format!("! {}", cell(warning)),
@@ -302,9 +318,9 @@ fn render_protection_model(
         theme.hint(),
     )));
     lines.push(line(
-        "Read-only inspection",
+        "Structural snapshot",
         format!(
-            "authenticated {} · integrity status {}",
+            "read-only inspection · authenticated {} · snapshot integrity status {}",
             flag(inspection.inspection_authenticated),
             inspection.status.integrity_verification
         ),
@@ -409,12 +425,162 @@ fn render_receipt(lines: &mut Vec<Line<'static>>, state: &AppState, theme: Theme
 
 #[cfg(test)]
 mod tests {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    use super::super::super::state::{AppState, View};
+    use super::super::super::theme::{Theme, ThemeId};
     use super::tri_state;
+    use crate::modules::key::{KeyStatus, KeyVerification};
+    use crate::modules::security::{
+        CryptoInformation, SecurityInspection, SecurityStatus, SecurityVerification,
+    };
 
     #[test]
     fn binding_tri_state_is_explicit_not_inferred() {
         assert_eq!(tri_state(Some(true)), "matches");
         assert_eq!(tri_state(Some(false)), "does not match");
         assert_eq!(tri_state(None), "unknown");
+    }
+
+    fn theme() -> Theme {
+        Theme::resolve(ThemeId::Gold, true, false)
+    }
+
+    fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect()
+    }
+
+    fn inspection_with_passive_warning() -> SecurityInspection {
+        SecurityInspection {
+            status: SecurityStatus {
+                crypto: CryptoInformation {
+                    authenticated_encryption: "xchacha20-poly1305-ietf",
+                    key_derivation: "argon2id",
+                    purpose_derivation: "hkdf-sha256",
+                    revision_authentication: "hmac-sha256",
+                    integrity_digest: "sha256",
+                    randomness: "operating-system-csprng",
+                    key_bytes: 32,
+                    nonce_bytes: 24,
+                    authentication_tag_bytes: 16,
+                    argon2id_salt_bytes: 16,
+                    hkdf_salt_bytes: 32,
+                    argon2id_memory_kib_range: (65_536, 262_144),
+                    argon2id_passes_range: (2, 4),
+                    argon2id_parallelism_range: (1, 4),
+                    maximum_envelope_ciphertext_bytes: 1_048_576,
+                    database_envelope_format: "kavrix-database-envelope-v1",
+                    owner_key_file_versions: [1, 2],
+                    revision_anchor_format_version: 1,
+                },
+                key: KeyStatus {
+                    profile_id: "default".to_owned(),
+                    key_file: "owner.key".to_owned(),
+                    file_exists: true,
+                    file_protected: true,
+                    format_version: Some(2),
+                    database_id: Some("database_1".to_owned()),
+                    key_slot_id: Some("slot_1".to_owned()),
+                    database_binding_matches_profile: Some(true),
+                    kdf_memory_kib: Some(65_536),
+                    kdf_passes: Some(3),
+                    kdf_parallelism: Some(1),
+                    kdf_parameters_supported: true,
+                    armor_valid: true,
+                    anchor_file: "anchor.json".to_owned(),
+                    anchor_exists: true,
+                    anchor_protected: true,
+                    authentication: "not-authenticated",
+                    warnings: vec![],
+                },
+                integrity_verification: "not-run",
+                warnings: vec![
+                    "cryptographic verification has not been performed by this read-only status operation"
+                        .to_owned(),
+                ],
+            },
+            vault_isolation: "vault root keys are independently generated",
+            key_hierarchy: "owner key unwraps database root key",
+            inspection_authenticated: false,
+        }
+    }
+
+    fn authenticated_verification() -> SecurityVerification {
+        SecurityVerification {
+            key: KeyVerification {
+                profile_id: "default".to_owned(),
+                database_id: "database_1".to_owned(),
+                key_slot_id: "slot_1".to_owned(),
+                format_version: 2,
+                file_validated: true,
+                passphrase_authenticated: true,
+                binding_verified: true,
+                database_access_verified: true,
+                catalog_verified: true,
+                vault_count: 1,
+                vaults_verified: true,
+                anchor_verified: true,
+                database_revision: 7,
+            },
+            revision_anchor_verified: true,
+            catalog_verified: true,
+            vaults_verified: true,
+            result: "verified",
+        }
+    }
+
+    #[test]
+    fn authenticated_result_leads_and_passive_snapshot_is_labels_separately() {
+        let backend = TestBackend::new(110, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut state = AppState::new(Some("vault_1".to_owned()));
+        state.org.view = View::Security;
+        state.security.inspection = Some(inspection_with_passive_warning());
+        state.security.integrity_verification = Some(authenticated_verification());
+
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("Integrity verification: verified in this session (verified)"),
+            "the authenticated result must lead, got: {text}"
+        );
+        assert!(
+            text.contains("Warnings - structural snapshot (read-only inspection)"),
+            "the passive snapshot must be labeled separately, got: {text}"
+        );
+        assert!(
+            text.contains("cryptographic verification has not been performed"),
+            "the snapshot disclaimer itself stays visible, got: {text}"
+        );
+        assert!(
+            !text.contains("not run; press v to verify"),
+            "the not-run prompt must not survive a successful verification, got: {text}"
+        );
+        let verified_at = text.find("verified in this session").unwrap();
+        let snapshot_at = text.find("structural snapshot").unwrap();
+        assert!(
+            verified_at < snapshot_at,
+            "the authenticated result must appear before the snapshot disclaimer"
+        );
+
+        // The expanded technical disclosure names the snapshot as such too.
+        state.security.details_expanded = true;
+        terminal
+            .draw(|frame| super::super::render(frame, &state, theme()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("Structural snapshot: read-only inspection"),
+            "the technical row must label the snapshot, got: {text}"
+        );
     }
 }

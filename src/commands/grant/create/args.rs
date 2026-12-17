@@ -6,7 +6,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "create",
         about: "Issue one temporary authorization for a credential.",
-        hidden: false,
+        hidden: true,
         positionals: &[crate::commands::support::PositionalSpec::required("secret")],
         templates: &[crate::commands::support::OptionTemplate::ExecutionRouting],
         options: &[
