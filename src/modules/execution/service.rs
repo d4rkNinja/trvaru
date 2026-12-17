@@ -131,9 +131,9 @@ impl CancellationFlag {
         Arc::clone(&self.sigterm)
     }
 
-    /// Records an interruption by `signal` (2 or 15) in its latch. Used by
-    /// tests; production writers are the registered handlers above.
-    #[cfg_attr(not(unix), allow(dead_code))]
+    /// Records an interruption by `signal` (2 or 15) in its latch.
+    /// Test-only: production writers are the registered handlers above.
+    #[cfg(test)]
     pub fn request(&self, signal: i32) {
         match signal {
             2 => self.sigint.store(true, Ordering::Relaxed),
