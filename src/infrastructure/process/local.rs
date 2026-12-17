@@ -69,10 +69,7 @@ impl ProcessRunner for LocalProcessRunner {
             // kill(pid, 0) probes existence without delivering a signal;
             // ESRCH proves the pid is gone, any other outcome (success or
             // EPERM for another user's process) proves it exists.
-            let Some(pid) = i32::try_from(pid)
-                .ok()
-                .and_then(Pid::from_raw)
-            else {
+            let Some(pid) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
                 return false;
             };
             !matches!(

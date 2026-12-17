@@ -323,13 +323,24 @@ mod tests {
         let secret = generate_secret(&crypto, &options()).expect("generation succeeds");
         let text = secret.expose_secret();
         assert_eq!(text.len(), 32);
-        assert!(text.bytes().any(|b| b.is_ascii_lowercase()), "{text}");
-        assert!(text.bytes().any(|b| b.is_ascii_uppercase()), "{text}");
-        assert!(text.bytes().any(|b| b.is_ascii_digit()), "{text}");
+        // Failure messages name the missing class only; the generated
+        // value itself is never interpolated into test output.
+        assert!(
+            text.bytes().any(|b| b.is_ascii_lowercase()),
+            "generated password must contain a lowercase letter"
+        );
+        assert!(
+            text.bytes().any(|b| b.is_ascii_uppercase()),
+            "generated password must contain an uppercase letter"
+        );
+        assert!(
+            text.bytes().any(|b| b.is_ascii_digit()),
+            "generated password must contain a digit"
+        );
         assert!(
             text.bytes()
                 .any(|b| !b.is_ascii_alphanumeric() && b.is_ascii_graphic()),
-            "{text}"
+            "generated password must contain a symbol"
         );
     }
 
@@ -376,8 +387,7 @@ mod tests {
         for ch in b"Il1Oo0|" {
             assert!(
                 !secret.expose_secret().bytes().any(|b| b == *ch),
-                "ambiguous {ch} leaked into {}",
-                secret.expose_secret()
+                "ambiguous character {ch} leaked into the generated value"
             );
         }
     }

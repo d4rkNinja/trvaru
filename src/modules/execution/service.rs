@@ -1875,21 +1875,17 @@ mod tests {
         );
 
         let message = launch_too_large_message(total, secret, variables.len(), 1, Some(1024));
-        assert!(
-            message.contains("bytes"),
-            "message reports byte totals: {message}"
-        );
-        assert!(
-            message.contains("1024"),
-            "message reports the limit: {message}"
-        );
+        // Failure messages stay static: interpolating the message
+        // itself would put launch-derived text into test output.
+        assert!(message.contains("bytes"), "message reports byte totals");
+        assert!(message.contains("1024"), "message reports the limit");
         assert!(
             !message.contains(canary),
-            "message must never carry a value: {message}"
+            "message must never carry a value"
         );
         assert!(
             !message.contains("CANARY"),
-            "message must never carry a name: {message}"
+            "message must never carry a name"
         );
 
         // An unresolved executable budgets nothing: the preflight status

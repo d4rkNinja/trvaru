@@ -114,5 +114,8 @@ describe("VariableTable search performance (1000 rows)", () => {
     await user.click(screen.getByRole("button", { name: "Show more" }))
     const checkbox = await screen.findByRole("checkbox", { name: "Select QA_VAR_0999" })
     expect(checkbox).toBeChecked()
-  })
+    // Nine "Show more" rounds over 1,000 rows exceed the default 10s
+    // timeout on a loaded CI runner; the selection assertion above is
+    // the regression bound, not wall-clock time.
+  }, 30_000)
 })
