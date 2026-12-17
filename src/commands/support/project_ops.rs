@@ -1144,21 +1144,17 @@ fn configured_run_environments(
 /// Registrations are process-lifetime scoped and intentionally never
 /// removed: the CLI executes one command and then exits, and removing the
 /// handler would restore the default abrupt signal death mid-run. Each
-/// handler records the number of the signal it received (first wins), so
-/// the exit code mirrors the operator's signal (SIGINT → 130, SIGTERM →
-/// 143) rather than the forwarded child termination, which is always
-/// SIGTERM. Handlers only perform the flag's atomic stores.
+/// handler latches its own per-signal bool, so the exit code mirrors the
+/// operator's signal (SIGINT → 130, SIGTERM → 143) rather than the
+/// forwarded child termination, which is always SIGTERM.
 #[cfg(unix)]
 fn run_cancellation_flag() -> Option<Arc<CancellationFlag>> {
     let cancelled = Arc::new(CancellationFlag::default());
-    let register = |signal: i32| {
-        let flag = Arc::clone(&cancelled);
-        // SAFETY of the handler body: it only calls `CancellationFlag::request`,
-        // which is lock-free atomic stores — async-signal-safe.
-        signal_hook::low_level::register(signal, move || flag.request(signal)).is_ok()
-    };
-    let armed = register(signal_hook::consts::SIGINT) & register(signal_hook::consts::SIGTERM);
-    armed.then_some(cancelled)
+    let armed_int =
+        signal_hook::flag::register(signal_hook::consts::SIGINT, cancelled.sigint_flag()).is_ok();
+    let armed_term =
+        signal_hook::flag::register(signal_hook::consts::SIGTERM, cancelled.sigterm_flag()).is_ok();
+    (armed_int & armed_term).then_some(cancelled)
 }
 
 #[cfg(not(unix))]

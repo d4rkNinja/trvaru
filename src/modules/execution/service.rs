@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use zeroize::{Zeroize, Zeroizing};
@@ -90,43 +90,73 @@ pub(crate) struct ManagedRunRequest {
 }
 
 /// Latching interruption flag shared between an interface's signal handlers
-/// (the only writers) and the supervision loop (the reader). Records the
-/// first interrupting signal number so adapters can mirror the shell
-/// convention for the signal the operator actually sent (SIGINT → 130,
-/// SIGTERM → 143) instead of deriving the exit code from the forwarded
-/// child termination, which is always SIGTERM. All operations are single
-/// atomic loads/stores, safe to call from a signal handler.
-#[derive(Debug, Default)]
+/// (the only writers) and the supervision loop (the reader). Records which
+/// interrupting signal arrived so adapters can mirror the shell convention
+/// for the signal the operator actually sent (SIGINT → 130, SIGTERM → 143)
+/// instead of deriving the exit code from the forwarded child termination,
+/// which is always SIGTERM. The per-signal bools are handed to
+/// `signal_hook::flag::register`, whose handlers only store to an
+/// `AtomicBool` — the safe, blessed registration path (the `low_level`
+/// register API is `unsafe` and stays unused). If both signals arrive,
+/// SIGINT wins, matching the conventional 130 default.
+#[derive(Debug)]
 pub struct CancellationFlag {
-    requested: AtomicBool,
-    signal: AtomicI32,
+    sigint: Arc<AtomicBool>,
+    sigterm: Arc<AtomicBool>,
+}
+
+impl Default for CancellationFlag {
+    fn default() -> Self {
+        Self {
+            sigint: Arc::new(AtomicBool::new(false)),
+            sigterm: Arc::new(AtomicBool::new(false)),
+        }
+    }
 }
 
 impl CancellationFlag {
-    /// Records an interruption by `signal` (first signal wins; later
-    /// signals keep the original number) and latches the flag.
-    // The only writer is the Unix signal registration in the CLI adapter;
-    // on Windows the method is legitimately uncalled.
+    /// The SIGINT latch, for registration with the safe `signal_hook::flag`
+    /// API. Uncalled off Unix (the CLI adapter registers only there).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    #[must_use]
+    pub fn sigint_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.sigint)
+    }
+
+    /// The SIGTERM latch, for registration with the safe `signal_hook::flag`
+    /// API. Uncalled off Unix (the CLI adapter registers only there).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    #[must_use]
+    pub fn sigterm_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.sigterm)
+    }
+
+    /// Records an interruption by `signal` (2 or 15) in its latch. Used by
+    /// tests; production writers are the registered handlers above.
     #[cfg_attr(not(unix), allow(dead_code))]
     pub fn request(&self, signal: i32) {
-        let _ = self
-            .signal
-            .compare_exchange(0, signal, Ordering::Relaxed, Ordering::Relaxed);
-        self.requested.store(true, Ordering::Relaxed);
+        match signal {
+            2 => self.sigint.store(true, Ordering::Relaxed),
+            15 => self.sigterm.store(true, Ordering::Relaxed),
+            _ => {}
+        }
     }
 
     /// Whether any interruption has been requested.
     #[must_use]
     pub fn is_requested(&self) -> bool {
-        self.requested.load(Ordering::Relaxed)
+        self.sigint.load(Ordering::Relaxed) || self.sigterm.load(Ordering::Relaxed)
     }
 
-    /// The first interrupting signal number, once latched.
+    /// The interrupting signal number (SIGINT preferred when both latched).
     #[must_use]
     pub fn interrupting_signal(&self) -> Option<i32> {
-        match self.signal.load(Ordering::Relaxed) {
-            0 => None,
-            signal => Some(signal),
+        if self.sigint.load(Ordering::Relaxed) {
+            Some(2)
+        } else if self.sigterm.load(Ordering::Relaxed) {
+            Some(15)
+        } else {
+            None
         }
     }
 }
@@ -1720,8 +1750,8 @@ mod tests {
     fn cancellation_flag_is_default_off_and_latches() {
         // The supervision loop polls exactly this shared flag shape; the
         // signal registration in the CLI adapter is the only writer. The
-        // first signal wins so the exit code mirrors the operator's first
-        // interruption (SIGINT 2 -> 130, SIGTERM 15 -> 143).
+        // recorded signal drives the exit code (SIGINT 2 -> 130,
+        // SIGTERM 15 -> 143); SIGINT wins when both latch.
         let flag = CancellationFlag::default();
         assert!(!flag.is_requested());
         assert_eq!(flag.interrupting_signal(), None);
@@ -1729,7 +1759,7 @@ mod tests {
         assert!(flag.is_requested());
         assert_eq!(flag.interrupting_signal(), Some(15));
         flag.request(2);
-        assert_eq!(flag.interrupting_signal(), Some(15));
+        assert_eq!(flag.interrupting_signal(), Some(2));
     }
 
     fn working_directory_root(name: &str) -> std::path::PathBuf {
