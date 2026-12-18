@@ -165,6 +165,15 @@ README link bump) on main through a PR, then tag the main tip and push it.
 7. Never weaken a test, threshold, permission, or assertion to make a check
    pass. Fix the cause or rerun the infrastructure failure.
 
+## Architectural rules
+
+Never change workflow semantics to make a check pass: no `continue-on-error` on
+scanner steps, no lowered coverage thresholds, no path filters that leave a
+required check pending forever, and no test retries that hide flakes. A rerun is
+only for proven infrastructure failures (runner capacity, `hdiutil` busy,
+cancelled jobs). Code fixes land through a pull request to protected `main`;
+a version tag may be moved only while no release exists for it.
+
 ## PowerShell notes on this host
 
 - PowerShell 5.1 does not support `&&`/`||`; chain with `;`.
@@ -249,6 +258,13 @@ mark items done only with evidence, and never weaken a gate to shorten it.
 - [ ] Treat `The job was not acquired by Runner of type hosted` as
       infrastructure-only: rerun the failed job, never mark it as a code
       failure.
+## Required outputs
+
+A classified failure (code, prerequisite, capacity, or load) with the exact
+error line, the narrowest local gate that reproduces it, the fix or rerun
+result, and a background watcher for anything rerun. Update the TODO list in
+this skill when an item is proven.
+
 ## Failure handling
 
 Report exactly which check failed, on which platform, with the error line, and
