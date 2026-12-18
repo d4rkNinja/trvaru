@@ -51,7 +51,7 @@ const CUSTOM_GROUP_NAME: &str = "Custom credential";
 /// parallel load the mixed snapshot can persist far longer than a few
 /// milliseconds; a genuine authentication failure still fails closed at the
 /// deadline.
-const UNLOCK_SNAPSHOT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const UNLOCK_SNAPSHOT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// Upper bound for the jittered delay between snapshot re-reads.
 const UNLOCK_SNAPSHOT_MAX_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 /// Bounded retry budget for vault-mutation contention. The cross-process
