@@ -45,9 +45,15 @@ pub(crate) const CUSTOM_GROUP_ID: &str = "service.template.custom.v1";
 pub(crate) const CUSTOM_TEMPLATE_ID: &str = "template.custom";
 /// Display name of the template-less group.
 const CUSTOM_GROUP_NAME: &str = "Custom credential";
-/// Bounded re-authentication attempts when a concurrent writer is observed
-/// mid-publication between the encrypted container and its revision anchor.
-const UNLOCK_SNAPSHOT_ATTEMPTS: u32 = 5;
+/// Bounded deadline for re-reading a snapshot that raced a concurrent
+/// publication between the encrypted container and its revision anchor. The
+/// writer holds the transition lock across both fsyncs, so under heavy
+/// parallel load the mixed snapshot can persist far longer than a few
+/// milliseconds; a genuine authentication failure still fails closed at the
+/// deadline.
+const UNLOCK_SNAPSHOT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+/// Upper bound for the jittered delay between snapshot re-reads.
+const UNLOCK_SNAPSHOT_MAX_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 /// Bounded retry budget for vault-mutation contention. The cross-process
 /// locks are intentionally non-blocking (`LockPort` has no wait primitive),
 /// so independent parallel writers serialize by retrying the whole
@@ -55,7 +61,7 @@ const UNLOCK_SNAPSHOT_ATTEMPTS: u32 = 5;
 /// the latest committed revision. Only `Conflict` (revision precondition /
 /// CAS) and `VaultContention` (lock busy) retry; every other error fails
 /// immediately and is never retried into a duplicate write.
-const MUTATION_CONTENTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const MUTATION_CONTENTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 const MUTATION_CONTENTION_INITIAL_CAP: std::time::Duration = std::time::Duration::from_millis(50);
 const MUTATION_CONTENTION_MAX_CAP: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -1231,7 +1237,8 @@ impl CredentialService {
         // transient transition is not reported as an authentication failure;
         // stable inconsistency (tampering) still fails closed on the last
         // attempt.
-        let mut attempt = 0;
+        let snapshot_started = std::time::Instant::now();
+        let mut snapshot_jitter = mutation_contention_seed();
         let snapshot = loop {
             match self.read_authenticated_snapshot(
                 &mut store,
@@ -1242,16 +1249,19 @@ impl CredentialService {
             ) {
                 Ok(snapshot) => break snapshot,
                 Err(CredentialError::Authentication)
-                    if attempt + 1 < UNLOCK_SNAPSHOT_ATTEMPTS
+                    if snapshot_started.elapsed() < UNLOCK_SNAPSHOT_TIMEOUT
                         && !matches!(
                             opened_key.payload_kind,
                             KeyFilePayloadKind::LocalShare { bootstrap: Some(_) }
                         ) =>
                 {
-                    attempt += 1;
                     // The writer holds the transition lock across container and
-                    // anchor fsync, which can take tens of milliseconds.
-                    std::thread::sleep(std::time::Duration::from_millis(u64::from(attempt) * 10));
+                    // anchor fsync, which can take far longer than a few
+                    // milliseconds when many processes share few CPUs.
+                    std::thread::sleep(mutation_contention_delay(
+                        &mut snapshot_jitter,
+                        UNLOCK_SNAPSHOT_MAX_DELAY,
+                    ));
                 }
                 Err(error) => return Err(error),
             }
