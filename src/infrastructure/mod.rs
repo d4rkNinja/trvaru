@@ -30,6 +30,16 @@ pub(crate) mod windows_acl {
     /// Test-only API (see module docs); unused in non-test builds off Windows.
     #[allow(dead_code)]
     pub(crate) fn harden_test_dir_for_windows(_path: &std::path::Path) {}
+
+    /// Test-only counterpart of the Windows ACL hardening: off Windows the
+    /// filesystem adapter owns permissions, so hardening a fixture file is
+    /// a no-op success. Exists so cross-platform tests can call the same
+    /// name as on Windows without a cfg maze at every call site.
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn harden_owner_only(_path: &std::path::Path) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
