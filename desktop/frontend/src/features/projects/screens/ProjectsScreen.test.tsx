@@ -73,6 +73,7 @@ function makeService(overrides: Partial<ProjectsService> = {}): ProjectsService 
     getEnvironment: vi.fn(async (_project: string, name: string) =>
       name === "prod" ? environmentDetails(prod, []) : environmentDetails(dev, [variable]),
     ),
+    listExecutions: vi.fn(async () => []),
     validateEnvironment: vi.fn(async (_project: string, name: string) => ({
       environmentId: name === "prod" ? prod.id : dev.id,
       valid: name !== "dev",
@@ -85,17 +86,44 @@ function makeService(overrides: Partial<ProjectsService> = {}): ProjectsService 
   } as unknown as ProjectsService
 }
 
-const credentialService = {} as CredentialService
+function credentialSummary(id: string, name: string) {
+  return {
+    id,
+    vaultId: project.vaultId,
+    name,
+    templateId: "login",
+    tags: [],
+    tagIds: [],
+    createdAt: NOW,
+    updatedAt: NOW,
+    revision: 1,
+  }
+}
 
-function renderProjects(service: ProjectsService, projects: ProjectSummary[] = [project]) {
+function makeCredentialService(overrides: Partial<CredentialService> = {}): CredentialService {
+  return {
+    metadata: vi.fn(async ({ reference }: { reference: { id: string } }) =>
+      credentialSummary(reference.id, `Credential ${reference.id}`),
+    ),
+    ...overrides,
+  } as unknown as CredentialService
+}
+
+function renderProjects(
+  service: ProjectsService,
+  projects: ProjectSummary[] = [project],
+  credentials: CredentialService = makeCredentialService(),
+  onOpenUsage?: (projectId: string) => void,
+) {
   return render(
     <ProjectsScreen
       service={service}
-      credentialService={credentialService}
+      credentialService={credentials}
       projects={projects}
       onProjectsChanged={vi.fn()}
       selectedProject="Backend"
       onSelectProject={vi.fn()}
+      onOpenUsage={onOpenUsage}
     />,
   )
 }
@@ -117,7 +145,7 @@ describe("projects workspace screen", () => {
           {shown ? (
             <ProjectsScreen
               service={makeService()}
-              credentialService={credentialService}
+              credentialService={makeCredentialService()}
               projects={[project]}
               onProjectsChanged={vi.fn()}
               selectedProject="Backend"
@@ -147,14 +175,64 @@ describe("projects workspace screen", () => {
   })
 
   it("loads the selected project, default environment, variables and broken-reference status", async () => {
-    renderProjects(makeService())
+    const metadata = vi.fn(async () => credentialSummary("item_1", "Router admin"))
+    renderProjects(makeService(), [project], makeCredentialService({ metadata }))
     expect(await screen.findByText("API_TOKEN")).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Backend" })).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: /dev/ })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByText("broken reference")).toBeInTheDocument()
-    // Source metadata only: the reference identity is shown, never a secret.
-    expect(screen.getByText("item_1")).toBeInTheDocument()
+    // Source metadata only: the resolved name is shown, never the internal id
+    // or a secret.
+    expect(await screen.findByText("Router admin")).toBeInTheDocument()
+    expect(metadata).toHaveBeenCalledWith({ reference: { id: "item_1" } })
+    expect(screen.queryByText("item_1")).not.toBeInTheDocument()
     expect(screen.queryByText(/secret-canary/)).not.toBeInTheDocument()
+  })
+
+  it("resolves a reference beyond the first list page and shares it with the dependency summary", async () => {
+    const user = userEvent.setup()
+    const beyond = { ...variable, credentialId: "item_106" }
+    const metadata = vi.fn<CredentialService["metadata"]>(async ({ reference }) =>
+      credentialSummary("id" in reference ? reference.id : "item_106", "ZZ Reference"),
+    )
+    const list = vi.fn(async () => ({ items: [], total: 106, offset: 0, limit: 100 }))
+    renderProjects(
+      makeService({
+        getEnvironment: vi.fn(async () => environmentDetails(dev, [beyond])),
+        validateEnvironment: vi.fn(async () => ({ environmentId: dev.id, valid: true, issues: [] })),
+      }),
+      [project],
+      makeCredentialService({ metadata, list }),
+    )
+    expect(await screen.findByText("ZZ Reference")).toBeInTheDocument()
+    // The id is resolved directly; the first alphabetical page is never read.
+    expect(metadata).toHaveBeenCalledWith({ reference: { id: "item_106" } })
+    expect(list).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole("tab", { name: "Overview" }))
+    const dependencies = await screen.findByRole("region", { name: "Dependencies in dev" })
+    expect(within(dependencies).getByText("ZZ Reference")).toBeInTheDocument()
+    expect(within(dependencies).queryByText("item_106")).not.toBeInTheDocument()
+  })
+
+  it("opens Runtime Activity from the history preview with the active project", async () => {
+    const user = userEvent.setup()
+    const onOpenUsage = vi.fn()
+    renderProjects(makeService(), [project], makeCredentialService(), onOpenUsage)
+    await screen.findByText("API_TOKEN")
+    await user.click(screen.getByRole("tab", { name: "Execution history" }))
+    expect(await screen.findByText("Latest 50 runs")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /Open full history in Runtime Activity/ }))
+    expect(onOpenUsage).toHaveBeenCalledWith("project_1")
+  })
+
+  it("shows an unavailable reference instead of an internal id when metadata lookup fails", async () => {
+    const metadata = vi.fn(async () => {
+      throw new Error("not found")
+    })
+    renderProjects(makeService(), [project], makeCredentialService({ metadata }))
+    expect(await screen.findByText("Unavailable reference")).toBeInTheDocument()
+    expect(screen.queryByText("item_1")).not.toBeInTheDocument()
   })
 
   it("renders the saved project icon and color beside the project name", async () => {

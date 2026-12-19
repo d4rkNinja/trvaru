@@ -70,6 +70,13 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
+    "dashboard-design": {
+      "commit": "16253ae8fdb9a04c397baa3f58afc1de90b82d06",
+      "computedHash": "a3bc844cca5699ba81561cf6669d536d777f5842b03e8a8827507eaec2fe30ea",
+      "skillPath": "skills/dashboard-design/SKILL.md",
+      "source": "abdiraimov-otabek/dashboard-design-skill",
+      "sourceType": "github"
+    },
     "emil-design-eng": {
       "commit": "1251a9da920a3bb161f5210fa812c0d5e3405712",
       "computedHash": "e1b377ccde1d32743d1d3f7d8626629deb8055c9114d180c184697928cc66cc6",

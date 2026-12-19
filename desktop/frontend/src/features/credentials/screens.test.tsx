@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 
@@ -168,8 +168,7 @@ describe("credentials screens", () => {
     expect(onCreate).not.toHaveBeenCalled()
   })
 
-  it("keeps one fixed row height with name/state first and truncates long names", () => {
-    const longName = "Production database administrator service account for nightly reconciliation"
+  function renderLongName(longName: string) {
     render(
       <CredentialList
         items={[{ ...summary, name: longName }]}
@@ -179,14 +178,44 @@ describe("credentials screens", () => {
       />,
     )
     const name = screen.getByText(longName)
-    const row = name.closest("div[class*='h-1']")
-    if (!row) throw new Error("credential name is not inside a fixed-height row")
+    // jsdom has no layout: declare the measured overflow the browser sees so
+    // the truncation-gated tooltip can be exercised.
+    Object.defineProperty(name, "scrollWidth", { configurable: true, value: 480 })
+    Object.defineProperty(name, "clientWidth", { configurable: true, value: 120 })
+    const row = name.closest("button")
+    const rowBox = name.closest("div[class*='h-1']")
+    if (!row || !rowBox) throw new Error("credential name is not inside a row button")
+    return { name, row, rowBox }
+  }
+
+  it("keeps one fixed row height and ellipsizes long names", () => {
+    const longName = "Production database administrator service account for nightly reconciliation"
+    const { name, rowBox } = renderLongName(longName)
     // Comfortable density: name + folder/tags lines share one h-14 rhythm.
-    expect(row.className).toContain("h-14")
-    // Name first with the full text available; expiry state never pushes
-    // the name out of the row.
+    expect(rowBox.className).toContain("h-14")
+    // The grid item may shrink, so the label's own ellipsis clips the text
+    // instead of the scroll viewport cutting it abruptly.
+    expect(name.closest("li")?.className).toContain("min-w-0")
     expect(name).toHaveClass("truncate")
-    expect(name).toHaveAttribute("title", longName)
+  })
+
+  it("reveals the full long name on hover", async () => {
+    const user = userEvent.setup()
+    const longName = "Production database administrator service account for nightly reconciliation"
+    const { row } = renderLongName(longName)
+    await user.hover(row)
+    expect(
+      await screen.findByText(longName, { selector: '[data-slot="tooltip-content"]' }, { timeout: 3000 }),
+    ).toBeInTheDocument()
+  })
+
+  it("reveals the full long name on keyboard focus", async () => {
+    const longName = "Production database administrator service account for nightly reconciliation"
+    const { row } = renderLongName(longName)
+    act(() => row.focus())
+    expect(
+      await screen.findByText(longName, { selector: '[data-slot="tooltip-content"]' }, { timeout: 3000 }),
+    ).toBeInTheDocument()
   })
 
   it("uses the compact row height when density is compact", () => {

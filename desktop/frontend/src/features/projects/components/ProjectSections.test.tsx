@@ -98,6 +98,24 @@ describe("execution history section", () => {
     expect(await screen.findByText("completed")).toBeInTheDocument()
     expect(screen.getByText("120 ms")).toBeInTheDocument()
   })
+
+  it("labels the 50-run preview and hands the project to Runtime Activity", async () => {
+    const user = userEvent.setup()
+    const onOpenUsage = vi.fn()
+    const service = makeService()
+    render(
+      <ExecutionHistorySection
+        service={service}
+        projectId="project_1"
+        onOpenUsage={onOpenUsage}
+      />,
+    )
+    expect(await screen.findByText("completed")).toBeInTheDocument()
+    expect(screen.getByText("Latest 50 runs")).toBeInTheDocument()
+    expect(service.listExecutions).toHaveBeenCalledWith({ projectId: "project_1", limit: 50 })
+    await user.click(screen.getByRole("button", { name: /Open full history in Runtime Activity/ }))
+    expect(onOpenUsage).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("project overview section", () => {

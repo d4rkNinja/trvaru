@@ -206,13 +206,62 @@ describe("settings screen", () => {
 
     expect((await screen.findAllByText("Local file")).length).toBeGreaterThan(0)
     expect(screen.getByText(/not authenticated verification/)).toBeInTheDocument()
-    expect(screen.getAllByText("Present").length).toBeGreaterThan(0)
+    const databaseSection = screen.getByRole("heading", { name: "Storage & Database" }).closest("section")
+    expect(databaseSection).not.toBeNull()
+    expect(within(databaseSection as HTMLElement).getAllByText("Present")).toHaveLength(1)
+    expect(
+      within(databaseSection as HTMLElement).getByText("The database is structurally readable."),
+    ).toBeInTheDocument()
 
     const copyButtons = await screen.findAllByRole("button", { name: "Copy storage location" })
     expect(copyButtons.length).toBeGreaterThan(0)
     fireEvent.click(copyButtons[0])
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("/test/trvaru.db"))
     expect(await screen.findByRole("button", { name: "storage location copied" })).toBeInTheDocument()
+  })
+
+  it("gives present, missing and unreadable database states one label each", async () => {
+    const cases: Array<{ label: string; status: DatabaseStatus }> = [
+      { label: "Present", status: database },
+      {
+        label: "Missing",
+        status: {
+          ...database,
+          storagePresent: false,
+          databasePresent: false,
+          malformed: false,
+          detail: "database file is absent",
+        },
+      },
+      {
+        label: "Unreadable",
+        status: {
+          ...database,
+          databasePresent: false,
+          malformed: true,
+          detail: "database file is unreadable or malformed",
+        },
+      },
+    ]
+    for (const entry of cases) {
+      const { unmount } = render(
+        <AppearanceProvider><UpdatesProvider>
+          <StorageScreen
+            service={makeService({ databaseStatus: vi.fn(async () => entry.status) })}
+            onProfileChanged={vi.fn()}
+            onVaultChanged={vi.fn()}
+          />
+        </UpdatesProvider></AppearanceProvider>,
+      )
+      const section = await waitFor(() => {
+        const element = screen.getByRole("heading", { name: "Storage & Database" }).closest("section")
+        expect(element).not.toBeNull()
+        return element as HTMLElement
+      })
+      expect(await within(section).findByText(entry.label)).toBeInTheDocument()
+      expect(within(section).getAllByText(entry.label)).toHaveLength(1)
+      unmount()
+    }
   })
 
   it("keeps profiles honest: current profile is protected and removal explains unregistering", async () => {

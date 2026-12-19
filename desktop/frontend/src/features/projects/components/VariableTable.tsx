@@ -48,6 +48,11 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { CredentialService } from "@/features/credentials/service"
 import { formatTimestamp } from "@/lib/format"
+import {
+  credentialReferenceLabel,
+  useCredentialReferenceNames,
+  type CredentialReferenceNames,
+} from "../credential-reference-names"
 import type { EnvironmentVariable, ValidationIssue } from "../service"
 
 type SourceFilter = "all" | "direct" | "credentialReference"
@@ -105,7 +110,9 @@ function issueSummary(variableIssues: ValidationIssue[]) {
 type VariableRowProps = {
   variable: EnvironmentVariable
   issues: ValidationIssue[]
-  credentialName: string | null
+  credentialName: string
+  /** True only when the reference resolved to a real credential name. */
+  credentialResolved: boolean
   selectionMode: boolean
   checked: boolean
   disabled?: boolean
@@ -129,6 +136,7 @@ const VariableRow = memo(function VariableRow({
   variable,
   issues: variableIssues,
   credentialName,
+  credentialResolved,
   selectionMode,
   checked,
   disabled,
@@ -250,17 +258,17 @@ const VariableRow = memo(function VariableRow({
             <span
               className="block text-xs break-words"
             >
-              {hasOpenCredential && variable.credentialId ? (
+              {hasOpenCredential && credentialResolved && variable.credentialId ? (
                 <button
                   type="button"
                   className="rounded-control font-medium text-foreground underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
-                  aria-label={`Open credential ${credentialName ?? "referenced credential"}`}
+                  aria-label={`Open credential ${credentialName}`}
                   onClick={() => variable.credentialId && onOpenCredential(variable.credentialId)}
                 >
-                  {credentialName ?? "Credential"}
+                  {credentialName}
                 </button>
               ) : (
-                <span className="font-medium text-foreground">{credentialName ?? "Credential"}</span>
+                <span className="font-medium text-foreground">{credentialName}</span>
               )}
               <span aria-hidden="true"> · </span>
               <span className="font-mono">{variable.fieldKey ?? "field"}</span>
@@ -375,7 +383,7 @@ export function VariableTable({
    * provided, it is authoritative for display and the internal lookup is
    * skipped; the screen resolves once and shares it with other surfaces.
    */
-  credentialNames?: ReadonlyMap<string, string>
+  credentialNames?: CredentialReferenceNames
   /** Navigate to a referenced credential in the credentials workspace. */
   onOpenCredential?: (credentialId: string) => void
 }) {
@@ -384,6 +392,7 @@ export function VariableTable({
   const [selectionMode, setSelectionMode] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all")
+  const [sourceFilterOpen, setSourceFilterOpen] = useState(false)
   const sourceLabel =
     sourceFilter === "all"
       ? "All sources"
@@ -393,13 +402,12 @@ export function VariableTable({
   const [requiredOnly, setRequiredOnly] = useState(false)
   const [sortKey, setSortKey] = useState<SortKey>("name")
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc")
-  const [credentialNames, setCredentialNames] = useState<Map<string, string>>(new Map())
   const [visibleCount, setVisibleCount] = useState(ROW_PAGE_SIZE)
   const clipboardAvailable = typeof navigator !== "undefined" && Boolean(navigator.clipboard)
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
   // Resolve referenced credential ids to human names (metadata only, one
-  // batched list call per distinct id set). Unknown ids stay as ids.
+  // lookup per id). Failed lookups are recorded so rows can say so.
   const referencedIds = useMemo(
     () =>
       [
@@ -411,41 +419,14 @@ export function VariableTable({
       ].sort(),
     [variables],
   )
-
-  useEffect(() => {
-    if (providedCredentialNames || !credentialService || referencedIds.length === 0) return
-    let cancelled = false
-    const missing = referencedIds.filter((id) => !credentialNames.has(id))
-    if (missing.length === 0) return
-    void (async () => {
-      try {
-        const page = await credentialService.list({
-          limit: 100,
-          sort: "name",
-          direction: "ascending",
-        })
-        if (cancelled) return
-        setCredentialNames((current) => {
-          const next = new Map(current)
-          for (const credential of page.items) {
-            if (missing.includes(credential.id)) next.set(credential.id, credential.name)
-          }
-          // Leave the rest unresolved: the row falls back to the id.
-          return next
-        })
-      } catch {
-        // Metadata lookup is best-effort; rows still show the stored id.
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-    // credentialNames intentionally excluded: missing set drives the fetch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [credentialService, referencedIds, providedCredentialNames])
+  const internalCredentialNames = useCredentialReferenceNames(
+    providedCredentialNames ? undefined : credentialService,
+    referencedIds,
+    variables,
+  )
 
   // Provided (screen-resolved) names win; otherwise the internal lookup.
-  const resolvedCredentialNames = providedCredentialNames ?? credentialNames
+  const resolvedCredentialNames = providedCredentialNames ?? internalCredentialNames
   const searchIndex = useSearchIndex(variables)
 
   // Filter and sort over the deferred query so the search field itself
@@ -623,12 +604,15 @@ export function VariableTable({
           />
           <Select
             value={sourceFilter}
+            onOpenChange={setSourceFilterOpen}
             onValueChange={(value) => setSourceFilter((value as SourceFilter | undefined) ?? "all")}
           >
             <SelectTrigger
               size="sm"
               aria-label="Filter by source"
-              title={sourceLabel}
+              // The native tooltip must not sit over the open menu; it returns
+              // with the trigger label once the popup closes.
+              title={sourceFilterOpen ? undefined : sourceLabel}
               className="w-48 max-w-full min-w-0 shrink-0 @max-[28rem]:w-full"
             >
               <SelectValue className="min-w-0">
@@ -754,15 +738,17 @@ export function VariableTable({
             </TableHeader>
             <TableBody>
               {visibleRows.map((variable) => {
-                const credentialName = variable.credentialId
-                  ? (resolvedCredentialNames.get(variable.credentialId) ?? variable.credentialId)
-                  : null
+                const credentialLabel = credentialReferenceLabel(
+                  variable.credentialId,
+                  resolvedCredentialNames,
+                )
                 return (
                   <VariableRow
                     key={variable.id}
                     variable={variable}
                     issues={issues.get(variable.name) ?? []}
-                    credentialName={credentialName}
+                    credentialName={credentialLabel.text}
+                    credentialResolved={credentialLabel.resolved}
                     selectionMode={selectionMode}
                     checked={selected.has(variable.id)}
                     disabled={disabled}

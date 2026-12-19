@@ -70,6 +70,7 @@ import type {
   ValidationIssue,
   ValidationReport,
 } from "../service"
+import { useCredentialReferenceNames } from "../credential-reference-names"
 import { ExecutionHistorySection } from "../components/ExecutionHistorySection"
 import { CompareEnvironmentSheet } from "../components/CompareEnvironmentSheet"
 import { EnvironmentDialog, type EnvironmentDialogRequest } from "../components/EnvironmentDialog"
@@ -365,9 +366,9 @@ export function ProjectsScreen({
   }, [controlledEnvironment, selectedProject, environments, projectDetails])
 
   // Referenced credential id → name resolution (metadata only), shared by
-  // the variable table and the overview dependency summary. One batched
-  // list call per new id set; unresolved ids simply fall back to the id.
-  const [referencedCredentialNames, setReferencedCredentialNames] = useState<Map<string, string>>(new Map())
+  // the variable table and the overview dependency summary. Each id is looked
+  // up through credential_metadata, so an id beyond the first list page still
+  // resolves; failed lookups render an explicit unavailable state.
   const referencedCredentialIds = useMemo(() => {
     const ids = new Set<string>()
     for (const variable of environmentDetails?.variables ?? []) {
@@ -377,32 +378,11 @@ export function ProjectsScreen({
     }
     return [...ids].sort()
   }, [environmentDetails])
-  useEffect(() => {
-    if (!credentialService || referencedCredentialIds.length === 0) return
-    const missing = referencedCredentialIds.filter((id) => !referencedCredentialNames.has(id))
-    if (missing.length === 0) return
-    let cancelled = false
-    void (async () => {
-      try {
-        const page = await credentialService.list({ limit: 100, sort: "name", direction: "ascending" })
-        if (cancelled) return
-        setReferencedCredentialNames((current) => {
-          const next = new Map(current)
-          for (const credential of page.items) {
-            if (missing.includes(credential.id)) next.set(credential.id, credential.name)
-          }
-          return next
-        })
-      } catch {
-        // Best-effort metadata; rows fall back to the stored id.
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-    // referencedCredentialNames intentionally excluded: missing set drives the fetch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [credentialService, referencedCredentialIds])
+  const referencedCredentialNames = useCredentialReferenceNames(
+    credentialService,
+    referencedCredentialIds,
+    environmentDetails,
+  )
 
   // Machine-local root for the open project (display only here; the
   // Settings section owns editing it). A lookup failure reads as unmapped

@@ -1,0 +1,12 @@
+<!doctype html>
+<html>
+  <body style="margin: 0">
+    <iframe id="f" src="/preview.html" style="width: 760px; height: 600px; border: 0"></iframe>
+    <script>
+      const params = new URLSearchParams(location.search)
+      const frame = document.getElementById("f")
+      frame.style.width = `${params.get("w") ?? "760"}px`
+      frame.style.height = `${params.get("h") ?? "600"}px`
+    </script>
+  </body>
+</html>
