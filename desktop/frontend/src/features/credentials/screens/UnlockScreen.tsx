@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
-import { ChevronDown, Eye, EyeOff, TriangleAlert } from "lucide-react"
+import { Eye, EyeOff, TriangleAlert } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
-import { Input } from "@/components/ui/input"
 import {
   InputGroup,
   InputGroupAddon,
@@ -43,6 +37,7 @@ function isConfirmedUnlock(status: CredentialAccessStatus): boolean {
 export function UnlockScreen({
   service,
   vaultId,
+  profileId,
   storageKind,
   storageLocation,
   storageFilePresent,
@@ -54,6 +49,8 @@ export function UnlockScreen({
   service: CredentialService
   /** Vault selected for this unlock; credential operations stay scoped to it. */
   vaultId?: string
+  /** Resolved profile id this unlock targets, when the engine reports it. */
+  profileId?: string
   /** "local" | "mongodb" for the stored profile this unlock targets. */
   storageKind?: string
   /**
@@ -86,7 +83,6 @@ export function UnlockScreen({
   const [passphrase, setPassphrase] = useState("")
   const [showPassphrase, setShowPassphrase] = useState(false)
   const [mongoUri, setMongoUri] = useState("")
-  const [showConnection, setShowConnection] = useState(false)
   const [phase, setPhase] = useState<UnlockPhase>("idle")
   const [error, setError] = useState<string | null>(null)
   const [authFailures, setAuthFailures] = useState(0)
@@ -111,6 +107,9 @@ export function UnlockScreen({
   const storageMissing = storageFilePresent === false
   const keyMissing = keyFilePresent === false && !storageMissing
   const missingFile = storageMissing || keyFilePresent === false
+  const isMongo =
+    storageKind === "mongodb" || storageKind === "mongo" || storageKind === "remote"
+  const profileLabel = profileId ?? "the current profile"
   const lockState: LockMatrixState =
     phase === "success"
       ? "success"
@@ -123,6 +122,13 @@ export function UnlockScreen({
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
+    if (isMongo && mongoUri.trim().length === 0) {
+      setPhase("error")
+      setError(
+        `Profile ${profileLabel} uses MongoDB storage. Enter its connection URI below; it is required for this unlock and is never saved.`,
+      )
+      return
+    }
     setPhase("processing")
     setError(null)
     try {
@@ -181,9 +187,11 @@ export function UnlockScreen({
             </div>
             <h1 className="text-3xl font-semibold tracking-tight">Unlock vault</h1>
             <p className="text-sm leading-6 text-muted-foreground">
-              {vaultId
-                ? "Enter the master passphrase for the selected vault. Access stays scoped to it until you lock or switch."
-                : "Enter the master passphrase to unlock credential access for this session."}
+              {isMongo
+                ? `Unlock MongoDB profile ${profileLabel}. Enter the master passphrase and the connection URI for this session; the URI is required and never saved.`
+                : vaultId
+                  ? "Enter the master passphrase for the selected vault. Access stays scoped to it until you lock or switch."
+                  : "Enter the master passphrase to unlock credential access for this session."}
             </p>
             <p role="status" aria-live="polite" className="sr-only">
               {phase === "processing"
@@ -194,6 +202,14 @@ export function UnlockScreen({
                     ? "Unlock failed. The vault is still locked."
                     : ""}
             </p>
+            {profileId ? (
+              <p
+                className="font-technical pt-1 text-xs break-all text-muted-foreground"
+                title="Profile identifier"
+              >
+                Profile {profileId}
+              </p>
+            ) : null}
             {vaultId ? (
               <p
                 className="font-technical pt-1 text-xs break-all text-muted-foreground"
@@ -287,39 +303,49 @@ export function UnlockScreen({
               </InputGroup>
             </div>
 
-            <Collapsible open={showConnection} onOpenChange={setShowConnection}>
-              <CollapsibleTrigger variant="ruled" disabled={busy}>
-                <span>Advanced: remote database connection</span>
-                <ChevronDown
-                  className={
-                    showConnection
-                      ? "size-4 rotate-180 transition-transform motion-reduce:transition-none"
-                      : "size-4 transition-transform motion-reduce:transition-none"
-                  }
-                  aria-hidden="true"
-                />
-              </CollapsibleTrigger>
-              <CollapsibleContent inset="md">
-                <div className="grid gap-2">
-                  <Label htmlFor="unlock-mongo-uri">
-                    Connection URI (only if your vault uses remote storage)
-                  </Label>
-                  <Input
+            {isMongo ? (
+              <div className="grid gap-2">
+                <Label htmlFor="unlock-mongo-uri">
+                  MongoDB connection URI (required for profile {profileLabel})
+                </Label>
+                <InputGroup>
+                  <InputGroupInput
                     id="unlock-mongo-uri"
-                    type="password"
+                    type={showPassphrase ? "text" : "password"}
                     value={mongoUri}
                     onChange={(event) => setMongoUri(event.target.value)}
                     autoComplete="off"
-                    placeholder="Optional"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="mongodb://…"
+                    required
                     disabled={busy}
+                    aria-invalid={phase === "error" || undefined}
                   />
-                  <p className="text-caption text-muted-foreground">
-                    Needed only for vaults stored in a remote database. It is
-                    used once to unlock and never saved.
-                  </p>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      type="button"
+                      size="icon-xs"
+                      aria-label={showPassphrase ? "Hide connection URI" : "Show connection URI"}
+                      aria-pressed={showPassphrase}
+                      disabled={busy}
+                      onClick={() => setShowPassphrase((current) => !current)}
+                    >
+                      {showPassphrase ? (
+                        <EyeOff aria-hidden="true" />
+                      ) : (
+                        <Eye aria-hidden="true" />
+                      )}
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                </InputGroup>
+                <p className="text-caption text-muted-foreground">
+                  Required to reach this MongoDB profile. Used once for this
+                  unlock session and never saved.
+                </p>
+              </div>
+            ) : null}
 
             {error ? (
               <Alert variant="destructive">
@@ -330,7 +356,12 @@ export function UnlockScreen({
             ) : null}
             <Button
               type="submit"
-              disabled={busy || missingFile || passphrase.length === 0}
+              disabled={
+                busy ||
+                missingFile ||
+                passphrase.length === 0 ||
+                (isMongo && mongoUri.trim().length === 0)
+              }
             >
               {phase === "processing" ? (
                 <>

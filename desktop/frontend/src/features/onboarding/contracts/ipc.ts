@@ -94,6 +94,14 @@ export interface OnboardingDefaultsRequest {
 export interface OnboardingValidateStorageRequest {
   storage: OnboardingStorageConfig
   mongoUri?: string
+  /**
+   * File destinations validated alongside storage before any secret step.
+   * The engine proves them vacant and creatably parented (application-owned
+   * default chains included) so an unusable path fails on the Storage step,
+   * never after passphrase entry.
+   */
+  keyFile?: string
+  recoveryFile?: string
 }
 
 export interface OnboardingTestConnectionRequest {
@@ -198,6 +206,8 @@ export interface OnboardingInitializationVerification {
 }
 
 export interface OnboardingInitializationResult {
+  /** True only when this setup made the new profile current. */
+  becameCurrent?: boolean
   status: "completed"
   /**
    * How the vault became available. "created" means onboarding initialized a

@@ -4,7 +4,11 @@ import { ShieldCheck, TriangleAlert } from "lucide-react"
 import { EncryptedMatrixField } from "@/components/matrix/encrypted-matrix-field"
 import { ProtectedSurface } from "@/components/matrix/protected-surface"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { ONBOARDING_STEPS, type DetectedVaultPaths } from "../contracts"
+import {
+  ONBOARDING_STEPS,
+  type DetectedVaultPaths,
+  type OnboardingInitializationResult,
+} from "../contracts"
 import { OnboardingFooter } from "../components/OnboardingFooter"
 import { OnboardingHeader } from "../components/OnboardingHeader"
 import { OnboardingStepHeader } from "../components/OnboardingStepHeader"
@@ -33,7 +37,13 @@ export function OnboardingScreen({
   onCompleted,
 }: {
   service?: OnboardingService
-  onCompleted?: (destination?: "credentials" | "projects") => void
+  onCompleted?: (
+    destination?: "credentials" | "projects",
+    identity?: Pick<
+      OnboardingInitializationResult,
+      "profileId" | "storageType" | "storageLocation" | "vaultId" | "becameCurrent"
+    >,
+  ) => void
 }) {
   const service = useMemo(
     () => providedService ?? createTauriOnboardingService(),
@@ -174,7 +184,21 @@ export function OnboardingScreen({
             result={state.initialization.result}
             draft={state.draft}
             service={service}
-            onOpenWorkspace={(destination) => onCompleted?.(destination)}
+            onOpenWorkspace={(destination) =>
+              onCompleted?.(
+                destination,
+                state.initialization.result
+                  ? {
+                      profileId: state.initialization.result.profileId,
+                      storageType: state.initialization.result.storageType,
+                      storageLocation:
+                        state.initialization.result.storageLocation,
+                      vaultId: state.initialization.result.vaultId,
+                      becameCurrent: state.initialization.result.becameCurrent,
+                    }
+                  : undefined,
+              )
+            }
           />
         )
     }
@@ -210,7 +234,16 @@ export function OnboardingScreen({
     (state.currentStep === "recovery" && state.validation.recovery.status === "pending")
   const primaryPending =
     validationPending || (onReview && state.preview.status === "pending")
-  const primaryDisabled = primaryPending
+  // A tested non-transaction-capable MongoDB deployment is not merely an
+  // invalid form value: its outcome is recorded by the engine probe, so
+  // Continue is disabled until the user edits the connection (including the
+  // URI, which clears this recorded state) or selects local storage.
+  const blockedByStandaloneMongo =
+    state.currentStep === "storage" &&
+    state.draft.storageType === "mongodb" &&
+    state.connectionCheck.status === "failed" &&
+    state.connectionCheck.transactionCapable === false
+  const primaryDisabled = primaryPending || blockedByStandaloneMongo
 
   function onSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()

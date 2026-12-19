@@ -127,7 +127,9 @@ pub(crate) struct ProfileOut {
     database_id: Option<String>,
     default_vault_id: Option<String>,
     key_file_present: bool,
-    storage_present: bool,
+    /// `None` for MongoDB profiles: registered but never inspected by a
+    /// list/status call, so presence must not be claimed.
+    storage_present: Option<bool>,
 }
 
 fn profile_out(profile: &ProfileSummary) -> ProfileOut {
@@ -284,7 +286,11 @@ pub(crate) async fn profile_register(
                 passphrase: request.passphrase,
                 mongo_uri: request.mongo_uri,
                 config_dir: request.config_dir,
-                select: true,
+                // Desktop registration must not silently replace the
+                // current profile. The engine selects only when no
+                // profile is current yet; switching stays an explicit
+                // `profile_use` action.
+                select: false,
             })
             .map_err(profile_error)
             .map(|profile| profile_out(&profile))
@@ -301,7 +307,8 @@ pub(crate) struct DatabaseStatusOut {
     database_id: Option<String>,
     default_vault_id: Option<String>,
     storage_location: String,
-    storage_present: bool,
+    /// `None` when storage was not inspected (MongoDB without a URI).
+    storage_present: Option<bool>,
     database_present: bool,
     database_revision: Option<u64>,
     vault_count: Option<usize>,
@@ -370,6 +377,7 @@ pub(crate) async fn database_ping(
         Ok(serde_json::json!({
             "ok": probe.ok,
             "transactionCapable": probe.transaction_capable,
+            "state": probe.state.as_str(),
             "detail": probe.detail,
         }))
     })

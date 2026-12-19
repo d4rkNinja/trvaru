@@ -102,6 +102,32 @@ async function completeRecoveryStep(
   await screen.findByText("Review your configuration")
 }
 
+async function selectMongoStorage(
+  user: ReturnType<typeof userEvent.setup>,
+  uri = "mongodb://127.0.0.1:27017/trvaru",
+) {
+  await user.click(
+    screen.getByRole("button", {
+      name: /Advanced storage: zero-knowledge MongoDB/i,
+    }),
+  )
+  await user.click(
+    await screen.findByRole("radio", { name: /Zero-knowledge MongoDB/i }),
+  )
+  await user.type(screen.getByLabelText("Database"), "trvaru")
+  await user.type(screen.getByLabelText("Database collection"), "databases")
+  await user.type(screen.getByLabelText("Vault collection"), "vaults")
+  await user.type(screen.getByLabelText("MongoDB connection URI"), uri)
+}
+
+async function completeSecurityVaultRecoverySteps(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await completeSecurityStep(user)
+  await completeVaultStep(user)
+  await completeRecoveryStep(user)
+}
+
 async function reachReview(
   user: ReturnType<typeof userEvent.setup>,
 ) {
@@ -439,6 +465,307 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     expect(document.body.innerHTML).not.toContain(mongoSecret)
     expect(window.localStorage.length).toBe(0)
     expect(window.sessionStorage.length).toBe(0)
+  })
+
+  it("surfaces an unusable key destination from storage validation before any secret step", async () => {
+    const service = createMockOnboardingService()
+    service.validateStorage = vi.fn(async () => ({
+      valid: false,
+      issues: [
+        {
+          field: "keyFile",
+          code: "unsafe-destination",
+          message:
+            "Owner key file: key file: parent directory is a symlink; create the directory or choose a different path",
+        },
+      ],
+    }))
+    const { user } = renderOnboarding(service)
+
+    await begin(user)
+    await user.click(
+      screen.getByRole("button", {
+        name: /Advanced storage: zero-knowledge MongoDB/i,
+      }),
+    )
+    await user.click(
+      await screen.findByRole("radio", { name: /Zero-knowledge MongoDB/i }),
+    )
+    await user.type(screen.getByLabelText("Database"), "trvaru")
+    await user.type(screen.getByLabelText("Database collection"), "databases")
+    await user.type(screen.getByLabelText("Vault collection"), "vaults")
+    await user.type(
+      screen.getByLabelText("MongoDB connection URI"),
+      "mongodb://localhost/trvaru",
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    // The destination failure is shown on the Storage step; the wizard
+    // does not advance to the Security secret step, and the destinations
+    // are sent with the validation request for the engine to prove.
+    expect(
+      await screen.findByText(/Owner key file: key file: parent directory/i),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText("Master passphrase")).not.toBeInTheDocument()
+    expect(service.validateStorage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        storage: expect.objectContaining({ type: "mongodb" }),
+        keyFile: expect.any(String),
+        recoveryFile: expect.any(String),
+      }),
+    )
+  })
+
+  it("blocks Continue after a standalone MongoDB test result and offers Edit connection or Local file", async () => {
+    const service = createMockOnboardingService()
+    vi.mocked(service.testConnection).mockResolvedValue({
+      connected: true,
+      transactionCapable: false,
+    })
+    const { user } = renderOnboarding(service)
+
+    await begin(user)
+    await selectMongoStorage(user)
+    await user.click(screen.getByRole("button", { name: "Test connection" }))
+
+    expect(
+      await screen.findByText(/standalone mongod is unsupported/i),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Edit connection" }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Use Local file instead" }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(screen.getByText(/requires a replica set/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(screen.queryByLabelText("Owner key file")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("MongoDB connection URI")).toBeInTheDocument()
+    expect(service.validateStorage).not.toHaveBeenCalled()
+
+    await user.click(
+      screen.getByRole("button", { name: "Use Local file instead" }),
+    )
+    const container = await pathInput(user, "Encrypted container file")
+    expect(container).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Continue" }),
+    ).not.toBeDisabled()
+    expect(
+      screen.queryByText(/Continue is disabled for this tested configuration/i),
+    ).not.toBeInTheDocument()
+  })
+
+  it("clears a standalone failure when the connection URI is edited", async () => {
+    const service = createMockOnboardingService()
+    vi.mocked(service.testConnection).mockResolvedValue({
+      connected: true,
+      transactionCapable: false,
+    })
+    const { user } = renderOnboarding(service)
+
+    await begin(user)
+    await selectMongoStorage(user)
+    await user.click(screen.getByRole("button", { name: "Test connection" }))
+    expect(
+      await screen.findByText(/Continue is disabled for this tested configuration/i),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+
+    const uri = screen.getByLabelText("MongoDB connection URI")
+    await user.clear(uri)
+    await user.type(uri, "mongodb://127.0.0.1:27018/trvaru")
+
+    expect(
+      screen.queryByText(/Continue is disabled for this tested configuration/i),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/standalone mongod is unsupported/i)).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Continue" }),
+    ).not.toBeDisabled()
+    expect(screen.queryByLabelText("Owner key file")).not.toBeInTheDocument()
+  })
+
+  it("shows Edit connection as the URI focus action after a standalone rejection", async () => {
+    const service = createMockOnboardingService()
+    vi.mocked(service.testConnection).mockResolvedValue({
+      connected: true,
+      transactionCapable: false,
+    })
+    const { user } = renderOnboarding(service)
+
+    await begin(user)
+    await selectMongoStorage(user)
+    await user.click(screen.getByRole("button", { name: "Test connection" }))
+    await screen.findByText(/standalone mongod is unsupported/i)
+
+    await user.click(screen.getByRole("button", { name: "Edit connection" }))
+    expect(screen.getByLabelText("MongoDB connection URI")).toHaveFocus()
+  })
+
+  it("allows Continue after a successful replica-set transaction-capability test", async () => {
+    const service = createMockOnboardingService()
+    vi.mocked(service.testConnection).mockResolvedValue({
+      connected: true,
+      transactionCapable: true,
+    })
+    const { user } = renderOnboarding(service)
+
+    await begin(user)
+    await selectMongoStorage(user)
+    await user.click(screen.getByRole("button", { name: "Test connection" }))
+
+    expect(
+      await screen.findByText(/verified transaction capability/i),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Continue" }),
+    ).not.toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await pathInput(user, "Owner key file")
+    expect(service.validateStorage).toHaveBeenCalledTimes(1)
+  })
+
+  it("rechecks transaction capability at setup and blocks creation if MongoDB became standalone", async () => {
+    const service = createMockOnboardingService()
+    vi.mocked(service.testConnection)
+      .mockResolvedValueOnce({ connected: true, transactionCapable: true })
+      .mockResolvedValueOnce({ connected: true, transactionCapable: false })
+    const { user } = renderOnboarding(service)
+
+    await begin(user)
+    await selectMongoStorage(user)
+    await user.click(screen.getByRole("button", { name: "Test connection" }))
+    expect(
+      await screen.findByText(/verified transaction capability/i),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await completeSecurityVaultRecoverySteps(user)
+
+    await user.click(screen.getByRole("button", { name: "Validate setup plan" }))
+    await screen.findByText("Backend validated the setup plan")
+    // Create-mode preview comes from the engine plan check; the fresh
+    // transaction-capability probe runs only when setup is submitted.
+    expect(service.testConnection).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole("button", { name: "Create vault" }))
+
+    expect(
+      await screen.findByText(/setup did not start because .*rechecked and rejected/i),
+    ).toBeInTheDocument()
+    expect(service.testConnection).toHaveBeenCalledTimes(2)
+    expect(service.initialize).not.toHaveBeenCalled()
+    // The invalid preview removes the create action; the review footer
+    // offers re-validation instead of a submission that would repeat the
+    // rejected configuration.
+    expect(
+      screen.queryByRole("button", { name: "Create vault" }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Review configuration" }),
+    ).not.toBeDisabled()
+  })
+
+  it("blocks MongoDB registration before submission when the recheck finds no transaction support", async () => {
+    const service = createMockOnboardingService()
+    vi.mocked(service.testConnection).mockResolvedValue({
+      connected: true,
+      transactionCapable: false,
+    })
+    const { user } = renderOnboarding(service)
+
+    await user.click(screen.getByLabelText("Use an existing vault"))
+    await user.click(
+      screen.getByRole("button", { name: "Continue with existing vault" }),
+    )
+    await selectMongoStorage(user)
+    await user.click(screen.getByRole("button", { name: "Test connection" }))
+    expect(
+      await screen.findByText(/Continue is disabled for this tested configuration/i),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(service.validateStorage).not.toHaveBeenCalled()
+
+    await user.click(
+      screen.getByRole("button", { name: "Use Local file instead" }),
+    )
+    const container = await pathInput(user, "Existing encrypted container file")
+    await user.clear(container)
+    await user.type(container, "/tmp/existing/container.kvx")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    const keyFile = await pathInput(user, "Existing owner key file")
+    await user.clear(keyFile)
+    await user.type(keyFile, "/tmp/existing/owner.key")
+    await user.type(
+      screen.getByLabelText("Existing master passphrase"),
+      MASTER_SECRET,
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByLabelText("New profile id")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByText("Review your configuration")
+
+    await user.click(screen.getByRole("button", { name: "Validate setup plan" }))
+    await screen.findByText("Setup entries are complete")
+    await user.click(
+      screen.getByRole("button", { name: "Register existing vault" }),
+    )
+    await screen.findByText("Existing vault registered")
+
+    expect(service.registerExistingRequests).toHaveLength(1)
+    expect(service.registerExistingRequests[0]).toMatchObject({
+      storage: { type: "local" },
+    })
+    expect(service.initializeRequests).toHaveLength(0)
+  })
+
+  it("rechecks MongoDB registration at setup and never submits a standalone deployment", async () => {
+    const service = createMockOnboardingService()
+    // The deployment flips only between the preview recheck and the final
+    // submission recheck, so both gates are exercised before registration.
+    vi.mocked(service.testConnection)
+      .mockResolvedValueOnce({ connected: true, transactionCapable: true })
+      .mockResolvedValueOnce({ connected: true, transactionCapable: true })
+      .mockResolvedValueOnce({ connected: true, transactionCapable: false })
+    const { user } = renderOnboarding(service)
+
+    await user.click(screen.getByLabelText("Use an existing vault"))
+    await user.click(
+      screen.getByRole("button", { name: "Continue with existing vault" }),
+    )
+    await selectMongoStorage(user)
+    await user.click(screen.getByRole("button", { name: "Test connection" }))
+    expect(
+      await screen.findByText(/verified transaction capability/i),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    const keyFile = await pathInput(user, "Existing owner key file")
+    await user.clear(keyFile)
+    await user.type(keyFile, "/tmp/existing/owner.key")
+    await user.type(
+      screen.getByLabelText("Existing master passphrase"),
+      MASTER_SECRET,
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByLabelText("New profile id")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByText("Review your configuration")
+
+    await user.click(screen.getByRole("button", { name: "Validate setup plan" }))
+    await screen.findByText("Setup entries are complete")
+    expect(service.testConnection).toHaveBeenCalledTimes(2)
+    await user.click(
+      screen.getByRole("button", { name: "Register existing vault" }),
+    )
+
+    expect(
+      await screen.findByText(/setup did not start because .*rechecked and rejected/i),
+    ).toBeInTheDocument()
+    expect(service.testConnection).toHaveBeenCalledTimes(3)
+    expect(service.registerExisting).not.toHaveBeenCalled()
   })
 
   it("surfaces backend unavailability honestly and never enables browser-only initialization", async () => {

@@ -67,6 +67,10 @@ pub(crate) fn credential_error(error: CredentialError) -> AppError {
             ErrorCode::AuthenticationFailed,
             "Credential unlock authentication failed.".to_owned(),
         ),
+        CredentialError::AnchorMismatch => (
+            ErrorCode::SecurityIntegrityFailure,
+            "Credential unlock failed revision verification: the passphrase was accepted, but current database state could not be verified against this device's trusted revision anchor. Another enrolled client may have committed newer state, a writer may still be publishing, or the stored state may have diverged (rollback or fork). No changes were made; retry, and if the problem persists, verify the vault before proceeding.".to_owned(),
+        ),
         CredentialError::NotFound => (
             ErrorCode::CredentialMissing,
             "The requested credential object was not found.".to_owned(),

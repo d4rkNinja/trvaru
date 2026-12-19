@@ -31,6 +31,7 @@ pub(crate) fn machine_result_json(result: &InitializationResult) -> Result<Strin
         "keyFile": sanitize_inline(&result.key_file),
         "recoveryFile": sanitize_inline(&result.recovery_file),
         "recoveryReady": result.recovery_ready,
+        "becameCurrent": result.became_current,
         "verification": {
             "keyFileAuthenticated": verification.key_file_authenticated,
             "datastoreReadbackAuthenticated": verification.datastore_readback_authenticated,
@@ -136,6 +137,7 @@ mod tests {
             key_file: "target/trvaru-test-tmp/key".to_owned(),
             recovery_file: "target/trvaru-test-tmp/recovery".to_owned(),
             recovery_ready: true,
+            became_current: true,
             verification: InitializationVerification {
                 key_file_authenticated: true,
                 datastore_readback_authenticated: true,

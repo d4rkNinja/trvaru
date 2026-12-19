@@ -132,7 +132,10 @@ pub(crate) struct ProfileSummary {
     pub(crate) default_vault_id: Option<String>,
     pub(crate) current: bool,
     pub(crate) key_file_present: bool,
-    pub(crate) storage_present: bool,
+    /// Verified local-file presence. `None` for MongoDB profiles: their
+    /// storage is never inspected by listing, so "registered" must never be
+    /// rendered as "present" or "reachable".
+    pub(crate) storage_present: Option<bool>,
 }
 
 impl ProfileSummary {
@@ -146,16 +149,19 @@ impl ProfileSummary {
             .and_then(|path| fs.inspect_path(&path).ok())
             .is_some_and(|occupant| matches!(occupant, PathOccupant::ProtectedFile { .. }));
         let storage_present = match &entry.storage {
-            ProfileStorage::File { data_file } => ProtectedPathBuf::new(data_file)
-                .ok()
-                .and_then(|path| fs.inspect_path(&path).ok())
-                .is_some_and(|occupant| {
-                    matches!(
-                        occupant,
-                        PathOccupant::ProtectedFile { .. } | PathOccupant::ExposedFile { .. }
-                    )
-                }),
-            ProfileStorage::MongoDb { .. } => true,
+            ProfileStorage::File { data_file } => Some(
+                ProtectedPathBuf::new(data_file)
+                    .ok()
+                    .and_then(|path| fs.inspect_path(&path).ok())
+                    .is_some_and(|occupant| {
+                        matches!(
+                            occupant,
+                            PathOccupant::ProtectedFile { .. } | PathOccupant::ExposedFile { .. }
+                        )
+                    }),
+            ),
+            // Listing never connects to MongoDB, so presence is unknown.
+            ProfileStorage::MongoDb { .. } => None,
         };
         Self {
             id: entry.id.clone(),
@@ -726,16 +732,19 @@ impl ProfileService {
                     Ok(Some(_)) => Ok(crate::modules::database::store::StoreProbe {
                         ok: true,
                         transaction_capable: true,
+                        state: crate::modules::database::store::ProbeState::Available,
                         detail: "local encrypted database is readable".into(),
                     }),
                     Ok(None) => Ok(crate::modules::database::store::StoreProbe {
                         ok: false,
                         transaction_capable: false,
+                        state: crate::modules::database::store::ProbeState::Disconnected,
                         detail: "database identity is absent from local encrypted storage".into(),
                     }),
                     Err(_) => Ok(crate::modules::database::store::StoreProbe {
                         ok: false,
                         transaction_capable: false,
+                        state: crate::modules::database::store::ProbeState::Disconnected,
                         detail: "local encrypted database is unreadable or malformed".into(),
                     }),
                 }

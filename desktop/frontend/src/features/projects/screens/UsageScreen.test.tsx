@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
@@ -117,6 +117,11 @@ describe("usage screen", () => {
     // and the executions view must not claim one.
     expect(screen.queryByLabelText("Active filters")).not.toBeInTheDocument()
     expect(screen.getByText("/bin/echo")).toBeInTheDocument()
+
+    // Returning to All activity restores the credential filter and its
+    // query instead of clearing it behind the executions view.
+    await user.click(screen.getByRole("tab", { name: "All activity" }))
+    expect(await screen.findByText(/Credential: API key/)).toBeInTheDocument()
   })
 
   it("reports unavailable statistics instead of fabricating zero counts", async () => {
@@ -212,6 +217,22 @@ describe("usage screen", () => {
     await user.type(screen.getByRole("textbox", { name: "Search executions" }), "no-such-run")
     expect(screen.queryByText("/bin/echo")).not.toBeInTheDocument()
     expect(screen.getByText("No executions match the filters")).toBeInTheDocument()
+
+    // Search applies only to Executions. On All activity it must not
+    // appear active (no control, chip, or Clear filters claim), while
+    // the unfiltered event stream still loads.
+    await user.click(screen.getByRole("tab", { name: "All activity" }))
+    expect(await screen.findByText("execution-requested")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Search executions")).not.toBeInTheDocument()
+    expect(screen.queryByText(/Search: “no-such-run”/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument()
+
+    // Returning to Executions restores the search and its empty result.
+    await user.click(screen.getByRole("tab", { name: "Executions" }))
+    expect(screen.getByLabelText("Search executions")).toHaveValue("no-such-run")
+    expect(screen.queryByText("/bin/echo")).not.toBeInTheDocument()
+    expect(screen.getByText("No executions match the filters")).toBeInTheDocument()
+
     await user.click(screen.getAllByRole("button", { name: "Clear filters" })[0])
     expect(await screen.findByText("/bin/echo")).toBeInTheDocument()
   })
@@ -344,6 +365,112 @@ describe("usage screen", () => {
     expect(screen.queryByText(/Project: Backend/)).not.toBeInTheDocument()
   })
 
+  it("clears the run-configuration filter when the Project chip is removed", async () => {
+    const user = userEvent.setup()
+    const configuredRun: UsageExecution = {
+      ...execution,
+      id: "exec_configured",
+      executable: "/bin/configured-run",
+      runConfigurationId: "runconfig_backend",
+      runConfigurationName: "Backend build",
+    }
+    const adHocRun: UsageExecution = {
+      ...execution,
+      id: "exec_adhoc",
+      projectId: "project_2",
+      projectName: "Frontend",
+      executable: "/bin/ad-hoc-run",
+    }
+    const bothRuns = [configuredRun, adHocRun]
+    const listExecutionPage = vi.fn<ProjectsService["listExecutionPage"]>(async (filters) => {
+      const rows = filters?.projectId
+        ? bothRuns.filter((row) => row.projectId === filters.projectId)
+        : bothRuns
+      return executionPage(rows)
+    })
+    const listProjects = vi.fn<ProjectsService["listProjects"]>(async () => [
+      {
+        id: "project_1",
+        vaultId: "vault_1",
+        name: "Backend",
+        description: "",
+        environmentCount: 1,
+        variableCount: 1,
+        revision: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        id: "project_2",
+        vaultId: "vault_1",
+        name: "Frontend",
+        description: "",
+        environmentCount: 1,
+        variableCount: 1,
+        revision: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ])
+    render(
+      <UsageScreen
+        service={makeService({
+          listProjects,
+          listExecutionPage,
+          listEnvironments: vi.fn(async () => []),
+          listRunConfigurations: vi.fn(async () => [
+            {
+              id: "runconfig_backend",
+              projectId: "project_1",
+              name: "Backend build",
+              description: "",
+              executable: "/bin/configured-run",
+              arguments: [],
+              environmentNames: ["dev"],
+              isDefault: true,
+              revision: 1,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            } as never,
+          ]),
+        })}
+        dashboardService={makeDashboardService()}
+        initialProjectId="project_1"
+      />,
+    )
+    expect(await screen.findByText("/bin/configured-run")).toBeInTheDocument()
+
+    await user.click(screen.getByLabelText("Run configuration"))
+    await user.click(await screen.findByRole("option", { name: "Backend build" }))
+    expect(await screen.findByText(/Run config: Backend build/)).toBeInTheDocument()
+    expect(screen.queryByText("/bin/ad-hoc-run")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Remove filter Project: Backend" }))
+
+    await waitFor(() => expect(screen.getByText("/bin/ad-hoc-run")).toBeInTheDocument())
+    expect(screen.getByText("/bin/configured-run")).toBeInTheDocument()
+    expect(screen.queryByText(/Project: Backend/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Run config: Backend build/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Run configuration")).toBeDisabled()
+    expect(screen.getByLabelText("Run configuration")).toHaveTextContent(/Any configuration/i)
+
+    // Directly switching projects must also drop the previous project's
+    // configuration instead of carrying its id across the switch.
+    await user.click(screen.getByLabelText("Project"))
+    await user.click(await screen.findByRole("option", { name: "Backend" }))
+    await waitFor(() => expect(screen.getByText("/bin/configured-run")).toBeInTheDocument())
+    await user.click(screen.getByLabelText("Run configuration"))
+    await user.click(await screen.findByRole("option", { name: "Backend build" }))
+    expect(await screen.findByText(/Run config: Backend build/)).toBeInTheDocument()
+
+    await user.click(screen.getByLabelText("Project"))
+    await user.click(await screen.findByRole("option", { name: "Frontend" }))
+
+    expect(await screen.findByText("/bin/ad-hoc-run")).toBeInTheDocument()
+    expect(screen.queryByText(/Run config: Backend build/)).not.toBeInTheDocument()
+    expect(screen.queryByText("/bin/configured-run")).not.toBeInTheDocument()
+  })
+
   it("labels unfinished records as unverified, never as confirmed running processes", async () => {
     const user = userEvent.setup()
     const activeDashboard: ProjectsDashboard = {
@@ -457,6 +584,81 @@ describe("usage screen", () => {
     const headings = screen.getAllByRole("heading", { level: 3 }).map((node) => node.textContent)
     expect(headings.indexOf("Credential usage ranking")).toBeLessThan(headings.indexOf("Execution activity"))
     expect(headings.indexOf("Execution activity")).toBeGreaterThan(-1)
+  })
+
+  it("keeps the event-type filter on load-more pages", async () => {
+    const user = userEvent.setup()
+    // 63 filtered events interleaved with completed/failed ones: page one
+    // holds 50 requested events, page two the remaining 13. A load-more
+    // that drops the type filter would surface completed/failed rows.
+    const requested = (sequence: number): UsageEvent => ({
+      ...event,
+      id: `event_req_${sequence}`,
+      sequence,
+      eventType: "execution-requested",
+      status: "requested",
+    })
+    const pageOne = Array.from({ length: 50 }, (_, index) => requested(index + 1))
+    const pageTwo = Array.from({ length: 13 }, (_, index) => requested(index + 51))
+    const interleaved: UsageEvent[] = []
+    for (let index = 0; index < pageTwo.length; index += 1) {
+      interleaved.push(pageTwo[index])
+      interleaved.push({ ...requested(900 + index), eventType: "process-exited", status: "completed" })
+      interleaved.push({ ...requested(950 + index), eventType: "process-exited", status: "failed" })
+    }
+    const listUsageEvents = vi.fn<ProjectsService["listUsageEvents"]>((query) => {
+      // Emulate the engine: exact event-type filter, then cursor paging.
+      const filtered =
+        query?.eventType === "execution-requested"
+          ? [...pageOne, ...pageTwo]
+          : [...pageOne, ...interleaved, ...pageTwo]
+      const limit = query?.limit ?? 50
+      const start = query?.cursor
+        ? filtered.findIndex((row) => row.id === query.cursor) + 1
+        : 0
+      const items = filtered.slice(start, start + limit)
+      const nextCursor =
+        start + limit < filtered.length ? items[items.length - 1].id : undefined
+      return Promise.resolve({ items, nextCursor })
+    })
+    render(
+      <UsageScreen
+        service={makeService({ listUsageEvents })}
+        dashboardService={makeDashboardService()}
+      />,
+    )
+    await screen.findByText("/bin/echo")
+    // Pause polling so the seeded set cannot shift mid-walk.
+    await user.click(screen.getByRole("button", { name: /Pause/ }))
+    await user.click(screen.getByRole("tab", { name: "All activity" }))
+    await user.click(screen.getByLabelText("Filter events by type"))
+    await user.click(await screen.findByRole("option", { name: "execution-requested" }))
+    expect((await screen.findAllByText("50 events loaded")).length).toBeGreaterThan(0)
+    expect(listUsageEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ eventType: "execution-requested", limit: 50 }),
+    )
+
+    await user.click(screen.getByRole("button", { name: "Load more events" }))
+    expect(await screen.findByText("63 events")).toBeInTheDocument()
+    expect(listUsageEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        eventType: "execution-requested",
+        cursor: "event_req_50",
+        limit: 50,
+      }),
+    )
+    const visibleTypes = screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[1]?.textContent)
+    expect(visibleTypes).toHaveLength(63)
+    expect(new Set(visibleTypes)).toEqual(new Set(["execution-requested"]))
+    expect(new Set(visibleTypes)).not.toContain("process-exited")
+    const visibleStatuses = screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[2]?.textContent?.trim())
+    expect(new Set(visibleStatuses)).toEqual(new Set(["requested"]))
   })
 
   it("discards a load-more page that resolves after the filters changed", async () => {
@@ -595,5 +797,293 @@ describe("usage screen", () => {
     await user.type(screen.getByRole("textbox", { name: "Search executions" }), "run-")
     expect(screen.getByText(/Page 1 of 2/)).toBeInTheDocument()
     expect(screen.getByText("/bin/run-11")).toBeInTheDocument()
+  })
+
+  it("preserves loaded event pages, inspection, and scroll across a live refresh tick", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    try {
+      const seeded: UsageEvent[] = Array.from({ length: 120 }, (_, index) => ({
+        ...event,
+        id: `event_seed_${index + 1}`,
+        sequence: index + 1,
+        eventType: "execution-requested",
+        status: "requested",
+        executionId: `exec_${index + 1}`,
+      }))
+      const olderEvent = seeded[75]
+      const newerEvent: UsageEvent = {
+        ...event,
+        id: "event_seed_newer",
+        sequence: 121,
+        eventType: "execution-requested",
+        status: "requested",
+        executionId: "exec_newer",
+      }
+      let currentRowsRef = [...seeded]
+      const listUsageEvents = vi.fn<ProjectsService["listUsageEvents"]>((query) => {
+        const limit = query?.limit ?? 50
+        const start = query?.cursor
+          ? currentRowsRef.findIndex((row) => row.id === query.cursor) + 1
+          : 0
+        const items = currentRowsRef.slice(start, start + limit)
+        const nextCursor =
+          start + limit < currentRowsRef.length ? items[items.length - 1].id : undefined
+        return Promise.resolve({ items, nextCursor })
+      })
+      const getExecution = vi.fn(async (executionId: string) => ({
+        execution: {
+          ...execution,
+          id: executionId,
+          executable: `/bin/${executionId}`,
+          arguments: [],
+          workingDirectory: "C:\\work\\api",
+          environmentIds: ["env-1"],
+          environmentRevisions: [1],
+          credentialReferences: [],
+          authorizedVariableCount: 0,
+          deliveredVariableCount: 0,
+        },
+        timeline: [event],
+      }))
+      render(
+        <UsageScreen
+          service={makeService({
+            listUsageEvents,
+            getExecution: getExecution as never,
+          })}
+          dashboardService={makeDashboardService()}
+        />,
+      )
+      await screen.findByText("/bin/echo")
+      await user.click(screen.getByRole("tab", { name: "All activity" }))
+      expect((await screen.findAllByText("50 events loaded")).length).toBeGreaterThan(0)
+
+      // Load page two so the older row under inspection is beyond page one.
+      await user.click(screen.getByRole("button", { name: "Load more events" }))
+      expect(await screen.findAllByText("100 events loaded")).toBeTruthy()
+      const eventRowCount = () =>
+        screen
+          .getAllByRole("row")
+          .filter((row) => within(row).queryByRole("button", { name: /Open execution details for event/ }))
+          .length
+      await waitFor(() => expect(eventRowCount()).toBe(100))
+
+      // Inspect an older row and move the page scroller to its context.
+      const olderRow = screen
+        .getAllByRole("row")
+        .find((row) =>
+          within(row)
+            .queryAllByRole("button")
+            .some((button) => button.textContent?.includes(olderEvent.executionId ?? "")),
+        )
+      expect(olderRow).toBeTruthy()
+      const inspectButton = within(olderRow!).getByRole("button", {
+        name: "Open execution details for event execution-requested",
+      })
+      const scroller = inspectButton.closest(".overflow-y-auto") as HTMLElement | null
+      expect(scroller).not.toBeNull()
+      let storedScrollTop = 0
+      let storedScrollHeight = 1000
+      Object.defineProperty(scroller!, "scrollHeight", {
+        configurable: true,
+        get: () => storedScrollHeight,
+      })
+      Object.defineProperty(scroller!, "scrollTop", {
+        configurable: true,
+        get: () => storedScrollTop,
+        set: (next: number) => {
+          storedScrollTop = next
+        },
+      })
+      scroller!.scrollTop = 400
+      fireEvent.scroll(scroller!)
+      await user.click(inspectButton)
+      expect(await screen.findByText("Execution context")).toBeInTheDocument()
+      expect(getExecution).toHaveBeenCalledWith(olderEvent.executionId)
+      const callsAfterInspection = listUsageEvents.mock.calls.length
+
+      // A fresh record lands, then the 15-second live tick fires with the
+      // detail sheet still open on the older row.
+      currentRowsRef = [newerEvent, ...seeded]
+      await act(async () => {
+        vi.advanceTimersByTime(15_000)
+      })
+      // The open sheet survived the tick; close it to inspect the merged
+      // rows behind it.
+      expect(screen.getByText("Execution context")).toBeInTheDocument()
+      await user.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!)
+
+      // Both loaded pages survive and the fresher row merges at the head.
+      // Settle the merged render before counting rows.
+      await waitFor(() => expect(eventRowCount()).toBe(101))
+      expect(screen.queryByRole("button", { name: "Load more events" })).toBeInTheDocument()
+      const eventRows = screen
+        .getAllByRole("row")
+        .filter((row) => within(row).queryByRole("button", { name: /Open execution details for event/ }))
+      const visibleIds = eventRows.map((row) => within(row).getByRole("button").textContent)
+      expect(visibleIds).toContain(olderEvent.executionId)
+      expect(visibleIds[0]).toContain(newerEvent.executionId)
+      // The scroller keeps the older row at the same offset: the inserted
+      // row's height (the scrollHeight delta) shifts scrollTop equally.
+      expect(storedScrollTop).toBe(400 + Math.max(0, storedScrollHeight - 1000))
+
+      // Pause stops automatic reads entirely, even past another tick.
+      await user.click(screen.getByRole("button", { name: /Pause/ }))
+      const callsWhilePaused = listUsageEvents.mock.calls.length
+      expect(callsWhilePaused).toBeGreaterThan(callsAfterInspection)
+      await act(async () => {
+        vi.advanceTimersByTime(15_000)
+      })
+      expect(listUsageEvents.mock.calls.length).toBe(callsWhilePaused)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("narrows All activity to the selected interval and restores the range on clear", async () => {
+    const user = userEvent.setup()
+    // Two day buckets inside the default last-7-days period: today and
+    // yesterday at UTC midnight, matching the engine's bucket starts.
+    const dayMs = 24 * 60 * 60 * 1000
+    const todayStart = new Date(Date.now())
+    todayStart.setUTCHours(0, 0, 0, 0)
+    const jan1Start = new Date(todayStart.getTime() - dayMs).toISOString()
+    const jan2Start = todayStart.toISOString()
+    const jan1Execution: UsageExecution = {
+      ...execution,
+      id: "exec_jan1",
+      executable: "/bin/jan1-run",
+      requestedAt: new Date(Date.parse(jan1Start) + 10 * 60 * 60 * 1000).toISOString(),
+    }
+    const jan2Execution: UsageExecution = {
+      ...execution,
+      id: "exec_jan2",
+      executable: "/bin/jan2-run",
+      requestedAt: new Date(Date.parse(jan2Start) + 10 * 60 * 60 * 1000).toISOString(),
+    }
+    const jan1Event: UsageEvent = {
+      ...event,
+      id: "event_jan1",
+      sequence: 1,
+      timestamp: jan1Execution.requestedAt,
+      executionId: "exec_jan1",
+    }
+    const jan2Event: UsageEvent = {
+      ...event,
+      id: "event_jan2",
+      sequence: 2,
+      timestamp: new Date(Date.now()).toISOString(),
+      executionId: "exec_jan2",
+    }
+    const intervalDashboard: ProjectsDashboard = {
+      ...projFixture,
+      range: { since: jan1Start, until: jan2Start, bucket: "day" },
+      outcomeSeries: {
+        buckets: [
+          {
+            start: jan1Start,
+            label: "01-01",
+            completed: 1,
+            failed: 0,
+            denied: 0,
+            cancelled: 0,
+            timedOut: 0,
+            interrupted: 0,
+            terminated: 0,
+            active: 0,
+            other: 0,
+          },
+          {
+            start: jan2Start,
+            label: "01-02",
+            completed: 1,
+            failed: 0,
+            denied: 0,
+            cancelled: 0,
+            timedOut: 0,
+            interrupted: 0,
+            terminated: 0,
+            active: 0,
+            other: 0,
+          },
+        ],
+      },
+    }
+    const listExecutionPage = vi.fn<ProjectsService["listExecutionPage"]>(async () =>
+      executionPage([jan2Execution, jan1Execution]),
+    )
+    const listUsageEvents = vi.fn<ProjectsService["listUsageEvents"]>((query) => {
+      // Emulate the engine listing: exact since/until bounds, then paging.
+      const since = query?.since ? Date.parse(query.since) : Number.NEGATIVE_INFINITY
+      const until = query?.until ? Date.parse(query.until) : Number.POSITIVE_INFINITY
+      const rows = [jan2Event, jan1Event].filter((row) => {
+        const at = Date.parse(row.timestamp)
+        return at >= since && at <= until
+      })
+      const limit = query?.limit ?? 50
+      const start = query?.cursor ? rows.findIndex((row) => row.id === query.cursor) + 1 : 0
+      const items = rows.slice(start, start + limit)
+      const nextCursor = start + limit < rows.length ? items[items.length - 1].id : undefined
+      return Promise.resolve({ items, nextCursor })
+    })
+    render(
+      <UsageScreen
+        service={makeService({ listExecutionPage, listUsageEvents })}
+        dashboardService={makeDashboardService({
+          projectsDashboard: vi.fn(async () => intervalDashboard),
+        })}
+      />,
+    )
+    await screen.findByText("/bin/jan2-run")
+    expect(screen.getByText("/bin/jan1-run")).toBeInTheDocument()
+
+    // Pause polling so the two-bucket fixture stays fixed.
+    await user.click(screen.getByRole("button", { name: /Pause/ }))
+
+    // Select the Jan 1 interval through the keyboard-accessible selector.
+    await user.click(screen.getByLabelText("Inspect interval"))
+    await user.click(await screen.findByRole("option", { name: "01-01" }))
+    expect(await screen.findByText(/Explorer narrowed to 01-01/)).toBeInTheDocument()
+    expect(screen.queryByText("/bin/jan2-run")).not.toBeInTheDocument()
+    expect(screen.getByText("/bin/jan1-run")).toBeInTheDocument()
+
+    // All activity agrees with the chip: only the Jan 1 event is listed,
+    // and the query carried the interval bounds.
+    await user.click(screen.getByRole("tab", { name: "All activity" }))
+    expect((await screen.findAllByText("1 events")).length).toBeGreaterThan(0)
+    expect(listUsageEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        since: jan1Start,
+        until: new Date(Date.parse(jan1Start) + dayMs - 1).toISOString(),
+        limit: 50,
+      }),
+    )
+    const eventRows = screen
+      .getAllByRole("row")
+      .filter((row) => within(row).queryByRole("button", { name: /Open execution details for event/ }))
+    expect(eventRows).toHaveLength(1)
+    expect(within(eventRows[0]).getByText(formatTimestamp(jan1Event.timestamp))).toBeInTheDocument()
+    expect(within(eventRows[0]).queryByText(formatTimestamp(jan2Event.timestamp))).not.toBeInTheDocument()
+    expect(screen.getByText(/Interval: 01-01/)).toBeInTheDocument()
+
+    // Clearing the interval restores the original period range for both
+    // the executions rows and the All activity query.
+    await user.click(screen.getByRole("button", { name: "Remove filter Interval: 01-01" }))
+    expect((await screen.findAllByText("2 events")).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Interval: 01-01/)).not.toBeInTheDocument()
+    expect(listUsageEvents).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({
+        since: jan1Start,
+        until: new Date(Date.parse(jan1Start) + dayMs - 1).toISOString(),
+      }),
+    )
+    const restoredRows = screen
+      .getAllByRole("row")
+      .filter((row) => within(row).queryByRole("button", { name: /Open execution details for event/ }))
+    expect(restoredRows).toHaveLength(2)
+    await user.click(screen.getByRole("tab", { name: "Executions" }))
+    expect(await screen.findByText("/bin/jan2-run")).toBeInTheDocument()
+    expect(screen.getByText("/bin/jan1-run")).toBeInTheDocument()
   })
 })

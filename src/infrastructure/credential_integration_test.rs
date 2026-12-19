@@ -2562,6 +2562,13 @@ mod tests {
                 .validate_new_file_destination_with_creatable_parent(path)
         }
 
+        fn validate_creatable_directory_chain(
+            &self,
+            directory: &ProtectedPathBuf,
+        ) -> Result<(), ProtectionError> {
+            self.inner.validate_creatable_directory_chain(directory)
+        }
+
         fn inspect_path(&self, path: &ProtectedPathBuf) -> Result<PathOccupant, ProtectionError> {
             self.inner.inspect_path(path)
         }

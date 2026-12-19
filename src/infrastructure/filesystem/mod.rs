@@ -222,6 +222,69 @@ impl LocalProtectedFileSystem {
         Self
     }
 
+    /// Side-effect-free prediction of [`Self::ensure_owner_only_directory`]:
+    /// walks from `directory` up to the nearest existing ancestor without
+    /// following links, requires that ancestor to be a real non-link
+    /// directory, and requires every missing component below it to be a
+    /// valid name the creation walk could create. Nothing is created.
+    fn validate_creatable_chain(directory: &Path) -> Result<(), ProtectionError> {
+        if directory.as_os_str().is_empty() {
+            return Err(invalid_path("directory path is empty"));
+        }
+        // Every component from the target up to (and including) the nearest
+        // existing ancestor is inspected without following links, mirroring
+        // the creation walk so a symlinked or non-directory ancestor is
+        // named exactly as creation would name it.
+        let mut candidate = Some(directory);
+        loop {
+            let Some(current) = candidate else {
+                return Err(invalid_path(&format!(
+                    "directory {} has no existing ancestor",
+                    directory.display()
+                )));
+            };
+            if current.as_os_str().is_empty() {
+                // Relative target: the working directory is the ancestor.
+                return Self::validate_write_directory(Path::new("."));
+            }
+            match fs::symlink_metadata(current) {
+                Ok(metadata) => {
+                    if current == directory {
+                        return Self::validate_directory_component(current, &metadata);
+                    }
+                    // Nearest existing ancestor: it must be a real
+                    // directory; the missing components below it were
+                    // already name-checked on the way up. Name the ancestor
+                    // in the failure, mirroring the creation walk.
+                    return Self::validate_write_directory(current).map_err(|error| {
+                        err(
+                            error.kind(),
+                            format!("directory {}: {}", current.display(), error.message()),
+                        )
+                    });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    let name = current
+                        .file_name()
+                        .ok_or_else(|| invalid_path("parent directory does not exist"))?;
+                    validate_basename(&name.to_string_lossy())?;
+                    candidate = current.parent();
+                }
+                // A component below an existing non-directory cannot be
+                // inspected; keep walking up to name the real offender.
+                Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => {
+                    candidate = current.parent();
+                }
+                Err(e) => {
+                    return Err(err(
+                        ProtectionErrorKind::OperationFailed,
+                        format!("inspecting directory {}: {e}", current.display()),
+                    ));
+                }
+            }
+        }
+    }
+
     fn target_parts(
         path: &ProtectedPathBuf,
     ) -> Result<(PathBuf, std::ffi::OsString, PathBuf), ProtectionError> {
@@ -804,6 +867,13 @@ impl ProtectedFileSystemPort for LocalProtectedFileSystem {
         Self::target_parts(path).map(|_| ())
     }
 
+    fn validate_creatable_directory_chain(
+        &self,
+        directory: &ProtectedPathBuf,
+    ) -> Result<(), ProtectionError> {
+        Self::validate_creatable_chain(directory.as_path())
+    }
+
     fn validate_new_file_destination_with_creatable_parent(
         &self,
         path: &ProtectedPathBuf,
@@ -1256,6 +1326,72 @@ mod tests {
                 .kind(),
             ProtectionErrorKind::InvalidPath,
             "deeper missing chains remain fail-closed"
+        );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn creatable_chain_validation_predicts_deep_creation_without_creating() {
+        let dir = test_dir("creatable-chain");
+        let fs = LocalProtectedFileSystem::new();
+        let deep = dir
+            .join("missing")
+            .join("nested")
+            .join("deeper")
+            .join("Trvaru");
+        let protected = ProtectedPathBuf::new(&deep).expect("path");
+        fs.validate_creatable_directory_chain(&protected)
+            .expect("a deep missing chain below a real ancestor is creatable");
+        assert!(
+            !deep.exists(),
+            "validation must be side-effect-free: nothing was created"
+        );
+
+        // An existing final component validates as the directory itself,
+        // and an existing non-directory component is rejected by name.
+        let existing = dir.join("here");
+        std::fs::create_dir_all(&existing).expect("create existing dir");
+        let protected_existing = ProtectedPathBuf::new(&existing).expect("path");
+        fs.validate_creatable_directory_chain(&protected_existing)
+            .expect("existing real directory is valid");
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, b"x").expect("write blocker");
+        let under_blocker = ProtectedPathBuf::new(blocker.join("child")).expect("path");
+        let error = fs
+            .validate_creatable_directory_chain(&under_blocker)
+            .unwrap_err();
+        assert_eq!(error.kind(), ProtectionErrorKind::InvalidPath);
+        assert!(
+            error.message().contains(&blocker.display().to_string()),
+            "message must name the offending ancestor: {}",
+            error.message()
+        );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creatable_chain_validation_rejects_symlinked_ancestor() {
+        let dir = test_dir("creatable-chain-link");
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).expect("real directory");
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let fs = LocalProtectedFileSystem::new();
+        let under_link =
+            ProtectedPathBuf::new(link.join("child").join("grandchild")).expect("path");
+        let error = fs
+            .validate_creatable_directory_chain(&under_link)
+            .unwrap_err();
+        assert_eq!(error.kind(), ProtectionErrorKind::Unsafe);
+        assert!(
+            error.message().contains(&link.display().to_string()),
+            "message must name the symlinked ancestor: {}",
+            error.message()
+        );
+        assert!(
+            !real.join("child").exists(),
+            "nothing created through the link"
         );
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }

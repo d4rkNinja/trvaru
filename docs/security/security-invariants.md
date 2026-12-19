@@ -287,7 +287,8 @@ analysis.
 - Persisted Argon2id parameters outside 64–256 MiB, 3–10 passes, or 4–16 lanes are rejected before derivation.
 - Key verification is not file existence: it requires authenticated key unwrap, owner-slot verification, catalog verification, every vault verification, and exact revision-anchor equality.
 - Passphrase change is rewrapping only and must never be reported as root-key rotation or revocation of existing copies.
-- Share-key bootstrap may create a missing anchor only when canonical bootstrap metadata exactly equals fully authenticated observed state; first successful use consumes bootstrap material.
+- Share-key bootstrap may create a missing anchor only when fully authenticated observed state exactly equals the canonical bootstrap metadata or is a monotonic successor of it (no database/vault rollback, no same-revision catalog or vault digest fork), proven under the transition lock with an in-lock stability re-read; first successful use consumes bootstrap material. A synced client's trailing anchor may advance across a peer's monotonic commits (including vault creation) only through the same transition check, never by adopting state blindly.
+- Revision-verification failures after a proven passphrase (rollback, fork, tampered or diverged anchors, a writer still publishing past the bounded snapshot budget) are reported as a distinct integrity failure, never as an authentication failure; the TUI must not re-prompt a proven passphrase for them.
 - Existing invalid anchors are never overwritten by bootstrap material.
 - Mutations that commit storage but fail anchor publication invalidate the runtime context and report ambiguity rather than silently continuing.
 - Security/key IPC and CLI output never contains passphrases, portable keys, root keys, derived keys, decrypted credentials, or MongoDB URIs.

@@ -212,6 +212,38 @@ pub trait DatabaseStorePort: Send {
     fn inspect_contents(&mut self) -> Result<StoreInspection, StoreError>;
 }
 
+/// Connectivity state of a storage probe. `detail` is human-readable static
+/// text; this typed state is the machine-readable distinction consumers must
+/// switch on (metadata-only lookups never produce a probe at all, so a
+/// MongoDB profile that is merely registered is never reported with any of
+/// these states, let alone as available).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeState {
+    /// The server answered `ping`; credentials (when required) were accepted.
+    Available,
+    /// The server did not answer: unreachable host/port, DNS failure, or
+    /// server-selection timeout. No authorization conclusion is possible.
+    Disconnected,
+    /// The server answered but rejected the supplied credentials.
+    NotAuthorized,
+    /// The connection string or transport policy was rejected before any
+    /// network contact.
+    Invalid,
+}
+
+impl ProbeState {
+    /// Stable machine-readable label for JSON output.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Available => "available",
+            Self::Disconnected => "disconnected",
+            Self::NotAuthorized => "not-authorized",
+            Self::Invalid => "invalid",
+        }
+    }
+}
+
 /// Sanitized MongoDB connectivity/transaction probe result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreProbe {
@@ -219,6 +251,8 @@ pub struct StoreProbe {
     pub ok: bool,
     /// Whether a real write-free transaction probe completed successfully.
     pub transaction_capable: bool,
+    /// Typed connectivity state; authoritative for machine consumers.
+    pub state: ProbeState,
     /// Static sanitized detail suitable for display.
     pub detail: String,
 }

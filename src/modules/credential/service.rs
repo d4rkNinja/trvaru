@@ -116,7 +116,8 @@ fn custom_group(vault_id: &str, timestamp: &str) -> LegacyGroup {
 }
 use crate::modules::database::anchor::{
     logical_anchor_from_bootstrap, observed_anchor_metadata, publish_current_anchor,
-    same_anchor_metadata, verify_current_anchor_exact,
+    same_anchor_metadata, verify_anchor_file_against_observed, verify_anchor_transition,
+    verify_current_anchor_exact,
 };
 use crate::modules::database::crypto::{
     DatabaseAad, VAULT_PAYLOAD_DIGEST_DOMAIN, metadata_digest, seal_envelope,
@@ -279,6 +280,13 @@ pub(crate) struct UnlockedState {
     pub(crate) database_id: String,
     pub(crate) vault_id: String,
     pub(crate) key_file: String,
+    // Revision position proven at unlock. Post-unlock reads/writes refuse
+    // to move backwards from it (or sideways at the same revision with a
+    // different digest): another enrolled client may have advanced state,
+    // but a rollback or fork must never be served or silently adopted.
+    pub(crate) unlock_database_revision: u64,
+    pub(crate) unlock_vault_revision: u64,
+    pub(crate) unlock_vault_metadata_digest: String,
     pub(crate) database_root: Zeroizing<[u8; KEY_BYTES]>,
     pub(crate) vault_root: Zeroizing<[u8; KEY_BYTES]>,
     pub(crate) routing: StorageRouting,
@@ -295,6 +303,26 @@ impl std::fmt::Debug for UnlockedState {
             .field("database_root", &"<redacted>")
             .field("vault_root", &"<redacted>")
             .finish_non_exhaustive()
+    }
+}
+
+impl UnlockedState {
+    /// Switches the active vault to one whose catalog, wrapped root, and
+    /// payload the caller just fully authenticated, re-baselining the
+    /// session revision position to that vault's proven state. Without
+    /// this, the previous vault's position would falsely read as a
+    /// rollback against the new vault.
+    pub(crate) fn switch_active_vault(
+        &mut self,
+        vault: &VaultDocument,
+        vault_root: Zeroizing<[u8; KEY_BYTES]>,
+    ) {
+        self.vault_id.clone_from(&vault.id);
+        self.vault_root = vault_root;
+        self.unlock_database_revision = vault.database_revision;
+        self.unlock_vault_revision = vault.revision;
+        self.unlock_vault_metadata_digest
+            .clone_from(&vault.payload_metadata_digest);
     }
 }
 
@@ -865,10 +893,45 @@ impl CredentialService {
             .read_database_with_vaults(&state.database_id)
             .map_err(CredentialError::from_store)?
         else {
-            return Err(CredentialError::Authentication);
+            return Err(CredentialError::AnchorMismatch);
         };
         let observed =
             observed_anchor_metadata(&database, &vaults).map_err(|_| CredentialError::Malformed)?;
+        // The transition lock here is the mutation's own lock, held by the
+        // caller across container write and anchor publish. Before adopting
+        // the freshly read state into this device's anchor, require any
+        // existing anchor to be an exact match or a monotonic predecessor
+        // of it: a rollback or fork that landed between unlock and commit
+        // must fail closed instead of being silently blessed. A missing
+        // anchor is allowed (bootstrap healing handles first unlock, and
+        // this only runs after a successful unlock established one, so an
+        // absent anchor here means it was removed mid-session).
+        let anchor_path_text = format!("{}.database-anchor", state.key_file);
+        let anchor_path = ProtectedPathBuf::new(&anchor_path_text)
+            .map_err(|_| CredentialError::AnchorMismatch)?;
+        match self.fs.read_owner_only_file(
+            &anchor_path,
+            crate::modules::database::documents::REVISION_ANCHOR_MAX_BYTES,
+        ) {
+            Ok(bytes) => {
+                // The verify helper authenticates the anchor and runs the
+                // monotonic transition check against the state about to be
+                // published: rollback, same-revision fork, and vault
+                // regression all fail here, so a diverged history is never
+                // adopted into this device's anchor. Equal or trailing
+                // anchors (peers advanced state) pass.
+                let _trusted = verify_anchor_file_against_observed(
+                    self.crypto.as_ref(),
+                    &state.database_root,
+                    &bytes,
+                    &observed,
+                    false,
+                )
+                .map_err(|_| CredentialError::AnchorMismatch)?;
+            }
+            Err(error) if error.kind() == ProtectionErrorKind::NotFound => {}
+            Err(_) => return Err(CredentialError::AnchorMismatch),
+        }
         publish_current_anchor(
             self.crypto.as_ref(),
             self.fs.as_ref(),
@@ -898,7 +961,7 @@ impl CredentialService {
             database_root,
             &observed,
         )
-        .map_err(|_| CredentialError::Authentication)
+        .map_err(|_| CredentialError::AnchorMismatch)
     }
 
     fn open_profile_store(
@@ -960,10 +1023,21 @@ impl CredentialService {
 
     /// Reconciles trusted revision-anchor state for owner keys and consumes
     /// the one-time bootstrap embedded in a version-2 local-share key. An
-    /// existing invalid anchor is never overwritten by bootstrap material;
-    /// bootstrap healing is create-only and requires exact equality with the
-    /// fully authenticated observed database state.
-    #[allow(clippy::too_many_arguments)] // Authenticated bootstrap reconciliation needs the store, key, anchor, and secret context together.
+    /// existing invalid anchor is never overwritten by bootstrap material.
+    /// Bootstrap healing is create-only: the authenticated observed state
+    /// must be an exact match or a monotonic successor of the bootstrap
+    /// snapshot (the issuing owner may have committed more state between
+    /// share creation and this client's first unlock). An existing anchor
+    /// that authenticates and is a strict monotonic predecessor of the
+    /// observed state (another independently enrolled client committed
+    /// newer state after this client's last anchor publish) is advanced
+    /// under the transition lock; rollback, fork, or vault regression
+    /// still fails closed inside the transition check. Every anchor
+    /// failure here is `AnchorMismatch`, never a passphrase-blaming
+    /// `Authentication`: the passphrase was already proven at key-open.
+    #[allow(clippy::too_many_arguments)]
+    // Authenticated bootstrap reconciliation needs the store, key, anchor, and secret context together.
+    #[allow(clippy::too_many_lines)] // Ordered anchor reconcile stages (bootstrap heal, trailing-client advance, exact verify) stay explicit together.
     fn reconcile_key_file_anchor(
         &self,
         profile: &ProfileEntry,
@@ -974,10 +1048,15 @@ impl CredentialService {
         database_root: &[u8; KEY_BYTES],
         passphrase: &SecretString,
     ) -> Result<(), CredentialError> {
-        // Read-only owner/share verification does not need to exclude concurrent
-        // readers: any mutation that wins the race changes the anchor and fails
-        // exact verification closed. The transition lock is required only when
-        // unconsumed bootstrap material may heal an anchor or be rewritten away.
+        // The transition lock serializes anchor advancement against a
+        // concurrent writer publishing the container and its own anchor.
+        // It is required when unconsumed bootstrap material may heal an
+        // anchor away, and whenever this client's anchor trails the
+        // authenticated observed state (another enrolled client committed
+        // since this client's last publish) and may be advanced. The
+        // trailing case can only be proven by reading the local anchor
+        // first, so that read happens before lock acquisition below; the
+        // lock itself is taken up front for the bootstrap case.
         let transition_lock = if matches!(
             &opened_key.payload_kind,
             KeyFilePayloadKind::LocalShare { bootstrap: Some(_) }
@@ -997,48 +1076,145 @@ impl CredentialService {
                 .read_database_with_vaults(&database.id)
                 .map_err(CredentialError::from_store)?
             else {
-                return Err(CredentialError::Authentication);
+                return Err(CredentialError::AnchorMismatch);
             };
             let fresh_observed = observed_anchor_metadata(&fresh_database, &fresh_vaults)
                 .map_err(|_| CredentialError::Malformed)?;
             if !same_anchor_metadata(&fresh_observed, &observed) {
-                return Err(CredentialError::Authentication);
+                return Err(CredentialError::AnchorMismatch);
             }
         }
         let anchor_path_text = format!("{}.database-anchor", profile.key_file);
         let anchor_path = ProtectedPathBuf::new(&anchor_path_text)
-            .map_err(|_| CredentialError::Authentication)?;
-        let anchor_read = self.fs.read_owner_only_file(
+            .map_err(|_| CredentialError::AnchorMismatch)?;
+        let mut anchor_read = self.fs.read_owner_only_file(
             &anchor_path,
             crate::modules::database::documents::REVISION_ANCHOR_MAX_BYTES,
         );
+        // Advance a trailing-but-monotonic local anchor. The read above ran
+        // before the transition lock for this case, so once the lock is
+        // acquired the store is re-read and must still equal the snapshot
+        // that was authenticated; a writer that committed meanwhile fails
+        // closed (the caller's bounded snapshot retry re-reads afresh).
+        // Advancement uses the non-exact monotonic transition check: a
+        // peer may have created vaults or advanced the database past this
+        // client, and requiring the exact same vault set here would strand
+        // any client trailing a peer's catalog change. The transition
+        // check itself rejects rollback, same-revision forks, and vault
+        // regressions before anything is published, and the exact
+        // verification after publishing still pins this read to precisely
+        // the authenticated snapshot.
+        if transition_lock.is_none()
+            && matches!(anchor_read, Ok(ref bytes) if verify_anchor_file_against_observed(
+                self.crypto.as_ref(),
+                database_root,
+                bytes,
+                &observed,
+                false,
+            )
+            .is_ok())
+        {
+            let Ok(anchor_bytes) = &anchor_read else {
+                return Err(CredentialError::AnchorMismatch);
+            };
+            let trusted_precheck = verify_anchor_file_against_observed(
+                self.crypto.as_ref(),
+                database_root,
+                anchor_bytes,
+                &observed,
+                false,
+            )
+            .map_err(|_| CredentialError::AnchorMismatch)?;
+            if !same_anchor_metadata(&trusted_precheck, &observed) {
+                let _transition_lock = self.acquire_profile_revision_transition_lock(profile)?;
+                let Some((fresh_database, fresh_vaults)) = store
+                    .read_database_with_vaults(&database.id)
+                    .map_err(CredentialError::from_store)?
+                else {
+                    return Err(CredentialError::AnchorMismatch);
+                };
+                let fresh_observed = observed_anchor_metadata(&fresh_database, &fresh_vaults)
+                    .map_err(|_| CredentialError::Malformed)?;
+                if !same_anchor_metadata(&fresh_observed, &observed) {
+                    return Err(CredentialError::AnchorMismatch);
+                }
+                publish_current_anchor(
+                    self.crypto.as_ref(),
+                    self.fs.as_ref(),
+                    &profile.key_file,
+                    database_root,
+                    &observed,
+                )
+                .map_err(|_| CredentialError::AnchorMismatch)?;
+                // The exact-verification arms below read the anchor bytes
+                // captured before advancement; refresh them so they verify
+                // the bytes just published instead of the stale trailing
+                // anchor.
+                anchor_read = self.fs.read_owner_only_file(
+                    &anchor_path,
+                    crate::modules::database::documents::REVISION_ANCHOR_MAX_BYTES,
+                );
+            }
+        }
+        // Bootstrap healing already holds the transition lock (and the
+        // in-lock re-read above proved the observed state stable). A
+        // previous interrupted unlock may have published an anchor but
+        // crashed before consuming the bootstrap, leaving that anchor
+        // trailing state the owner committed since. Advance it under the
+        // lock already held so the exact-verification arm below can pass
+        // and the bootstrap can be consumed; a non-monotonic anchor still
+        // fails closed and is never overwritten.
+        if transition_lock.is_some()
+            && let Ok(bytes) = &anchor_read
+        {
+            let trusted = verify_anchor_file_against_observed(
+                self.crypto.as_ref(),
+                database_root,
+                bytes,
+                &observed,
+                false,
+            )
+            .map_err(|_| CredentialError::AnchorMismatch)?;
+            if !same_anchor_metadata(&trusted, &observed) {
+                publish_current_anchor(
+                    self.crypto.as_ref(),
+                    self.fs.as_ref(),
+                    &profile.key_file,
+                    database_root,
+                    &observed,
+                )
+                .map_err(|_| CredentialError::AnchorMismatch)?;
+                anchor_read = self.fs.read_owner_only_file(
+                    &anchor_path,
+                    crate::modules::database::documents::REVISION_ANCHOR_MAX_BYTES,
+                );
+            }
+        }
         match (&opened_key.payload_kind, anchor_read) {
             (KeyFilePayloadKind::Owner, Ok(bytes)) => {
-                let trusted =
-                    crate::modules::database::anchor::verify_anchor_file_against_observed(
-                        self.crypto.as_ref(),
-                        database_root,
-                        &bytes,
-                        &observed,
-                        true,
-                    )
-                    .map_err(|_| CredentialError::Authentication)?;
+                let trusted = verify_anchor_file_against_observed(
+                    self.crypto.as_ref(),
+                    database_root,
+                    &bytes,
+                    &observed,
+                    true,
+                )
+                .map_err(|_| CredentialError::AnchorMismatch)?;
                 if !same_anchor_metadata(&trusted, &observed) {
-                    return Err(CredentialError::Authentication);
+                    return Err(CredentialError::AnchorMismatch);
                 }
             }
             (KeyFilePayloadKind::LocalShare { bootstrap }, Ok(bytes)) => {
-                let trusted =
-                    crate::modules::database::anchor::verify_anchor_file_against_observed(
-                        self.crypto.as_ref(),
-                        database_root,
-                        &bytes,
-                        &observed,
-                        true,
-                    )
-                    .map_err(|_| CredentialError::Authentication)?;
+                let trusted = verify_anchor_file_against_observed(
+                    self.crypto.as_ref(),
+                    database_root,
+                    &bytes,
+                    &observed,
+                    true,
+                )
+                .map_err(|_| CredentialError::AnchorMismatch)?;
                 if !same_anchor_metadata(&trusted, &observed) {
-                    return Err(CredentialError::Authentication);
+                    return Err(CredentialError::AnchorMismatch);
                 }
                 if bootstrap.is_some() {
                     self.consume_local_share_bootstrap(profile, opened_key, passphrase)?;
@@ -1048,13 +1224,19 @@ impl CredentialService {
                 if read_error.kind() == ProtectionErrorKind::NotFound =>
             {
                 let Some(bootstrap) = bootstrap else {
-                    return Err(CredentialError::Authentication);
+                    return Err(CredentialError::AnchorMismatch);
                 };
                 let logical = logical_anchor_from_bootstrap(bootstrap)
-                    .map_err(|_| CredentialError::Authentication)?;
-                if !same_anchor_metadata(&logical, &observed) {
-                    return Err(CredentialError::Authentication);
-                }
+                    .map_err(|_| CredentialError::AnchorMismatch)?;
+                // Accept the bootstrap snapshot itself or any monotonic
+                // successor: the issuing owner may have committed writes
+                // (including new vaults) between share creation and this
+                // client's first unlock. The transition lock was taken up
+                // front and the in-lock re-read above proved the observed
+                // state stable since authentication; rollback below the
+                // bootstrap or a same-revision fork still fails here.
+                verify_anchor_transition(&logical, &observed, false)
+                    .map_err(|_| CredentialError::AnchorMismatch)?;
                 publish_current_anchor(
                     self.crypto.as_ref(),
                     self.fs.as_ref(),
@@ -1062,11 +1244,11 @@ impl CredentialService {
                     database_root,
                     &observed,
                 )
-                .map_err(|_| CredentialError::Authentication)?;
+                .map_err(|_| CredentialError::AnchorMismatch)?;
                 self.consume_local_share_bootstrap(profile, opened_key, passphrase)?;
             }
             (KeyFilePayloadKind::Owner | KeyFilePayloadKind::LocalShare { .. }, Err(_)) => {
-                return Err(CredentialError::Authentication);
+                return Err(CredentialError::AnchorMismatch);
             }
         }
         self.verify_anchor_for_state(&profile.key_file, database, vaults, database_root)
@@ -1236,7 +1418,9 @@ impl CredentialService {
         // rejects that mixed snapshot. Retry a bounded number of times so a
         // transient transition is not reported as an authentication failure;
         // stable inconsistency (tampering) still fails closed on the last
-        // attempt.
+        // attempt. Advancing a trailing anchor also takes the transition
+        // lock, so a busy lock surfaces as `VaultContention` here and must
+        // retry the same way instead of escaping as a spurious conflict.
         let snapshot_started = std::time::Instant::now();
         let mut snapshot_jitter = mutation_contention_seed();
         let snapshot = loop {
@@ -1248,13 +1432,11 @@ impl CredentialService {
                 &request.passphrase,
             ) {
                 Ok(snapshot) => break snapshot,
-                Err(CredentialError::Authentication)
-                    if snapshot_started.elapsed() < UNLOCK_SNAPSHOT_TIMEOUT
-                        && !matches!(
-                            opened_key.payload_kind,
-                            KeyFilePayloadKind::LocalShare { bootstrap: Some(_) }
-                        ) =>
-                {
+                Err(
+                    CredentialError::Authentication
+                    | CredentialError::AnchorMismatch
+                    | CredentialError::VaultContention,
+                ) if snapshot_started.elapsed() < UNLOCK_SNAPSHOT_TIMEOUT => {
                     // The writer holds the transition lock across container and
                     // anchor fsync, which can take far longer than a few
                     // milliseconds when many processes share few CPUs.
@@ -1283,6 +1465,9 @@ impl CredentialService {
             database_id: database.id.clone(),
             vault_id: vault.id.clone(),
             key_file: profile.key_file.clone(),
+            unlock_database_revision: database.revision,
+            unlock_vault_revision: vault.revision,
+            unlock_vault_metadata_digest: vault.payload_metadata_digest.clone(),
             database_root,
             vault_root,
             routing,
@@ -1419,9 +1604,12 @@ impl CredentialService {
 
     fn authenticated_payload<'a>(
         &'a self,
-        state: &'a UnlockedState,
+        state: &mut UnlockedState,
     ) -> Result<AuthenticatedVaultParts<'a>, CredentialError> {
-        let mut store = self.open_store(&state.routing)?;
+        // `open_store_independent` ties the returned store to `&self` only,
+        // so the session position in `state` can advance and stay usable
+        // after this call while the store is still alive.
+        let mut store = self.open_store_independent(&state.routing)?;
         let (database, vault) = match store
             .read_database_and_vault(&state.database_id, &state.vault_id)
             .map_err(CredentialError::from_store)?
@@ -1447,6 +1635,25 @@ impl CredentialService {
         if !constant_time_eq(vault_root.as_slice(), state.vault_root.as_slice()) {
             return Err(CredentialError::Authentication);
         }
+        // Revision-integrity guard for the unlocked session (reads and the
+        // mutation base): state may have advanced past unlock (another
+        // enrolled client committed), but it must never go backwards, and
+        // at the same vault revision the metadata digest must be the one
+        // proven at unlock. A decrease or same-revision digest change is
+        // rollback/fork, reported as AnchorMismatch so the caller never
+        // builds on untrusted history.
+        if database.revision < state.unlock_database_revision
+            || vault.revision < state.unlock_vault_revision
+            || (vault.revision == state.unlock_vault_revision
+                && vault.payload_metadata_digest != state.unlock_vault_metadata_digest)
+        {
+            return Err(CredentialError::AnchorMismatch);
+        }
+        state.unlock_database_revision = database.revision;
+        state.unlock_vault_revision = vault.revision;
+        state
+            .unlock_vault_metadata_digest
+            .clone_from(&vault.payload_metadata_digest);
         let payload_json: Value = serde_json::from_slice(plaintext.expose_secret())
             .map_err(|_| CredentialError::Malformed)?;
         let payload = parse_structured_payload(&payload_json)?;
@@ -1463,8 +1670,8 @@ impl CredentialService {
         destination: &str,
     ) -> Result<VaultMigrationBackupReceipt, CredentialError> {
         const BACKUP_READ_LIMIT_BYTES: u64 = 256 * 1024 * 1024;
-        let guard = self.state.lock().map_err(|_| CredentialError::Internal)?;
-        let state = guard.as_ref().ok_or(CredentialError::Locked)?;
+        let mut guard = self.state.lock().map_err(|_| CredentialError::Internal)?;
+        let state = guard.as_mut().ok_or(CredentialError::Locked)?;
         Self::assert_vault_scope(state, requested_vault)?;
         let (_store, database, vault, _payload, _vault_root) = self.authenticated_payload(state)?;
         let timestamp = format_canonical_timestamp(self.clock.now());
@@ -1877,9 +2084,17 @@ impl CredentialService {
         }
         let anchor_result = self.publish_anchor_after_commit(state, &mut store);
         drop(store);
-        if anchor_result.is_err() {
+        if let Err(error) = anchor_result {
             *guard = None;
-            return Err(CredentialError::StorageAmbiguous);
+            // A diverged-history refusal is reported distinctly: the store
+            // write committed, but the anchor was not advanced onto state
+            // this device cannot prove monotonic. Every other publish
+            // failure stays ambiguous — the commit may or may not be
+            // durable, and the locked session must not imply rollback.
+            return Err(match error {
+                CredentialError::AnchorMismatch => CredentialError::AnchorMismatch,
+                _ => CredentialError::StorageAmbiguous,
+            });
         }
         Ok((output, next_revision))
     }
@@ -1900,8 +2115,8 @@ impl CredentialService {
         requested_vault: Option<&str>,
         operation: impl FnOnce(&StructuredVaultPayload, u64) -> Result<T, CredentialError>,
     ) -> Result<T, CredentialError> {
-        let guard = self.state.lock().map_err(|_| CredentialError::Internal)?;
-        let Some(state) = guard.as_ref() else {
+        let mut guard = self.state.lock().map_err(|_| CredentialError::Internal)?;
+        let Some(state) = guard.as_mut() else {
             return Err(CredentialError::Locked);
         };
         Self::assert_vault_scope(state, requested_vault)?;

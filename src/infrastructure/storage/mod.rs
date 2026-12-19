@@ -712,7 +712,38 @@ fn regex_escape(text: &str) -> String {
 pub struct MongoProbeOutcome {
     pub ok: bool,
     pub transaction_capable: bool,
+    pub state: crate::modules::database::store::ProbeState,
     pub detail: String,
+}
+
+/// Classifies a failed `ping` from the driver's error facts. Authentication
+/// failures surface either as the driver's authentication error kind or as a
+/// command error (18 `AuthenticationFailed` / 13 `Unauthorized`); everything
+/// else (server selection timeout, I/O, DNS) means the server never answered
+/// and no authorization conclusion is possible. Factored over plain facts so
+/// the decision is unit-testable without constructing driver errors.
+fn classify_ping_failure(
+    authentication_kind: bool,
+    command_code: Option<i32>,
+) -> crate::modules::database::store::ProbeState {
+    use crate::modules::database::store::ProbeState;
+    if authentication_kind || matches!(command_code, Some(18 | 13)) {
+        ProbeState::NotAuthorized
+    } else {
+        ProbeState::Disconnected
+    }
+}
+
+fn ping_failure_state(
+    error: &mongodb::error::Error,
+) -> crate::modules::database::store::ProbeState {
+    use mongodb::error::ErrorKind;
+    let (authentication_kind, command_code) = match &*error.kind {
+        ErrorKind::Authentication { .. } => (true, None),
+        ErrorKind::Command(command) => (false, Some(command.code)),
+        _ => (false, None),
+    };
+    classify_ping_failure(authentication_kind, command_code)
 }
 
 fn loopback_host(host: &str) -> bool {
@@ -861,10 +892,12 @@ fn write_free_transaction_probe(client: &mongodb::sync::Client) -> bool {
 pub fn probe_mongo(uri: &str, allow_insecure_transport: bool) -> MongoProbeOutcome {
     use mongodb::bson::doc;
 
+    use crate::modules::database::store::ProbeState;
     let Ok(mut options) = validate_transport_uri(uri, allow_insecure_transport) else {
         return MongoProbeOutcome {
             ok: false,
             transaction_capable: false,
+            state: ProbeState::Invalid,
             detail: "connection string is invalid or its transport is not permitted".into(),
         };
     };
@@ -873,14 +906,19 @@ pub fn probe_mongo(uri: &str, allow_insecure_transport: bool) -> MongoProbeOutco
         return MongoProbeOutcome {
             ok: false,
             transaction_capable: false,
+            state: ProbeState::Invalid,
             detail: "client construction failed".into(),
         };
     };
     let admin = client.database("admin");
-    if admin.run_command(doc! { "ping": 1 }).run().is_err() {
+    if let Err(error) = admin.run_command(doc! { "ping": 1 }).run() {
         return MongoProbeOutcome {
             ok: false,
             transaction_capable: false,
+            state: ping_failure_state(&error),
+            // The detail text stays coarse for display compatibility; the
+            // typed state above carries the disconnected vs not-authorized
+            // distinction for machine consumers.
             detail: "server unreachable or authentication failed".into(),
         };
     }
@@ -896,13 +934,14 @@ pub fn probe_mongo(uri: &str, allow_insecure_transport: bool) -> MongoProbeOutco
     MongoProbeOutcome {
         ok: true,
         transaction_capable,
+        state: ProbeState::Available,
         detail: if transaction_capable {
             "server reachable; transaction capability proven by a write-free transaction probe"
                 .into()
         } else if topology_indicates_transactions {
             "server reachable; transaction capability could not be proven by the write-free transaction probe".into()
         } else {
-            "server reachable; transactions not supported by the write-free transaction probe (single-node deployment)".into()
+            "server reachable; transactions not supported by the write-free transaction probe (standalone deployment; a single-member replica set is different and is supported)".into()
         },
     }
 }
@@ -1061,6 +1100,7 @@ impl DatabaseStoreFactoryPort for LocalDatabaseStoreFactory {
         StoreProbe {
             ok: outcome.ok,
             transaction_capable: outcome.transaction_capable,
+            state: outcome.state,
             detail: outcome.detail,
         }
     }
@@ -1068,7 +1108,36 @@ impl DatabaseStoreFactoryPort for LocalDatabaseStoreFactory {
 
 #[cfg(test)]
 mod tests {
-    use super::{loopback_host, validate_transport_uri};
+    use super::{classify_ping_failure, loopback_host, probe_mongo, validate_transport_uri};
+    use crate::modules::database::store::ProbeState;
+
+    #[test]
+    fn ping_failure_classification_distinguishes_authorization_from_reachability() {
+        // Driver authentication error kind: the server answered and rejected
+        // the credentials.
+        assert_eq!(classify_ping_failure(true, None), ProbeState::NotAuthorized);
+        // Command errors 18 (AuthenticationFailed) and 13 (Unauthorized).
+        assert_eq!(
+            classify_ping_failure(false, Some(18)),
+            ProbeState::NotAuthorized
+        );
+        assert_eq!(
+            classify_ping_failure(false, Some(13)),
+            ProbeState::NotAuthorized
+        );
+        // Any other command error, and transport/selection failures with no
+        // command error at all, mean the server never answered.
+        assert_eq!(
+            classify_ping_failure(false, Some(101)),
+            ProbeState::Disconnected
+        );
+        assert_eq!(classify_ping_failure(false, None), ProbeState::Disconnected);
+        // Stable JSON labels consumers switch on.
+        assert_eq!(ProbeState::Available.as_str(), "available");
+        assert_eq!(ProbeState::Disconnected.as_str(), "disconnected");
+        assert_eq!(ProbeState::NotAuthorized.as_str(), "not-authorized");
+        assert_eq!(ProbeState::Invalid.as_str(), "invalid");
+    }
 
     #[test]
     fn loopback_recognition_uses_ip_parsing_not_text_prefixes() {
@@ -1347,5 +1416,106 @@ mod tests {
             .expect_err("foreign database identity must be rejected");
         assert_eq!(error, StoreError::Conflict);
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    struct ProbeMongod(std::process::Child);
+
+    #[cfg(any(unix, windows))]
+    impl Drop for ProbeMongod {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// Real-server evidence for the probe state classification: a wrong
+    /// password against an auth-enabled mongod is `NotAuthorized`, correct
+    /// credentials are `Available`, and a dead port is `Disconnected`.
+    /// Ignored by default; requires `TRVARU_MONGOD`.
+    #[test]
+    #[ignore = "requires TRVARU_MONGOD and starts a repository-local mongod"]
+    #[allow(clippy::too_many_lines)]
+    fn probe_states_distinguish_available_disconnected_and_not_authorized() {
+        use mongodb::bson::doc;
+
+        let mongod_bin = std::env::var("TRVARU_MONGOD").expect("TRVARU_MONGOD must name mongod");
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("trvaru-test-tmp")
+            .join(format!("probe-auth-{}", std::process::id()));
+        let dbpath = dir.join("db");
+        std::fs::create_dir_all(&dbpath).expect("dbpath");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("reserve port");
+        let port = listener.local_addr().expect("port").port();
+        drop(listener);
+        let child = std::process::Command::new(mongod_bin)
+            .args([
+                "--dbpath",
+                dbpath.to_str().expect("dbpath utf8"),
+                "--bind_ip",
+                "127.0.0.1",
+                "--port",
+                &port.to_string(),
+                "--auth",
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn mongod");
+        let _mongod = ProbeMongod(child);
+
+        // Create the first user through the localhost exception, then verify
+        // the server only accepts authenticated connections.
+        let admin_uri = format!("mongodb://127.0.0.1:{port}/admin?directConnection=true");
+        let mut options = mongodb::options::ClientOptions::parse(&admin_uri)
+            .run()
+            .expect("parse admin uri");
+        options.server_selection_timeout = Some(std::time::Duration::from_secs(10));
+        let client = mongodb::sync::Client::with_options(options).expect("client");
+        let admin = client.database("admin");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut created = false;
+        while std::time::Instant::now() < deadline && !created {
+            let create = admin
+                .run_command(doc! {
+                    "createUser": "probe-user",
+                    "pwd": "probe-correct-password-16+",
+                    "roles": [{ "role": "readWrite", "db": "admin" }],
+                })
+                .run();
+            created = create.is_ok()
+                || create
+                    .err()
+                    .is_some_and(|error| error.to_string().contains("already exists"));
+            if !created {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+        assert!(created, "localhost-exception user creation timed out");
+
+        let good_uri = format!(
+            "mongodb://probe-user:probe-correct-password-16%2B@127.0.0.1:{port}/admin?directConnection=true"
+        );
+        let good = probe_mongo(&good_uri, false);
+        assert_eq!(good.state, ProbeState::Available);
+        assert!(good.ok);
+        assert!(!good.detail.contains("probe-correct-password"));
+
+        let bad_uri = format!(
+            "mongodb://probe-user:probe-wrong-password-16%2B@127.0.0.1:{port}/admin?directConnection=true"
+        );
+        let bad = probe_mongo(&bad_uri, false);
+        assert_eq!(bad.state, ProbeState::NotAuthorized);
+        assert!(!bad.ok);
+        assert!(!bad.detail.contains("probe-wrong-password"));
+
+        let dead = probe_mongo(
+            "mongodb://127.0.0.1:59997/admin?directConnection=true",
+            false,
+        );
+        assert_eq!(dead.state, ProbeState::Disconnected);
+        assert!(!dead.ok);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

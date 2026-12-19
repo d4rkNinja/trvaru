@@ -45,6 +45,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "MongoDB collection name.",
                 "trvaru_vaults",
             ),
+            crate::commands::support::flag("json", "json", "Emit machine-readable output."),
         ],
         trailing: None,
         usage: None,

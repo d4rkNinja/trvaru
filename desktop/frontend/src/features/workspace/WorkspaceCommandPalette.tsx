@@ -22,13 +22,21 @@ export type WorkspaceCommand =
   | "create-project"
   | "lock"
 
-const navigation: { id: WorkspaceCommand; label: string; icon: typeof LayoutDashboard }[] = [
+const navigation: {
+  id: WorkspaceCommand
+  label: string
+  icon: typeof LayoutDashboard
+  /** Extra search terms (cmdk `keywords`) that still resolve to this row. */
+  keywords?: string[]
+}[] = [
   { id: "credentials-dashboard", label: "Credentials dashboard", icon: LayoutDashboard },
   { id: "credentials-all", label: "All credentials", icon: KeyRound },
   { id: "notes", label: "Secure notes", icon: StickyNote },
   { id: "projects-dashboard", label: "Projects dashboard", icon: LayoutDashboard },
   { id: "projects-all", label: "All projects", icon: FolderKanban },
-  { id: "usage", label: "Usage", icon: Activity },
+  // Visible label matches the sidebar; "Usage" stays as a search alias for
+  // the former name (the command id and screen remain `usage`).
+  { id: "usage", label: "Runtime Activity", icon: Activity, keywords: ["usage"] },
   { id: "security", label: "Security", icon: ShieldCheck },
   { id: "settings", label: "Settings", icon: Settings2 },
 ]
@@ -59,8 +67,8 @@ export function WorkspaceCommandPalette({
       <CommandList>
         <CommandEmpty>No matching command.</CommandEmpty>
         <CommandGroup heading="Navigate">
-          {navigation.map(({ id, label, icon: Icon }) => (
-            <CommandItem key={id} value={label} onSelect={() => run(id)}>
+          {navigation.map(({ id, label, icon: Icon, keywords }) => (
+            <CommandItem key={id} value={label} keywords={keywords} onSelect={() => run(id)}>
               <Icon aria-hidden="true" />
               {label}
             </CommandItem>

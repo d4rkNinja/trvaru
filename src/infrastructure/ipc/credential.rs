@@ -53,6 +53,10 @@ pub(crate) fn credential_error(error: CredentialError) -> IpcError {
         CredentialError::Authentication => {
             ipc_error_named("authentication", "credential unlock authentication failed")
         }
+        CredentialError::AnchorMismatch => ipc_error_named(
+            "integrity",
+            "passphrase accepted, but current revision state could not be verified against this device's trusted anchor; retry, and if the problem persists, verify the vault before proceeding",
+        ),
         CredentialError::ArtifactMissing => ipc_error_named(
             "not-found",
             "vault artifact is missing from this device; restore the vault and owner key files before unlocking",

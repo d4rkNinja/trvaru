@@ -51,7 +51,7 @@ Responses contain sanitized paths, identifiers, booleans, validation findings, a
 
 ## Validation rules and permissions
 
-Validation covers profile IDs, vault names, passphrases and confirmations, independent recovery material, protected destination type/link/permission/occupancy, canonical distinctness of protected paths, MongoDB database/collection names, TLS/transport policy, connectivity, transaction capability, and existing-installation conflicts. Rust validation is authoritative in every interface; frontend checks are convenience feedback only.
+Validation covers profile IDs, vault names, passphrases and confirmations, independent recovery material, protected destination type/link/permission/occupancy, canonical distinctness of protected paths, MongoDB database/collection names, TLS/transport policy, connectivity, transaction capability, and existing-installation conflicts. Rust validation is authoritative in every interface; frontend checks are convenience feedback only. In desktop setup, a MongoDB connection test that proves the deployment is not transaction-capable disables Continue for that tested configuration and directs the user to edit the connection or use a local file. Editing MongoDB connection/storage settings clears the stale failed test; editing alone does not prove the new configuration. Transaction capability is rechecked immediately before vault creation and before existing-vault registration, while the Rust engine still performs its own authoritative capability checks during initialization.
 
 Initialization requires permission to create owner-only protected files/directories and to write the non-secret profile registry. It does not require broad shell or unrestricted filesystem access.
 
@@ -64,6 +64,17 @@ create-new staging object, and revalidates it after publication, so the file
 objects themselves — not the parent directory — are the secrecy boundary.
 Existing directories are accepted as real non-link directories; only
 directories Trvaru itself creates are owner-only from creation.
+
+Every file destination (data file, owner key, recovery kit, their anchor
+siblings, and the configuration directory) is validated before any secret is
+collected, on both storage kinds, so an occupied, symlinked, or otherwise
+unusable path fails on the destination step with a field-specific corrective
+message. Installation keeps the default destinations usable on a clean home:
+when a destination is the application's own default location, pre-secret
+validation accepts a deeper missing parent chain because initialization
+creates that chain securely (each new component owner-only, no link ever
+followed); a custom destination may rely on at most one missing directory.
+Validation itself creates nothing.
 
 ## CLI, TUI, and desktop interactions
 
@@ -88,7 +99,7 @@ Newly initialized artifacts target the documented legacy versioned formats where
 ## Acceptance criteria
 
 - CLI and desktop initialization succeed end-to-end for local storage using the same Rust service.
-- MongoDB validation/connectivity/transaction checks are implemented; real MongoDB initialization is verified only when a transaction-capable test deployment is available.
+- MongoDB validation/connectivity/transaction checks are implemented; real MongoDB initialization is verified only when a transaction-capable test deployment is available. Desktop setup must not advance a tested standalone/non-transaction-capable MongoDB configuration: Continue is disabled, editing the configuration clears the stale failure, the local-file fallback remains available, and capability is rechecked before submission.
 - Equivalent CLI and desktop requests produce equivalent validation and initialization outcomes.
 - Existing installations cannot be silently overwritten.
 - Recovery kit creation and verification are mandatory and pass before completion.

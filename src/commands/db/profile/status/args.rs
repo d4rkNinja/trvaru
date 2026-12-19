@@ -8,7 +8,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         about: "Show the selected non-secret datastore profile.",
         hidden: false,
         positionals: &[],
-        templates: &[crate::commands::support::OptionTemplate::ProfileConfig],
+        templates: &[crate::commands::support::OptionTemplate::ProfileSelection],
         options: &[crate::commands::support::flag(
             "json",
             "json",

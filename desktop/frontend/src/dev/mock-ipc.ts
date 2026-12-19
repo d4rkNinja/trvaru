@@ -1513,7 +1513,12 @@ const handlers: Record<string, Handler> = {
   profile_status: () => PROFILE_SUMMARY,
   workspace_locate_key: () => ({ found: false, path: null }),
   database_status: () => DATABASE_STATUS,
-  database_ping: () => ({ ok: true, transactionCapable: true, detail: "Preview datastore reachable." }),
+  database_ping: () => ({
+    ok: true,
+    transactionCapable: true,
+    state: "available",
+    detail: "Preview datastore reachable.",
+  }),
   profile_use: () => PROFILE_SUMMARY,
   profile_remove: () => null,
   vault_admin_list: () => VAULT_METADATA,

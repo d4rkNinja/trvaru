@@ -217,6 +217,29 @@ pub struct InitializationRequest {
     pub config_dir: Option<String>,
 }
 
+/// Secret-free file destinations validated before any secret is collected:
+/// the storage selection (data file for local storage), the owner key file,
+/// the recovery kit file, and the configuration directory override.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DestinationValidationInput {
+    pub storage: StorageSelection,
+    pub key_file: String,
+    pub recovery_file: String,
+    pub config_dir: Option<String>,
+}
+
+/// Which application-owned default a destination would match, if any. The
+/// classification decides the pre-secret parent-chain rule: only the
+/// application's own default locations may rely on initialization creating
+/// a deeper missing directory chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AppOwnedDestination {
+    DataFile,
+    KeyFile,
+    RecoveryFile,
+    ConfigDir,
+}
+
 /// Artifact-location hints for incomplete-installation inspection.
 ///
 /// No passphrase or key material is accepted. For MongoDB storage, the
@@ -286,6 +309,10 @@ pub struct InitializationReceipt {
     pub key_slot_id: String,
     pub recovery_slot_id: String,
     pub recovery_ready: bool,
+    /// Whether this initialization made the new profile current. Adding a
+    /// profile while another is current reports `false` so interfaces can
+    /// state the switch (or non-switch) honestly.
+    pub became_current: bool,
     pub verification: InitializationVerification,
 }
 
@@ -1407,6 +1434,29 @@ impl OnboardingEngine<'_> {
         Ok(())
     }
 
+    /// Validates only the recovery-kit destination path, without creating
+    /// persistent state and without requiring any passphrase. Interfaces call
+    /// this at destination-entry time so a missing, unsafe, or occupied
+    /// parent directory is reported before any secret is collected; the
+    /// engine still creates the app-owned directory during initialization
+    /// when the parent chain is creatable. The full pre-secret destination
+    /// contract (all artifacts, occupancy, and chain depth) lives in
+    /// [`Self::onboarding_validate_destinations`]; this entry point keeps
+    /// the single-artifact recovery check for existing callers.
+    pub fn onboarding_validate_recovery_destination(
+        &self,
+        recovery_file: &str,
+    ) -> Result<(), OnboardingError> {
+        if recovery_file.trim().is_empty() {
+            return Err(validation("recovery file path is empty"));
+        }
+        self.validate_new_artifact_destination(
+            "recovery file",
+            recovery_file,
+            AppOwnedDestination::RecoveryFile,
+        )
+    }
+
     /// Validates the user-supplied recovery kit destination and independently
     /// protected recovery passphrase without creating persistent state.
     pub fn onboarding_validate_recovery_configuration(
@@ -1416,13 +1466,165 @@ impl OnboardingEngine<'_> {
         confirmation: &SecretString,
     ) -> Result<(), OnboardingError> {
         self.onboarding_validate_passphrase_pair(passphrase, confirmation, true)?;
-        if recovery_file.trim().is_empty() {
-            return Err(validation("recovery file path is empty"));
+        self.onboarding_validate_recovery_destination(recovery_file)
+    }
+
+    /// Validates every initialization file destination before any secret is
+    /// collected: storage data file (local storage only), owner key file,
+    /// recovery kit file, their derived anchor siblings, and the
+    /// configuration directory. Each destination must be vacant and its
+    /// parent chain must be one initialization can honestly complete:
+    /// destinations under the application's own default locations may need
+    /// a deeper missing chain created securely, while a custom destination
+    /// may rely on at most one missing directory. Validation creates
+    /// nothing; initialization performs the secure creation.
+    pub fn onboarding_validate_destinations(
+        &self,
+        input: &DestinationValidationInput,
+    ) -> Result<(), OnboardingError> {
+        match &input.storage {
+            StorageSelection::File { data_file } => {
+                self.validate_new_artifact_destination(
+                    "data file",
+                    data_file,
+                    AppOwnedDestination::DataFile,
+                )?;
+            }
+            StorageSelection::MongoDb { .. } => {}
         }
-        let path = self.protected(recovery_file)?;
+        self.validate_new_artifact_destination(
+            "key file",
+            &input.key_file,
+            AppOwnedDestination::KeyFile,
+        )?;
+        self.validate_new_artifact_destination(
+            "recovery file",
+            &input.recovery_file,
+            AppOwnedDestination::RecoveryFile,
+        )?;
+        self.validate_config_directory(input.config_dir.as_deref())
+    }
+
+    /// Validates one new protected-file destination (target and derived
+    /// anchor sibling) against the chain-depth rule for its ownership
+    /// class.
+    fn validate_new_artifact_destination(
+        &self,
+        name: &str,
+        path_text: &str,
+        owned: AppOwnedDestination,
+    ) -> Result<(), OnboardingError> {
+        if path_text.trim().is_empty() {
+            return Err(validation(format!("{name} path is empty")));
+        }
+        let path = self.protected(path_text)?;
+        self.validate_new_file_at(&path, name, owned)
+            .map_err(|e| destination_validation_error(name, &e))?;
+        self.require_vacant(&path, name)
+            .map_err(|e| destination_validation_error(name, &e))?;
+        // The derived anchor sibling shares the parent chain, so its parent
+        // rule is already proven; it still needs its own vacancy proof.
+        let anchor = self.protected(&format!("{path_text}.database-anchor"))?;
+        self.require_vacant(&anchor, name)
+            .map_err(|e| destination_validation_error(name, &e))?;
+        Ok(())
+    }
+
+    /// Parent-chain validation honoring the ownership class: an
+    /// application-owned default may be several missing components deep
+    /// (clean-home defaults), while a custom destination may rely on at
+    /// most one missing directory.
+    fn validate_new_file_at(
+        &self,
+        path: &ProtectedPathBuf,
+        name: &str,
+        owned: AppOwnedDestination,
+    ) -> Result<(), crate::security::protection::ProtectionError> {
+        if self.is_app_owned_default(path.as_path(), owned) {
+            let parent = path
+                .as_path()
+                .parent()
+                .ok_or_else(|| {
+                    crate::security::protection::ProtectionError::new(
+                        ProtectionErrorKind::InvalidPath,
+                        "protected path has no parent directory",
+                    )
+                })?
+                .to_path_buf();
+            let directory = ProtectedPathBuf::new(&parent).map_err(|_| {
+                crate::security::protection::ProtectionError::new(
+                    ProtectionErrorKind::InvalidPath,
+                    format!("{name}: parent directory path is invalid"),
+                )
+            })?;
+            return self.fs.validate_creatable_directory_chain(&directory);
+        }
         self.fs
-            .validate_new_file_destination_with_creatable_parent(&path)
-            .map_err(|e| destination_validation_error("recovery file", &e))
+            .validate_new_file_destination_with_creatable_parent(path)
+    }
+
+    fn require_vacant(
+        &self,
+        path: &ProtectedPathBuf,
+        _name: &str,
+    ) -> Result<(), crate::security::protection::ProtectionError> {
+        match self.fs.inspect_path(path)? {
+            PathOccupant::Vacant => Ok(()),
+            _ => Err(crate::security::protection::ProtectionError::new(
+                ProtectionErrorKind::Exists,
+                "destination is occupied; choose a different path",
+            )),
+        }
+    }
+
+    /// Whether `path` is exactly the application default for its artifact
+    /// kind. Comparison canonicalizes any existing parent chain so a
+    /// symlinked or case-variant spelling of the default still counts,
+    /// while a look-alike custom path does not.
+    fn is_app_owned_default(&self, path: &Path, owned: AppOwnedDestination) -> bool {
+        let default = match owned {
+            AppOwnedDestination::DataFile => default_data_dir().join("trvaru.vault"),
+            AppOwnedDestination::KeyFile => default_data_dir().join("trvaru.key"),
+            AppOwnedDestination::RecoveryFile => default_data_dir().join("trvaru.recovery"),
+            AppOwnedDestination::ConfigDir => default_config_dir().join("profiles.json"),
+        };
+        let Ok(canonical) = self.fs.canonicalize_for_comparison(path) else {
+            return false;
+        };
+        let Ok(canonical_default) = self.fs.canonicalize_for_comparison(&default) else {
+            return false;
+        };
+        canonical == canonical_default
+    }
+
+    /// Validates the configuration directory (explicit override or the
+    /// platform default) the same way initialization prepares it: the
+    /// application-owned default location may be a deeper missing chain,
+    /// an explicit override follows the one-missing-component rule.
+    fn validate_config_directory(&self, config_dir: Option<&str>) -> Result<(), OnboardingError> {
+        let registry = self.registry_path(config_dir)?;
+        let path = registry.as_path();
+        let name = "configuration directory";
+        if self.is_app_owned_default(path, AppOwnedDestination::ConfigDir) && config_dir.is_none() {
+            let parent = path
+                .parent()
+                .ok_or_else(|| validation("configuration directory path is invalid"))?;
+            let directory = ProtectedPathBuf::new(parent)
+                .map_err(|_| validation("configuration directory path is invalid"))?;
+            self.fs
+                .validate_creatable_directory_chain(&directory)
+                .map_err(|e| destination_validation_error(name, &e))?;
+        } else {
+            self.validate_new_file_at(&registry, name, AppOwnedDestination::ConfigDir)
+                .map_err(|e| destination_validation_error(name, &e))?;
+        }
+        // Registry occupancy is deliberately not decided here: an existing
+        // registry means an installed (or additional-profile) setup whose
+        // authority is the installation status check and, ultimately,
+        // initialization's own refusal to overwrite. The guided flows have
+        // no editable config-directory field to loop back to, so reporting
+        // it as a destination error would strand the user.
+        Ok(())
     }
 
     pub fn onboarding_validate_storage(
@@ -1436,8 +1638,7 @@ impl OnboardingEngine<'_> {
                     return Err(validation("data file path is empty"));
                 }
                 let path = self.protected(data_file)?;
-                self.fs
-                    .validate_new_file_destination_with_creatable_parent(&path)
+                self.validate_new_file_at(&path, "data file", AppOwnedDestination::DataFile)
                     .map_err(|e| destination_validation_error("data file", &e))?;
                 Ok(())
             }
@@ -2534,7 +2735,7 @@ impl OnboardingEngine<'_> {
                     "profile registry mutation is locked",
                 )
             })?;
-        let publication = (|| -> Result<(), OnboardingError> {
+        let publication = (|| -> Result<bool, OnboardingError> {
             let mut registry = self.read_registry(&registry_path)?;
             if registry
                 .profiles
@@ -2574,7 +2775,17 @@ impl OnboardingEngine<'_> {
                 database_id: Some(artifacts.database_id.clone()),
                 default_vault_id: Some(artifacts.vault_id.clone()),
             });
-            registry.current = Some(profile_id.clone());
+            // Adding a profile must not silently replace the current one.
+            // Only a first-ever profile (or an orphaned current pointer)
+            // becomes current; switching stays an explicit selection.
+            let became_current = registry.current.is_none()
+                || !registry
+                    .profiles
+                    .iter()
+                    .any(|profile| Some(profile.id.as_str()) == registry.current.as_deref());
+            if became_current {
+                registry.current = Some(profile_id.clone());
+            }
             let bytes = registry_to_bytes(&registry);
             match self.fs.inspect_path(&registry_path) {
                 Ok(PathOccupant::Vacant) => self
@@ -2598,15 +2809,16 @@ impl OnboardingEngine<'_> {
                     ));
                 }
             }
-            Ok(())
+            Ok(became_current)
         })();
         // Publication failure is post-mutation: the datastore is fully
         // initialized and every protected artifact exists, so the failure
         // must carry the same retained-state inspection guidance as every
         // other post-mutation failure rather than propagating bare.
-        if let Err(error) = publication {
-            return Err(post_mutation_failure(&error));
-        }
+        let became_current = match publication {
+            Ok(became_current) => became_current,
+            Err(error) => return Err(post_mutation_failure(&error)),
+        };
 
         // Stage 10: completion. Publication is the point of no return: a
         // cancellation requested after it cannot safely misreport a completed
@@ -2622,6 +2834,7 @@ impl OnboardingEngine<'_> {
             key_slot_id: artifacts.key_slot_id,
             recovery_slot_id: artifacts.recovery_slot_id,
             recovery_ready: true,
+            became_current,
             verification: InitializationVerification {
                 datastore_readback: true,
                 owner_key_opened: true,

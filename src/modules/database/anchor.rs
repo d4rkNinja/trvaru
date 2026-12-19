@@ -3,9 +3,11 @@
 //! The persisted anchor is a local trusted monotonicity guard. These helpers
 //! implement the legacy comparison rules: database rollback rejection,
 //! same-revision catalog fork rejection, per-vault rollback/fork rejection,
-//! and exact-vault-set verification for stable reads. They do not authorize
-//! accepting a newer state by themselves; callers may advance only after they
-//! have cryptographically authenticated the observed database and vault set.
+//! and exact-vault-set verification for stable reads. A caller may advance
+//! a local anchor only after the transition check accepts the observed
+//! state as an authenticated monotonic successor (see
+//! [`verify_anchor_transition`]); transient mixed snapshots observed while
+//! another writer publishes must be retried, never adopted.
 
 use serde_json::Value;
 
@@ -283,9 +285,12 @@ pub(crate) fn anchor_path_for_key_file(key_file: &str) -> String {
 }
 
 /// Verifies that the trusted local anchor authenticates and exactly matches
-/// the authenticated observed state. Exact equality is required for ordinary
-/// owner access: a merely newer state is not silently adopted because local
-/// anchor advancement must happen as part of the mutation that produced it.
+/// the authenticated observed state. Exact equality is required for stable
+/// reads and for the final step of anchor publication: a merely newer
+/// state is adopted only through the transition-verified advancement in
+/// [`verify_anchor_file_against_observed`] plus an explicit publish, under
+/// the caller's transition lock, so rollback and fork detection are never
+/// weakened for independently enrolled clients sharing one database.
 pub(crate) fn verify_current_anchor_exact(
     crypto: &dyn CryptoPrimitives,
     fs: &dyn crate::security::protection::ProtectedFileSystemPort,

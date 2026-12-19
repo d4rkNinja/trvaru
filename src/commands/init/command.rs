@@ -368,6 +368,7 @@ mod tests {
             key_file: "target/trvaru-test-tmp/default.key".to_owned(),
             recovery_file: "target/trvaru-test-tmp/default.recovery".to_owned(),
             recovery_ready: true,
+            became_current: true,
             verification: InitializationVerification {
                 key_file_authenticated: true,
                 datastore_readback_authenticated: true,

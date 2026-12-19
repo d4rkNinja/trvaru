@@ -14,7 +14,12 @@ export type ProfileSummary = {
   databaseId?: string | null
   defaultVaultId?: string | null
   keyFilePresent: boolean
-  storagePresent: boolean
+  /**
+   * Verified local-file presence, or null for MongoDB profiles, which a
+   * list/status call never inspects. Null means "registered, reachability
+   * unknown" and must never render as present.
+   */
+  storagePresent: boolean | null
 }
 
 export type DatabaseStatus = {
@@ -23,7 +28,8 @@ export type DatabaseStatus = {
   databaseId?: string | null
   defaultVaultId?: string | null
   storageLocation: string
-  storagePresent: boolean
+  /** Null when storage was not inspected (MongoDB without a URI). */
+  storagePresent: boolean | null
   databasePresent: boolean
   databaseRevision?: number | null
   vaultCount?: number | null
@@ -51,6 +57,7 @@ export type VaultMetadata = {
 export type DatabasePingResult = {
   ok: boolean
   transactionCapable: boolean
+  state: "available" | "disconnected" | "not-authorized" | "invalid"
   detail: string
 }
 

@@ -92,9 +92,19 @@ function databaseState(
     return {
       status: "error",
       label: "Unreadable",
-      hint: database.storagePresent
-        ? "The storage location exists, but the database could not be read."
-        : "The storage path is occupied by an unsafe object.",
+      hint:
+        database.storagePresent === null
+          ? "Storage was not inspected."
+          : database.storagePresent
+            ? "The storage location exists, but the database could not be read."
+            : "The storage path is occupied by an unsafe object.",
+    }
+  }
+  if (database.storagePresent === null || database.backend === "mongodb") {
+    return {
+      status: "locked",
+      label: "Not inspected",
+      hint: "Registered, but MongoDB inspection needs a connection URI; verify by unlocking or testing the connection.",
     }
   }
   if (!database.storagePresent) {
@@ -102,13 +112,6 @@ function databaseState(
       status: "warning",
       label: "Missing",
       hint: "No database storage exists at the routed location.",
-    }
-  }
-  if (database.backend === "mongodb") {
-    return {
-      status: "locked",
-      label: "Not inspected",
-      hint: "MongoDB inspection needs a connection URI; verify by unlocking or in Security.",
     }
   }
   return {
@@ -211,7 +214,16 @@ export function StorageDatabaseSection({
             </CollapsibleTrigger>
             <CollapsibleContent>
               <MetadataList>
-                <MetadataRow label="Storage present" value={database.storagePresent ? "Yes" : "No"} />
+                <MetadataRow
+                  label="Storage present"
+                  value={
+                    database.storagePresent === null
+                      ? "Not inspected"
+                      : database.storagePresent
+                        ? "Yes"
+                        : "No"
+                  }
+                />
                 <MetadataRow label="Database present" value={database.databasePresent ? "Yes" : "No"} />
                 <MetadataRow label="Malformed" value={database.malformed ? "Yes" : "No"} />
                 <MetadataRow
@@ -348,9 +360,11 @@ export function ProfilesSection({
                 <div className="text-xs text-muted-foreground">
                   {!profile.keyFilePresent
                     ? "Owner key file not found"
-                    : !profile.storagePresent
-                      ? "Storage not found"
-                      : "Owner key file and storage present"}
+                    : profile.storagePresent === null
+                      ? "Registered. Storage not inspected (MongoDB reachability is unknown until you connect)"
+                      : !profile.storagePresent
+                        ? "Storage not found"
+                        : "Owner key file and storage present"}
                 </div>
               </div>
               <DropdownMenu>

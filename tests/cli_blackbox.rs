@@ -7617,3 +7617,337 @@ fn run_oversize_layers_fail_preflight_and_preserve_spawn_too_large_history() {
         ),
     }
 }
+
+/// Regression: metadata-only profile lookups must never claim confirmed
+/// MongoDB storage presence (the registry says "registered", nothing more),
+/// and the separate authenticated live check (`db ping`) must classify
+/// disconnected vs invalid — and, against a real server, not-authorized vs
+/// available — instead of collapsing every failure into one string.
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered evidence: registry setup, then each surface's honest output.
+fn mongo_profile_status_never_claims_uninspected_storage_and_ping_states_are_typed() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let config_dir = init_adapter_vault(&dir);
+    let cfg = config_dir.to_str().expect("utf8 config dir");
+
+    // Append a synthetic MongoDB registration to the hardened registry in
+    // place so metadata-only lookups have a remote profile to describe.
+    // No server is contacted by status/list: presence must stay unknown.
+    let registry_path = config_dir.join("profiles.json");
+    let mut registry: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&registry_path).expect("read registry"))
+            .expect("registry json");
+    registry["profiles"]
+        .as_array_mut()
+        .expect("profiles array")
+        .push(serde_json::json!({
+            "id": "remote",
+            "datastore": "mongodb",
+            "database": "probe_db",
+            "databaseCollection": "databases",
+            "vaultCollection": "vaults",
+            "databaseId": "db_11111111-2222-3333-4444-555555555555",
+            "defaultVaultId": "vault_11111111-2222-3333-4444-555555555555",
+            "keyFile": dir.path().join("remote.key").to_string_lossy(),
+        }));
+    std::fs::write(
+        &registry_path,
+        serde_json::to_vec(&registry).expect("registry json"),
+    )
+    .expect("rewrite registry in place");
+
+    // The file-backed current profile still reports verified presence.
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["db", "profile", "status", "--config-dir", cfg, "--json"])
+        .output()
+        .expect("run file profile status");
+    let file_status = json_success(&output);
+    assert_eq!(file_status["storagePresent"], serde_json::json!(true));
+
+    // The MongoDB profile is registered only: storagePresent is null
+    // ("not checked"), never a confirmed-presence claim.
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "db",
+            "profile",
+            "status",
+            "--profile",
+            "remote",
+            "--config-dir",
+            cfg,
+            "--json",
+        ])
+        .output()
+        .expect("run mongo profile status");
+    let mongo_status = json_success(&output);
+    assert_eq!(mongo_status["id"], "remote");
+    assert_eq!(mongo_status["storage"]["type"], "mongodb");
+    assert_eq!(
+        mongo_status["storagePresent"],
+        serde_json::Value::Null,
+        "metadata-only lookup must not claim MongoDB storage presence: {mongo_status}"
+    );
+
+    // Text mode says the same thing in words.
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "db",
+            "profile",
+            "status",
+            "--profile",
+            "remote",
+            "--config-dir",
+            cfg,
+        ])
+        .output()
+        .expect("run mongo profile status text");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("not inspected"),
+        "text status must say storage was not inspected: {text}"
+    );
+
+    // List agrees per profile.
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["db", "profile", "list", "--config-dir", cfg, "--json"])
+        .output()
+        .expect("run profile list");
+    let listed = json_success(&output);
+    let listed_profiles = listed["profiles"].as_array().expect("profiles array");
+    assert_eq!(listed_profiles.len(), 2);
+    for entry in listed_profiles {
+        if entry["id"] == "remote" {
+            assert_eq!(entry["storagePresent"], serde_json::Value::Null);
+        } else {
+            assert_eq!(entry["storagePresent"], serde_json::json!(true));
+        }
+    }
+
+    // Database status is likewise registration-only for MongoDB.
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "db",
+            "status",
+            "--profile",
+            "remote",
+            "--config-dir",
+            cfg,
+            "--json",
+        ])
+        .output()
+        .expect("run database status");
+    let db_status = json_success(&output);
+    assert_eq!(db_status["storagePresent"], serde_json::Value::Null);
+    let detail = db_status["detail"].as_str().expect("detail");
+    assert!(
+        detail.contains("not inspected"),
+        "database status detail must explain the uninspected state: {detail}"
+    );
+
+    // The live check is separate and typed: a dead port is disconnected.
+    let output = run_with_frames(
+        &[
+            "db",
+            "ping",
+            "--profile",
+            "remote",
+            "--config-dir",
+            cfg,
+            "--json",
+            "--database-url-stdin",
+        ],
+        b"mongodb://127.0.0.1:59997/admin?directConnection=true\n",
+    );
+    let ping = json_success(&output);
+    assert_eq!(ping["ok"], serde_json::json!(false));
+    assert_eq!(ping["state"], "disconnected");
+
+    // A malformed URI is invalid before any network contact, and the URI
+    // text is never echoed back.
+    let output = run_with_frames(
+        &[
+            "db",
+            "ping",
+            "--profile",
+            "remote",
+            "--config-dir",
+            cfg,
+            "--json",
+            "--database-url-stdin",
+        ],
+        b"not a uri at all\n",
+    );
+    let ping = json_success(&output);
+    assert_eq!(ping["ok"], serde_json::json!(false));
+    assert_eq!(ping["state"], "invalid");
+    let ping_text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !ping_text.contains("not a uri at all"),
+        "ping output must never echo the connection string: {ping_text}"
+    );
+
+    // Without a per-operation URI the live check refuses rather than
+    // guessing from registration metadata.
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "db",
+            "ping",
+            "--profile",
+            "remote",
+            "--config-dir",
+            cfg,
+            "--json",
+        ])
+        .output()
+        .expect("run ping without uri");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+/// Regression: registering an additional profile must not silently reroute
+/// the current profile (released adapters selected unconditionally, sending
+/// the next operation — a TUI launch, say — to the new backend), and an
+/// explicit switch must report both the previous and the new profile.
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered evidence: add, add-json, use, use-json, use-again, list.
+fn adding_a_profile_preserves_current_and_use_reports_both_profiles() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let config_dir = init_adapter_vault(&dir);
+    let cfg = config_arg(&config_dir);
+    let registry_path = config_dir.join("profiles.json");
+
+    let registry_current = |path: &Path| -> String {
+        let registry: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read registry"))
+                .expect("registry json");
+        registry["current"]
+            .as_str()
+            .expect("registry current pointer")
+            .to_owned()
+    };
+    assert_eq!(registry_current(&registry_path), "default");
+
+    let frames = framed_input(ADAPTER_MASTER, ADAPTER_RECOVERY);
+    let add_initialized = |id: &str, json: bool| {
+        let mut args = vec![
+            "db".to_owned(),
+            "profile".to_owned(),
+            "add".to_owned(),
+            id.to_owned(),
+            "--initialize".to_owned(),
+            "--datastore".to_owned(),
+            "file".to_owned(),
+            "--data-file".to_owned(),
+            dir.path()
+                .join(format!("{id}.vault"))
+                .to_string_lossy()
+                .into_owned(),
+            "--key-file".to_owned(),
+            dir.path()
+                .join(format!("{id}.key"))
+                .to_string_lossy()
+                .into_owned(),
+            "--recovery-file".to_owned(),
+            dir.path()
+                .join(format!("{id}.recovery"))
+                .to_string_lossy()
+                .into_owned(),
+            "--config-dir".to_owned(),
+            cfg.clone(),
+        ];
+        if json {
+            args.push("--json".to_owned());
+        }
+        run_with_owned_frames(&args, frames.as_bytes())
+    };
+
+    // Registering a second profile leaves the working current profile alone
+    // and says so in plain text.
+    let output = add_initialized("second", false);
+    assert!(
+        output.status.success(),
+        "add second must succeed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("current profile is unchanged"),
+        "add output must state the current profile did not change: {text}"
+    );
+    assert_eq!(
+        registry_current(&registry_path),
+        "default",
+        "registration must not reroute current"
+    );
+
+    // JSON mode reports the same decision machine-readably.
+    let output = add_initialized("third", true);
+    let added = json_success(&output);
+    assert_eq!(added["profileId"], "third");
+    assert_eq!(added["becameCurrent"], serde_json::json!(false));
+    assert_eq!(registry_current(&registry_path), "default");
+
+    // An explicit switch reports previous and new in text...
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["db", "profile", "use", "second", "--config-dir", &cfg])
+        .output()
+        .expect("run profile use");
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("from default to second"),
+        "switch output must name previous and new profiles: {text}"
+    );
+    assert_eq!(registry_current(&registry_path), "second");
+
+    // ...and in JSON, including the already-current no-op case.
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "db",
+            "profile",
+            "use",
+            "second",
+            "--config-dir",
+            &cfg,
+            "--json",
+        ])
+        .output()
+        .expect("run profile use again");
+    let reused = json_success(&output);
+    assert_eq!(reused["selected"], "second");
+    assert_eq!(reused["previous"], "second");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "db",
+            "profile",
+            "use",
+            "third",
+            "--config-dir",
+            &cfg,
+            "--json",
+        ])
+        .output()
+        .expect("run profile use third");
+    let switched = json_success(&output);
+    assert_eq!(switched["selected"], "third");
+    assert_eq!(switched["previous"], "second");
+    assert_eq!(registry_current(&registry_path), "third");
+
+    // Exactly one profile is current in listings after the switches.
+    let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["db", "profile", "list", "--config-dir", &cfg, "--json"])
+        .output()
+        .expect("run profile list");
+    let listed = json_success(&output);
+    let profiles = listed["profiles"].as_array().expect("profiles array");
+    assert_eq!(profiles.len(), 3);
+    let current: Vec<&str> = profiles
+        .iter()
+        .filter(|entry| entry["current"] == serde_json::json!(true))
+        .map(|entry| entry["id"].as_str().expect("profile id"))
+        .collect();
+    assert_eq!(current, ["third"]);
+}

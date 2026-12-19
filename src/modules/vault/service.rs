@@ -658,7 +658,9 @@ impl VaultService {
             let _transition_lock = self
                 .credentials
                 .acquire_revision_transition_lock(&state.routing, &state.key_file)?;
-            let mut store = self.credentials.open_store(&state.routing)?;
+            // Independent store: `switch_active_vault` below needs `&mut
+            // state` while this store is still alive.
+            let mut store = self.credentials.open_store_independent(&state.routing)?;
             let database = store
                 .read_database(&state.database_id)
                 .map_err(CredentialError::from_store)?
@@ -723,8 +725,7 @@ impl VaultService {
                 let value: Value = serde_json::from_slice(plaintext.expose_secret())
                     .map_err(|_| CredentialError::Malformed)?;
                 parse_structured_payload(&value)?;
-                state.vault_id.clone_from(&vault.id);
-                state.vault_root = vault_root;
+                state.switch_active_vault(&vault, vault_root);
             }
             receipt = Some(VaultMutationReceipt {
                 vault_id: vault.id.clone(),
@@ -770,8 +771,7 @@ impl VaultService {
         let value: Value = serde_json::from_slice(plaintext.expose_secret())
             .map_err(|_| CredentialError::Malformed)?;
         parse_structured_payload(&value)?;
-        state.vault_id.clone_from(&vault.id);
-        state.vault_root = vault_root;
+        state.switch_active_vault(&vault, vault_root);
         let default = self.default_vault_id(config_dir.as_deref(), &profile);
         drop(guard);
         self.metadata_for_document(
@@ -955,7 +955,9 @@ impl VaultService {
         let _transition_lock = self
             .credentials
             .acquire_revision_transition_lock(&state.routing, &state.key_file)?;
-        let mut store = self.credentials.open_store(&state.routing)?;
+        // Independent store: `switch_active_vault` below needs `&mut state`
+        // while this store is still alive.
+        let mut store = self.credentials.open_store_independent(&state.routing)?;
         let database = store
             .read_database(&state.database_id)
             .map_err(CredentialError::from_store)?
@@ -1021,8 +1023,7 @@ impl VaultService {
             let value: Value = serde_json::from_slice(opened.expose_secret())
                 .map_err(|_| CredentialError::Malformed)?;
             parse_structured_payload(&value)?;
-            state.vault_id.clone_from(&vault.id);
-            state.vault_root = vault_root;
+            state.switch_active_vault(&vault, vault_root);
         }
         Ok(VaultMutationReceipt {
             vault_id: vault.id.clone(),
@@ -1065,7 +1066,9 @@ impl VaultService {
         let _transition_lock = self
             .credentials
             .acquire_revision_transition_lock(&state.routing, &state.key_file)?;
-        let mut store = self.credentials.open_store(&state.routing)?;
+        // Independent store: `switch_active_vault` below needs `&mut state`
+        // while this store is still alive.
+        let mut store = self.credentials.open_store_independent(&state.routing)?;
         let database = store
             .read_database(&state.database_id)
             .map_err(CredentialError::from_store)?

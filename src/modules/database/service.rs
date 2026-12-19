@@ -59,7 +59,11 @@ pub(crate) struct DatabaseStatus {
     pub(crate) database_id: Option<String>,
     pub(crate) default_vault_id: Option<String>,
     pub(crate) storage_location: String,
-    pub(crate) storage_present: bool,
+    /// Verified presence at the routed location. `None` when the backend
+    /// was not inspected (MongoDB without a per-operation URI): the profile
+    /// is registered, but reachability is unknown and must not be reported
+    /// as present.
+    pub(crate) storage_present: Option<bool>,
     pub(crate) database_present: bool,
     pub(crate) database_revision: Option<u64>,
     pub(crate) vault_count: Option<usize>,
@@ -72,6 +76,10 @@ pub(crate) struct DatabaseStatus {
 pub(crate) struct DatabaseConnectionStatus {
     pub(crate) ok: bool,
     pub(crate) transaction_capable: bool,
+    /// Typed connectivity state distinguishing available, disconnected,
+    /// not-authorized, and invalid. Machine consumers must switch on this,
+    /// not on the human-readable detail text.
+    pub(crate) state: crate::modules::database::store::ProbeState,
     pub(crate) detail: String,
 }
 
@@ -152,7 +160,7 @@ impl DatabaseService {
                         database_id: profile.database_id,
                         default_vault_id: profile.default_vault_id,
                         storage_location: location,
-                        storage_present,
+                        storage_present: Some(storage_present),
                         database_present: false,
                         database_revision: None,
                         vault_count: None,
@@ -203,7 +211,7 @@ impl DatabaseService {
                     database_id: profile.database_id,
                     default_vault_id: profile.default_vault_id,
                     storage_location: location,
-                    storage_present,
+                    storage_present: Some(storage_present),
                     database_present,
                     database_revision: revision,
                     vault_count,
@@ -221,12 +229,14 @@ impl DatabaseService {
                 database_id: profile.database_id,
                 default_vault_id: profile.default_vault_id,
                 storage_location: format!("{database}.{database_collection}/{vault_collection}"),
-                storage_present: true,
+                // Registered only: without a per-operation URI nothing was
+                // inspected, so presence/reachability stay unknown.
+                storage_present: None,
                 database_present: false,
                 database_revision: None,
                 vault_count: None,
                 malformed: false,
-                detail: "MongoDB inspection requires a per-operation connection URI".into(),
+                detail: "MongoDB profile is registered but not inspected; inspection requires a per-operation connection URI".into(),
             }),
         }
     }
@@ -244,9 +254,16 @@ impl DatabaseService {
         match &profile.storage {
             ProfileStorage::File { .. } => {
                 let status = self.status(config_dir, Some(&profile.id))?;
+                let present = status.storage_present == Some(true);
+                let ok = present && status.database_present && !status.malformed;
                 Ok(DatabaseConnectionStatus {
-                    ok: status.storage_present && status.database_present && !status.malformed,
-                    transaction_capable: status.storage_present && status.database_present,
+                    ok,
+                    transaction_capable: present && status.database_present,
+                    state: if ok {
+                        crate::modules::database::store::ProbeState::Available
+                    } else {
+                        crate::modules::database::store::ProbeState::Disconnected
+                    },
                     detail: status.detail,
                 })
             }
@@ -260,6 +277,7 @@ impl DatabaseService {
                 Ok(DatabaseConnectionStatus {
                     ok: probe.ok,
                     transaction_capable: probe.transaction_capable,
+                    state: probe.state,
                     detail: probe.detail,
                 })
             }
