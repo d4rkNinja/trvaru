@@ -167,6 +167,44 @@ describe("usage screen", () => {
     expect(listExecutionPage).toHaveBeenCalledWith(expect.objectContaining({ projectId: "project_1" }))
   })
 
+  it("finds an older-than-seven-days run across pages after widening the period", async () => {
+    const user = userEvent.setup()
+    // 20 days old: outside the default 7-day window, inside Last 30 days.
+    const olderRun: UsageExecution = {
+      ...execution,
+      id: "exec_older",
+      executable: "/bin/older-run",
+      requestedAt: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString(),
+    }
+    const recentRun: UsageExecution = { ...execution, id: "exec_recent", executable: "/bin/recent-run" }
+    const listExecutionPage = vi.fn<ProjectsService["listExecutionPage"]>(async (filters) => {
+      const since = filters?.since ? Date.parse(filters.since) : Number.NEGATIVE_INFINITY
+      if (since > Date.parse(olderRun.requestedAt)) return executionPage([recentRun])
+      // The widened range returns two engine pages; the older run is on the
+      // second one, so only cursor-following can find it.
+      return filters?.cursor
+        ? { items: [olderRun], total: 2 }
+        : { items: [recentRun], total: 2, nextCursor: "cursor_older" }
+    })
+    render(
+      <UsageScreen
+        service={makeService({ listExecutionPage })}
+        dashboardService={makeDashboardService()}
+        initialProjectId="project_1"
+      />,
+    )
+    expect(await screen.findByText("/bin/recent-run")).toBeInTheDocument()
+    expect(screen.queryByText("/bin/older-run")).not.toBeInTheDocument()
+
+    await user.click(screen.getByLabelText("Dashboard period"))
+    await user.click(await screen.findByRole("option", { name: "Last 30 days" }))
+    expect(await screen.findByText("/bin/older-run")).toBeInTheDocument()
+    // Widening keeps the project filter and follows the second engine page.
+    expect(listExecutionPage).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "project_1", cursor: "cursor_older", limit: 200 }),
+    )
+  })
+
   it("filters rows by search and clears back to the full list", async () => {
     const user = userEvent.setup()
     render(<UsageScreen service={makeService()} dashboardService={makeDashboardService()} />)

@@ -17,9 +17,20 @@ function OutcomeBadge({ outcome }: { outcome: string }) {
   return <Badge variant={recordedOutcomeVariant(outcome)}>{humanizeEnum(outcome)}</Badge>
 }
 
-export function CredentialActivityTable({ rows }: { rows: CredentialActivityRow[] }) {
+export function CredentialActivityTable({
+  rows,
+  onOpenRow,
+  emptyTitle = "No recent activity",
+  emptyDescription = "No credential activity was recorded in this period.",
+}: {
+  rows: CredentialActivityRow[]
+  /** Opens the sanitized record in a detail drawer. */
+  onOpenRow?: (row: CredentialActivityRow) => void
+  emptyTitle?: string
+  emptyDescription?: string
+}) {
   if (rows.length === 0) {
-    return <EmptyAnalytics title="No recent activity" description="No credential activity was recorded in this period." />
+    return <EmptyAnalytics title={emptyTitle} description={emptyDescription} />
   }
   return (
     <Table wide>
@@ -44,7 +55,19 @@ export function CredentialActivityTable({ rows }: { rows: CredentialActivityRow[
               className="max-w-48"
               title={row.credentialName ?? row.credentialId ?? "Vault-wide"}
             >
-              {row.credentialName ?? row.credentialId ?? "Vault-wide"}
+              {onOpenRow ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="bare"
+                  className="max-w-full min-w-0 justify-start text-left"
+                  onClick={() => onOpenRow(row)}
+                >
+                  {row.credentialName ?? row.credentialId ?? "Vault-wide"}
+                </Button>
+              ) : (
+                (row.credentialName ?? row.credentialId ?? "Vault-wide")
+              )}
             </TableCell>
             <TableCell size="control">{humanizeEnum(row.operation)}</TableCell>
             <TableCell tone="muted">{humanizeEnum(row.source)}</TableCell>

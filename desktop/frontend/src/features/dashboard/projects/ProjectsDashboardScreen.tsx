@@ -1,11 +1,9 @@
 import { Fragment, useMemo, useState, type CSSProperties } from "react"
-import { ChevronRight, Settings2, TriangleAlert } from "lucide-react"
+import { ChevronRight, Settings2 } from "lucide-react"
 
 import { PageBody } from "@/components/layout/page"
-import { MetricSummary } from "@/components/layout/metric-summary"
 import { DetailItem, DetailList } from "@/components/layout/section"
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -16,7 +14,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
   TableBody,
@@ -39,8 +36,13 @@ import {
   DashboardCoverage,
   DashboardCustomizeDialog,
   DashboardFilterSelect,
+  DashboardErrorState,
   DashboardHeader,
+  DashboardLoadingSkeleton,
   DashboardRangeFilter,
+  DashboardToolbar,
+  FilterBar,
+  MetricStrip,
   DistributionBar,
   DistributionChart,
   EmptyAnalytics,
@@ -55,6 +57,7 @@ import {
   formatDuration,
   formatTimestamp,
   humanizeEnum,
+  percentChange,
   useAnalyticsResource,
   useDashboardLayout,
   useDashboardRange,
@@ -111,10 +114,6 @@ const DEFAULT_PROJECT_WIDGET_ORDER = PROJECT_WIDGETS.map((widget) => widget.widg
 /** Deep-dive widgets remain available through customization without making
  * the first dashboard render an unreadable wall of every possible chart. */
 const DEFAULT_HIDDEN_PROJECT_WIDGETS = [
-  "success-rate",
-  "duration",
-  "policy",
-  "failure-classes",
   "dependencies",
   "calendar",
   "variables",
@@ -131,16 +130,16 @@ const PROJECT_SECTIONS: Array<{
   widgets: string[]
 }> = [
   {
-    id: "overview",
-    title: "Overview",
-    description: "Current inventory, unfinished records, findings, and recent operational signals.",
-    widgets: ["project-table", "monitor", "attention", "calendar"],
-  },
-  {
     id: "execution",
     title: "Execution analytics",
-    description: "Selected-period execution volume, outcomes, duration, and recent records.",
+    description: "Selected-period execution volume, mutually exclusive outcomes, duration, and recent records.",
     widgets: ["execution-activity", "outcomes", "success-rate", "project-ranking", "duration", "timeline", "recent", "forecast"],
+  },
+  {
+    id: "overview",
+    title: "Project health",
+    description: "Current inventory, unfinished records, findings, and recorded risk signals.",
+    widgets: ["project-table", "monitor", "attention", "calendar"],
   },
   {
     id: "environments",
@@ -293,6 +292,9 @@ export function ProjectsDashboardScreen({
   const successRate = dashboard?.overview.successRate == null
     ? null
     : Math.round(dashboard.overview.successRate * 100)
+  const executionsChange = dashboard
+    ? percentChange(dashboard.overview.executions, dashboard.series.previous?.executions ?? null)
+    : null
   const outcomePoints = useMemo(
     () =>
       dashboard?.outcomeSeries.buckets.map((bucket) => ({
@@ -605,6 +607,10 @@ export function ProjectsDashboardScreen({
                   }))}
                   series={environmentGroupedSeries}
                   ariaLabel="Recorded executions per environment"
+                  onSelectCategory={(id) => {
+                    const row = dashboard.environments.find((candidate) => candidate.id === id)
+                    if (row) setEnvironmentId(row.environmentId)
+                  }}
                 />
                 {dashboard.environments.some((row) => row.missing) ? (
                   <p className="pt-2 text-xs text-muted-foreground">
@@ -895,6 +901,39 @@ export function ProjectsDashboardScreen({
               </DetailList>
               {showDurationDistribution ? (
                 <DistributionChart rows={dashboard.duration.buckets} height={160} ariaLabel="Execution duration distribution" />
+              ) : null}
+              {dashboard.projects.length > 0 ? (
+                <div className="grid gap-1">
+                  <p className="text-xs font-medium">Slowest projects · average recorded duration</p>
+                  <ul className="grid gap-1">
+                    {dashboard.projects
+                      .slice()
+                      .sort(
+                        (left, right) =>
+                          right.durationMs / Math.max(1, right.executions) -
+                          left.durationMs / Math.max(1, left.executions),
+                      )
+                      .slice(0, 5)
+                      .map((row) => (
+                        <li
+                          key={row.projectId}
+                          className="flex min-w-0 items-baseline justify-between gap-2 border-b py-1 text-xs last:border-0"
+                        >
+                          <button
+                            type="button"
+                            disabled={!onOpenProject}
+                            onClick={() => onOpenProject?.(row.name)}
+                            className="min-w-0 truncate rounded-xs text-left underline-offset-3 transition-colors hover:bg-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent disabled:hover:no-underline motion-reduce:transition-none"
+                          >
+                            {row.name}
+                          </button>
+                          <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
+                            avg {formatDuration(Math.round(row.durationMs / Math.max(1, row.executions)))} · {formatCount(row.executions)} runs
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
               ) : null}
             </div>
           </ChartFrame>
@@ -1271,6 +1310,7 @@ export function ProjectsDashboardScreen({
         refreshing={resource.loading}
         onRefresh={refresh}
       >
+        <DashboardToolbar>
         <DashboardRangeFilter
           preset={range.preset}
           onPresetChange={range.setPreset}
@@ -1326,6 +1366,7 @@ export function ProjectsDashboardScreen({
           <Settings2 className="size-3.5" aria-hidden="true" />
           Customize
         </Button>
+        </DashboardToolbar>
       </DashboardHeader>
 
       <DashboardCustomizeDialog
@@ -1339,17 +1380,45 @@ export function ProjectsDashboardScreen({
       />
 
       <PageBody>
+        <FilterBar
+          chips={[
+            ...(projectId
+              ? [{
+                  id: "project",
+                  label: "Project: " + (projects.find((project) => project.id === projectId)?.name ?? projectId),
+                  onRemove: () => {
+                    setProjectId("")
+                    setEnvironmentId("")
+                  },
+                }]
+              : []),
+            ...(environmentId
+              ? [{
+                  id: "environment",
+                  label: "Environment: " + (environmentOptions.find((option) => option.value === environmentId)?.label ?? environmentId),
+                  onRemove: () => setEnvironmentId(""),
+                }]
+              : []),
+            ...(agentId
+              ? [{
+                  id: "agent",
+                  label: "Agent: " + (agentOptions.find((option) => option.value === agentId)?.label ?? agentId),
+                  onRemove: () => setAgentId(""),
+                }]
+              : []),
+            ...(outcome
+              ? [{ id: "outcome", label: "Outcome: " + outcome, onRemove: () => setOutcome("") }]
+              : []),
+          ]}
+          onClearAll={() => {
+            setProjectId("")
+            setEnvironmentId("")
+            setAgentId("")
+            setOutcome("")
+          }}
+        />
         {resource.error ? (
-          <Alert variant="destructive">
-            <TriangleAlert aria-hidden="true" />
-            <AlertTitle>Dashboard unavailable</AlertTitle>
-            <AlertDescription row className="flex flex-col items-start">
-              <span>{resource.error}</span>
-              <Button type="button" size="sm" variant="outline" onClick={resource.reload}>
-                Retry
-              </Button>
-            </AlertDescription>
-          </Alert>
+          <DashboardErrorState message={resource.error} onRetry={resource.reload} />
         ) : null}
 
         {dashboard && dashboard.overview.totalProjects === 0 ? (
@@ -1366,11 +1435,7 @@ export function ProjectsDashboardScreen({
           />
         ) : !dashboard ? (
           resource.loading ? (
-            <div className="grid gap-3" aria-busy="true" aria-label="Loading projects dashboard">
-              <Skeleton className="h-20 w-full" />
-              <Skeleton className="h-56 w-full" />
-              <Skeleton className="h-40 w-full" />
-            </div>
+            <DashboardLoadingSkeleton label="Loading projects dashboard" rows={4} />
           ) : resource.error ? null : (
             <EmptyAnalytics
               title="No dashboard data"
@@ -1379,91 +1444,90 @@ export function ProjectsDashboardScreen({
           )
         ) : (
           <>
-            <MetricSummary
-              metrics={[
+            <MetricStrip
+              columns={6}
+              groups={[
                 {
-                  id: "projects",
-                  label: "Projects",
-                  value: formatCount(dashboard.overview.totalProjects),
-                  hint: "configured inventory",
+                  id: "inventory",
+                  label: "Inventory · current project state (does not change with the period)",
+                  metrics: [
+                    {
+                      id: "projects",
+                      label: "Projects",
+                      value: formatCount(dashboard.overview.totalProjects),
+                      hint: "configured inventory",
+                    },
+                    {
+                      id: "environments",
+                      label: "Environments",
+                      value: formatCount(dashboard.overview.totalEnvironments),
+                      hint: "configured inventory",
+                    },
+                    {
+                      id: "linked",
+                      label: "Linked credentials",
+                      value: formatCount(dashboard.overview.linkedCredentials),
+                      hint: "distinct, current config",
+                    },
+                  ],
                 },
                 {
-                  id: "environments",
-                  label: "Environments",
-                  value: formatCount(dashboard.overview.totalEnvironments),
-                  hint: "configured inventory",
-                },
-                {
-                  id: "executions",
-                  label: "Managed executions",
-                  value: formatCount(dashboard.overview.executions),
-                  hint: "in period",
-                },
-                {
-                  id: "successful",
-                  label: "Successful",
-                  value: formatCount(dashboard.overview.successfulExecutions),
-                  hint:
-                    successRate != null
-                      ? `${successRate}% of ${formatCount(dashboard.overview.finishedExecutions)} finished`
-                      : "finished executions",
-                },
-                {
-                  id: "failed",
-                  label: "Failed",
-                  value: formatCount(dashboard.overview.failedExecutions),
-                  hint: "finished, not successful",
-                  tone: dashboard.overview.failedExecutions > 0 ? "attention" : "default",
-                },
-                {
-                  id: "denied",
-                  label: "Blocked",
-                  value: formatCount(dashboard.overview.denied),
-                  hint: "recorded denied executions",
-                  tone: dashboard.overview.denied > 0 ? "attention" : "default",
-                },
-                {
-                  id: "active",
-                  label: "Unfinished records",
-                  value: formatCount(dashboard.overview.activeExecutions),
-                  hint: "not confirmed live",
-                },
-                {
-                  id: "references",
-                  label: "Recorded injections",
-                  value: formatCount(dashboard.overview.references),
-                  hint: "credential references",
-                },
-                {
-                  id: "linked",
-                  label: "Linked credentials",
-                  value: formatCount(dashboard.overview.linkedCredentials),
-                  hint: "distinct, current config",
-                },
-                {
-                  id: "agents",
-                  label: "Agent identities",
-                  value: formatCount(dashboard.overview.recordedAgentIdentities),
-                  hint:
-                    dashboard.overview.unattributedExecutions > 0
-                      ? `${formatCount(dashboard.overview.unattributedExecutions)} unattributed`
-                      : "recorded in period",
-                },
-                {
-                  id: "success-rate",
-                  label: "Execution success rate",
-                  value: successRate == null ? "—" : successRate + "%",
-                  hint: "finished executions only",
-                },
-                {
-                  id: "attention",
-                  label: "Projects requiring attention",
-                  value: formatCount(dashboard.overview.attention),
-                  hint: "with findings",
-                  tone: dashboard.overview.attention > 0 ? "attention" : "default",
+                  id: "period",
+                  label: "Selected period · managed executions",
+                  metrics: [
+                    {
+                      id: "executions",
+                      label: "Executions",
+                      value: formatCount(dashboard.overview.executions),
+                      hint:
+                        executionsChange != null
+                          ? (executionsChange > 0 ? "+" : "") + executionsChange + "% vs previous period"
+                          : "in period",
+                      spark: dashboard.series.buckets.map((bucket) => bucket.executions),
+                      sparkLabel: "Executions per bucket",
+                      onSelect: onOpenUsage ? () => onOpenUsage() : undefined,
+                    },
+                    {
+                      id: "success-rate",
+                      label: "Success rate",
+                      value: successRate == null ? "—" : successRate + "%",
+                      hint:
+                        successRate == null
+                          ? "no finished executions"
+                          : "of " + formatCount(dashboard.overview.finishedExecutions) + " finished",
+                    },
+                    {
+                      id: "failed",
+                      label: "Failed",
+                      value: formatCount(dashboard.overview.failedExecutions),
+                      hint: "finished, not successful",
+                      tone: dashboard.overview.failedExecutions > 0 ? "attention" : "default",
+                    },
+                    {
+                      id: "denied",
+                      label: "Blocked",
+                      value: formatCount(dashboard.overview.denied),
+                      hint: "recorded denied executions",
+                      tone: dashboard.overview.denied > 0 ? "attention" : "default",
+                      onSelect: onOpenUsage ? () => onOpenUsage() : undefined,
+                    },
+                    {
+                      id: "active",
+                      label: "Unfinished records",
+                      value: formatCount(dashboard.overview.activeExecutions),
+                      hint: "not confirmed live",
+                    },
+                    {
+                      id: "references",
+                      label: "Injections",
+                      value: formatCount(dashboard.overview.references),
+                      hint: "credential references",
+                      spark: dashboard.series.buckets.map((bucket) => bucket.references),
+                      sparkLabel: "Credential references per bucket",
+                    },
+                  ],
                 },
               ]}
-              columns={6}
             />
 
             {PROJECT_SECTIONS.map((section) => {

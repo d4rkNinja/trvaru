@@ -6,13 +6,14 @@ import { useCallback, useEffect, useState } from "react"
  * not keep vault analytics and usage IPC traffic alive merely because a view
  * was left open. Becoming visible triggers one catch-up refresh immediately.
  */
-export function useVisibleRefresh(intervalMs = 30_000) {
+export function useVisibleRefresh(intervalMs = 30_000, enabled = true) {
   const [nonce, setNonce] = useState(0)
   const requestRefresh = useCallback(() => {
     setNonce((current) => current + 1)
   }, [])
 
   useEffect(() => {
+    if (!enabled) return
     const refreshIfVisible = () => {
       if (document.visibilityState === "visible") requestRefresh()
     }
@@ -22,7 +23,7 @@ export function useVisibleRefresh(intervalMs = 30_000) {
       window.clearInterval(interval)
       document.removeEventListener("visibilitychange", refreshIfVisible)
     }
-  }, [intervalMs, requestRefresh])
+  }, [intervalMs, requestRefresh, enabled])
 
   return [nonce, requestRefresh] as const
 }

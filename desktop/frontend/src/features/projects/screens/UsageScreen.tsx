@@ -5,6 +5,9 @@ import {
   ArrowUp,
   ArrowUpDown,
   Download,
+  Pause,
+  Play,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   TriangleAlert,
@@ -12,7 +15,6 @@ import {
 } from "lucide-react"
 
 import { PageBody } from "@/components/layout/page"
-import { MetricSummary, type Metric } from "@/components/layout/metric-summary"
 import { formatTimestamp } from "@/lib/format"
 import { executionStatusVariant, recordedOutcomeVariant } from "@/lib/execution-status"
 import { useVisibleRefresh } from "@/hooks/use-visible-refresh"
@@ -50,18 +52,27 @@ import {
   DashboardFilterSelect,
   DashboardHeader,
   DashboardRangeFilter,
+  DEFAULT_REFRESH_MS,
   DistributionBar,
   DistributionChart,
   EmptyAnalytics,
+  FilterBar,
+  LiveStatusIndicator,
+  MetricStrip,
   OUTCOME_COLORS,
+  ResponsiveDataTable,
   SEMANTIC_COLORS,
+  StatusIndicator,
   TimeSeriesChart,
   formatCount,
   formatDuration,
   formatDurationTick,
   percentChange,
   useAnalyticsResource,
+  useAutoRefresh,
   useDashboardRange,
+  type LiveState,
+  type MetricGroupDef,
 } from "@/features/dashboard/shared"
 import { shortId } from "@/features/dashboard/shared/format"
 import type { DashboardService } from "@/features/dashboard/service"
@@ -98,6 +109,40 @@ type SortDir = "asc" | "desc"
 type ChartMetric = "executions" | "deliveries" | "activity" | "durationMs"
 type OptionalColumn = "started" | "runConfiguration" | "agent" | "source" | "injections"
 
+const OPTIONAL_COLUMNS: OptionalColumn[] = [
+  "started",
+  "runConfiguration",
+  "agent",
+  "source",
+  "injections",
+]
+const COLUMNS_STORAGE_KEY = "trvaru.runtime.execution-columns.v1"
+
+function readVisibleColumns(): ReadonlySet<OptionalColumn> {
+  try {
+    const raw = localStorage.getItem(COLUMNS_STORAGE_KEY)
+    if (!raw) return new Set(OPTIONAL_COLUMNS)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set(OPTIONAL_COLUMNS)
+    return new Set(
+      parsed.filter(
+        (entry): entry is OptionalColumn =>
+          typeof entry === "string" && (OPTIONAL_COLUMNS as string[]).includes(entry),
+      ),
+    )
+  } catch {
+    return new Set(OPTIONAL_COLUMNS)
+  }
+}
+
+function writeVisibleColumns(columns: ReadonlySet<OptionalColumn>) {
+  try {
+    localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify([...columns]))
+  } catch {
+    // A storage failure only loses the preference for the next session.
+  }
+}
+
 const CHART_METRICS: Array<{ id: ChartMetric; label: string }> = [
   { id: "executions", label: "Executions" },
   { id: "deliveries", label: "Deliveries (variables)" },
@@ -127,22 +172,6 @@ function downloadTextFile(fileName: string, mimeType: string, contents: string):
   } finally {
     URL.revokeObjectURL(url)
   }
-}
-
-function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
-  return (
-    <Badge variant="secondary" compact className="max-w-64">
-      <span className="truncate">{label}</span>
-      <button
-        type="button"
-        aria-label={`Remove filter ${label}`}
-        className="rounded-control p-(--spacing-group-tight) outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
-        onClick={onRemove}
-      >
-        <X className="size-3" aria-hidden="true" />
-      </button>
-    </Badge>
-  )
 }
 
 /**
@@ -190,7 +219,25 @@ export function UsageScreen({
 }) {
   const range = useDashboardRange("7d")
   const request = range.request
-  const [refreshNonce, requestRefresh] = useVisibleRefresh()
+  const [paused, setPaused] = useState(false)
+  // One automatic timer: the visible-refresh hook supplies the manual nonce,
+  // while the auto-refresh hook owns cadence, pause, and the hidden-window
+  // guard. Pausing therefore stops every automatic read.
+  const [refreshNonce, requestRefresh] = useVisibleRefresh(30_000, false)
+  const auto = useAutoRefresh({
+    intervalMs: DEFAULT_REFRESH_MS,
+    paused,
+    onPausedChange: setPaused,
+    onTick: () => {
+      requestRefresh()
+      // Slide the window forward with the clock; a fixed custom window keeps
+      // its own bounds and is labelled historical instead.
+      range.refresh()
+    },
+  })
+  // Fixed at mount for the historical/live distinction; comparing against it
+  // keeps Date.now() out of render.
+  const [openedAt] = useState(() => Date.now())
 
   const [stats, setStats] = useState<UsageStats | null>(null)
   const [statsError, setStatsError] = useState<string | null>(null)
@@ -210,7 +257,12 @@ export function UsageScreen({
   const [metricsExpanded, setMetricsExpanded] = useState(false)
   const [analyticsExpanded, setAnalyticsExpanded] = useState(true)
   const [visibleColumns, setVisibleColumns] = useState<ReadonlySet<OptionalColumn>>(
-    new Set(["started", "runConfiguration", "agent", "source", "injections"]),
+    readVisibleColumns,
+  )
+  // A clipped interval picked from the runtime timeline. It narrows the
+  // explorer locally; it is not another engine query.
+  const [windowSelection, setWindowSelection] = useState<{ start: string; label: string } | null>(
+    null,
   )
   const [executions, setExecutions] = useState<UsageExecution[]>([])
   const [executionsTotal, setExecutionsTotal] = useState<number | undefined>(undefined)
@@ -523,7 +575,13 @@ export function UsageScreen({
 
   const filteredExecutions = useMemo(() => {
     const needle = search.trim().toLowerCase()
+    const windowStart = windowSelection ? Date.parse(windowSelection.start) : null
+    const windowMs = request?.bucket === "hour" ? 3_600_000 : 86_400_000
     return executions.filter((execution) => {
+      if (windowStart !== null) {
+        const at = Date.parse(execution.requestedAt)
+        if (!Number.isFinite(at) || at < windowStart || at >= windowStart + windowMs) return false
+      }
       if (status && execution.status !== status) return false
       if (runConfigFilter && execution.runConfigurationId !== runConfigFilter) return false
       if (agentFilter && execution.agentId !== agentFilter) return false
@@ -542,7 +600,7 @@ export function UsageScreen({
         .toLowerCase()
         .includes(needle)
     })
-  }, [executions, status, search, runConfigFilter, agentFilter, executableFilter, durationFilter])
+  }, [executions, status, search, runConfigFilter, agentFilter, executableFilter, durationFilter, windowSelection, request?.bucket])
 
   const sortedExecutions = useMemo(() => {
     const direction = sortDir === "asc" ? 1 : -1
@@ -586,6 +644,7 @@ export function UsageScreen({
     range.custom?.until ?? "",
     status,
     search,
+    windowSelection?.start ?? "",
   ])
 
   // The page reset adjusts during render on query-key change (same commit
@@ -625,7 +684,7 @@ export function UsageScreen({
     status || search.trim() || runConfigFilter || agentFilter || executableFilter || durationFilter,
   ) || eventFiltersActive
   const globalFiltersActive = Boolean(projectId || environmentId)
-  const anyFiltersActive = explorerFiltersActive || globalFiltersActive
+  const anyFiltersActive = explorerFiltersActive || globalFiltersActive || windowSelection !== null
 
   function clearExplorerFilters() {
     setStatus("")
@@ -636,6 +695,7 @@ export function UsageScreen({
     setExecutableFilter("")
     setDurationFilter("")
     setEventTypeFilter("")
+    setWindowSelection(null)
   }
   function clearAllFilters() {
     clearExplorerFilters()
@@ -648,6 +708,7 @@ export function UsageScreen({
       const next = new Set(current)
       if (next.has(column)) next.delete(column)
       else next.add(column)
+      writeVisibleColumns(next)
       return next
     })
   }
@@ -720,6 +781,13 @@ export function UsageScreen({
     .filter((value): value is string => Boolean(value))
     .sort()
     .at(-1)
+  const recordedFailures = projectsDashboard
+    ? projectsDashboard.outcomes
+        .filter((outcome) =>
+          ["failed", "denied", "timed-out", "interrupted", "terminated"].includes(outcome.id),
+        )
+        .reduce((sum, outcome) => sum + outcome.count, 0)
+    : undefined
   const executionsDelta = projectsDashboard
     ? percentChange(
         projectsDashboard.series.totals.executions,
@@ -814,6 +882,130 @@ export function UsageScreen({
     statsError ??
     (projectsResource.error ? projectsResource.error : null) ??
     (credentialsResource.error ? credentialsResource.error : null)
+  // Live means auto-refresh is reading records for a window that still
+  // extends to now; a finished custom window is historical, and a failed read
+  // is stale rather than live. Polling is never presented as a stream.
+  const windowEnded = request?.until ? Date.parse(request.until) < openedAt - 60_000 : false
+  const liveState: LiveState = auto.paused
+    ? "paused"
+    : firstLoadError
+      ? "disconnected"
+      : windowEnded
+        ? "historical"
+        : "live"
+
+  const metricGroups: MetricGroupDef[] = [
+    {
+      id: "period",
+      label: "Selected period · managed executions",
+      metrics: [
+        {
+          id: "executions",
+          label: "Executions",
+          value: projectsDashboard ? formatCount(projectsDashboard.overview.executions) : "unavailable",
+          hint:
+            executionsDelta !== null
+              ? (executionsDelta > 0 ? "+" : "") + executionsDelta + "% vs previous period"
+              : "managed runs in period",
+          spark: projectsDashboard?.series.buckets.map((bucket) => bucket.executions),
+          sparkLabel: "Executions per bucket",
+          tone: metricsUnavailable ? "attention" : "default",
+        },
+        {
+          id: "completed",
+          label: "Completed",
+          value: metricValue(completedCount),
+          hint: "finished runs",
+          tone: metricsUnavailable ? "attention" : "default",
+        },
+        {
+          id: "failed",
+          label: "Failed",
+          value: metricValue(failedCount),
+          hint: "spawn, timeout, or signal failures",
+          tone: metricsUnavailable ? "attention" : "default",
+        },
+        {
+          id: "denied",
+          label: "Denied",
+          value: overview ? formatCount(overview.denied) : "unavailable",
+          hint: "recorded denials; lower bound",
+          tone: metricsUnavailable ? "attention" : "default",
+        },
+        {
+          id: "injections",
+          label: "Injections",
+          value: overview ? formatCount(overview.deliveries) : "unavailable",
+          hint: "variables delivered to processes",
+          tone: metricsUnavailable ? "attention" : "default",
+        },
+        {
+          id: "unfinished",
+          label: "Unfinished",
+          value: unfinishedCount !== undefined ? formatCount(unfinishedCount) : "unavailable",
+          hint: "no terminal record; liveness unverified",
+          tone: metricsUnavailable ? "attention" : "default",
+        },
+      ],
+    },
+    ...(metricsExpanded
+      ? [
+          {
+            id: "more",
+            label: "More recorded signals",
+            metrics: [
+              {
+                id: "references",
+                label: "Credential references",
+                value: credentialsDashboard
+                  ? formatCount(credentialsDashboard.overview.recordedReferences)
+                  : "unavailable",
+                hint: "in tracked executions",
+                tone: metricsUnavailable ? "attention" : "default",
+              },
+              {
+                id: "active-projects",
+                label: "Active projects",
+                value: activeProjectsCount !== undefined ? formatCount(activeProjectsCount) : "unavailable",
+                hint: "with executions in period",
+                tone: metricsUnavailable ? "attention" : "default",
+              },
+              {
+                id: "agent-identities",
+                label: "Agent identities",
+                value: overview ? formatCount(overview.recordedAgentIdentities) : "unavailable",
+                hint: "distinct recorded agents",
+                tone: metricsUnavailable ? "attention" : "default",
+              },
+              {
+                id: "median-duration",
+                label: "Median duration",
+                value:
+                  duration?.medianMs != null
+                    ? formatDuration(duration.medianMs)
+                    : duration
+                      ? "no timed runs"
+                      : "unavailable",
+                hint: duration?.p95Ms != null ? "p95 " + formatDuration(duration.p95Ms) : "finished executions",
+                tone: metricsUnavailable ? "attention" : "default",
+              },
+              {
+                id: "last-activity",
+                label: "Last activity",
+                value: lastActivity ? formatTimestamp(lastActivity) : metricsUnavailable ? "unavailable" : "none",
+                hint:
+                  stats?.firstEventAt && stats.totalExecutions > 0
+                    ? "first " + formatTimestamp(stats.firstEventAt)
+                    : undefined,
+                compact: true,
+                tone: metricsUnavailable ? "attention" : "default",
+              },
+            ],
+          } satisfies MetricGroupDef,
+        ]
+      : []),
+  ]
+
   const noActivityRecorded =
     stats !== null &&
     stats.totalExecutions === 0 &&
@@ -939,6 +1131,49 @@ export function UsageScreen({
     <ChartFrame
       title="Outcomes over time"
       description="Recorded executions per period bucket, stacked by outcome. The active segment has no terminal record; it is not verified as running."
+      actions={
+        <Select
+          value={windowSelection?.start ?? "all"}
+          onValueChange={(value) => {
+            if (value === "all") {
+              setWindowSelection(null)
+              return
+            }
+            const bucket = outcomeSeriesPoints.find((point) => point.start === value)
+            if (bucket) setWindowSelection({ start: bucket.start, label: bucket.label })
+          }}
+        >
+          <SelectTrigger size="sm" className="w-40 max-w-full min-w-0" aria-label="Inspect interval">
+            <SelectValue>{windowSelection?.label ?? "All intervals"}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All intervals</SelectItem>
+            {outcomeSeriesPoints
+              .filter(
+                (point) =>
+                  point.completed + point.failed + point.denied + point.cancelled + point.timedOut +
+                    point.interrupted + point.terminated + point.active + point.other > 0,
+              )
+              .map((point) => (
+                <SelectItem key={point.start} value={point.start}>
+                  {point.label}
+                </SelectItem>
+              ))}
+          </SelectContent>
+        </Select>
+      }
+      footer={
+        windowSelection ? (
+          <p className="flex flex-wrap items-center gap-2">
+            Explorer narrowed to {windowSelection.label}.
+            <Button type="button" variant="ghost" size="xs" onClick={() => setWindowSelection(null)}>
+              Reset selection
+            </Button>
+          </p>
+        ) : (
+          <p>Select a bar to narrow the explorer to that interval.</p>
+        )
+      }
     >
       {!projectsDashboard ? (
         <EmptyAnalytics
@@ -966,6 +1201,14 @@ export function UsageScreen({
           xKey="start"
           valueFormatter={formatCount}
           ariaLabel="Recorded executions stacked by outcome over time"
+          onPointSelect={(point) => {
+            const start = typeof point.start === "string" ? point.start : null
+            if (!start) return
+            setWindowSelection({
+              start,
+              label: typeof point.label === "string" ? point.label : start,
+            })
+          }}
         />
       )}
     </ChartFrame>
@@ -1161,59 +1404,132 @@ export function UsageScreen({
         </div>
       </DashboardHeader>
 
+      <div className="flex min-w-0 flex-col gap-(--spacing-group) border-b px-(--spacing-page-x) py-(--spacing-group) @max-[28rem]:px-(--spacing-page-x-compact)">
+        <LiveStatusIndicator
+          state={liveState}
+          lastUpdatedAt={lastActivity ? formatTimestamp(lastActivity) : null}
+          lastLabel="Last event"
+          intervalLabel={auto.paused ? undefined : DEFAULT_REFRESH_MS / 1000 + "s"}
+          actions={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-pressed={auto.paused}
+                onClick={() => auto.setPaused(!auto.paused)}
+              >
+                {auto.paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+                {auto.paused ? "Resume" : "Pause"}
+              </Button>
+              <Button type="button" variant="ghost" size="xs" onClick={refreshAll}>
+                <RefreshCw aria-hidden="true" /> Refresh
+              </Button>
+            </>
+          }
+        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <StatusIndicator
+            tone="neutral"
+            label="Unfinished records"
+            detail={
+              unfinishedCount === undefined
+                ? "unavailable"
+                : unfinishedCount === 0
+                  ? "none in period"
+                  : formatCount(unfinishedCount) + " not confirmed live"
+            }
+          />
+          <StatusIndicator
+            tone={recordedFailures === undefined ? "neutral" : recordedFailures > 0 ? "danger" : "ok"}
+            label="Failures"
+            detail={
+              recordedFailures === undefined
+                ? "unavailable"
+                : recordedFailures === 0
+                  ? "none in period"
+                  : formatCount(recordedFailures) + " failed, denied, or timed out"
+            }
+          />
+          <StatusIndicator
+            tone="info"
+            label="Coverage"
+            detail={
+              retention
+                ? formatCount(retention.retainedExecutions) + " of " + formatCount(retention.maxExecutions) + " executions retained"
+                : "retention unavailable"
+            }
+          />
+        </div>
+      </div>
+
       <PageBody>
-        {anyFiltersActive ? (
-          <div className="flex flex-wrap items-center gap-(--spacing-group)" aria-label="Active filters">
-            <span className="text-xs text-muted-foreground">Filters:</span>
-            {projectId ? (
-              <FilterChip
-                label={`Project: ${projects.find((p) => p.id === projectId)?.name ?? shortId(projectId)}`}
-                onRemove={() => {
-                  setProjectId("")
-                  setEnvironmentId("")
-                }}
-              />
-            ) : null}
-            {environmentId ? (
-              <FilterChip
-                label={`Environment: ${environments.find((e) => e.id === environmentId)?.name ?? shortId(environmentId)}`}
-                onRemove={() => setEnvironmentId("")}
-              />
-            ) : null}
-            {runConfigFilter ? (
-              <FilterChip label={`Run config: ${runConfigurationOptions.find((option) => option.value === runConfigFilter)?.label ?? shortId(runConfigFilter)}`} onRemove={() => setRunConfigFilter("")} />
-            ) : null}
-            {agentFilter ? (
-              <FilterChip
-                label={`Agent: ${agentOptions.find((a) => a.value === agentFilter)?.label ?? shortId(agentFilter)}`}
-                onRemove={() => setAgentFilter("")}
-              />
-            ) : null}
-            {executableFilter ? <FilterChip label={`Executable: ${executableFilter}`} onRemove={() => setExecutableFilter("")} /> : null}
-            {durationFilter ? <FilterChip label={`Duration: ${durationFilter}`} onRemove={() => setDurationFilter("")} /> : null}
-            {view === "events" && eventTypeFilter ? <FilterChip label={`Event: ${eventTypeFilter}`} onRemove={() => setEventTypeFilter("")} /> : null}
-            {status ? <FilterChip label={`Status: ${status}`} onRemove={() => setStatus("")} /> : null}
-            {view === "events" && credentialFilter ? (
-              <FilterChip
-                label={`Credential: ${credentialOptions.find((c) => c.value === credentialFilter)?.label ?? shortId(credentialFilter)}`}
-                onRemove={() => setCredentialFilter("")}
-              />
-            ) : null}
-            {search.trim() ? (
-              <FilterChip label={`Search: “${search.trim()}”`} onRemove={() => setSearch("")} />
-            ) : null}
-            <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-              {view === "events"
-                ? `${formatCount(events.length)} event${events.length === 1 ? "" : "s"} loaded`
-                : executionsTotal !== undefined && executionsTotal !== filteredExecutions.length
-                  ? `${formatCount(filteredExecutions.length)} of ${formatCount(executionsTotal)} executions match`
-                  : `${formatCount(filteredExecutions.length)} execution${filteredExecutions.length === 1 ? "" : "s"} match`}
-            </span>
-            <Button type="button" variant="ghost" size="xs" onClick={clearAllFilters}>
-              <X className="size-3.5" aria-hidden="true" /> Clear all
-            </Button>
-          </div>
-        ) : null}
+        <FilterBar
+          chips={[
+            ...(projectId
+              ? [{
+                  id: "project",
+                  label: "Project: " + (projects.find((p) => p.id === projectId)?.name ?? shortId(projectId)),
+                  onRemove: () => {
+                    setProjectId("")
+                    setEnvironmentId("")
+                  },
+                }]
+              : []),
+            ...(environmentId
+              ? [{
+                  id: "environment",
+                  label: "Environment: " + (environments.find((e) => e.id === environmentId)?.name ?? shortId(environmentId)),
+                  onRemove: () => setEnvironmentId(""),
+                }]
+              : []),
+            ...(runConfigFilter
+              ? [{
+                  id: "run-config",
+                  label: "Run config: " + (runConfigurationOptions.find((option) => option.value === runConfigFilter)?.label ?? shortId(runConfigFilter)),
+                  onRemove: () => setRunConfigFilter(""),
+                }]
+              : []),
+            ...(agentFilter
+              ? [{
+                  id: "agent",
+                  label: "Agent: " + (agentOptions.find((a) => a.value === agentFilter)?.label ?? shortId(agentFilter)),
+                  onRemove: () => setAgentFilter(""),
+                }]
+              : []),
+            ...(executableFilter
+              ? [{ id: "executable", label: "Executable: " + executableFilter, onRemove: () => setExecutableFilter("") }]
+              : []),
+            ...(durationFilter
+              ? [{ id: "duration", label: "Duration: " + durationFilter, onRemove: () => setDurationFilter("") }]
+              : []),
+            ...(windowSelection
+              ? [{ id: "window", label: "Interval: " + windowSelection.label, onRemove: () => setWindowSelection(null) }]
+              : []),
+            ...(view === "events" && eventTypeFilter
+              ? [{ id: "event-type", label: "Event: " + eventTypeFilter, onRemove: () => setEventTypeFilter("") }]
+              : []),
+            ...(status ? [{ id: "status", label: "Status: " + status, onRemove: () => setStatus("") }] : []),
+            ...(view === "events" && credentialFilter
+              ? [{
+                  id: "credential",
+                  label: "Credential: " + (credentialOptions.find((c) => c.value === credentialFilter)?.label ?? shortId(credentialFilter)),
+                  onRemove: () => setCredentialFilter(""),
+                }]
+              : []),
+            ...(search.trim()
+              ? [{ id: "search", label: "Search: “" + search.trim() + "”", onRemove: () => setSearch("") }]
+              : []),
+          ]}
+          summary={
+            view === "events"
+              ? formatCount(events.length) + " event" + (events.length === 1 ? "" : "s") + " loaded"
+              : executionsTotal !== undefined && executionsTotal !== filteredExecutions.length
+                ? formatCount(filteredExecutions.length) + " of " + formatCount(executionsTotal) + " executions match"
+                : formatCount(filteredExecutions.length) + " execution" + (filteredExecutions.length === 1 ? "" : "s") + " match"
+          }
+          onClearAll={clearAllFilters}
+        />
         {firstLoadError ? (
           <Alert variant="destructive">
             <AlertTitle>Some usage data could not be loaded</AlertTitle>
@@ -1264,100 +1580,7 @@ export function UsageScreen({
                 {Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-16 w-full" />)}
               </div>
             ) : (
-              <MetricSummary
-                columns={6}
-                metrics={([
-                  {
-                    id: "executions",
-                    label: "Executions",
-                    value: projectsDashboard ? formatCount(projectsDashboard.overview.executions) : "unavailable",
-                    hint:
-                      executionsDelta !== null
-                        ? `${executionsDelta > 0 ? "+" : ""}${executionsDelta}% vs previous period`
-                        : "managed runs in period",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "completed",
-                    label: "Completed",
-                    value: metricValue(completedCount),
-                    hint: "finished runs",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "failed",
-                    label: "Failed",
-                    value: metricValue(failedCount),
-                    hint: "spawn, timeout, or signal failures",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "denied",
-                    label: "Denied",
-                    value: overview ? formatCount(overview.denied) : "unavailable",
-                    hint: "recorded denials; lower bound",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "injections",
-                    label: "Injections",
-                    value: overview ? formatCount(overview.deliveries) : "unavailable",
-                    hint: "variables delivered to processes",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "unfinished",
-                    label: "Unfinished",
-                    value: unfinishedCount !== undefined ? formatCount(unfinishedCount) : "unavailable",
-                    hint: "no terminal record; liveness unverified",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "references",
-                    label: "Credential references",
-                    value: credentialsDashboard
-                      ? formatCount(credentialsDashboard.overview.recordedReferences)
-                      : "unavailable",
-                    hint: "in tracked executions",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "active-projects",
-                    label: "Active projects",
-                    value: activeProjectsCount !== undefined ? formatCount(activeProjectsCount) : "unavailable",
-                    hint: "with executions in period",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "agent-identities",
-                    label: "Agent identities",
-                    value: overview ? formatCount(overview.recordedAgentIdentities) : "unavailable",
-                    hint: "distinct recorded agents",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "median-duration",
-                    label: "Median duration",
-                    value: duration?.medianMs != null ? formatDuration(duration.medianMs) : duration ? "no timed runs" : "unavailable",
-                    hint: duration?.p95Ms != null ? `p95 ${formatDuration(duration.p95Ms)}` : "finished executions",
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                  {
-                    id: "last-activity",
-                    label: "Last activity",
-                    value: lastActivity ? formatTimestamp(lastActivity) : metricsUnavailable ? "unavailable" : "none",
-                    hint: stats?.firstEventAt && stats.totalExecutions > 0
-                      ? `first ${formatTimestamp(stats.firstEventAt)}`
-                      : undefined,
-                    compact: true,
-                    tone: metricsUnavailable ? "attention" : "default",
-                  },
-                ] as Metric[]).filter((metric) =>
-                  metricsExpanded
-                    ? true
-                    : !["references", "active-projects", "agent-identities", "median-duration", "last-activity"].includes(metric.id),
-                )}
-              />
+            <MetricStrip groups={metricGroups} columns={6} />
             )}
             {!dashboardsLoading || projectsDashboard || credentialsDashboard ? (
               <div className="flex justify-end">
@@ -1781,7 +2004,7 @@ export function UsageScreen({
                                 </Badge>
                               </TableCell>
                               <TableCell numeric className="text-right">
-                                {execution.durationMs !== undefined ? `${execution.durationMs} ms` : "—"}
+                                {formatDuration(execution.durationMs)}
                               </TableCell>
                               {visibleColumns.has("runConfiguration") ? (
                                 <TableCell>
@@ -2164,41 +2387,58 @@ export function UsageScreen({
                       description="Managed executions record the credential references they used. Reveal and copy operations are not recorded, so they cannot appear here."
                     />
                   ) : (
-                    <Table wide>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Time</TableHead>
-                          <TableHead>Credential</TableHead>
-                          <TableHead>Operation</TableHead>
-                          <TableHead>Source</TableHead>
-                          <TableHead>Result</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {credentialAccessRows.map((row, index) => (
-                          <TableRow key={`${row.timestamp}-${row.credentialId ?? "none"}-${index}`}>
-                            <TableCell family="technical" tone="muted" numeric className="max-w-40">
-                              <span className="block truncate" title={formatTimestamp(row.timestamp)}>
-                                {formatTimestamp(row.timestamp)}
-                              </span>
-                            </TableCell>
-                            <TableCell>
-                              {row.credentialName ??
-                                (row.credentialId ? shortId(row.credentialId) : "—")}
-                            </TableCell>
-                            <TableCell>
-                              <span className="text-xs text-muted-foreground">{row.operation}</span>
-                            </TableCell>
-                            <TableCell>{row.source}</TableCell>
-                            <TableCell>
-                              <Badge variant={recordedOutcomeVariant(row.result)}>
-                                {row.result}
-                              </Badge>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
+                    <ResponsiveDataTable
+                      rows={credentialAccessRows}
+                      rowKey={(row) =>
+                        [row.timestamp, row.credentialId ?? "none", row.operation, row.source, row.result].join("|")
+                      }
+                      ariaLabel="Recorded credential access"
+                      pageSize={10}
+                      persistedColumnsKey="trvaru.runtime.injection-columns.v1"
+                      empty={
+                        <EmptyAnalytics
+                          title="No credential access recorded"
+                          description="No managed execution referenced a credential in this period."
+                        />
+                      }
+                      columns={[
+                        {
+                          id: "time",
+                          header: "Time",
+                          sortValue: (row) => row.timestamp,
+                          cell: (row) => (
+                            <span className="font-technical text-muted-foreground tabular-nums" title={formatTimestamp(row.timestamp)}>
+                              {formatTimestamp(row.timestamp)}
+                            </span>
+                          ),
+                        },
+                        {
+                          id: "credential",
+                          header: "Credential",
+                          sortValue: (row) => row.credentialName ?? row.credentialId ?? "",
+                          cell: (row) => row.credentialName ?? (row.credentialId ? shortId(row.credentialId) : "—"),
+                        },
+                        {
+                          id: "operation",
+                          header: "Operation",
+                          optional: true,
+                          cell: (row) => <span className="text-xs text-muted-foreground">{row.operation}</span>,
+                        },
+                        {
+                          id: "source",
+                          header: "Source",
+                          cell: (row) => row.source,
+                        },
+                        {
+                          id: "result",
+                          header: "Result",
+                          align: "end",
+                          cell: (row) => (
+                            <Badge variant={recordedOutcomeVariant(row.result)}>{row.result}</Badge>
+                          ),
+                        },
+                      ]}
+                    />
                   )}
                 </TabsContent>
 

@@ -1,3 +1,6 @@
+import { ArrowUpRight } from "lucide-react"
+
+import { Sparkline } from "@/components/matrix/sparkline"
 import { cn } from "@/lib/utils"
 
 export interface Metric {
@@ -9,6 +12,11 @@ export interface Metric {
   compact?: boolean
   /** `attention` marks a real unresolved condition, never decoration. */
   tone?: "default" | "attention"
+  /** Drill-down action for this metric; renders one quiet action control. */
+  onSelect?: () => void
+  /** Real measured values for a tiny trend; omitted when no series exists. */
+  spark?: number[]
+  sparkLabel?: string
 }
 
 /**
@@ -73,7 +81,19 @@ export function MetricSummary({
         )
         return (
           <div key={metric.id} className={classes}>
-            <dt className="min-w-0 truncate text-xs text-muted-foreground">{metric.label}</dt>
+            <dt className="flex min-w-0 items-center gap-(--spacing-group-tight) text-xs text-muted-foreground">
+              <span className="min-w-0 truncate">{metric.label}</span>
+              {metric.onSelect ? (
+                <button
+                  type="button"
+                  onClick={metric.onSelect}
+                  aria-label={"Open " + metric.label}
+                  className="ml-auto shrink-0 rounded-control p-0.5 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
+                >
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                </button>
+              ) : null}
+            </dt>
             <dd
               className={cn(
                 "min-w-0",
@@ -83,7 +103,15 @@ export function MetricSummary({
                 metric.tone === "attention" && "text-destructive",
               )}
             >
-              {metric.value}
+              <span className="flex min-w-0 items-baseline justify-between gap-(--spacing-group)">
+                <span className="min-w-0">{metric.value}</span>
+                {metric.spark && metric.spark.length > 1 ? (
+                  <Sparkline
+                    values={metric.spark}
+                    label={metric.sparkLabel ?? metric.label + " trend"}
+                  />
+                ) : null}
+              </span>
               {metric.hint ? (
                 <span className="block min-w-0 truncate font-sans text-xs font-normal text-muted-foreground">
                   {metric.hint}

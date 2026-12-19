@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { DashboardService } from "../service"
 import { CredentialsDashboardScreen } from "./CredentialsDashboardScreen"
@@ -60,6 +61,64 @@ describe("CredentialsDashboardScreen", () => {
     }
     expect(stored.hidden?.length).toBe(1)
     expect(stored.order?.length).toBeGreaterThan(0)
+  })
+
+  it("uses a grammatical empty-state sentence for every activity filter", async () => {
+    const user = userEvent.setup()
+    const emptyDashboard = {
+      ...credentialsDashboard,
+      series: {
+        ...credentialsDashboard.series,
+        buckets: [
+          {
+            ...credentialsDashboard.series.buckets[0],
+            events: 0,
+            executions: 0,
+            deliveries: 0,
+            denied: 0,
+            references: 0,
+            reveals: 0,
+            copies: 0,
+          },
+        ],
+        totals: {
+          ...credentialsDashboard.series.totals,
+          events: 0,
+          executions: 0,
+          deliveries: 0,
+          denied: 0,
+          references: 0,
+        },
+        average: 0,
+        peak: 0,
+      },
+    }
+    render(
+      <CredentialsDashboardScreen
+        service={fakeService({ credentialsDashboard: vi.fn(async () => emptyDashboard) as never })}
+        vaultId="vault-1"
+      />,
+    )
+    expect(await screen.findByText("No activity recorded in this period.")).toBeInTheDocument()
+
+    const expected: Array<[string, string]> = [
+      [
+        "Reveal",
+        "No reveal events recorded in this period. Disclosure recording starts with this version, so earlier activity does not appear here.",
+      ],
+      [
+        "Copy",
+        "No copy events recorded in this period. Disclosure recording starts with this version, so earlier activity does not appear here.",
+      ],
+      ["Injection", "No injection events recorded in this period."],
+      ["Denied", "No denied events recorded in this period."],
+      ["All activity", "No activity recorded in this period."],
+    ]
+    for (const [option, sentence] of expected) {
+      await user.click(screen.getByLabelText("Activity metric"))
+      await user.click(await screen.findByRole("option", { name: option }))
+      expect(await screen.findByText(sentence)).toBeInTheDocument()
+    }
   })
 
   it("shows an honest error instead of placeholder data", async () => {
