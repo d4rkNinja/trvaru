@@ -4,6 +4,22 @@ All notable Trvaru release changes are documented here. Versions use semantic ve
 
 ## [Unreleased]
 
+## [0.1.0-beta.7] - 2026-12-19
+
+### Changed
+
+- **Credentials dashboard rebuilt around one question.** Current inventory (credentials, secure notes, project-linked, no recorded usage) is a separate metric group from selected-period activity (accessed, injections, events, denied attempts, reveals, copies), so changing the date range never appears to change inventory. Access activity gains metric selection, a comparison switch limited to the totals the engine actually reports, and an explicit "not enough activity for a trend" state.
+- **Actionable credential security overview.** Expired, expiring, rotation-overdue, denied, and finding-level conditions appear only when recorded, each with a direct action; per-credential findings open the credential. No risk score, weakness claim, or duplication claim is synthesized.
+- **Projects dashboard leads with execution analytics.** Mutually exclusive outcome series, success rate with its finished-execution denominator, median/p95/longest duration with average-ranked slowest projects, project and environment drill-downs, and the project health table with per-project detail rows.
+- **Runtime Activity is an operations console.** A command center reports auto-refresh state, pause/resume, the newest recorded event, unfinished records, failures, and retention coverage. Selecting a bar in the outcome timeline narrows the explorer to that interval, and a keyboard-accessible interval selector offers the same path. Execution column choices persist, and durations share one formatter.
+- **Execution inspector expanded.** A trace waterfall derived only from consecutive stored timestamps, failure diagnostics driven by recorded status, classification, exit, and termination fields, and an honest statement that captured process output is not stored.
+- **Shared dashboard primitives.** Grouped metric strips with real sparklines and drill-downs, comparison and filter controls, status and live indicators, a responsive data table with persisted optional columns and a card fallback, a detail drawer, shared loading and error states, an hourly activity heatmap, and interval selection on time-series charts.
+- **Desktop workflow refinements.** Credential list, secure notes, project screens, variable table, and storage settings received accompanying layout and state refinements; feature docs and the skills lockfile were updated with them.
+
+### Fixed
+
+- **Dashboard refresh is honest.** Auto-refresh is a single poll of persisted records: pausing stops every automatic read, hidden windows skip ticks and catch up on return, and a fixed past window is labelled historical instead of live.
+
 ## [0.1.0-beta.6] - 2026-12-18
 
 ### Added
