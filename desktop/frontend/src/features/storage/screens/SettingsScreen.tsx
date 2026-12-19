@@ -191,7 +191,10 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
               }}
             </SelectValue>
           </SelectTrigger>
-          <SelectContent>
+          {/* Standard dropdown placement: aligning the selected row over
+              the trigger pushes the seven-row menu above the viewport when
+              About is active. */}
+          <SelectContent alignItemWithTrigger={false} scrollableList>
             {SETTINGS_SECTIONS.map((section) => {
               const Icon = section.icon
               return (

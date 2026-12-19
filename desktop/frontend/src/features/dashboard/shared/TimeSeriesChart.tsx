@@ -37,6 +37,7 @@ export function TimeSeriesChart({
   ariaLabel,
   stacked = false,
   hiddenSeries,
+  onPointSelect,
 }: {
   points: Array<Record<string, string | number>>
   series: TimeSeriesSeries[]
@@ -50,6 +51,8 @@ export function TimeSeriesChart({
   stacked?: boolean
   /** Series ids excluded from rendering (interactive legend filtering). */
   hiddenSeries?: ReadonlySet<string>
+  /** Bar charts only: receives the clicked bucket so a chart can drive a filter. */
+  onPointSelect?: (point: Record<string, string | number>) => void
 }) {
   const config = useMemo(
     () =>
@@ -86,6 +89,15 @@ export function TimeSeriesChart({
     : undefined
   const visibleSeries = series.filter((entry) => !hiddenSeries?.has(entry.id))
   const stackId = stacked ? "dashboard-stack" : undefined
+  // Recharts hands a bar click either the row payload or a wrapper around it;
+  // accept both shapes so selection never silently stops working on upgrade.
+  const handleBarClick = onPointSelect
+    ? (entry: unknown) => {
+        const record = entry as { payload?: Record<string, string | number> } & Record<string, unknown>
+        const point = record.payload ?? record
+        onPointSelect(point as Record<string, string | number>)
+      }
+    : undefined
 
   const seriesNodes = visibleSeries.map((entry) => {
     const key = chartSeriesKey(entry.id)
@@ -97,6 +109,8 @@ export function TimeSeriesChart({
         fill={`var(--color-${key})`}
         radius={stacked ? [0, 0, 0, 0] : [3, 3, 0, 0]}
         isAnimationActive={false}
+        onClick={handleBarClick}
+        className={handleBarClick ? "cursor-pointer" : undefined}
       />
     ) : kind === "line" ? (
       <Line

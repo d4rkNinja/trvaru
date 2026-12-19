@@ -11,4 +11,4 @@
 const raw = import.meta.env.VITE_APP_VERSION as string | undefined
 
 export const APP_VERSION_LABEL: string =
-  typeof raw === "string" && raw.trim().length > 0 ? `v${raw.trim().replace(/^v/i, "")}` : "v0.1.0-beta.6"
+  typeof raw === "string" && raw.trim().length > 0 ? `v${raw.trim().replace(/^v/i, "")}` : "v0.1.0-beta.7"

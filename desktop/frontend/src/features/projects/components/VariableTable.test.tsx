@@ -38,7 +38,7 @@ function renderTable(props: {
   issues?: Map<string, ValidationIssue[]>
   onDuplicate?: (variable: EnvironmentVariable) => void
   credentialService?: CredentialService
-  credentialNames?: Map<string, string>
+  credentialNames?: ReadonlyMap<string, string | null>
   onOpenCredential?: (credentialId: string) => void
   onImport?: () => void
 }) {
@@ -62,36 +62,42 @@ function renderTable(props: {
 
 describe("VariableTable", () => {
   it("shows the referenced credential name and field, never a value", async () => {
+    const metadata = vi.fn(async ({ reference }: { reference: { id: string } }) => ({
+      id: reference.id,
+      vaultId: "vault_1",
+      name: "Production database",
+      templateId: "database",
+      tags: [],
+      tagIds: [],
+      createdAt: NOW,
+      updatedAt: NOW,
+      revision: 7,
+    }))
+    const list = vi.fn()
     const credentialService = {
       isBackendAvailable: () => true,
-      list: vi.fn(async () => ({
-        items: [
-          {
-            id: "cred_prod_db",
-            vaultId: "vault_1",
-            name: "Production database",
-            templateId: "database",
-            tags: [],
-            tagIds: [],
-            createdAt: NOW,
-            updatedAt: NOW,
-            revision: 7,
-          },
-        ],
-        total: 1,
-        offset: 0,
-        limit: 100,
-      })),
+      metadata,
+      list,
     } as unknown as CredentialService
     renderTable({ credentialService })
     expect(await screen.findByText("Production database")).toBeInTheDocument()
+    // Resolved by id through metadata only; the alphabetical first page is
+    // irrelevant and no credential content operation is used.
+    expect(metadata).toHaveBeenCalledWith({ reference: { id: "cred_prod_db" } })
+    expect(list).not.toHaveBeenCalled()
     expect(screen.getByText("password")).toBeInTheDocument()
     expect(screen.queryByText(/secret-canary/)).not.toBeInTheDocument()
   })
 
-  it("falls back to the stored id when the name cannot be resolved", async () => {
-    renderTable({})
-    expect(await screen.findByText("cred_prod_db")).toBeInTheDocument()
+  it("shows an explicit unavailable state instead of the stored id when resolution fails", async () => {
+    const credentialService = {
+      metadata: vi.fn(async () => {
+        throw new Error("not found")
+      }),
+    } as unknown as CredentialService
+    renderTable({ credentialService })
+    expect(await screen.findByText("Unavailable reference")).toBeInTheDocument()
+    expect(screen.queryByText("cred_prod_db")).not.toBeInTheDocument()
   })
 
   it("navigates to the referenced credential from the source cell", async () => {
@@ -127,8 +133,10 @@ describe("VariableTable", () => {
     expect(trigger).toHaveClass("w-48")
     expect(trigger).toHaveAttribute("title", "All sources")
     await user.click(trigger)
-    // The select opens; choose the references option.
-    await user.click(await screen.findByRole("option", { name: "Credential references" }))
+    // The select opens; while it is open the trigger tooltip is suppressed.
+    const referencesOption = await screen.findByRole("option", { name: "Credential references" })
+    expect(trigger).not.toHaveAttribute("title")
+    await user.click(referencesOption)
     expect(screen.queryByText("API_TOKEN")).not.toBeInTheDocument()
     expect(screen.getByText("DB_PASSWORD")).toBeInTheDocument()
     expect(trigger).toHaveAttribute("title", "Credential references")
@@ -149,9 +157,11 @@ describe("VariableTable", () => {
     trigger.focus()
     await user.keyboard("{Enter}")
     await screen.findByRole("option", { name: "Credential references" })
+    expect(trigger).not.toHaveAttribute("title")
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}")
     expect(screen.queryByText("API_TOKEN")).not.toBeInTheDocument()
     expect(screen.getByText("DB_PASSWORD")).toBeInTheDocument()
+    expect(trigger).toHaveAttribute("title", "Credential references")
   })
 
   it("keeps the source filter usable with 1000 rows", async () => {

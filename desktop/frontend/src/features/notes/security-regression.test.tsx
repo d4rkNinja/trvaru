@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -279,3 +279,112 @@ describe("draft handoff to the workspace guard", () => {
     await waitFor(() => expect(latestHandler).toBeNull())
   })
 })
+
+describe("revealed note re-masking (security regression)", () => {
+  const UNBREAKABLE = `token-${"A".repeat(300)}`
+  const scenarios = [
+    {
+      format: "plain" as const,
+      content: `first line\n${UNBREAKABLE}\nlast line`,
+    },
+    {
+      format: "markdown" as const,
+      content: `# Runbook\n\n${UNBREAKABLE}\n\n\`\`\`\ncode line one\ncode line two\n\`\`\`\n\nclosing paragraph`,
+    },
+  ]
+
+  // jsdom has no layout; the container-width hook reads this rect. 600px is
+  // the stacked layout, 800px the master-detail split.
+  function mockWorkspaceWidth(width: number) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function () {
+      return {
+        width,
+        height: 600,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      } as DOMRect
+    })
+  }
+
+  for (const width of [600, 800]) {
+    it(`re-masks both formats by mouse and keyboard at a ${width}px workspace`, async () => {
+      mockWorkspaceWidth(width)
+      const user = userEvent.setup()
+      for (const scenario of scenarios) {
+        const service = makeNoteService([note("note_1", "Recovery procedure", { format: scenario.format })], {
+          reveal: vi.fn(async () => scenario.content),
+        })
+        const { unmount } = render(<SecureNotesScreen service={service} />)
+        await waitFor(() => expect(screen.getByText("Recovery procedure")).toBeInTheDocument())
+        await user.click(screen.getByText("Recovery procedure"))
+
+        // Keyboard path: reveal, then Tab/Enter on the header's Hide control.
+        await user.click(screen.getByRole("button", { name: "Reveal content" }))
+        await user.click(screen.getByRole("button", { name: "Reveal note" }))
+        const marker = await screen.findByText(new RegExp(UNBREAKABLE))
+        const hide = screen.getByRole("button", { name: "Hide content" })
+        // The control lives in the fixed reader header, not the note body.
+        expect(hide.closest("[data-slot='scroll-area-viewport']")).toBeNull()
+        expect(marker.closest("[data-slot='scroll-area-viewport']")).not.toBeNull()
+        if (scenario.format === "markdown") {
+          expect(screen.getByText(/code line one/)).toBeInTheDocument()
+        }
+        hide.focus()
+        expect(hide).toHaveFocus()
+        await user.keyboard("{Enter}")
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Hide content" })).toBeNull())
+        expect(screen.getByText("Content hidden")).toBeInTheDocument()
+        await waitFor(() => expect(screen.getByRole("button", { name: "Reveal content" })).toHaveFocus())
+
+        // Mouse path: a second reveal is required, then Hide re-masks again.
+        await user.click(screen.getByRole("button", { name: "Reveal content" }))
+        await user.click(screen.getByRole("button", { name: "Reveal note" }))
+        await user.click(await screen.findByRole("button", { name: "Hide content" }))
+        await waitFor(() => expect(screen.getByText("Content hidden")).toBeInTheDocument())
+        expect(service.reveal).toHaveBeenCalledTimes(2)
+        unmount()
+      }
+    })
+  }
+
+  it("auto-hides after the interval and a manual hide cancels the pending timer", async () => {
+    const user = userEvent.setup()
+    const service = makeNoteService([note("note_1", "Recovery procedure")])
+    render(<SecureNotesScreen service={service} />)
+    await waitFor(() => expect(screen.getByText("Recovery procedure")).toBeInTheDocument())
+    await user.click(screen.getByText("Recovery procedure"))
+    const setTimeoutSpy = vi.spyOn(window, "setTimeout")
+    const clearTimeoutSpy = vi.spyOn(window, "clearTimeout")
+    await user.click(screen.getByRole("button", { name: "Reveal content" }))
+    await user.click(screen.getByRole("button", { name: "Reveal note" }))
+    await waitFor(() => expect(screen.getByText("secret content")).toBeInTheDocument())
+
+    const firstTimer = setTimeoutSpy.mock.calls.findIndex(([, delay]) => delay === 60_000)
+    expect(firstTimer).toBeGreaterThanOrEqual(0)
+    const firstTimerId = setTimeoutSpy.mock.results[firstTimer].value
+
+    // Manual hide must cancel the pending auto-hide, not leave it to fire
+    // against a later reveal.
+    await user.click(screen.getByRole("button", { name: "Hide content" }))
+    expect(clearTimeoutSpy).toHaveBeenCalledWith(firstTimerId)
+    expect(screen.queryByText("secret content")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Reveal content" }))
+    await user.click(screen.getByRole("button", { name: "Reveal note" }))
+    await waitFor(() => expect(screen.getByText("secret content")).toBeInTheDocument())
+    const secondTimer = setTimeoutSpy.mock.calls.findIndex(([, delay], index) => delay === 60_000 && index > firstTimer)
+    expect(secondTimer).toBeGreaterThanOrEqual(0)
+    act(() => {
+      ;(setTimeoutSpy.mock.calls[secondTimer][0] as () => void)()
+    })
+    expect(screen.queryByText("secret content")).not.toBeInTheDocument()
+    expect(screen.getByText("Content hidden")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Reveal content" })).toBeInTheDocument()
+  })
+})
+

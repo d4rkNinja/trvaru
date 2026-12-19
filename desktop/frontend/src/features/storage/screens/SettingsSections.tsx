@@ -15,7 +15,7 @@ import {
 
 import { MetadataList, MetadataRow } from "@/components/layout/metadata"
 import { Section } from "@/components/layout/section"
-import { SecurityStatus } from "@/components/security-status"
+import { SecurityStatus, type SecurityStatusKind } from "@/components/security-status"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -71,28 +71,50 @@ function profileLocation(profile: ProfileSummary): string {
 /* Storage & Database                                                  */
 /* ------------------------------------------------------------------ */
 
-function databaseState(database: DatabaseStatus) {
-  if (database.malformed) {
+function databaseState(
+  database: DatabaseStatus,
+): { status: SecurityStatusKind; label: string; hint: string } {
+  if (database.databasePresent && !database.malformed) {
     return {
-      word: "Malformed",
-      status: "error" as const,
-      label: "Malformed",
-      hint: "The stored database could not be read as a valid Trvaru database.",
+      status: "allowed",
+      label: "Present",
+      hint: "The database is structurally readable.",
     }
   }
   if (database.databasePresent) {
     return {
-      word: "Present",
-      status: "allowed" as const,
-      label: "Present",
-      hint: "The database file or collection is present and structurally readable.",
+      status: "warning",
+      label: "Malformed records",
+      hint: "The database is readable, but it contains malformed or unrelated records.",
+    }
+  }
+  if (database.malformed) {
+    return {
+      status: "error",
+      label: "Unreadable",
+      hint: database.storagePresent
+        ? "The storage location exists, but the database could not be read."
+        : "The storage path is occupied by an unsafe object.",
+    }
+  }
+  if (!database.storagePresent) {
+    return {
+      status: "warning",
+      label: "Missing",
+      hint: "No database storage exists at the routed location.",
+    }
+  }
+  if (database.backend === "mongodb") {
+    return {
+      status: "locked",
+      label: "Not inspected",
+      hint: "MongoDB inspection needs a connection URI; verify by unlocking or in Security.",
     }
   }
   return {
-    word: "Not readable",
-    status: "locked" as const,
-    label: "Not readable",
-    hint: "No readable database was found at the routed location.",
+    status: "error",
+    label: "Unreadable",
+    hint: "The storage location exists, but no readable Trvaru database was found.",
   }
 }
 
@@ -144,14 +166,12 @@ export function StorageDatabaseSection({
               <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="font-medium">{backendLabel(database.backend)}</span>
               <SecurityStatus status={state.status} label={state.label} />
-              <span className="text-xs text-muted-foreground">{state.word}</span>
             </div>
-            <p className="text-xs text-muted-foreground">{database.detail}</p>
+            <p className="text-xs text-muted-foreground">{state.hint}</p>
           </div>
 
           <MetadataList>
             <MetadataRow label="Storage backend" value={backendLabel(database.backend)} />
-            <MetadataRow label="Database status" value={`${state.word} — ${state.hint}`} />
             <MetadataRow label="Active profile" value={database.profileId} />
             <MetadataRow
               label="Storage location"

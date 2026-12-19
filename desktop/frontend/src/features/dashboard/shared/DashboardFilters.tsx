@@ -1,7 +1,9 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { CalendarRange } from "lucide-react"
 
 import type { DateRange } from "react-day-picker"
+
+import { cn } from "@/lib/utils"
 
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
@@ -26,6 +28,21 @@ import {
   rangeLabel,
   type RangePreset,
 } from "./dashboard-range"
+
+/** One aligned row for a dashboard's range, filters, and actions. */
+export function DashboardToolbar({
+  children,
+  className,
+}: {
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={cn("flex flex-wrap items-end gap-(--spacing-group)", className)}>
+      {children}
+    </div>
+  )
+}
 
 /** Date-range control; changing it only refetches data, never reloads the app. */
 export function DashboardRangeFilter({

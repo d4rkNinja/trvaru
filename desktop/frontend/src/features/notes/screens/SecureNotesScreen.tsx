@@ -3,6 +3,7 @@ import {
   ArchiveRestore,
   Copy,
   Eye,
+  EyeOff,
   History,
   MoreHorizontal,
   Pin,
@@ -193,6 +194,8 @@ export function SecureNotesScreen({
   const request = useRef(0)
   const paneRef = useRef<NoteEditorPaneHandle | null>(null)
   const pendingBusyRef = useRef(false)
+  const revealButtonRef = useRef<HTMLButtonElement | null>(null)
+  const restoreRevealFocus = useRef(false)
   // Latest-ref callback: the registration effect keys off the editor session,
   // not the parent's callback identity.
   const saveHandlerCallback = useRef(onSaveHandlerChange)
@@ -312,6 +315,12 @@ export function SecureNotesScreen({
   async function reveal(note: NoteMetadata) {
     const content = await service.reveal({ reference: note.id, confirmed: true })
     setRevealed({ noteId: note.id, content })
+  }
+
+  /** Re-masks immediately; keyboard focus returns to the reveal control. */
+  function hideRevealed() {
+    restoreRevealFocus.current = true
+    setRevealed(null)
   }
 
   /** Runs a deferred transition once any dirty editor draft is resolved. */
@@ -521,6 +530,12 @@ export function SecureNotesScreen({
   }
 
   const shownContent = selected && revealed?.noteId === selected.id ? revealed.content : null
+
+  useEffect(() => {
+    if (shownContent !== null || !restoreRevealFocus.current) return
+    restoreRevealFocus.current = false
+    revealButtonRef.current?.focus()
+  }, [shownContent])
 
   function renderNoteRow(note: NoteMetadata) {
     const row = (
@@ -747,8 +762,8 @@ export function SecureNotesScreen({
       )
     }
     return (
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="grid gap-3 p-3 lg:p-4">
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="grid shrink-0 gap-3 border-b p-3 lg:p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-panel-title leading-6 font-semibold">{selected.title}</h2>
@@ -757,6 +772,11 @@ export function SecureNotesScreen({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {shownContent !== null ? (
+                <Button type="button" variant="outline" size="sm" onClick={hideRevealed}>
+                  <EyeOff className="size-4" aria-hidden="true" /> Hide content
+                </Button>
+              ) : null}
               {archivedOnly ? (
                 <Button type="button" size="sm" onClick={() => setConfirmAction({ kind: "restore", note: selected })}>
                   <ArchiveRestore className="size-4" /> Restore
@@ -820,42 +840,46 @@ export function SecureNotesScreen({
               <Badge key={tag} variant="secondary">{tag}</Badge>
             ))}
           </div>
-          {archivedOnly ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>Content archived</EmptyTitle>
-                <EmptyDescription>
-                  This note was removed and its content is not shown. Restore it to read or edit again, or inspect
-                  earlier versions in history.
-                </EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button type="button" variant="outline" size="sm" onClick={() => { setHistoryRevealed(null); setHistoryNote(selected) }}>
-                  <History className="size-4" /> View history
-                </Button>
-              </EmptyContent>
-            </Empty>
-          ) : shownContent === null ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>Content hidden</EmptyTitle>
-                <EmptyDescription>Reveal this note only when you need its authorized content.</EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button type="button" variant="outline" size="sm" onClick={() => setConfirmAction({ kind: "reveal", note: selected })}>
-                  <Eye className="size-4" /> Reveal content
-                </Button>
-              </EmptyContent>
-            </Empty>
-          ) : selected.format === "markdown" ? (
-            <div className="border p-3">
-              <MarkdownPreview content={shownContent} />
-            </div>
-          ) : (
-            <pre className="whitespace-pre-wrap break-words rounded-surface border p-3 text-sm leading-6">{shownContent}</pre>
-          )}
         </div>
-      </ScrollArea>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="p-3 lg:p-4">
+            {archivedOnly ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>Content archived</EmptyTitle>
+                  <EmptyDescription>
+                    This note was removed and its content is not shown. Restore it to read or edit again, or inspect
+                    earlier versions in history.
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button type="button" variant="outline" size="sm" onClick={() => { setHistoryRevealed(null); setHistoryNote(selected) }}>
+                    <History className="size-4" /> View history
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            ) : shownContent === null ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>Content hidden</EmptyTitle>
+                  <EmptyDescription>Reveal this note only when you need its authorized content.</EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button ref={revealButtonRef} type="button" variant="outline" size="sm" onClick={() => setConfirmAction({ kind: "reveal", note: selected })}>
+                    <Eye className="size-4" /> Reveal content
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            ) : selected.format === "markdown" ? (
+              <div className="border p-3">
+                <MarkdownPreview content={shownContent} />
+              </div>
+            ) : (
+              <pre className="whitespace-pre-wrap break-words rounded-surface border p-3 text-sm leading-6">{shownContent}</pre>
+            )}
+          </div>
+        </ScrollArea>
+      </div>
     )
   }
 

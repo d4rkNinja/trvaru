@@ -7,6 +7,7 @@ import {
   DetailTechnical,
 } from "@/components/layout/detail"
 import { formatTimestamp } from "@/lib/format"
+import { credentialReferenceLabel, type CredentialReferenceNames } from "../credential-reference-names"
 import type {
   EnvironmentDetails,
   EnvironmentSummary,
@@ -33,7 +34,7 @@ export function ProjectOverviewSection({
   environmentDetails: EnvironmentDetails | null
   projectRoot?: string | null
   /** Resolved referenced credential id → name (metadata only). */
-  credentialNames?: ReadonlyMap<string, string>
+  credentialNames?: CredentialReferenceNames
   /** Navigate to a referenced credential in the credentials workspace. */
   onOpenCredential?: (credentialId: string) => void
 }) {
@@ -158,7 +159,7 @@ export function ProjectOverviewSection({
 
 function referencedCredentialSummary(
   variables: EnvironmentVariable[],
-  credentialNames?: ReadonlyMap<string, string>,
+  credentialNames?: CredentialReferenceNames,
 ) {
   const byId = new Map<string, { id: string; name: string; variableCount: number }>()
   for (const variable of variables) {
@@ -169,7 +170,7 @@ function referencedCredentialSummary(
     } else {
       byId.set(variable.credentialId, {
         id: variable.credentialId,
-        name: credentialNames?.get(variable.credentialId) ?? variable.credentialId,
+        name: credentialReferenceLabel(variable.credentialId, credentialNames).text,
         variableCount: 1,
       })
     }

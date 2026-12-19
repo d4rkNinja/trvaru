@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
 import { ArrowUpRight, RefreshCw, ScrollText } from "lucide-react"
 
 import { DetailItem, DetailList } from "@/components/layout/section"
@@ -19,6 +19,14 @@ import {
 } from "@/components/ui/sheet"
 import type { ExecutionDetails, ProjectsService } from "../service"
 import { executionStatusVariant, recordedOutcomeVariant } from "@/lib/execution-status"
+
+/** Duration for trace spans; exact milliseconds stay visible below a second. */
+function formatStageMs(ms: number): string {
+  if (ms < 1_000) return ms + " ms"
+  const seconds = ms / 1_000
+  if (seconds < 60) return seconds.toFixed(1) + " s"
+  return Math.floor(seconds / 60) + "m " + Math.round(seconds % 60) + "s"
+}
 
 /**
  * Execution detail with the real stored timeline. Every field comes from the
@@ -117,6 +125,101 @@ export function ExecutionDetailSheet({
 
   const timeline = details ? details.timeline.slice().sort((left, right) => left.sequence - right.sequence) : []
   const execution = details?.execution
+  // Stage spans come from consecutive stored timestamps only. With fewer than
+  // two timestamped events there is no span to derive, so nothing is drawn.
+  const traceStages = (() => {
+    const dated = timeline
+      .map((event) => ({ event, at: Date.parse(event.timestamp) }))
+      .filter((entry) => Number.isFinite(entry.at))
+    if (dated.length < 2) return []
+    const start = dated[0].at
+    const span = Math.max(1, dated[dated.length - 1].at - start)
+    return dated.map((entry, index) => {
+      const from = index === 0 ? 0 : dated[index - 1].at - start
+      const to = entry.at - start
+      return {
+        id: entry.event.id,
+        label: entry.event.eventType,
+        from,
+        to,
+        duration: Math.max(0, to - from),
+        left: (from / span) * 100,
+        width: Math.max(1, ((to - from) / span) * 100),
+      }
+    })
+  })()
+  // Diagnostics restate recorded fields; each category requires its field.
+  const diagnostics = (() => {
+    if (!execution) return []
+    const rows: Array<{
+      id: string
+      tone: "destructive" | "warning" | "muted"
+      title: string
+      detail: string
+      action?: string
+    }> = []
+    if (execution.status === "denied") {
+      rows.push({
+        id: "denied",
+        tone: "destructive",
+        title: "Policy denial",
+        detail: "The engine recorded a denied execution. No managed process was launched for it.",
+        action: "Review the project's environment bindings and policy, then retry only if the request was legitimate.",
+      })
+    }
+    if (execution.failureClassification) {
+      rows.push({
+        id: "failure",
+        tone: "destructive",
+        title: "Engine failure classification",
+        detail: execution.failureClassification,
+        action: "Open the owning project and compare its environment configuration with the timeline below.",
+      })
+    }
+    if (execution.exitCode !== undefined && execution.exitCode !== 0) {
+      rows.push({
+        id: "exit",
+        tone: "warning",
+        title: "Non-zero exit code",
+        detail: "The child process exited with " + execution.exitCode + ".",
+        action: "Trvaru does not store captured output; inspect the executable and arguments above.",
+      })
+    }
+    if (execution.terminationReason) {
+      rows.push({
+        id: "termination",
+        tone: "warning",
+        title: "Termination reason",
+        detail: execution.terminationReason,
+      })
+    }
+    if (execution.cleanupOutcome) {
+      rows.push({
+        id: "cleanup",
+        tone: "muted",
+        title: "Cleanup outcome",
+        detail: execution.cleanupOutcome,
+      })
+    }
+    if (!execution.completedAt) {
+      rows.push({
+        id: "unfinished",
+        tone: "muted",
+        title: "No completion timestamp",
+        detail: "The record has no terminal completion time. A stored status is not proof the process is alive.",
+        action: "Refresh the record. There are no stop or restart controls for stored executions.",
+      })
+    }
+    if (timeline.length === 0) {
+      rows.push({
+        id: "timeline",
+        tone: "muted",
+        title: "No timeline events stored",
+        detail: "Stage timing cannot be reconstructed for this record.",
+      })
+    }
+    return rows
+  })()
 
   return (
     <Sheet open={executionId !== null} onOpenChange={onOpenChange}>
@@ -288,6 +391,78 @@ export function ExecutionDetailSheet({
                   status ({execution.status}) and failure classification are the evidence available.
                   Attempts rejected before a durable execution context exists are not persisted,
                   so their absence here is not proof that nothing was denied.
+                </p>
+              </section>
+              <section className="grid gap-1">
+                <h4 className="text-xs font-medium">Failure diagnostics</h4>
+                {diagnostics.length === 0 ? (
+                  <p className="rounded-control border p-2 text-xs text-muted-foreground">
+                    No failure, denial, timeout, termination, or unfinished signal is recorded
+                    for this execution.
+                  </p>
+                ) : (
+                  <ul className="grid gap-1">
+                    {diagnostics.map((row) => (
+                      <li key={row.id} className="grid gap-1 rounded-surface border p-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={row.tone === "destructive" ? "destructive" : "outline"}>
+                            {row.title}
+                          </Badge>
+                          <span className="min-w-0 text-muted-foreground">{row.detail}</span>
+                        </div>
+                        {row.action ? <p>{row.action}</p> : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              <section className="grid gap-1">
+                <h4 className="text-xs font-medium">Trace waterfall</h4>
+                {traceStages.length === 0 ? (
+                  <p className="rounded-control border p-2 text-xs text-muted-foreground">
+                    At least two timestamped events are needed to derive stage spans; this record
+                    has {timeline.length}.
+                  </p>
+                ) : (
+                  <ol className="grid gap-1">
+                    {traceStages.map((stage) => (
+                      <li
+                        key={stage.id}
+                        className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-2 text-xs"
+                      >
+                        <span className="truncate" title={stage.label}>
+                          {stage.label}
+                        </span>
+                        <span
+                          className="relative h-3 overflow-hidden rounded-xs bg-muted"
+                          aria-hidden="true"
+                        >
+                          <span
+                            style={{
+                              "--trace-left": stage.left + "%",
+                              "--trace-width": stage.width + "%",
+                            } as CSSProperties}
+                            className="absolute top-0 left-(--trace-left) h-full w-(--trace-width) rounded-xs bg-primary/70"
+                          />
+                        </span>
+                        <span className="font-mono text-muted-foreground tabular-nums">
+                          {formatStageMs(stage.duration)}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Spans are differences between consecutive stored event timestamps. The first
+                  event marks the origin, no stage is invented, and a single event has no span.
+                </p>
+              </section>
+              <section className="grid gap-1">
+                <h4 className="text-xs font-medium">Process output</h4>
+                <p className="rounded-surface border p-3 text-xs text-muted-foreground">
+                  Captured stdout and stderr are not retained in this record, so no output can be
+                  shown here. The exit code, failure classification, and timeline are the
+                  recorded evidence.
                 </p>
               </section>
               <section className="grid gap-1">

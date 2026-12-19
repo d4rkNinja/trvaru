@@ -17,11 +17,15 @@ import { executionStatusVariant } from "@/lib/execution-status"
 import { formatTimestamp } from "@/lib/format"
 import type { ProjectsService, UsageExecution } from "../service"
 
+/** The project tab is a preview; Runtime Activity owns the full history. */
+export const EXECUTION_HISTORY_PREVIEW_LIMIT = 50
+
 /**
  * Recorded executions for the open project, straight from the engine's
- * usage log. Statuses are evidence, not inference: a record that never
- * reached a terminal state reads as its recorded status, and the full
- * investigation lives in Runtime Activity.
+ * usage log. The section is explicitly capped: older records stay in
+ * Runtime Activity under the same project filter. Statuses are evidence,
+ * not inference: a record that never reached a terminal state reads as its
+ * recorded status.
  */
 export function ExecutionHistorySection({
   service,
@@ -48,7 +52,7 @@ export function ExecutionHistorySection({
   useEffect(() => {
     let cancelled = false
     void service
-      .listExecutions({ projectId, limit: 50 })
+      .listExecutions({ projectId, limit: EXECUTION_HISTORY_PREVIEW_LIMIT })
       .then((rows) => {
         if (!cancelled) {
           setExecutions(rows)
@@ -67,13 +71,14 @@ export function ExecutionHistorySection({
   return (
     <div className="@container grid gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="max-w-prose text-sm text-muted-foreground">
-          Recorded managed executions for this project. Records that never finished are shown as recorded — absence of a finish time is not proof a process is still running.
-        </p>
+        <Badge variant="outline">Latest {EXECUTION_HISTORY_PREVIEW_LIMIT} runs</Badge>
         <Button type="button" variant="outline" size="sm" onClick={onOpenUsage}>
-          Open in Runtime Activity <ArrowRight />
+          Open full history in Runtime Activity <ArrowRight />
         </Button>
       </div>
+      <p className="max-w-prose text-sm text-muted-foreground">
+        The {EXECUTION_HISTORY_PREVIEW_LIMIT} most recent recorded managed executions for this project. Runtime Activity keeps the full history with this project filter applied; widen its date range to include older runs. Records that never finished are shown as recorded — absence of a finish time is not proof a process is still running.
+      </p>
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

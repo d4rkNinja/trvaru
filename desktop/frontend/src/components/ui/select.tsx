@@ -65,12 +65,19 @@ function SelectContent({
   alignOffset = 0,
   alignItemWithTrigger = true,
   collisionPadding = 8,
+  scrollableList = false,
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<
     SelectPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger" | "collisionPadding"
-  >) {
+  > & {
+    /**
+     * Makes the option list the scroll container. Base UI's scroll arrows
+     * track the list; when the popup scrolls instead they never appear.
+     */
+    scrollableList?: boolean
+  }) {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -86,11 +93,23 @@ function SelectContent({
           data-slot="select-content"
           data-align-trigger={alignItemWithTrigger}
           // upstream popup/option rules apply to portaled content.
-          className={cn("relative isolate z-(--layer-popover) max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-overlay bg-popover text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)", className )}
+          className={cn(
+            "relative isolate z-(--layer-popover) w-(--anchor-width) min-w-36 origin-(--transform-origin) rounded-overlay bg-popover text-popover-foreground shadow-(--shadow-popover) ring-1 ring-foreground/10 duration-(--motion-instant) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-(--motion-exit) data-closed:ease-(--ease-exit)",
+            scrollableList
+              ? "overflow-hidden"
+              : "max-h-(--available-height) overflow-x-hidden overflow-y-auto",
+            className
+          )}
           {...props}
         >
           <SelectScrollUpButton />
-          <SelectPrimitive.List>{children}</SelectPrimitive.List>
+          <SelectPrimitive.List
+            className={
+              scrollableList ? "max-h-(--available-height) overflow-y-auto overscroll-contain" : undefined
+            }
+          >
+            {children}
+          </SelectPrimitive.List>
           <SelectScrollDownButton />
         </SelectPrimitive.Popup>
       </SelectPrimitive.Positioner>
