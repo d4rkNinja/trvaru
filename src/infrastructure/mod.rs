@@ -36,7 +36,7 @@ pub(crate) mod windows_acl {
     /// a no-op success. Exists so cross-platform tests can call the same
     /// name as on Windows without a cfg maze at every call site.
     #[cfg(test)]
-    #[allow(dead_code)]
+    #[allow(dead_code, clippy::unnecessary_wraps)]
     pub(crate) fn harden_owner_only(_path: &std::path::Path) -> Result<(), String> {
         Ok(())
     }
