@@ -38,6 +38,16 @@ impl<'a> FileDatabaseStore<'a> {
         ) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == ProtectionErrorKind::NotFound => return Ok(None),
+            // A peer mid-publication (atomic replace window, Windows sharing
+            // violation, interrupted/blocked open) is transient contention,
+            // classified `Busy` by the filesystem adapter: surface it as the
+            // retryable conflict so bounded retry loops re-read once the
+            // writer commits. Stable failures (Unsafe from a genuinely
+            // exposed, linked, or wrong-owner file; OperationFailed from a
+            // non-transient OS error) stay hard datastore failures.
+            Err(error) if error.kind() == ProtectionErrorKind::Busy => {
+                return Err(StoreError::Conflict);
+            }
             Err(_) => return Err(StoreError::Operation),
         };
         container_from_bytes(&bytes)

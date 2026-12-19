@@ -64,6 +64,10 @@ const UNLOCK_SNAPSHOT_MAX_DELAY: std::time::Duration = std::time::Duration::from
 const MUTATION_CONTENTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 const MUTATION_CONTENTION_INITIAL_CAP: std::time::Duration = std::time::Duration::from_millis(50);
 const MUTATION_CONTENTION_MAX_CAP: std::time::Duration = std::time::Duration::from_millis(500);
+/// Bounded budget for re-reading after a transient mid-publication store
+/// read. Shorter than the write budget: a read only waits for one peer
+/// publication to land, and a stable failure must still surface promptly.
+const READ_CONTENTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Full-jitter backoff state. This decorrelates competing writers only; it
 /// is never used for keys, identifiers, or authorization.
@@ -1421,6 +1425,9 @@ impl CredentialService {
         // attempt. Advancing a trailing anchor also takes the transition
         // lock, so a busy lock surfaces as `VaultContention` here and must
         // retry the same way instead of escaping as a spurious conflict.
+        // A transient mid-publication container read surfaces as `Conflict`
+        // from the store layer and retries on the same budget — it is a
+        // racing peer commit, not a revision precondition on this unlock.
         let snapshot_started = std::time::Instant::now();
         let mut snapshot_jitter = mutation_contention_seed();
         let snapshot = loop {
@@ -1435,6 +1442,7 @@ impl CredentialService {
                 Err(
                     CredentialError::Authentication
                     | CredentialError::AnchorMismatch
+                    | CredentialError::Conflict
                     | CredentialError::VaultContention,
                 ) if snapshot_started.elapsed() < UNLOCK_SNAPSHOT_TIMEOUT => {
                     // The writer holds the transition lock across container and
@@ -2120,7 +2128,28 @@ impl CredentialService {
             return Err(CredentialError::Locked);
         };
         Self::assert_vault_scope(state, requested_vault)?;
-        let (_store, _database, vault, payload, _root) = self.authenticated_payload(state)?;
+        // Reads are idempotent, so a transient mid-publication store read
+        // (classified as Conflict/VaultContention by the store layer) is
+        // safe to re-read under a bounded budget instead of failing the
+        // whole invocation as a datastore failure. Stable errors
+        // (authentication, malformed, anchor divergence) never retry.
+        let read_started = std::time::Instant::now();
+        let mut read_jitter = mutation_contention_seed();
+        let (_store, _database, vault, payload, _root) = loop {
+            match self.authenticated_payload(state) {
+                Ok(parts) => break parts,
+                Err(error @ (CredentialError::Conflict | CredentialError::VaultContention))
+                    if read_started.elapsed() < READ_CONTENTION_TIMEOUT =>
+                {
+                    std::thread::sleep(mutation_contention_delay(
+                        &mut read_jitter,
+                        UNLOCK_SNAPSHOT_MAX_DELAY,
+                    ));
+                    let _ = &error;
+                }
+                Err(error) => return Err(error),
+            }
+        };
         operation(&payload, vault.revision)
     }
 
