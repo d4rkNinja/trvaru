@@ -37,12 +37,30 @@ fn err(kind: ProtectionErrorKind, message: impl Into<String>) -> ProtectionError
     ProtectionError::new(kind, message)
 }
 
+/// Classifies an OS error as transient contention when a bounded retry can
+/// plausibly succeed: interrupted or would-block calls, resource-busy
+/// devices, Windows sharing violations (raw 32/33: a peer holds the object
+/// open), and resource exhaustion (out of memory, too many open files,
+/// empty lock table) that clears when concurrent peers drain. Stable
+/// failures stay `OperationFailed` and fail closed immediately. Retry
+/// callers bound the window, so a stable error misclassified here still
+/// surfaces after the budget; a transient error misclassified as stable
+/// surfaces instantly as a spurious datastore failure under parallel load.
 #[cfg(any(unix, windows))]
 fn io_failed(context: &str, error: &std::io::Error) -> ProtectionError {
-    err(
-        ProtectionErrorKind::OperationFailed,
-        format!("{context}: {}", error.kind()),
-    )
+    let kind = if matches!(
+        error.kind(),
+        std::io::ErrorKind::Interrupted
+            | std::io::ErrorKind::WouldBlock
+            | std::io::ErrorKind::ResourceBusy
+            | std::io::ErrorKind::OutOfMemory
+    ) || matches!(error.raw_os_error(), Some(32 | 33))
+    {
+        ProtectionErrorKind::Busy
+    } else {
+        ProtectionErrorKind::OperationFailed
+    };
+    err(kind, format!("{context}: {}", error.kind()))
 }
 
 #[cfg(any(unix, windows))]
@@ -126,7 +144,14 @@ impl LockGuard for LocalLockGuard {
 #[cfg(unix)]
 fn flock_exclusive(file: &fs::File) -> Result<(), ProtectionError> {
     rustix::fs::flock(file, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(|e| {
-        if e == rustix::io::Errno::WOULDBLOCK {
+        // EWOULDBLOCK (held), EINTR (interrupted), and ENOLCK (lock table
+        // exhausted under many-process load) are transient contention for
+        // the bounded retry loops: a peer drain clears all three. Every
+        // other errno stays a hard operation failure.
+        if matches!(
+            e,
+            rustix::io::Errno::WOULDBLOCK | rustix::io::Errno::INTR | rustix::io::Errno::NOLCK
+        ) {
             busy()
         } else {
             err(
@@ -691,6 +716,37 @@ mod tests {
             .count();
         assert_eq!(winners, 1, "exactly one adoption/acquisition may win");
         std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn transient_os_errors_classify_as_busy_stable_errors_do_not() {
+        use super::io_failed;
+        for kind in [
+            std::io::ErrorKind::Interrupted,
+            std::io::ErrorKind::WouldBlock,
+            std::io::ErrorKind::ResourceBusy,
+            std::io::ErrorKind::OutOfMemory,
+        ] {
+            let error = io_failed("test", &std::io::Error::from(kind));
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::Busy,
+                "{kind:?} must be retryable contention"
+            );
+        }
+        for kind in [
+            std::io::ErrorKind::PermissionDenied,
+            std::io::ErrorKind::InvalidInput,
+            std::io::ErrorKind::NotFound,
+            std::io::ErrorKind::InvalidData,
+        ] {
+            let error = io_failed("test", &std::io::Error::from(kind));
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::OperationFailed,
+                "{kind:?} must stay a hard failure"
+            );
+        }
     }
 
     #[test]

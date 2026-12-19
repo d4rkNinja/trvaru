@@ -36,11 +36,31 @@ fn unsafe_err(message: &str) -> ProtectionError {
     err(ProtectionErrorKind::Unsafe, message)
 }
 
+/// Classifies an OS error as transient contention when a bounded retry can
+/// plausibly succeed: interrupted or would-block calls, resource-busy
+/// devices, Windows sharing violations (raw 32/33: a peer holds the object
+/// open), and resource exhaustion (out of memory, too many open files,
+/// empty lock table) that clears when concurrent peers drain. Stable
+/// failures — permission, invalid input, not-found (callers branch on it
+/// before this helper), corrupt data — stay `OperationFailed` and fail
+/// closed immediately. Retry callers bound the window, so a stable error
+/// misclassified here still surfaces after the budget; a transient error
+/// misclassified as stable surfaces instantly as a spurious datastore
+/// failure under parallel load (the macOS/Windows contention flakes).
 fn io_failed(context: &str, error: &std::io::Error) -> ProtectionError {
-    err(
-        ProtectionErrorKind::OperationFailed,
-        format!("{context}: {}", error.kind()),
-    )
+    let kind = if matches!(
+        error.kind(),
+        std::io::ErrorKind::Interrupted
+            | std::io::ErrorKind::WouldBlock
+            | std::io::ErrorKind::ResourceBusy
+            | std::io::ErrorKind::OutOfMemory
+    ) || matches!(error.raw_os_error(), Some(32 | 33))
+    {
+        ProtectionErrorKind::Busy
+    } else {
+        ProtectionErrorKind::OperationFailed
+    };
+    err(kind, format!("{context}: {}", error.kind()))
 }
 
 fn normalized_for_caseless_comparison(path: &Path) -> PathBuf {
@@ -1255,6 +1275,37 @@ mod tests {
     use super::LocalProtectedFileSystem;
     use crate::security::protection::{PathOccupant, ProtectedFileSystemPort, ProtectionErrorKind};
     use crate::shared::paths::ProtectedPathBuf;
+
+    #[test]
+    fn transient_os_errors_classify_as_busy_stable_errors_do_not() {
+        use super::io_failed;
+        for kind in [
+            std::io::ErrorKind::Interrupted,
+            std::io::ErrorKind::WouldBlock,
+            std::io::ErrorKind::ResourceBusy,
+            std::io::ErrorKind::OutOfMemory,
+        ] {
+            let error = io_failed("test", &std::io::Error::from(kind));
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::Busy,
+                "{kind:?} must be retryable contention"
+            );
+        }
+        for kind in [
+            std::io::ErrorKind::PermissionDenied,
+            std::io::ErrorKind::InvalidInput,
+            std::io::ErrorKind::NotFound,
+            std::io::ErrorKind::InvalidData,
+        ] {
+            let error = io_failed("test", &std::io::Error::from(kind));
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::OperationFailed,
+                "{kind:?} must stay a hard failure"
+            );
+        }
+    }
 
     fn test_dir(tag: &str) -> std::path::PathBuf {
         let unique = format!(
