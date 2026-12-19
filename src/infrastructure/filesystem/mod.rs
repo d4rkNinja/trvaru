@@ -879,8 +879,14 @@ impl ProtectedFileSystemPort for LocalProtectedFileSystem {
         path: &ProtectedPathBuf,
     ) -> Result<(), ProtectionError> {
         let (_absolute, _name, parent) = Self::target_parts(path)?;
-        match parent.canonicalize() {
-            Ok(canonical_parent) => return Self::validate_write_directory(&canonical_parent),
+        // Inspect the parent itself before canonicalizing: canonicalize()
+        // follows symlinks, so a symlinked existing parent would silently
+        // validate as its target directory. Initialization refuses to
+        // create through a link (its walk names the link unsafe), so
+        // pre-secret validation must name it the same way instead of
+        // predicting success for a destination creation will reject.
+        match fs::symlink_metadata(&parent) {
+            Ok(_metadata) => return Self::validate_write_directory(&parent),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(io_failed("resolving parent directory", &e)),
         }
@@ -1326,6 +1332,27 @@ mod tests {
                 .kind(),
             ProtectionErrorKind::InvalidPath,
             "deeper missing chains remain fail-closed"
+        );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creatable_parent_validation_rejects_symlinked_existing_parent() {
+        let dir = test_dir("creatable-parent-link");
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).expect("real directory");
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let fs = LocalProtectedFileSystem::new();
+        let target = ProtectedPathBuf::new(link.join("trvaru.vault")).expect("path");
+        let error = fs
+            .validate_new_file_destination_with_creatable_parent(&target)
+            .unwrap_err();
+        assert_eq!(error.kind(), ProtectionErrorKind::Unsafe);
+        assert!(
+            !real.join("trvaru.vault").exists(),
+            "validation must not predict success through the link"
         );
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
