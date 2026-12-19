@@ -574,6 +574,28 @@ mod tests {
         )
     }
 
+    /// Brings a fixture-written file to the owner-only shape the protected
+    /// reader requires on every platform: DACL hardening on Windows, mode
+    /// 0600 on Unix (`fs::write` inherits the umask, usually 0644, which the
+    /// reader rejects as exposed off Windows).
+    fn harden_fixture_file_owner_only(path: &std::path::Path) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .expect("chmod fixture file");
+        }
+        #[cfg(windows)]
+        {
+            crate::infrastructure::windows_acl::harden_owner_only(path)
+                .expect("harden fixture file");
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = path;
+        }
+    }
+
     /// Unlocks `service` against registry/config under `config_dir` using
     /// the passphrase for the key file that registry profile references.
     fn unlock_client(service: &CredentialService, config_dir: &std::path::Path, passphrase: &str) {
@@ -621,8 +643,7 @@ mod tests {
         );
         let share_registry_path = share_config.join("profiles.json");
         std::fs::write(&share_registry_path, &share_registry).expect("write share registry");
-        crate::infrastructure::windows_acl::harden_owner_only(&share_registry_path)
-            .expect("harden share registry");
+        harden_fixture_file_owner_only(&share_registry_path);
         (share_config, share_key)
     }
 
@@ -719,11 +740,10 @@ mod tests {
         );
         // The registry is an owner-only protected file: write then harden
         // it the same way initialization hardens the owner registry, or the
-        // protected reader rejects it as exposed on Windows.
+        // protected reader rejects it as exposed.
         let share_registry_path = share_config.join("profiles.json");
         std::fs::write(&share_registry_path, &share_registry).expect("write share registry");
-        crate::infrastructure::windows_acl::harden_owner_only(&share_registry_path)
-            .expect("harden share registry");
+        harden_fixture_file_owner_only(&share_registry_path);
 
         // The share bootstrap snapshot was taken at share-key creation, so
         // B enrolls against that exact state before A writes newer state.
