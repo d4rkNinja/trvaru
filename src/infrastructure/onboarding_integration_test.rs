@@ -130,6 +130,194 @@ mod tests {
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
+    fn destination_input(
+        dir: &std::path::Path,
+        storage: StorageSelection,
+    ) -> crate::modules::onboarding::service::DestinationValidationInput {
+        crate::modules::onboarding::service::DestinationValidationInput {
+            storage,
+            key_file: dir.join("trvaru.key").to_string_lossy().into_owned(),
+            recovery_file: dir.join("trvaru.recovery").to_string_lossy().into_owned(),
+            config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
+        }
+    }
+
+    #[test]
+    fn destination_validation_covers_key_recovery_and_config_for_both_storage_kinds() {
+        let dir = test_dir();
+        let crypto = RustCryptoPrimitives::new();
+        let fs = LocalProtectedFileSystem::new();
+        let locking = LocalLocking::new();
+        let stores = LocalDatabaseStoreFactory::new();
+        let clock = crate::core::types::time::SystemClock;
+        let engine = engine(&crypto, &fs, &locking, &stores, &clock);
+
+        // Clean destinations validate for file and MongoDB storage alike,
+        // and validation creates nothing.
+        let file_input = destination_input(
+            &dir,
+            StorageSelection::File {
+                data_file: dir.join("trvaru.vault").to_string_lossy().into_owned(),
+            },
+        );
+        engine
+            .onboarding_validate_destinations(&file_input)
+            .expect("clean file destinations validate");
+        let mongo_input = destination_input(&dir, mongo_request(&dir).storage);
+        engine
+            .onboarding_validate_destinations(&mongo_input)
+            .expect("clean MongoDB destinations validate");
+        assert!(
+            !dir.join("trvaru.key").exists(),
+            "validation created nothing"
+        );
+
+        // An occupied key file is a key-file destination failure.
+        std::fs::write(dir.join("trvaru.key"), b"occupant").expect("occupy key file");
+        let error = engine
+            .onboarding_validate_destinations(&mongo_input)
+            .unwrap_err();
+        assert!(
+            error.message.starts_with("key file:"),
+            "MongoDB key occupancy must name the key file: {}",
+            error.message
+        );
+        std::fs::remove_file(dir.join("trvaru.key")).expect("remove occupant");
+
+        // An occupied recovery anchor sibling is a recovery-file failure.
+        std::fs::write(dir.join("trvaru.recovery.database-anchor"), b"occupant")
+            .expect("occupy recovery anchor");
+        let error = engine
+            .onboarding_validate_destinations(&file_input)
+            .unwrap_err();
+        assert!(
+            error.message.starts_with("recovery file:"),
+            "recovery anchor occupancy must name the recovery file: {}",
+            error.message
+        );
+        std::fs::remove_file(dir.join("trvaru.recovery.database-anchor")).expect("remove occupant");
+
+        // A custom destination two missing components deep still fails:
+        // only application-owned defaults may rely on deep creation.
+        let mut deep_custom = destination_input(
+            &dir,
+            StorageSelection::MongoDb {
+                database: "trvaru".into(),
+                database_collection: "databases".into(),
+                vault_collection: "vaults".into(),
+                allow_insecure_transport: false,
+            },
+        );
+        deep_custom.recovery_file = dir
+            .join("missing")
+            .join("deeper")
+            .join("trvaru.recovery")
+            .to_string_lossy()
+            .into_owned();
+        let error = engine
+            .onboarding_validate_destinations(&deep_custom)
+            .unwrap_err();
+        assert!(
+            error.message.starts_with("recovery file:"),
+            "deep custom recovery chain must name the recovery file: {}",
+            error.message
+        );
+        assert!(
+            !dir.join("missing").exists(),
+            "validation must not create custom directories"
+        );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn destination_validation_rejects_symlinked_custom_parent() {
+        let dir = test_dir();
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).expect("real directory");
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let crypto = RustCryptoPrimitives::new();
+        let fs = LocalProtectedFileSystem::new();
+        let locking = LocalLocking::new();
+        let stores = LocalDatabaseStoreFactory::new();
+        let clock = crate::core::types::time::SystemClock;
+        let engine = engine(&crypto, &fs, &locking, &stores, &clock);
+        let mut input = destination_input(
+            &dir,
+            StorageSelection::MongoDb {
+                database: "trvaru".into(),
+                database_collection: "databases".into(),
+                vault_collection: "vaults".into(),
+                allow_insecure_transport: false,
+            },
+        );
+        input.key_file = link.join("trvaru.key").to_string_lossy().into_owned();
+        let error = engine.onboarding_validate_destinations(&input).unwrap_err();
+        assert_eq!(
+            error.category,
+            crate::modules::onboarding::service::FailureCategory::UnsafeDestination
+        );
+        assert!(
+            error.message.starts_with("key file:"),
+            "symlinked key parent must name the key file: {}",
+            error.message
+        );
+        assert!(!real.join("trvaru.key").exists());
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn initialize_creates_the_one_missing_custom_parent_validation_accepted() {
+        // Validation and initialization must agree for custom paths: the
+        // single missing artifact directory validation accepts is exactly
+        // what initialization then creates securely. (Deep chains are
+        // reserved for application-owned defaults; see the
+        // filesystem-level chain tests and the clean-home PTY evidence.)
+        let dir = test_dir();
+        let crypto = RustCryptoPrimitives::new();
+        let fs = LocalProtectedFileSystem::new();
+        let locking = LocalLocking::new();
+        let stores = LocalDatabaseStoreFactory::new();
+        let clock = crate::core::types::time::SystemClock;
+        let engine = engine(&crypto, &fs, &locking, &stores, &clock);
+        let base = dir.join("created-by-init");
+        let request = InitializationRequest {
+            profile_id: None,
+            storage: StorageSelection::File {
+                data_file: base.join("trvaru.vault").to_string_lossy().into_owned(),
+            },
+            key_file: base.join("trvaru.key").to_string_lossy().into_owned(),
+            recovery_file: base.join("trvaru.recovery").to_string_lossy().into_owned(),
+            vault_name: "Personal".into(),
+            master_passphrase: SecretString::new("owner-passphrase-16+".to_string()),
+            master_passphrase_confirmation: SecretString::new("owner-passphrase-16+".to_string()),
+            recovery_passphrase: SecretString::new("recovery-passphrase-16+".to_string()),
+            recovery_passphrase_confirmation: SecretString::new(
+                "recovery-passphrase-16+".to_string(),
+            ),
+            mongo_uri: None,
+            config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
+        };
+        engine
+            .onboarding_validate_destinations(
+                &crate::modules::onboarding::service::DestinationValidationInput {
+                    storage: request.storage.clone(),
+                    key_file: request.key_file.clone(),
+                    recovery_file: request.recovery_file.clone(),
+                    config_dir: request.config_dir.clone(),
+                },
+            )
+            .expect("one missing custom parent validates before secrets");
+        assert!(!base.exists(), "validation created nothing");
+        engine
+            .onboarding_initialize(&request, &NeverCancelled, None)
+            .expect("initialization creates the accepted missing parent");
+        assert!(base.join("trvaru.key").is_file());
+        assert!(base.join("trvaru.recovery").is_file());
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
     #[test]
     fn passphrase_policy_allows_eight_byte_master_but_requires_sixteen_byte_recovery() {
         let crypto = RustCryptoPrimitives::new();
@@ -209,6 +397,13 @@ mod tests {
         ) -> Result<(), crate::security::protection::ProtectionError> {
             self.inner
                 .validate_new_file_destination_with_creatable_parent(path)
+        }
+
+        fn validate_creatable_directory_chain(
+            &self,
+            directory: &ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.validate_creatable_directory_chain(directory)
         }
 
         fn inspect_path(
@@ -325,6 +520,13 @@ mod tests {
         ) -> Result<(), crate::security::protection::ProtectionError> {
             self.inner
                 .validate_new_file_destination_with_creatable_parent(path)
+        }
+
+        fn validate_creatable_directory_chain(
+            &self,
+            directory: &ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.validate_creatable_directory_chain(directory)
         }
 
         fn inspect_path(
@@ -1168,6 +1370,11 @@ mod tests {
             crate::modules::database::store::StoreProbe {
                 ok: !connect_failure,
                 transaction_capable: !connect_failure,
+                state: if connect_failure {
+                    crate::modules::database::store::ProbeState::Disconnected
+                } else {
+                    crate::modules::database::store::ProbeState::Available
+                },
                 detail: if connect_failure {
                     "memory mongo unavailable".into()
                 } else {

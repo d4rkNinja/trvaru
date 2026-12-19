@@ -961,6 +961,45 @@ describe("credentials screens", () => {
     )
   })
 
+  it("UnlockScreen for a MongoDB profile shows a required masked URI and blocks Unlock until it is entered", async () => {
+    const user = userEvent.setup()
+    const unlock = vi.fn(async () => ({
+      locked: false,
+      profileId: "team",
+      databaseId: "db_1",
+      vaultId: "vault_1",
+    }))
+    render(
+      <AppearanceProvider>
+        <UnlockScreen
+          service={makeService({ unlock })}
+          profileId="team"
+          storageKind="mongodb"
+          storageLocation="trvaru/trvaru_databases"
+          onUnlocked={() => {}}
+        />
+      </AppearanceProvider>,
+    )
+    expect(screen.getByText(/Profile team/)).toBeInTheDocument()
+    expect(screen.getByText(/Unlock MongoDB profile team/)).toBeInTheDocument()
+    const uriInput = screen.getByLabelText(/MongoDB connection URI \(required/)
+    expect(uriInput).toHaveAttribute("type", "password")
+    expect(screen.queryByText(/Advanced: remote database connection/)).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText("Optional")).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText("Master passphrase"), "correct horse")
+    expect(screen.getByRole("button", { name: /^unlock$/i })).toBeDisabled()
+    await user.type(uriInput, "mongodb://user:secret@db.internal:27017/trvaru")
+    expect(screen.getByRole("button", { name: /^unlock$/i })).toBeEnabled()
+    await user.click(screen.getByRole("button", { name: /^unlock$/i }))
+    await waitFor(() => expect(unlock).toHaveBeenCalledTimes(1))
+    expect(unlock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mongoUri: "mongodb://user:secret@db.internal:27017/trvaru",
+      }),
+    )
+  })
+
   it("UnlockScreen includes the target vault id in the unlock request when switching", async () => {
     const user = userEvent.setup()
     const unlock = vi.fn(async () => ({
@@ -1023,6 +1062,8 @@ describe("credentials screens", () => {
     expect(screen.getByText(/Stored vault:/)).toBeInTheDocument()
     const input = screen.getByLabelText("Master passphrase")
     expect(input).toHaveAttribute("type", "password")
+    expect(screen.queryByLabelText(/MongoDB connection URI/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Connection URI \(only if/)).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Show passphrase" }))
     expect(input).toHaveAttribute("type", "text")
     await user.click(screen.getByRole("button", { name: "Hide passphrase" }))
@@ -1281,15 +1322,18 @@ describe("credentials screens", () => {
     const user = userEvent.setup()
     render(
       <AppearanceProvider>
-        <UnlockScreen service={makeService({})} onUnlocked={() => {}} />
+        <UnlockScreen
+          service={makeService({})}
+          profileId="team"
+          storageKind="mongodb"
+          storageLocation="trvaru/trvaru_databases"
+          onUnlocked={() => {}}
+        />
       </AppearanceProvider>,
     )
     const passphrase = screen.getByLabelText("Master passphrase")
     await user.type(passphrase, "correct horse")
-    await user.click(
-      screen.getByRole("button", { name: /Advanced: remote database connection/i }),
-    )
-    const mongoUri = screen.getByLabelText(/Connection URI/)
+    const mongoUri = screen.getByLabelText(/MongoDB connection URI \(required/)
     await user.type(mongoUri, "mongodb://user:secret@db.internal:27017")
     await user.click(screen.getByRole("button", { name: "Show passphrase" }))
     expect(passphrase).toHaveAttribute("type", "text")

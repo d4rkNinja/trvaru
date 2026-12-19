@@ -277,6 +277,8 @@ export interface ProjectUsageRow {
   deliveries: number
   denied: number
   durationMs: number
+  /** Executions with a recorded duration; averages divide by this count. */
+  timedExecutions: number
   lastRecordedAt: string | null
 }
 

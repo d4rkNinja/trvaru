@@ -6,7 +6,7 @@
 
 use std::io::Write as _;
 
-use dialoguer::{Input, Password};
+use dialoguer::{Input, Password, Select};
 
 use crate::security::secrets::SecretString;
 use crate::shared::validation::is_terminal_safe_text;
@@ -22,6 +22,9 @@ pub(crate) fn safe_prompt_default(default: Option<&str>) -> Option<&str> {
 /// Terminal interaction failure containing no user input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TerminalError {
+    /// The user asked to leave the current prompt and return to the
+    /// previous step (typed `b` / `back` at a masked prompt).
+    Back,
     Cancelled,
     Unavailable,
     Io,
@@ -30,6 +33,7 @@ pub(crate) enum TerminalError {
 impl TerminalError {
     pub(crate) const fn message(self) -> &'static str {
         match self {
+            Self::Back => "Back requested.",
             Self::Cancelled => "Onboarding was cancelled before initialization.",
             Self::Unavailable => {
                 "A terminal is required for guided onboarding; use --json --non-interactive with protected stdin frames instead."
@@ -53,6 +57,18 @@ pub(crate) trait TerminalInteraction {
     ) -> Result<String, TerminalError>;
 
     fn secret_line(&mut self, prompt: &str) -> Result<SecretString, TerminalError>;
+
+    /// Presents a visible, non-secret choice list and returns the selected
+    /// index. The user never types free text into this prompt, so navigation
+    /// after a secret-input failure (for example returning from the masked
+    /// MongoDB URI prompt to Storage) never depends on typing a word into a
+    /// secret field. Ctrl-C maps to `Cancelled` like every other prompt.
+    fn choice(
+        &mut self,
+        prompt: &str,
+        options: &[&str],
+        default_index: usize,
+    ) -> Result<usize, TerminalError>;
 }
 
 /// Production stderr terminal using dialoguer.
@@ -93,9 +109,30 @@ impl TerminalInteraction for DialoguerTerminal {
             .allow_empty_password(true)
             .interact()
             .map_err(map_dialoguer_error)?;
+        // A masked prompt cannot offer a Back keybinding, so the literal
+        // answers `b` / `back` are the visible return route. A real URI or
+        // passphrase never equals those single answers. No secret is copied:
+        // the check runs on the borrowed string before it moves.
+        if matches!(raw.trim(), "b" | "back" | "Back" | "BACK") {
+            return Err(TerminalError::Back);
+        }
         // Moving the String avoids an additional adapter-owned copy. Residual
         // terminal/library copies are documented residual secret-input risk.
         Ok(SecretString::new(raw))
+    }
+
+    fn choice(
+        &mut self,
+        prompt: &str,
+        options: &[&str],
+        default_index: usize,
+    ) -> Result<usize, TerminalError> {
+        Select::with_theme(&dialoguer::theme::SimpleTheme)
+            .with_prompt(prompt)
+            .items(options)
+            .default(default_index)
+            .interact()
+            .map_err(map_dialoguer_error)
     }
 }
 
@@ -120,6 +157,7 @@ pub(crate) mod test_support {
     pub(crate) struct ScriptedTerminal {
         visible_inputs: VecDeque<String>,
         secret_inputs: VecDeque<String>,
+        choice_inputs: VecDeque<usize>,
         written: Vec<String>,
         fail_writes: bool,
     }
@@ -132,8 +170,20 @@ pub(crate) mod test_support {
             Self {
                 visible_inputs: visible_inputs.into_iter().map(Into::into).collect(),
                 secret_inputs: secret_inputs.into_iter().map(Into::into).collect(),
+                choice_inputs: VecDeque::new(),
                 written: Vec::new(),
                 fail_writes: false,
+            }
+        }
+
+        pub(crate) fn with_choices(
+            visible_inputs: impl IntoIterator<Item = impl Into<String>>,
+            secret_inputs: impl IntoIterator<Item = impl Into<String>>,
+            choice_inputs: impl IntoIterator<Item = usize>,
+        ) -> Self {
+            Self {
+                choice_inputs: choice_inputs.into_iter().collect(),
+                ..Self::new(visible_inputs, secret_inputs)
             }
         }
 
@@ -170,10 +220,26 @@ pub(crate) mod test_support {
         }
 
         fn secret_line(&mut self, _prompt: &str) -> Result<SecretString, TerminalError> {
-            self.secret_inputs
-                .pop_front()
-                .map(SecretString::new)
-                .ok_or(TerminalError::Io)
+            let raw = self.secret_inputs.pop_front().ok_or(TerminalError::Io)?;
+            // Mirror the production masked-prompt Back answers so flow tests
+            // exercise the same route.
+            if matches!(raw.trim(), "b" | "back" | "Back" | "BACK") {
+                return Err(TerminalError::Back);
+            }
+            Ok(SecretString::new(raw))
+        }
+
+        fn choice(
+            &mut self,
+            _prompt: &str,
+            options: &[&str],
+            _default_index: usize,
+        ) -> Result<usize, TerminalError> {
+            let index = self.choice_inputs.pop_front().ok_or(TerminalError::Io)?;
+            if index >= options.len() {
+                return Err(TerminalError::Io);
+            }
+            Ok(index)
         }
     }
 

@@ -39,6 +39,8 @@ const BACKEND_VALIDATION_UNAVAILABLE_MESSAGE =
   "Validation is unavailable right now. You can keep reviewing the steps, but initialization stays disabled until validation succeeds."
 const PREVIEW_UNAVAILABLE_MESSAGE =
   "The backend cannot check the setup plan right now, so initialization is disabled — this window will not pretend the plan is valid."
+const MONGO_TRANSACTION_REQUIRED_MESSAGE =
+  "This MongoDB deployment is not transaction-capable and cannot be used. Trvaru requires a replica set with transaction support: a standalone mongod is unsupported, while a single-member replica set is different. Edit the connection URI or choose Local file instead."
 
 interface BackendValidationOutcome {
   result: OnboardingValidationResult
@@ -311,7 +313,40 @@ export function useOnboardingFlow(service: OnboardingService) {
         ...(storage.type === "mongodb" && state.secrets.mongoUri.length > 0
           ? { mongoUri: state.secrets.mongoUri }
           : {}),
+        // Destination proof belongs with storage validation: the engine
+        // rejects an occupied or uncreatable key/recovery path here, before
+        // the Security/Recovery secret steps, for both storage kinds.
+        ...(state.draft.keyFile.trim().length > 0 &&
+        state.draft.recoveryFile.trim().length > 0
+          ? {
+              keyFile: state.draft.keyFile,
+              recoveryFile: state.draft.recoveryFile,
+            }
+          : {}),
       })
+      // Belt and braces: a failed standalone/transaction probe recorded on
+      // this step also blocks progression even if storage validation was
+      // unavailable or raced the probe. Editing the URI or storage type
+      // clears the recorded check in the reducer.
+      if (
+        storage.type === "mongodb" &&
+        state.connectionCheck.status === "failed" &&
+        state.connectionCheck.transactionCapable === false
+      ) {
+        return {
+          result: {
+            valid: false,
+            issues: [
+              {
+                field: "mongoUri",
+                code: "unsupported-storage",
+                message: MONGO_TRANSACTION_REQUIRED_MESSAGE,
+              },
+            ],
+          },
+          strength: null,
+        }
+      }
       return { result, strength: null }
     }
 
@@ -352,7 +387,106 @@ export function useOnboardingFlow(service: OnboardingService) {
         state.secrets.recoveryPassphraseConfirmation,
     })
     return { result, strength: result.strength }
-  }, [service, state.draft, state.secrets])
+  }, [service, state.connectionCheck, state.draft, state.secrets])
+
+  // Setup has two MongoDB entry points: creating a new database and
+  // registering an existing one. Both must prove transaction capability
+  // immediately before submission, not merely when the Storage step was
+  // first validated; the deployment can change between those moments.
+  // The engine still probes authoritatively during initialization and
+  // registration, but this interface-level recheck fails closed before any
+  // setup mutation and records the tested configuration as blocked.
+  const recheckMongoTransactionCapability = useCallback(async (): Promise<boolean> => {
+    const storage = buildStorageConfig(state.draft)
+    if (storage.type !== "mongodb" || state.secrets.mongoUri.length === 0) {
+      return true
+    }
+
+    const startEpoch = inputEpochRef.current
+    let result: Awaited<ReturnType<OnboardingService["testConnection"]>>
+    try {
+      result = await service.testConnection({
+        storage,
+        mongoUri: state.secrets.mongoUri,
+      })
+    } catch (error) {
+      if (inputEpochRef.current !== startEpoch) {
+        return false
+      }
+      const normalized = normalizeOnboardingError(error)
+      if (normalized.category === "backend-unavailable") {
+        dispatch({
+          type: "connection-check-settled",
+          status: "unavailable",
+          transactionCapable: null,
+          message:
+            "The backend is not connected, so MongoDB transaction capability was not rechecked before setup.",
+        })
+        dispatch({
+          type: "preview-settled",
+          status: "unavailable",
+          authoritative: false,
+          revision: state.formRevision,
+          result: null,
+          issues: [],
+          message: PREVIEW_UNAVAILABLE_MESSAGE,
+        })
+      } else {
+        dispatch({
+          type: "connection-check-settled",
+          status: "failed",
+          transactionCapable: null,
+          message: normalized.message,
+        })
+        dispatch({
+          type: "preview-settled",
+          status: "invalid",
+          authoritative: true,
+          revision: state.formRevision,
+          result: null,
+          issues: normalized.issues,
+          message: normalized.message,
+        })
+      }
+      return false
+    }
+
+    if (inputEpochRef.current !== startEpoch) {
+      return false
+    }
+    const usable = result.connected && result.transactionCapable
+    dispatch({
+      type: "connection-check-settled",
+      status: usable ? "succeeded" : "failed",
+      transactionCapable: result.transactionCapable,
+      message: !result.connected
+        ? "The backend could not connect to the MongoDB deployment. Edit the connection URI or choose Local file instead."
+        : result.transactionCapable
+          ? "The backend connected and verified transaction capability."
+          : `${MONGO_TRANSACTION_REQUIRED_MESSAGE} Continue is disabled for this tested configuration.`,
+    })
+    if (!usable) {
+      dispatch({
+        type: "preview-settled",
+        status: "invalid",
+        authoritative: true,
+        revision: state.formRevision,
+        result: null,
+        issues: [
+          {
+            field: "mongoUri",
+            code: result.connected ? "unsupported-storage" : "connection",
+            message: !result.connected
+              ? "The backend could not connect to the MongoDB deployment. Edit the connection URI or choose Local file instead."
+              : MONGO_TRANSACTION_REQUIRED_MESSAGE,
+          },
+        ],
+        message:
+          "Setup did not start because the current MongoDB configuration was rechecked and rejected. Return to Storage to edit the connection or choose Local file.",
+      })
+    }
+    return usable
+  }, [service, state.draft, state.formRevision, state.secrets])
 
   const validatePreview = useCallback(async (): Promise<boolean> => {
     if (previewInFlightRef.current) {
@@ -399,6 +533,17 @@ export function useOnboardingFlow(service: OnboardingService) {
       // registration surface authoritative failures. (A successful import
       // already flipped the draft to "existing", so "import" here is only
       // reachable if the user went back before importing.)
+      //
+      // MongoDB registration is the exception to “the call itself is the
+      // proof” for transaction capability: registering a profile against a
+      // standalone deployment must never become a usable backend, so the
+      // preview rechecks capability before it marks this plan valid.
+      if (!(await recheckMongoTransactionCapability())) {
+        return false
+      }
+      if (inputEpochRef.current !== startEpoch) {
+        return false
+      }
       dispatch({
         type: "preview-settled",
         status: "valid",
@@ -466,7 +611,13 @@ export function useOnboardingFlow(service: OnboardingService) {
     } finally {
       previewInFlightRef.current = false
     }
-  }, [service, state.draft, state.formRevision, state.secrets])
+  }, [
+    recheckMongoTransactionCapability,
+    service,
+    state.draft,
+    state.formRevision,
+    state.secrets,
+  ])
 
   const validateStep = useCallback(
     async (step: ValidatableOnboardingStepId): Promise<boolean> => {
@@ -474,6 +625,37 @@ export function useOnboardingFlow(service: OnboardingService) {
         return validatePreview()
       }
       if (validationInFlightRef.current.has(step)) {
+        return false
+      }
+
+      // A recorded failed transaction probe (standalone deployment) blocks
+      // progression before any backend call, so Continue cannot slip past
+      // even when backend validation is unavailable. Editing the URI or
+      // storage type clears the recorded check in the reducer.
+      if (
+        step === "storage" &&
+        state.draft.storageType === "mongodb" &&
+        state.connectionCheck.status === "failed" &&
+        state.connectionCheck.transactionCapable === false
+      ) {
+        dispatch({
+          type: "validation-settled",
+          step,
+          status: "invalid",
+          authoritative: true,
+          issues: [
+            {
+              field: "mongoUri",
+              code: "unsupported-storage",
+              message: MONGO_TRANSACTION_REQUIRED_MESSAGE,
+            },
+          ],
+          message:
+            "This step is invalid. Review the highlighted fields before continuing.",
+          strength: null,
+          outcome: "invalid",
+          advance: false,
+        })
         return false
       }
 
@@ -565,7 +747,14 @@ export function useOnboardingFlow(service: OnboardingService) {
         validationInFlightRef.current.delete(step)
       }
     },
-    [invokeStepValidation, service, state.draft, state.secrets, validatePreview],
+    [
+      invokeStepValidation,
+      service,
+      state.connectionCheck,
+      state.draft,
+      state.secrets,
+      validatePreview,
+    ],
   )
 
   const goNext = useCallback(async (): Promise<boolean> => {
@@ -660,6 +849,10 @@ export function useOnboardingFlow(service: OnboardingService) {
       return false
     }
 
+    if (!(await recheckMongoTransactionCapability())) {
+      return false
+    }
+
     initializationInFlightRef.current = true
     const existingMode =
       state.draft.mode === "existing" || state.draft.mode === "import"
@@ -707,6 +900,7 @@ export function useOnboardingFlow(service: OnboardingService) {
     state.backend.status,
     state.draft,
     state.formRevision,
+    recheckMongoTransactionCapability,
     state.initialization.phase,
     state.preview.revision,
     state.secrets,
@@ -784,13 +978,18 @@ export function useOnboardingFlow(service: OnboardingService) {
       }
       dispatch({
         type: "connection-check-settled",
-        status: "succeeded",
+        // A connected-but-not-transaction-capable deployment (such as a
+        // standalone mongod) is a failed check: continuing to the next
+        // step must stay blocked until the connection is edited or a
+        // local file is chosen instead.
+        status:
+          result.connected && result.transactionCapable ? "succeeded" : "failed",
         transactionCapable: result.transactionCapable,
         message: !result.connected
-          ? "The backend could not connect to the MongoDB deployment."
+          ? "The backend could not connect to the MongoDB deployment. Edit the connection URI or choose Local file instead."
           : result.transactionCapable
             ? "The backend connected and verified transaction capability."
-            : "The backend connected but the deployment is not transaction-capable.",
+            : `${MONGO_TRANSACTION_REQUIRED_MESSAGE} Continue is disabled for this tested configuration.`,
       })
       return result.connected && result.transactionCapable
     } catch (error) {

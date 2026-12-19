@@ -561,6 +561,576 @@ mod tests {
         assert!(bytes.len() > 100);
     }
 
+    /// Builds a credential service. `config_dir` selects the profile
+    /// registry, so two services with different registries/key files can
+    /// act as two independently enrolled clients of one shared store.
+    fn client(_config_dir: &std::path::Path) -> CredentialService {
+        CredentialService::new(
+            Arc::new(RustCryptoPrimitives::new()),
+            Arc::new(LocalProtectedFileSystem::new()),
+            Arc::new(LocalDatabaseStoreFactory::new()),
+            Arc::new(crate::core::types::time::SystemClock),
+            Arc::new(crate::infrastructure::locking::LocalLocking::new()),
+        )
+    }
+
+    /// Brings a fixture-written file to the owner-only shape the protected
+    /// reader requires on every platform: DACL hardening on Windows, mode
+    /// 0600 on Unix (`fs::write` inherits the umask, usually 0644, which the
+    /// reader rejects as exposed off Windows).
+    fn harden_fixture_file_owner_only(path: &std::path::Path) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .expect("chmod fixture file");
+        }
+        #[cfg(windows)]
+        {
+            crate::infrastructure::windows_acl::harden_owner_only(path)
+                .expect("harden fixture file");
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = path;
+        }
+    }
+
+    /// Unlocks `service` against registry/config under `config_dir` using
+    /// the passphrase for the key file that registry profile references.
+    fn unlock_client(service: &CredentialService, config_dir: &std::path::Path, passphrase: &str) {
+        service
+            .unlock(&UnlockRequest {
+                passphrase: secret(passphrase),
+                profile_id: None,
+                config_dir: Some(config_dir.to_string_lossy().into_owned()),
+                vault_id: None,
+                mongo_uri: None,
+                allow_insecure_transport: false,
+            })
+            .unwrap_or_else(|error| panic!("client unlock must succeed: {error:?}"));
+    }
+
+    /// Enrolls a share-key client: creates the share key file, then a
+    /// separate profile registry identical to the owner's except it points
+    /// at the share key. Returns (`share_config_dir`, `share_key_path`). The
+    /// share client has no local anchor until its first unlock heals one
+    /// from the bootstrap snapshot.
+    fn enroll_share_client(fixture: &Fixture) -> (std::path::PathBuf, String) {
+        let share_key = fixture.path("share.key");
+        fixture
+            .service
+            .create_share_key(
+                &fixture.context(),
+                &secret(OWNER),
+                &share_key,
+                &secret(SHARE),
+                &secret(SHARE),
+            )
+            .expect("share-key creation must succeed");
+        let owner_config = fixture.dir.join("config");
+        let share_config = fixture.dir.join("config-share");
+        std::fs::create_dir_all(&share_config).expect("share config dir");
+        crate::infrastructure::windows_acl::harden_test_dir_for_windows(&share_config);
+        let owner_registry =
+            std::fs::read_to_string(owner_config.join("profiles.json")).expect("owner registry");
+        let owner_key_pattern = fixture.path("trvaru.key").replace('\\', "\\\\");
+        let share_key_pattern = share_key.replace('\\', "\\\\");
+        let share_registry = owner_registry.replace(&owner_key_pattern, &share_key_pattern);
+        assert_ne!(
+            share_registry, owner_registry,
+            "registry must reference owner key"
+        );
+        let share_registry_path = share_config.join("profiles.json");
+        std::fs::write(&share_registry_path, &share_registry).expect("write share registry");
+        harden_fixture_file_owner_only(&share_registry_path);
+        (share_config, share_key)
+    }
+
+    fn create_text_credential(
+        service: &CredentialService,
+        name: &str,
+        value: &str,
+    ) -> crate::modules::credential::service::CredentialMutationReceipt {
+        use crate::modules::credential::domain::{
+            CredentialFieldType, FieldValueInput, ValidationConstraints,
+        };
+        use crate::modules::credential::service::{CreateCredentialRequest, CustomFieldInput};
+        service
+            .create_credential(CreateCredentialRequest {
+                vault_id: None,
+                name: name.into(),
+                description: None,
+                folder: None,
+                tags: vec![],
+                expires_at: None,
+                rotation_interval_days: None,
+                custom_fields: vec![CustomFieldInput {
+                    key: "value".into(),
+                    label: "Value".into(),
+                    description: None,
+                    field_type: CredentialFieldType::Text,
+                    required: true,
+                    repeatable: false,
+                    sensitive: Some(false),
+                    validation: ValidationConstraints::default(),
+                    value: Some(FieldValueInput::Text(value.to_owned())),
+                }],
+            })
+            .expect("create credential must succeed")
+    }
+
+    fn credential_names(service: &CredentialService) -> Vec<String> {
+        use crate::modules::credential::service::ListCredentialsRequest;
+        let page = service
+            .list_credentials(&ListCredentialsRequest {
+                vault_id: None,
+                query: None,
+                case_sensitive: false,
+                folder: None,
+                unfiled: false,
+                tags: vec![],
+                tag_match: crate::modules::credential::domain::TagMatch::All,
+                without_tags: false,
+                include_descendants: false,
+                include_removed: false,
+                limit: 100,
+                offset: 0,
+                sort: crate::modules::credential::domain::CredentialSort::UpdatedAt,
+                direction: crate::modules::credential::domain::SortDirection::Descending,
+            })
+            .expect("list credentials must succeed");
+        page.items.iter().map(|item| item.name.clone()).collect()
+    }
+
+    /// M-06: two independently enrolled clients (owner key and a share key,
+    /// each behind its own profile registry and local anchor) of one shared
+    /// database must read each other's writes in both directions after a
+    /// lock/unlock cycle. Exact-anchor adoption of a monotonically newer
+    /// authenticated state is the sanctioned path; rollback still fails.
+    #[test]
+    fn independently_enrolled_clients_read_each_others_writes_both_directions() {
+        let fixture = Fixture::new();
+        let owner_config = fixture.dir.join("config");
+
+        // Enroll a second client: share key file + its own config registry
+        // pointing at the same data file, with no anchor of its own yet.
+        let share_key = fixture.path("share.key");
+        fixture
+            .service
+            .create_share_key(
+                &fixture.context(),
+                &secret(OWNER),
+                &share_key,
+                &secret(SHARE),
+                &secret(SHARE),
+            )
+            .expect("share-key creation must succeed");
+        let share_config = fixture.dir.join("config-share");
+        std::fs::create_dir_all(&share_config).expect("share config dir");
+        crate::infrastructure::windows_acl::harden_test_dir_for_windows(&share_config);
+        let owner_registry =
+            std::fs::read_to_string(owner_config.join("profiles.json")).expect("owner registry");
+        let owner_key_pattern = fixture.path("trvaru.key").replace('\\', "\\\\");
+        let share_key_pattern = share_key.replace('\\', "\\\\");
+        let share_registry = owner_registry.replace(&owner_key_pattern, &share_key_pattern);
+        assert_ne!(
+            share_registry, owner_registry,
+            "registry must reference owner key"
+        );
+        // The registry is an owner-only protected file: write then harden
+        // it the same way initialization hardens the owner registry, or the
+        // protected reader rejects it as exposed.
+        let share_registry_path = share_config.join("profiles.json");
+        std::fs::write(&share_registry_path, &share_registry).expect("write share registry");
+        harden_fixture_file_owner_only(&share_registry_path);
+
+        // The share bootstrap snapshot was taken at share-key creation, so
+        // B enrolls against that exact state before A writes newer state.
+        let client_b = client(&share_config);
+        unlock_client(&client_b, &share_config, SHARE);
+        client_b.lock().expect("lock B enrollment");
+
+        // Owner (client A) writes; B re-unlocks and must read A's write.
+        let client_a = client(&owner_config);
+        unlock_client(&client_a, &owner_config, OWNER);
+        create_text_credential(&client_a, "written-by-a", "a-value");
+        client_a.lock().expect("lock A");
+        unlock_client(&client_b, &share_config, SHARE);
+        let names = credential_names(&client_b);
+        assert!(
+            names.iter().any(|name| name == "written-by-a"),
+            "B must read A's write after enrollment, got: {names:?}"
+        );
+        // B writes while unlocked; A must read it after re-unlock.
+        create_text_credential(&client_b, "written-by-b", "b-value");
+        client_b.lock().expect("lock B");
+
+        unlock_client(&client_a, &owner_config, OWNER);
+        let names = credential_names(&client_a);
+        assert!(
+            names.iter().any(|name| name == "written-by-a"),
+            "A must still read its own write, got: {names:?}"
+        );
+        assert!(
+            names.iter().any(|name| name == "written-by-b"),
+            "A must read B's write after re-unlock, got: {names:?}"
+        );
+        // And the reverse direction again from a fresh B unlock.
+        client_a.lock().expect("lock A second");
+        unlock_client(&client_b, &share_config, SHARE);
+        create_text_credential(&client_b, "written-by-b-2", "b-value-2");
+        client_b.lock().expect("lock B second");
+
+        unlock_client(&client_a, &owner_config, OWNER);
+        let names = credential_names(&client_a);
+        assert!(
+            names.iter().any(|name| name == "written-by-b-2"),
+            "A must read B's second write, got: {names:?}"
+        );
+        client_a.lock().expect("final lock A");
+
+        unlock_client(&client_b, &share_config, SHARE);
+        let names = credential_names(&client_b);
+        assert!(
+            names.iter().any(|name| name == "written-by-b-2"),
+            "B must read its own second write, got: {names:?}"
+        );
+        client_b.lock().expect("final lock B");
+    }
+
+    /// Regression (shared-storage sync): enrollment must survive the owner
+    /// committing writes AND creating a new vault between share issuance
+    /// and the share client's first unlock (bootstrap heal accepts a
+    /// monotonic successor, not only the exact issuance snapshot), and a
+    /// synced client trailing a peer's vault creation must advance its
+    /// anchor instead of failing authentication.
+    #[test]
+    fn independent_clients_survive_enrollment_after_writes_and_peer_vault_creation() {
+        let fixture = Fixture::new();
+        let owner_config = fixture.dir.join("config");
+
+        let client_a = Arc::new(client(&owner_config));
+        unlock_client(&client_a, &owner_config, OWNER);
+        create_text_credential(&client_a, "a-first", "first-value");
+        client_a.lock().expect("lock A first");
+
+        // Issue the share key, then keep writing as the owner: a credential
+        // write and a whole new vault land before B ever unlocks.
+        let (share_config, _share_key) = enroll_share_client(&fixture);
+        unlock_client(&client_a, &owner_config, OWNER);
+        create_text_credential(&client_a, "a-after-share", "after-value");
+        let vaults = crate::modules::vault::VaultService::new(client_a.clone());
+        let second = vaults
+            .create("Second", false, false)
+            .expect("owner creates second vault");
+        assert_eq!(second.vault_revision, Some(0));
+        client_a.lock().expect("lock A second");
+
+        // B's first unlock heals from a bootstrap snapshot that is now
+        // behind observed state (newer write + larger vault set).
+        let client_b = Arc::new(client(&share_config));
+        unlock_client(&client_b, &share_config, SHARE);
+        let names = credential_names(&client_b);
+        assert!(
+            names.iter().any(|name| name == "a-first"),
+            "B must see pre-share writes, got: {names:?}"
+        );
+        assert!(
+            names.iter().any(|name| name == "a-after-share"),
+            "B must see post-share writes at enrollment, got: {names:?}"
+        );
+        client_b.lock().expect("lock B enrollment");
+
+        // A creates a third vault; B (synced, trailing) must advance past
+        // the vault-set change on its next unlock, then write back.
+        unlock_client(&client_a, &owner_config, OWNER);
+        vaults
+            .create("Third", false, false)
+            .expect("owner creates third vault");
+        client_a.lock().expect("lock A third");
+
+        unlock_client(&client_b, &share_config, SHARE);
+        create_text_credential(&client_b, "written-by-b", "b-value");
+        client_b.lock().expect("lock B write");
+
+        unlock_client(&client_a, &owner_config, OWNER);
+        let names = credential_names(&client_a);
+        assert!(
+            names.iter().any(|name| name == "written-by-b"),
+            "A must read B's write after peer vault creations, got: {names:?}"
+        );
+        create_text_credential(&client_a, "a-third", "third-value");
+        client_a.lock().expect("lock A final");
+
+        unlock_client(&client_b, &share_config, SHARE);
+        let names = credential_names(&client_b);
+        assert!(
+            names.iter().any(|name| name == "a-third"),
+            "B must read A's latest write, got: {names:?}"
+        );
+        client_b.lock().expect("final lock B");
+    }
+
+    /// Both clients unlocked at once, interleaving mutations: each write
+    /// re-reads the latest committed payload under the transition lock, so
+    /// neither client's commit is lost; a duplicate-name race fails closed
+    /// at the operation instead of overwriting the winner.
+    #[test]
+    fn interleaved_independent_client_mutations_never_lose_commits() {
+        let fixture = Fixture::new();
+        let owner_config = fixture.dir.join("config");
+        let (share_config, _share_key) = enroll_share_client(&fixture);
+
+        let client_a = Arc::new(client(&owner_config));
+        let client_b = Arc::new(client(&share_config));
+        unlock_client(&client_a, &owner_config, OWNER);
+        unlock_client(&client_b, &share_config, SHARE);
+
+        create_text_credential(&client_a, "race-a", "a-value");
+        // B's session still holds the pre-A revision position; its write
+        // must apply onto A's committed payload, not over it.
+        create_text_credential(&client_b, "race-b", "b-value");
+        create_text_credential(&client_a, "race-a-2", "a2-value");
+        create_text_credential(&client_b, "race-b-2", "b2-value");
+
+        // Duplicate-name race: A commits first; B's identical create must
+        // fail closed without disturbing A's item.
+        create_text_credential(&client_a, "dup-name", "winner-value");
+        let duplicate = try_create_text_credential(&client_b, "dup-name", "loser-value");
+        assert!(
+            matches!(
+                duplicate,
+                Err(
+                    crate::modules::credential::domain::CredentialError::DuplicateName
+                        | crate::modules::credential::domain::CredentialError::Conflict
+                )
+            ),
+            "duplicate race must fail closed, got success: {duplicate:?}"
+        );
+
+        for (label, service) in [("A", &client_a), ("B", &client_b)] {
+            let names = credential_names(service);
+            for expected in ["race-a", "race-b", "race-a-2", "race-b-2", "dup-name"] {
+                assert!(
+                    names.iter().any(|name| name == expected),
+                    "client {label} must see {expected}, got: {names:?}"
+                );
+            }
+        }
+        client_a.lock().expect("lock A");
+        client_b.lock().expect("lock B");
+
+        // Fresh unlocks from both sides still converge on the same reads.
+        unlock_client(&client_a, &owner_config, OWNER);
+        let names = credential_names(&client_a);
+        assert!(
+            names.iter().any(|name| name == "race-b-2"),
+            "A must see B's interleaved write after re-unlock, got: {names:?}"
+        );
+        client_a.lock().expect("lock A final");
+        unlock_client(&client_b, &share_config, SHARE);
+        let names = credential_names(&client_b);
+        assert!(
+            names.iter().any(|name| name == "race-a-2"),
+            "B must see A's interleaved write after re-unlock, got: {names:?}"
+        );
+        client_b.lock().expect("lock B final");
+    }
+
+    /// A wrong passphrase is an authentication failure — immediately, from
+    /// key-open — and must never be reported as (or retried into) a revision
+    /// anchor mismatch, for either key kind.
+    #[test]
+    fn wrong_passphrase_is_authentication_not_anchor_mismatch() {
+        use crate::modules::credential::domain::CredentialError;
+
+        let fixture = Fixture::new();
+        let owner_config = fixture.dir.join("config");
+        let (share_config, _share_key) = enroll_share_client(&fixture);
+
+        let client_b = client(&share_config);
+        unlock_client(&client_b, &share_config, SHARE);
+        client_b.lock().expect("lock B enrollment");
+
+        let wrong_b = client_b
+            .unlock(&UnlockRequest {
+                passphrase: secret("share-WRONG-passphrase-16+"),
+                profile_id: None,
+                config_dir: Some(share_config.to_string_lossy().into_owned()),
+                vault_id: None,
+                mongo_uri: None,
+                allow_insecure_transport: false,
+            })
+            .expect_err("wrong share passphrase must fail");
+        assert!(
+            matches!(wrong_b, CredentialError::Authentication),
+            "wrong share passphrase must be Authentication, got: {wrong_b:?}"
+        );
+
+        let client_a = client(&owner_config);
+        let wrong_a = client_a
+            .unlock(&UnlockRequest {
+                passphrase: secret("owner-WRONG-passphrase-16+"),
+                profile_id: None,
+                config_dir: Some(owner_config.to_string_lossy().into_owned()),
+                vault_id: None,
+                mongo_uri: None,
+                allow_insecure_transport: false,
+            })
+            .expect_err("wrong owner passphrase must fail");
+        assert!(
+            matches!(wrong_a, CredentialError::Authentication),
+            "wrong owner passphrase must be Authentication, got: {wrong_a:?}"
+        );
+    }
+
+    /// Rollback protection survives the sync changes: state restored to an
+    /// older revision than this device's anchor proves is rejected as an
+    /// anchor mismatch (never served, never silently adopted).
+    #[test]
+    fn rollback_below_anchor_fails_closed() {
+        use crate::modules::credential::domain::CredentialError;
+
+        let fixture = Fixture::new();
+        let owner_config = fixture.dir.join("config");
+        let (share_config, share_key) = enroll_share_client(&fixture);
+
+        // B enrolls and syncs; snapshot the data file at this revision.
+        let client_b = client(&share_config);
+        unlock_client(&client_b, &share_config, SHARE);
+        client_b.lock().expect("lock B enrollment");
+        let data_file = fixture.path("trvaru.vault");
+        let rolled_back_bytes = std::fs::read(&data_file).expect("read data file snapshot");
+
+        // A advances the database; B syncs so its anchor proves the newer
+        // revision.
+        let client_a = client(&owner_config);
+        unlock_client(&client_a, &owner_config, OWNER);
+        create_text_credential(&client_a, "newer-than-rollback", "v");
+        client_a.lock().expect("lock A write");
+        unlock_client(&client_b, &share_config, SHARE);
+        client_b.lock().expect("lock B sync");
+
+        // Attack: restore the older container bytes under B's newer anchor.
+        std::fs::write(&data_file, &rolled_back_bytes).expect("restore older container");
+
+        // Prove through the same exact-anchor verification unlock performs:
+        // derive the database root exactly as unlock does (open B's key,
+        // verify the owner slot) and check the restored observed state
+        // against B's anchor.
+        let crypto = RustCryptoPrimitives::new();
+        let key_bytes = std::fs::read(&share_key).expect("read share key");
+        let opened = crate::modules::database::keyfile::open_key_file_rich(
+            &crypto,
+            &key_bytes,
+            SHARE.as_bytes(),
+        )
+        .expect("share key opens");
+        let fs = LocalProtectedFileSystem::new();
+        let stores = LocalDatabaseStoreFactory::new();
+        let mut store = stores.file_store(
+            &fs,
+            crate::shared::paths::ProtectedPathBuf::new(&data_file).expect("data path"),
+        );
+        let (database, vaults) = store
+            .read_database_with_vaults(&opened.database_id)
+            .expect("read restored database")
+            .expect("restored database exists");
+        let root = crate::modules::database::factory::verify_owner_slot(
+            &crypto,
+            &database,
+            opened.portable_key.expose_secret(),
+        )
+        .expect("owner slot verifies against restored state");
+        let mut database_root = [0u8; 32];
+        database_root.copy_from_slice(root.expose_secret());
+        let verdict =
+            client_b.verify_anchor_for_state(&share_key, &database, &vaults, &database_root);
+        assert!(
+            matches!(verdict, Err(CredentialError::AnchorMismatch)),
+            "rollback below anchor must be AnchorMismatch, got: {verdict:?}"
+        );
+    }
+
+    /// A tampered local anchor is a revision-integrity failure, surfaced
+    /// distinctly from authentication after the bounded snapshot budget —
+    /// the passphrase is correct, so the error must say freshness failed.
+    /// (Slow by design: unlock retries transient mixed snapshots for the
+    /// full budget before reporting stable divergence.)
+    #[test]
+    fn tampered_anchor_is_anchor_mismatch_not_authentication() {
+        use crate::modules::credential::domain::CredentialError;
+
+        let fixture = Fixture::new();
+        let (share_config, share_key) = enroll_share_client(&fixture);
+        let client_b = client(&share_config);
+        unlock_client(&client_b, &share_config, SHARE);
+        client_b.lock().expect("lock B enrollment");
+
+        // Flip one byte inside the anchor document; its HMAC no longer
+        // verifies, so released anchor state is unproven.
+        let anchor_path = format!("{share_key}.database-anchor");
+        let mut anchor_bytes =
+            std::str::from_utf8(&std::fs::read(&anchor_path).expect("read anchor"))
+                .expect("anchor is utf8")
+                .to_owned();
+        let flip_at = anchor_bytes.len() / 2;
+        let original = anchor_bytes.as_bytes()[flip_at] as char;
+        let replacement = if original == 'A' { 'B' } else { 'A' };
+        anchor_bytes.replace_range(flip_at..=flip_at, &replacement.to_string());
+        std::fs::write(&anchor_path, &anchor_bytes).expect("write tampered anchor");
+
+        let verdict = client_b.unlock(&UnlockRequest {
+            passphrase: secret(SHARE),
+            profile_id: None,
+            config_dir: Some(share_config.to_string_lossy().into_owned()),
+            vault_id: None,
+            mongo_uri: None,
+            allow_insecure_transport: false,
+        });
+        assert!(
+            matches!(verdict, Err(CredentialError::AnchorMismatch)),
+            "tampered anchor must be AnchorMismatch, got: {verdict:?}"
+        );
+    }
+
+    /// `try_create_text_credential` without the success expectation, for
+    /// fail-closed duplicate races.
+    fn try_create_text_credential(
+        service: &CredentialService,
+        name: &str,
+        value: &str,
+    ) -> Result<
+        crate::modules::credential::service::CredentialMutationReceipt,
+        crate::modules::credential::domain::CredentialError,
+    > {
+        use crate::modules::credential::domain::{
+            CredentialFieldType, FieldValueInput, ValidationConstraints,
+        };
+        use crate::modules::credential::service::{CreateCredentialRequest, CustomFieldInput};
+        service.create_credential(CreateCredentialRequest {
+            vault_id: None,
+            name: name.into(),
+            description: None,
+            folder: None,
+            tags: vec![],
+            expires_at: None,
+            rotation_interval_days: None,
+            custom_fields: vec![CustomFieldInput {
+                key: "value".into(),
+                label: "Value".into(),
+                description: None,
+                field_type: CredentialFieldType::Text,
+                required: true,
+                repeatable: false,
+                sensitive: Some(false),
+                validation: ValidationConstraints::default(),
+                value: Some(FieldValueInput::Text(value.to_owned())),
+            }],
+        })
+    }
+
     #[test]
     fn share_key_first_unlock_creates_anchor_and_consumes_bootstrap_once() {
         let fixture = Fixture::new();

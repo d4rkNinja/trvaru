@@ -507,6 +507,7 @@ function projectUsageRow(value: unknown, operation: string): ProjectUsageRow {
     deliveries: count(v.deliveries, operation),
     denied: count(v.denied, operation),
     durationMs: count(v.durationMs, operation),
+    timedExecutions: count(v.timedExecutions, operation),
     lastRecordedAt: optTimestamp(v.lastRecordedAt, operation),
   }
 }

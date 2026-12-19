@@ -179,6 +179,7 @@ export const projectsDashboard = {
       deliveries: 1,
       denied: 0,
       durationMs: 1500,
+      timedExecutions: 1,
       lastRecordedAt: START,
     },
   ],

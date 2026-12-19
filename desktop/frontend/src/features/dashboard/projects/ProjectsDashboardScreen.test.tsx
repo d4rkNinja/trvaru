@@ -154,6 +154,82 @@ describe("ProjectsDashboardScreen", () => {
     expect(toggle).toHaveAccessibleName(`Show details for ${longName}`)
   })
 
+  it("ranks slowest projects by timed-run averages and excludes untimed-only projects", async () => {
+    const dashboard = {
+      ...projectsDashboard,
+      duration: {
+        ...projectsDashboard.duration,
+        recorded: 2,
+        averageMs: 6000,
+        medianMs: 6000,
+        p95Ms: 8000,
+        longestMs: 8000,
+      },
+      projects: [
+        {
+          projectId: "proj-b",
+          name: "Project B",
+          executions: 1,
+          deliveries: 1,
+          denied: 0,
+          durationMs: 4000,
+          timedExecutions: 1,
+          lastRecordedAt: projectsDashboard.projects[0].lastRecordedAt,
+        },
+        {
+          projectId: "proj-a",
+          name: "Project A",
+          executions: 4,
+          deliveries: 1,
+          denied: 3,
+          durationMs: 8000,
+          timedExecutions: 1,
+          lastRecordedAt: projectsDashboard.projects[0].lastRecordedAt,
+        },
+        {
+          projectId: "proj-c",
+          name: "Project C",
+          executions: 2,
+          deliveries: 0,
+          denied: 2,
+          durationMs: 0,
+          timedExecutions: 0,
+          lastRecordedAt: projectsDashboard.projects[0].lastRecordedAt,
+        },
+      ],
+    }
+    const stored = JSON.parse(localStorage.getItem(PROJECTS_LAYOUT_KEY) ?? "{}") as {
+      hidden?: string[]
+      order?: string[]
+    }
+    localStorage.setItem(
+      PROJECTS_LAYOUT_KEY,
+      JSON.stringify({ ...stored, hidden: (stored.hidden ?? []).filter((id) => id !== "duration") }),
+    )
+    render(
+      <ProjectsDashboardScreen
+        service={fakeService(dashboard)}
+        vaultId="vault-1"
+        projects={[]}
+        onOpenExecution={vi.fn()}
+      />,
+    )
+    expect(await screen.findByText(/Slowest projects/)).toBeInTheDocument()
+    // A counts only its one timed run: avg 8s · 1 timed runs, ranked first.
+    // Dividing by all 4 executions would show 2s and rank A below B.
+    const slowest = screen.getByText(/Slowest projects/).closest("div")
+    expect(slowest).not.toBeNull()
+    const items = within(slowest!).getAllByRole("listitem")
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent("Project A")
+    expect(items[0]).toHaveTextContent(/avg\s+8\.0\s*s\s*·\s*1 timed runs/)
+    expect(items[1]).toHaveTextContent("Project B")
+    expect(items[1]).toHaveTextContent(/avg\s+4\.0\s*s\s*·\s*1 timed runs/)
+    // C has no duration samples, so it never enters the ranking.
+    expect(items.map((item) => item.textContent)).not.toContain("Project C")
+    expect(slowest!.textContent).not.toContain("Project C")
+  })
+
   it("renders outcome and success shares as animated distribution bars", async () => {
     const dashboard = {
       ...projectsDashboard,

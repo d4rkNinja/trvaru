@@ -169,6 +169,9 @@ pub(crate) struct InitializationResult {
     pub(crate) key_file: String,
     pub(crate) recovery_file: String,
     pub(crate) recovery_ready: bool,
+    /// Whether this setup made the new profile current (honest reporting
+    /// for additional-profile initialization).
+    pub(crate) became_current: bool,
     pub(crate) verification: InitializationVerification,
 }
 

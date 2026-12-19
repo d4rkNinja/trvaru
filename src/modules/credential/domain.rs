@@ -651,6 +651,15 @@ pub(crate) enum CredentialError {
     /// Unlock/authentication failed without differentiating the cause.
     #[error("credential unlock authentication failed")]
     Authentication,
+    /// The passphrase/key authenticated, but current revision state could
+    /// not be established against this device's trusted revision anchor:
+    /// rollback, fork, tampered anchors, or a concurrent writer still
+    /// publishing past the bounded snapshot budget. Deliberately distinct
+    /// from `Authentication` — the passphrase may be correct, and retrying
+    /// it cannot fix diverged history. Freshness must be reported honestly
+    /// instead of blaming the passphrase.
+    #[error("revision state could not be verified against the trusted anchor")]
+    AnchorMismatch,
     /// The profile's vault or owner key artifact is absent from this device,
     /// so no passphrase can unlock anything. Deliberately distinct from
     /// Authentication: retrying a passphrase cannot fix a missing file.

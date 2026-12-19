@@ -1855,6 +1855,10 @@ pub(crate) struct ProjectUsageRow {
     pub deliveries: u64,
     pub denied: u64,
     pub duration_ms: u64,
+    /// Executions in the window with a recorded duration. Averages divide
+    /// by this count, never by all executions: untimed runs (such as
+    /// denials) stay in `executions` but must not count as zero-duration.
+    pub timed_executions: u64,
     pub last_recorded_at: Option<String>,
 }
 
@@ -2334,7 +2338,7 @@ pub(crate) fn projects_dashboard(
         .collect::<BTreeMap<_, _>>();
 
     #[allow(clippy::type_complexity)]
-    let mut per_project: BTreeMap<String, (u64, u64, u64, u64, Option<String>, String)> =
+    let mut per_project: BTreeMap<String, (u64, u64, u64, u64, u64, Option<String>, String)> =
         BTreeMap::new();
     for execution in &executions {
         let entry = per_project.entry(execution.project_id.clone()).or_default();
@@ -2346,21 +2350,25 @@ pub(crate) fn projects_dashboard(
             .2
             .saturating_add(u64::from(execution.status == "denied"));
         entry.3 = entry.3.saturating_add(execution.duration_ms.unwrap_or(0));
-        entry.4 = max_timestamp(entry.4.take(), Some(execution.requested_at.clone()));
-        if entry.5.is_empty() {
-            entry.5.clone_from(&execution.project_name);
+        entry.4 = entry
+            .4
+            .saturating_add(u64::from(execution.duration_ms.is_some()));
+        entry.5 = max_timestamp(entry.5.take(), Some(execution.requested_at.clone()));
+        if entry.6.is_empty() {
+            entry.6.clone_from(&execution.project_name);
         }
     }
     let mut project_rows = per_project
         .into_iter()
         .map(
-            |(id, (executions, deliveries, denied, duration, last, name))| ProjectUsageRow {
+            |(id, (executions, deliveries, denied, duration, timed, last, name))| ProjectUsageRow {
                 project_id: id.clone(),
                 name: project_name(projects.get(&id).copied(), &name, &id),
                 executions,
                 deliveries,
                 denied,
                 duration_ms: duration,
+                timed_executions: timed,
                 last_recorded_at: last,
             },
         )
@@ -3410,6 +3418,60 @@ mod tests {
                 .attention
                 .iter()
                 .any(|finding| finding.kind == "stale-execution")
+        );
+    }
+
+    #[test]
+    fn project_rows_count_timed_executions_separately_from_all_executions() {
+        // Project A: one 8-second run plus three untimed denials.
+        // Project B: one 4-second run.
+        let mut payload = payload();
+        let mut a_timed = execution("exec-a-1", "completed", &at(1, 0));
+        a_timed.project_id = "proj-a".into();
+        a_timed.project_name = "Project A".into();
+        a_timed.duration_ms = Some(8_000);
+        a_timed.exit_code = Some(0);
+        let mut a_denials = (0..3)
+            .map(|index| {
+                let mut denied = execution(&format!("exec-a-denied-{index}"), "denied", &at(1, 1));
+                denied.project_id = "proj-a".into();
+                denied.project_name = "Project A".into();
+                denied.duration_ms = None;
+                denied
+            })
+            .collect::<Vec<_>>();
+        let mut b_timed = execution("exec-b-1", "completed", &at(1, 2));
+        b_timed.project_id = "proj-b".into();
+        b_timed.project_name = "Project B".into();
+        b_timed.duration_ms = Some(4_000);
+        b_timed.exit_code = Some(0);
+        payload.executions = vec![a_timed];
+        payload.executions.append(&mut a_denials);
+        payload.executions.push(b_timed);
+
+        let dashboard =
+            projects_dashboard(&payload, &week(), base_ms() + 7 * DAY_MS).expect("dashboard");
+        let row = |id: &str| {
+            dashboard
+                .projects
+                .iter()
+                .find(|entry| entry.project_id == id)
+                .expect("project row")
+        };
+        let a = row("proj-a");
+        assert_eq!(a.executions, 4);
+        assert_eq!(a.denied, 3);
+        assert_eq!(a.duration_ms, 8_000);
+        assert_eq!(a.timed_executions, 1);
+        assert_eq!(a.duration_ms / a.timed_executions.max(1), 8_000);
+        let b = row("proj-b");
+        assert_eq!(b.executions, 1);
+        assert_eq!(b.timed_executions, 1);
+        assert_eq!(b.duration_ms / b.timed_executions.max(1), 4_000);
+        // With an all-executions denominator A would average 2s and rank
+        // below B; the timed denominator keeps A slowest at 8s.
+        assert!(
+            a.duration_ms / a.timed_executions.max(1) > b.duration_ms / b.timed_executions.max(1)
         );
     }
 

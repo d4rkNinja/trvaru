@@ -65,6 +65,11 @@ impl FlowError {
             Self::Terminal(TerminalError::Io) => {
                 AppError::unclassified(TerminalError::Io.message())
             }
+            // Back is navigation, handled by the flow state machine before an
+            // error is constructed. Reaching here means a prompt outside the
+            // state machine asked for it; surface it as a usage error rather
+            // than silently continuing.
+            Self::Terminal(TerminalError::Back) => AppError::usage(TerminalError::Back.message()),
             Self::Backend(error) => error.to_app_error(),
         }
     }
@@ -199,6 +204,10 @@ fn storage_step(
             "2. MongoDB advanced (your own zero-knowledge deployment)",
             "",
             "MongoDB settings stay hidden unless you choose the advanced option.",
+            "MongoDB deployments must be replica sets or sharded clusters:",
+            "Trvaru transactions do not work on a standalone mongod. A",
+            "single-member replica set (one node with a replica-set name)",
+            "is supported and is different from a standalone server.",
         ],
     )?;
     loop {
@@ -640,12 +649,19 @@ fn protection_step(
             "",
             "Masked prompts now collect secret material. Nothing you type will be echoed.",
             "Use independent master and recovery passphrases. Ctrl+C cancels before initialization.",
+            "At any masked prompt, type b alone to go back instead of entering a secret. If the MongoDB URL is rejected, you will be offered Retry, Back to Storage, or Cancel.",
         ],
     )?;
 
     let mongo_uri = if draft.storage_or_default() == StorageKind::MongoDb {
         loop {
-            let candidate = terminal.secret_line("MongoDB URL")?;
+            let candidate = match terminal.secret_line("MongoDB URL") {
+                Ok(candidate) => candidate,
+                Err(TerminalError::Back) => {
+                    return Ok(ProtectionNavigation::BackTo(Step::Storage, None));
+                }
+                Err(error) => return Err(error.into()),
+            };
             let validation = storage_validation_input(draft, defaults);
             match backend.validate_storage(&validation, Some(&candidate)) {
                 Ok(()) => break Some(candidate),
@@ -659,7 +675,26 @@ fn protection_step(
                                     | BackendErrorCategory::UnsupportedStorage
                             ))
                     {
-                        continue;
+                        // The URI failed (invalid, unreachable, or a
+                        // transaction-incapable deployment such as a
+                        // standalone server). Offer a visible, non-secret
+                        // choice instead of silently re-prompting the
+                        // masked field: returning to Storage must never
+                        // require typing navigation words into a secret
+                        // prompt. Retry re-prompts the masked URI; Back
+                        // returns to the Storage step so local file can be
+                        // chosen; Cancel terminates without initializing.
+                        match terminal.choice(
+                            "What would you like to do?",
+                            &["Retry", "Back to Storage", "Cancel"],
+                            0,
+                        )? {
+                            0 => continue,
+                            1 => {
+                                return Ok(ProtectionNavigation::BackTo(Step::Storage, None));
+                            }
+                            _ => return Err(TerminalError::Cancelled.into()),
+                        }
                     }
                     if error
                         .field
@@ -682,8 +717,20 @@ fn protection_step(
     };
 
     let (master_passphrase, master_passphrase_confirmation) = loop {
-        let passphrase = terminal.secret_line("Master passphrase")?;
-        let confirmation = terminal.secret_line("Confirm master passphrase")?;
+        let passphrase = match terminal.secret_line("Master passphrase") {
+            Ok(value) => value,
+            Err(TerminalError::Back) => {
+                return Ok(ProtectionNavigation::BackTo(Step::Vault, None));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let confirmation = match terminal.secret_line("Confirm master passphrase") {
+            Ok(value) => value,
+            Err(TerminalError::Back) => {
+                return Ok(ProtectionNavigation::BackTo(Step::Vault, None));
+            }
+            Err(error) => return Err(error.into()),
+        };
         match backend.validate_passphrase(PassphrasePurpose::Master, &passphrase, &confirmation) {
             Ok(()) => {
                 let strength = backend
@@ -702,8 +749,20 @@ fn protection_step(
         .clone()
         .unwrap_or_else(|| defaults.recovery_file.clone());
     let (recovery_passphrase, recovery_passphrase_confirmation) = loop {
-        let passphrase = terminal.secret_line("Recovery passphrase")?;
-        let confirmation = terminal.secret_line("Confirm recovery passphrase")?;
+        let passphrase = match terminal.secret_line("Recovery passphrase") {
+            Ok(value) => value,
+            Err(TerminalError::Back) => {
+                return Ok(ProtectionNavigation::BackTo(Step::Vault, None));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let confirmation = match terminal.secret_line("Confirm recovery passphrase") {
+            Ok(value) => value,
+            Err(TerminalError::Back) => {
+                return Ok(ProtectionNavigation::BackTo(Step::Vault, None));
+            }
+            Err(error) => return Err(error.into()),
+        };
         match backend.validate_recovery(
             &recovery_file,
             &master_passphrase,
@@ -1116,9 +1175,19 @@ mod tests {
         secrets: &[&str],
         backend: &FakeBackend,
     ) -> Result<InitializationRequest, super::FlowError> {
-        let mut terminal = ScriptedTerminal::new(
+        guided_with_choices(visible, secrets, &[], backend)
+    }
+
+    fn guided_with_choices(
+        visible: &[&str],
+        secrets: &[&str],
+        choices: &[usize],
+        backend: &FakeBackend,
+    ) -> Result<InitializationRequest, super::FlowError> {
+        let mut terminal = ScriptedTerminal::with_choices(
             visible.iter().map(ToString::to_string),
             secrets.iter().map(ToString::to_string),
+            choices.iter().copied(),
         );
         collect_guided_request(
             &InitCliOptions::default(),
@@ -1294,7 +1363,10 @@ mod tests {
             "synthetic recovery pass",
             "synthetic recovery pass",
         ];
-        let request = guided(&visible, &secrets, &backend).expect("corrected mongo uri");
+        // After the failed URI the user picks Retry (choice 0) from the
+        // visible prompt and re-enters the URI at the masked prompt.
+        let request =
+            guided_with_choices(&visible, &secrets, &[0], &backend).expect("corrected mongo uri");
         assert_eq!(
             request
                 .secrets
@@ -1303,6 +1375,96 @@ mod tests {
                 .expect("mongo uri")
                 .expose_secret(),
             "mongodb://good.invalid/trvaru"
+        );
+    }
+
+    #[test]
+    fn standalone_uri_choice_back_returns_to_storage_and_completes_local() {
+        // A reachable standalone server is rejected as unsupported storage.
+        // Choosing Back to Storage from the visible choice prompt (no
+        // navigation word typed into the masked secret field) must return
+        // to Storage, where local file can be chosen and setup completes.
+        let backend = FakeBackend::default();
+        backend.mongo.borrow_mut().push_back(BackendError::new(
+            BackendErrorCategory::UnsupportedStorage,
+            "This server is running standalone. Trvaru requires a replica set with transaction support. A one-member replica set is supported but has no failover.",
+        )
+        .with_field("mongoUri"));
+        // Welcome, Storage=2, Destinations x6, Vault. After Back: Storage=1
+        // (local file), Destinations x4, Vault, Review.
+        let visible = [
+            "", "2", "", "", "", "", "", "", "", "1", "", "", "", "", "", "",
+        ];
+        let secrets = [
+            "mongodb://127.0.0.1:27017/admin",
+            "synthetic master pass",
+            "synthetic master pass",
+            "synthetic recovery pass",
+            "synthetic recovery pass",
+        ];
+        let request = guided_with_choices(&visible, &secrets, &[1], &backend)
+            .expect("back to storage then local setup");
+        assert!(request.secrets.mongo_uri.is_none());
+        assert!(matches!(
+            request.storage,
+            crate::commands::init::backend::StorageConfiguration::Local { .. }
+        ));
+        assert_eq!(
+            request.secrets.master_passphrase.expose_secret(),
+            "synthetic master pass"
+        );
+    }
+
+    #[test]
+    fn standalone_uri_choice_cancel_terminates_without_initializing() {
+        let backend = FakeBackend::default();
+        backend.mongo.borrow_mut().push_back(BackendError::new(
+            BackendErrorCategory::UnsupportedStorage,
+            "This server is running standalone. Trvaru requires a replica set with transaction support. A one-member replica set is supported but has no failover.",
+        )
+        .with_field("mongoUri"));
+        let visible = ["", "2", "", "", "", "", "", "", ""];
+        let secrets = ["mongodb://127.0.0.1:27017/admin"];
+        let result = guided_with_choices(&visible, &secrets, &[2], &backend);
+        let Err(error) = result else {
+            panic!("cancel at the choice prompt must not produce a request")
+        };
+        assert!(matches!(
+            error,
+            super::FlowError::Terminal(crate::commands::init::terminal::TerminalError::Cancelled)
+        ));
+    }
+
+    #[test]
+    fn standalone_uri_choice_retry_reprompts_and_accepts_replica_set() {
+        // Retry from the visible choice re-prompts the masked URI; a
+        // transaction-capable (one-member replica set) URI is then accepted
+        // and passphrase setup proceeds.
+        let backend = FakeBackend::default();
+        backend.mongo.borrow_mut().push_back(BackendError::new(
+            BackendErrorCategory::UnsupportedStorage,
+            "This server is running standalone. Trvaru requires a replica set with transaction support. A one-member replica set is supported but has no failover.",
+        )
+        .with_field("mongoUri"));
+        let visible = ["", "2", "", "", "", "", "", "", "", "", ""];
+        let secrets = [
+            "mongodb://127.0.0.1:27017/admin",
+            "mongodb://127.0.0.1:27018/admin?replicaSet=rs0",
+            "synthetic master pass",
+            "synthetic master pass",
+            "synthetic recovery pass",
+            "synthetic recovery pass",
+        ];
+        let request = guided_with_choices(&visible, &secrets, &[0], &backend)
+            .expect("retry with replica-set uri");
+        assert_eq!(
+            request
+                .secrets
+                .mongo_uri
+                .as_ref()
+                .expect("mongo uri")
+                .expose_secret(),
+            "mongodb://127.0.0.1:27018/admin?replicaSet=rs0"
         );
     }
 
@@ -1361,6 +1523,168 @@ mod tests {
             request.recovery_file,
             "target/trvaru-test-tmp/corrected.recovery"
         );
+    }
+
+    #[test]
+    fn recovery_directory_failure_is_corrected_at_destinations_before_secrets() {
+        // A missing recovery parent directory must surface on the editable
+        // destinations step, before any passphrase is collected. The fake
+        // backend reports it from storage validation (the pre-secret check);
+        // the flow must return to the recovery-file prompt, not reach the
+        // masked prompts with the bad default still in place.
+        let backend = FakeBackend::default();
+        backend.storage.borrow_mut().push_back(BackendError {
+            category: BackendErrorCategory::UnsafeDestination,
+            field: Some("recoveryFile".to_owned()),
+            message: "recovery file: parent directory does not exist".to_owned(),
+        });
+        let visible = [
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "target/trvaru-test-tmp/corrected.recovery",
+            "",
+            "",
+            "",
+            "",
+        ];
+        let secrets = [
+            "synthetic master pass",
+            "synthetic master pass",
+            "synthetic recovery pass",
+            "synthetic recovery pass",
+        ];
+        let request = guided(&visible, &secrets, &backend).expect("corrected recovery directory");
+        assert_eq!(
+            request.recovery_file,
+            "target/trvaru-test-tmp/corrected.recovery"
+        );
+        assert_eq!(
+            request.secrets.master_passphrase.expose_secret(),
+            "synthetic master pass"
+        );
+    }
+
+    #[test]
+    fn mongo_key_destination_failure_is_corrected_at_destinations_before_secrets() {
+        // MongoDB guided setup must validate the owner-key destination at
+        // the editable destinations step too — the same pre-secret rule as
+        // file storage — and land focus on the key-file prompt. No masked
+        // secret prompt may be reached before the correction, and the
+        // collected secrets after correction are the ones finally entered.
+        let backend = FakeBackend::default();
+        backend.storage.borrow_mut().push_back(BackendError {
+            category: BackendErrorCategory::UnsafeDestination,
+            field: Some("keyFile".to_owned()),
+            message: "key file: parent directory does not exist".to_owned(),
+        });
+        // Welcome, Storage=2 (MongoDB), then destinations: profile, database,
+        // database collection, vault collection, key file (bad default
+        // accepted), recovery file. Validation fails focused on key file;
+        // the loop re-asks from key file onward: corrected key path,
+        // recovery file. Then vault name and review.
+        let visible = [
+            "",
+            "2",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "target/trvaru-test-tmp/corrected-mongo.key",
+            "",
+            "",
+            "",
+        ];
+        let secrets = [
+            "mongodb://good.invalid/trvaru",
+            "synthetic master pass",
+            "synthetic master pass",
+            "synthetic recovery pass",
+            "synthetic recovery pass",
+        ];
+        let request =
+            guided(&visible, &secrets, &backend).expect("corrected mongo key destination");
+        assert_eq!(
+            request.key_file,
+            "target/trvaru-test-tmp/corrected-mongo.key"
+        );
+        assert_eq!(
+            request.secrets.master_passphrase.expose_secret(),
+            "synthetic master pass"
+        );
+        assert!(matches!(
+            request.storage,
+            crate::commands::init::backend::StorageConfiguration::MongoDb { .. }
+        ));
+    }
+
+    #[test]
+    fn back_at_masked_mongo_prompt_returns_to_storage_step() {
+        // After a failed URI the visible choice prompt offers Back to
+        // Storage; choosing it lands back on Storage, then re-choosing
+        // MongoDB and continuing completes setup.
+        let backend = FakeBackend::default();
+        backend.mongo.borrow_mut().push_back(
+            BackendError::new(BackendErrorCategory::Connection, "server unreachable")
+                .with_field("mongoUri"),
+        );
+        // Welcome, Storage=2, Destinations x6, Vault, then after Back:
+        // Storage=2, Destinations x6, Vault, Review. Counted from the
+        // passing mongo happy-path script (11 visible) plus one Storage
+        // re-answer and its destination/vault/review prompts.
+        let visible = [
+            "", "2", "", "", "", "", "", "", "", "", "2", "", "", "", "", "", "", "", "",
+        ];
+        let secrets = [
+            "mongodb://bad.invalid/trvaru",
+            "mongodb://good.invalid/trvaru",
+            "synthetic master pass",
+            "synthetic master pass",
+            "synthetic recovery pass",
+            "synthetic recovery pass",
+        ];
+        let request = guided_with_choices(&visible, &secrets, &[1], &backend)
+            .expect("choice back to storage then corrected uri");
+        assert_eq!(
+            request
+                .secrets
+                .mongo_uri
+                .as_ref()
+                .expect("mongo uri")
+                .expose_secret(),
+            "mongodb://good.invalid/trvaru"
+        );
+    }
+
+    #[test]
+    fn typed_b_at_masked_mongo_prompt_still_returns_to_storage() {
+        // Compatibility route: typing b alone at the masked URI prompt
+        // (before any validation failure) still returns to Storage without
+        // reaching the choice prompt.
+        let backend = FakeBackend::default();
+        // Welcome, Storage=2, Destinations x6, Vault, then after Back:
+        // Storage=1 (local file), Destinations x4, Vault, Review.
+        let visible = [
+            "", "2", "", "", "", "", "", "", "", "1", "", "", "", "", "", "",
+        ];
+        let secrets = [
+            "b",
+            "synthetic master pass",
+            "synthetic master pass",
+            "synthetic recovery pass",
+            "synthetic recovery pass",
+        ];
+        let request = guided(&visible, &secrets, &backend).expect("typed b then local setup");
+        assert!(request.secrets.mongo_uri.is_none());
+        assert!(matches!(
+            request.storage,
+            crate::commands::init::backend::StorageConfiguration::Local { .. }
+        ));
     }
 
     #[test]

@@ -16,7 +16,7 @@ use crate::core::context::AppContext;
 use crate::modules::onboarding::application::OnboardingService;
 use crate::modules::onboarding::service::OnboardingEngine;
 use crate::modules::onboarding::service::{
-    CancellationToken, FailureCategory, IncompleteInspectionRequest,
+    CancellationToken, DestinationValidationInput, FailureCategory, IncompleteInspectionRequest,
     InitializationRequest as EngineRequest, ProgressEvent as EngineProgress, StorageSelection,
     storage_summary,
 };
@@ -53,11 +53,24 @@ impl SharedInitBackend {
 /// This is interface-navigation metadata only. The engine remains the validation
 /// authority; a missing or ambiguous match intentionally yields no field rather
 /// than guessing. The patterns are ordered from most-specific cross-field
-/// messages to broader single-field names.
+/// messages to broader single-field names, with destination-directory failures
+/// before the bare "<name> file" patterns so a missing parent directory lands
+/// on the editable path field.
 fn infer_error_field(message: &str) -> Option<&'static str> {
     let text = message.to_ascii_lowercase();
     if text.contains("master and recovery passphrases") {
         Some("recoveryPassphrase")
+    } else if text.contains("configuration directory") {
+        Some("configDir")
+    } else if text.contains("recovery file:")
+        || text.contains("recovery kit directory")
+        || text.contains("recovery directory")
+    {
+        Some("recoveryFile")
+    } else if text.contains("data file:") || text.contains("storage directory") {
+        Some("dataFile")
+    } else if text.contains("key file:") || text.contains("owner key directory") {
+        Some("keyFile")
     } else if text.contains("master passphrase confirmation") {
         Some("masterPassphraseConfirmation")
     } else if text.contains("recovery passphrase confirmation") {
@@ -104,6 +117,37 @@ fn infer_error_field(message: &str) -> Option<&'static str> {
         Some("configDir")
     } else {
         None
+    }
+}
+
+/// User-facing message for a failed MongoDB connection probe. Built only
+/// from the probe's static detail strings (never the URI), so the message
+/// cannot leak connection material. The standalone classification keys on
+/// the exact static detail the storage probe emits for a deployment with
+/// no replica-set/sharded topology whose transaction probe failed; the
+/// "could not be proven" detail means the topology looked transactional
+/// but the probe failed, so the server must not be called standalone.
+fn mongo_connection_failure_message(detail: &str) -> String {
+    if detail == "connection string is invalid or its transport is not permitted" {
+        "MongoDB connection URI is invalid or its transport is not permitted (connection string is invalid or its transport is not permitted).".to_owned()
+    } else {
+        "MongoDB server is unreachable or rejected the credentials (server unreachable or authentication failed).".to_owned()
+    }
+}
+
+/// User-facing message for a reachable but unsupported MongoDB deployment.
+/// A standalone server is named explicitly; a replica-set/sharded topology
+/// whose transaction probe failed gets a generic capability message so it
+/// is never mislabeled as standalone. Built only from the static detail.
+fn mongo_unsupported_message(detail: &str) -> String {
+    if detail.starts_with("server reachable; transactions not supported") {
+        "This server is running standalone. Trvaru requires a replica set with transaction support. A one-member replica set is supported but has no failover.".to_owned()
+    } else if detail
+        == "server reachable; transaction capability could not be proven by the write-free transaction probe"
+    {
+        "MongoDB deployment is not transaction-capable; Trvaru requires a replica set with proven transaction support. A one-member replica set is supported but has no failover.".to_owned()
+    } else {
+        "MongoDB deployment does not support required transactions".to_owned()
     }
 }
 
@@ -478,17 +522,36 @@ impl InitBackend for SharedInitBackend {
             .engine()
             .onboarding_validate_storage(&selection, mongo_uri)
             .map_err(|error| map_error_with_fallback(error, storage_field))?;
+        // Every initialization file destination is validated here, before
+        // any secret is collected, regardless of storage kind: a missing,
+        // unsafe, or occupied parent lands on the editable destinations
+        // step instead of failing only after the user has entered every
+        // secret. The passphrase pairs are not known yet, so only the
+        // destinations themselves are validated. The engine decides the
+        // parent-chain rule per destination (application-owned defaults
+        // may be a deeper securely-creatable chain; custom paths may rely
+        // on at most one missing directory) and creates nothing.
+        service
+            .engine()
+            .onboarding_validate_destinations(&DestinationValidationInput {
+                storage: selection.clone(),
+                key_file: input.key_file.clone(),
+                recovery_file: input.recovery_file.clone(),
+                config_dir: input.config_dir.clone(),
+            })
+            .map_err(|error| map_error_with_fallback(error, None))?;
         if let (StorageSelection::MongoDb { .. }, Some(uri)) = (&selection, mongo_uri) {
             let outcome = service
                 .engine()
                 .onboarding_test_connection(uri, input.allow_insecure_transport);
+            let detail = outcome
+                .get("detail")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("MongoDB connection failed");
             if outcome.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
                 return Err(BackendError::new(
                     BackendErrorCategory::Connection,
-                    outcome
-                        .get("detail")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("MongoDB connection failed"),
+                    mongo_connection_failure_message(detail),
                 )
                 .with_field("mongoUri"));
             }
@@ -499,10 +562,7 @@ impl InitBackend for SharedInitBackend {
             {
                 return Err(BackendError::new(
                     BackendErrorCategory::UnsupportedStorage,
-                    outcome
-                        .get("detail")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("MongoDB deployment does not support required transactions"),
+                    mongo_unsupported_message(detail),
                 )
                 .with_field("mongoUri"));
             }
@@ -630,11 +690,12 @@ impl InitBackend for SharedInitBackend {
             key_file,
             recovery_file,
             recovery_ready: receipt.recovery_ready,
+            became_current: receipt.became_current,
             verification: InitializationVerification {
                 key_file_authenticated: true,
                 datastore_readback_authenticated: true,
                 recovery_kit_authenticated: true,
-                profile_selected: true,
+                profile_selected: receipt.became_current,
             },
         })
     }
@@ -642,7 +703,10 @@ impl InitBackend for SharedInitBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::{infer_error_field, map_error_with_fallback, registered_installation_status};
+    use super::{
+        infer_error_field, map_error_with_fallback, mongo_connection_failure_message,
+        mongo_unsupported_message, registered_installation_status,
+    };
     use crate::commands::init::backend::{BackendErrorCategory, InstallationState};
     use crate::modules::onboarding::service::{FailureCategory, OnboardingError};
 
@@ -674,6 +738,14 @@ mod tests {
         assert_eq!(
             infer_error_field("recovery file: parent directory does not exist"),
             Some("recoveryFile")
+        );
+        assert_eq!(
+            infer_error_field("data file: parent directory does not exist"),
+            Some("dataFile")
+        );
+        assert_eq!(
+            infer_error_field("key file: parent directory does not exist"),
+            Some("keyFile")
         );
         assert_eq!(infer_error_field("storage connection failed"), None);
     }
@@ -730,5 +802,49 @@ mod tests {
         );
         assert_eq!(status.state, InstallationState::Incomplete);
         assert!(status.message.contains("/data/trvaru.vault"));
+    }
+
+    #[test]
+    fn standalone_probe_detail_maps_to_the_explained_standalone_message() {
+        // The exact static detail emitted by the storage probe for a
+        // standalone deployment must surface the deployment explanation,
+        // naming standalone and the supported one-member replica set.
+        let message = mongo_unsupported_message(
+            "server reachable; transactions not supported by the write-free transaction probe (standalone deployment; a single-member replica set is different and is supported)",
+        );
+        assert_eq!(
+            message,
+            "This server is running standalone. Trvaru requires a replica set with transaction support. A one-member replica set is supported but has no failover."
+        );
+        assert!(!message.contains("mongodb://"));
+    }
+
+    #[test]
+    fn unproven_probe_detail_is_never_labeled_standalone() {
+        // Replica-set/sharded topology whose transaction probe failed:
+        // the server must not be called standalone.
+        let message = mongo_unsupported_message(
+            "server reachable; transaction capability could not be proven by the write-free transaction probe",
+        );
+        assert!(!message.contains("running standalone"));
+        assert!(message.contains("not transaction-capable"));
+        assert!(message.contains("one-member replica set is supported"));
+        assert!(!message.contains("mongodb://"));
+    }
+
+    #[test]
+    fn connection_failure_details_keep_distinct_sanitized_messages() {
+        let invalid = mongo_connection_failure_message(
+            "connection string is invalid or its transport is not permitted",
+        );
+        let unreachable =
+            mongo_connection_failure_message("server unreachable or authentication failed");
+        assert!(invalid.contains("invalid"));
+        assert!(unreachable.contains("unreachable"));
+        assert_ne!(invalid, unreachable);
+        for message in [&invalid, &unreachable] {
+            assert!(!message.contains("mongodb://"));
+            assert!(!message.contains("canary"));
+        }
     }
 }

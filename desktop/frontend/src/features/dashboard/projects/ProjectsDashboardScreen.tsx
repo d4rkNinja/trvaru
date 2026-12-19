@@ -902,39 +902,47 @@ export function ProjectsDashboardScreen({
               {showDurationDistribution ? (
                 <DistributionChart rows={dashboard.duration.buckets} height={160} ariaLabel="Execution duration distribution" />
               ) : null}
-              {dashboard.projects.length > 0 ? (
-                <div className="grid gap-1">
-                  <p className="text-xs font-medium">Slowest projects · average recorded duration</p>
-                  <ul className="grid gap-1">
-                    {dashboard.projects
-                      .slice()
-                      .sort(
-                        (left, right) =>
-                          right.durationMs / Math.max(1, right.executions) -
-                          left.durationMs / Math.max(1, left.executions),
-                      )
-                      .slice(0, 5)
-                      .map((row) => (
-                        <li
-                          key={row.projectId}
-                          className="flex min-w-0 items-baseline justify-between gap-2 border-b py-1 text-xs last:border-0"
-                        >
-                          <button
-                            type="button"
-                            disabled={!onOpenProject}
-                            onClick={() => onOpenProject?.(row.name)}
-                            className="min-w-0 truncate rounded-xs text-left underline-offset-3 transition-colors hover:bg-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent disabled:hover:no-underline motion-reduce:transition-none"
+              {(() => {
+                // Averages divide by timed runs only: untimed executions
+                // (such as denials) stay in the execution totals but must
+                // not count as zero-duration. Projects with no timed run
+                // have no average and never enter this ranking.
+                const timedProjects = dashboard.projects.filter((row) => row.timedExecutions > 0)
+                if (timedProjects.length === 0) return null
+                return (
+                  <div className="grid gap-1">
+                    <p className="text-xs font-medium">Slowest projects · average recorded duration</p>
+                    <ul className="grid gap-1">
+                      {timedProjects
+                        .slice()
+                        .sort(
+                          (left, right) =>
+                            right.durationMs / right.timedExecutions -
+                            left.durationMs / left.timedExecutions,
+                        )
+                        .slice(0, 5)
+                        .map((row) => (
+                          <li
+                            key={row.projectId}
+                            className="flex min-w-0 items-baseline justify-between gap-2 border-b py-1 text-xs last:border-0"
                           >
-                            {row.name}
-                          </button>
-                          <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
-                            avg {formatDuration(Math.round(row.durationMs / Math.max(1, row.executions)))} · {formatCount(row.executions)} runs
-                          </span>
-                        </li>
-                      ))}
-                  </ul>
-                </div>
-              ) : null}
+                            <button
+                              type="button"
+                              disabled={!onOpenProject}
+                              onClick={() => onOpenProject?.(row.name)}
+                              className="min-w-0 truncate rounded-xs text-left underline-offset-3 transition-colors hover:bg-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent disabled:hover:no-underline motion-reduce:transition-none"
+                            >
+                              {row.name}
+                            </button>
+                            <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
+                              avg {formatDuration(Math.round(row.durationMs / row.timedExecutions))} · {formatCount(row.timedExecutions)} timed runs
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                )
+              })()}
             </div>
           </ChartFrame>
         ) : null

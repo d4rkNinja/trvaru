@@ -51,6 +51,28 @@ pub(crate) struct KeyContextRequest {
     pub allow_insecure_transport: bool,
 }
 
+/// Secret-free identity and storage requirement of the selected profile.
+///
+/// Interfaces resolve this before collecting any secret so they know whether
+/// a MongoDB URI is required and which non-secret profile was selected. The
+/// URI itself is never read from configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProfileRouting {
+    /// Resolved non-secret profile identifier.
+    pub(crate) profile_id: String,
+    /// Whether this invocation must collect a MongoDB URI before secrets.
+    pub(crate) requires_mongo_uri: bool,
+}
+
+impl ProfileRouting {
+    fn from_profile(profile: &ProfileEntry) -> Self {
+        Self {
+            profile_id: profile.id.clone(),
+            requires_mongo_uri: matches!(profile.storage, ProfileStorage::MongoDb { .. }),
+        }
+    }
+}
+
 /// Stable key failure categories safe for interface mapping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeyErrorCategory {
@@ -264,11 +286,21 @@ impl KeyService {
         self.acquire_lock_path(path_text, "database-revision-transition")
     }
 
+    /// Resolves the selected datastore profile before any secret is
+    /// collected. The result is non-secret routing identity only: the profile
+    /// id and whether MongoDB needs an invocation-scoped URI.
+    pub(crate) fn profile_routing(
+        &self,
+        request: &KeyContextRequest,
+    ) -> Result<ProfileRouting, KeyError> {
+        let profile = self.resolve_profile(request)?;
+        Ok(ProfileRouting::from_profile(&profile))
+    }
+
     /// Whether the resolved profile routes to MongoDB and therefore needs an
     /// invocation-scoped MongoDB URI before secret frames are collected.
     pub(crate) fn requires_mongo_uri(&self, request: &KeyContextRequest) -> Result<bool, KeyError> {
-        let profile = self.resolve_profile(request)?;
-        Ok(matches!(profile.storage, ProfileStorage::MongoDb { .. }))
+        Ok(self.profile_routing(request)?.requires_mongo_uri)
     }
 
     fn open_store<'a>(
@@ -1794,5 +1826,41 @@ impl crate::core::contracts::FeatureService for KeyService {
         Err(crate::core::errors::AppError::unimplemented_command(
             invocation.path(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::ProfileRouting;
+    use crate::modules::profile::registry::{ProfileEntry, ProfileStorage};
+
+    fn profile(storage: ProfileStorage) -> ProfileEntry {
+        ProfileEntry {
+            id: "selected-profile".to_owned(),
+            key_file: "owner.key".to_owned(),
+            storage,
+            database_id: None,
+            default_vault_id: None,
+        }
+    }
+
+    #[test]
+    fn mongodb_profile_requires_an_invocation_uri() {
+        let routing = ProfileRouting::from_profile(&profile(ProfileStorage::MongoDb {
+            database: "trvaru".to_owned(),
+            database_collection: "databases".to_owned(),
+            vault_collection: "vaults".to_owned(),
+        }));
+        assert_eq!(routing.profile_id, "selected-profile");
+        assert!(routing.requires_mongo_uri);
+    }
+
+    #[test]
+    fn local_file_profile_stays_uri_free() {
+        let routing = ProfileRouting::from_profile(&profile(ProfileStorage::File {
+            data_file: "trvaru.vault".to_owned(),
+        }));
+        assert_eq!(routing.profile_id, "selected-profile");
+        assert!(!routing.requires_mongo_uri);
     }
 }

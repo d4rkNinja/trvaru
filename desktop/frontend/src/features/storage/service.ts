@@ -28,7 +28,8 @@ function profileSummary(value: unknown, operation: string): ProfileSummary {
     typeof record.storage !== "object" ||
     record.storage === null ||
     typeof record.keyFilePresent !== "boolean" ||
-    typeof record.storagePresent !== "boolean"
+    // Null is valid: MongoDB profiles are registered but uninspected.
+    !(typeof record.storagePresent === "boolean" || record.storagePresent === null)
   ) {
     throw new Error(`The ${operation} response was malformed.`)
   }

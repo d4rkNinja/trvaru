@@ -480,6 +480,34 @@ fn validation_ok() -> ValidationResult {
     }
 }
 
+/// Attributes a pre-secret destination failure to the field naming the
+/// offending artifact. The storage step has no key/recovery inputs of its
+/// own, so those failures carry a labeled message for the step-level
+/// feedback list, telling the user exactly which later field to fix
+/// (Security/Recovery steps own those inputs).
+fn destination_validation_failure(
+    error: &crate::modules::onboarding::service::OnboardingError,
+) -> ValidationResult {
+    let (field, label) = if error.message.starts_with("data file") {
+        ("storage.dataFile", "Encrypted database file")
+    } else if error.message.starts_with("key file") {
+        ("keyFile", "Owner key file")
+    } else if error.message.starts_with("recovery file") {
+        ("recoveryFile", "Recovery kit file")
+    } else if error.message.starts_with("configuration directory") {
+        ("storage.dataFile", "Configuration directory")
+    } else {
+        ("mongoUri", "Storage")
+    };
+    validation_failure(
+        field,
+        crate::modules::onboarding::service::OnboardingError {
+            category: error.category,
+            message: format!("{label}: {}", error.message),
+        },
+    )
+}
+
 fn validation_failure(
     field: &str,
     error: crate::modules::onboarding::service::OnboardingError,
@@ -552,6 +580,13 @@ async fn onboarding_defaults(
 #[serde(deny_unknown_fields)]
 struct ValidateStorageRequest {
     storage: StorageConfig,
+    /// Optional file destinations. When supplied (desktop storage-step
+    /// validation), the engine also proves the owner-key and recovery-kit
+    /// destinations are vacant and creatably parented before any secret
+    /// step, mirroring the CLI destinations step. Absent for callers that
+    /// only validate storage shape.
+    key_file: Option<String>,
+    recovery_file: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
     mongo_uri: Option<SecretString>,
 }
@@ -568,10 +603,91 @@ async fn onboarding_validate_storage(
         let result = service
             .engine()
             .onboarding_validate_storage(&selection, mongo_uri.as_ref());
-        Ok(match result {
+        let mut validation = match result {
             Ok(()) => validation_ok(),
-            Err(error) => validation_failure("storage", error),
-        })
+            Err(error) => {
+                // The engine message names the artifact ("data file: …");
+                // attribute the failure to the field the user edits.
+                let field = if error.message.starts_with("data file") {
+                    "storage.dataFile"
+                } else {
+                    "mongoUri"
+                };
+                validation_failure(field, error)
+            }
+        };
+        // File destinations beyond the data file (owner key, recovery kit,
+        // configuration directory) follow the same pre-secret rule on both
+        // storage kinds. Failures are attributed to the artifact field so
+        // the wizard can focus it instead of blaming the connection.
+        if validation.valid
+            && let (Some(key_file), Some(recovery_file)) =
+                (&request.key_file, &request.recovery_file)
+        {
+            let destinations = service.engine().onboarding_validate_destinations(
+                &crate::modules::onboarding::service::DestinationValidationInput {
+                    storage: selection.clone(),
+                    key_file: key_file.clone(),
+                    recovery_file: recovery_file.clone(),
+                    config_dir: None,
+                },
+            );
+            if let Err(error) = destinations {
+                validation = destination_validation_failure(&error);
+            }
+        }
+        // A reachable standalone mongod passes structural validation but
+        // cannot run Trvaru's transactions. Prove capability during this
+        // authoritative step validation so Continue stays blocked until the
+        // user edits the connection or switches to a local file. The probe
+        // is shared engine evidence; this adapter only maps its outcome.
+        if validation.valid
+            && let crate::modules::onboarding::service::StorageSelection::MongoDb {
+                allow_insecure_transport,
+                ..
+            } = &selection
+            && let Some(uri) = mongo_uri.as_ref()
+        {
+            let outcome = service
+                .engine()
+                .onboarding_test_connection(uri, *allow_insecure_transport);
+            let connected = outcome
+                .get("ok")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            let transaction_capable = outcome
+                .get("transactionCapable")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            if !connected {
+                validation = ValidationResult {
+                    valid: false,
+                    issues: vec![ValidationIssue {
+                        field: "mongoUri".into(),
+                        code: "connection".into(),
+                        message: outcome
+                            .get("detail")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("MongoDB connection failed")
+                            .to_owned(),
+                    }],
+                };
+            } else if !transaction_capable {
+                validation = ValidationResult {
+                    valid: false,
+                    issues: vec![ValidationIssue {
+                        field: "mongoUri".into(),
+                        code: "unsupported-storage".into(),
+                        message: outcome
+                            .get("detail")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("MongoDB deployment does not support required transactions")
+                            .to_owned(),
+                    }],
+                };
+            }
+        }
+        Ok(validation)
     })
     .await
     .map_err(|_| internal("storage validation task failed"))?
@@ -879,6 +995,7 @@ struct InitializationResultOut {
     key_file: String,
     recovery_file: String,
     recovery_ready: bool,
+    became_current: bool,
     verification: serde_json::Value,
 }
 
@@ -990,11 +1107,14 @@ async fn onboarding_initialize(
             key_file,
             recovery_file,
             recovery_ready: receipt.recovery_ready,
+            became_current: receipt.became_current,
             verification: serde_json::json!({
                 "keyFileAuthenticated": receipt.verification.owner_key_opened,
                 "datastoreReadbackAuthenticated": receipt.verification.datastore_readback,
                 "recoveryKitAuthenticated": receipt.verification.recovery_kit_opened,
-                "profileSelected": true,
+                // Honest switch reporting: only true when this setup
+                // actually made the new profile current.
+                "profileSelected": receipt.became_current,
             }),
         })
     })

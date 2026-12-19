@@ -494,6 +494,7 @@ function parseInitializationResult(
     "recoveryFile",
     "recoveryReady",
     "verification",
+    "becameCurrent",
   ], operation)
   const verification = requireRecord(record.verification, operation)
   requireAllowedKeys(verification, [
@@ -529,8 +530,14 @@ function parseInitializationResult(
   ) {
     throw malformedResponse(operation)
   }
+  if (record.becameCurrent !== undefined && typeof record.becameCurrent !== "boolean") {
+    throw malformedResponse(operation)
+  }
   return {
     status: "completed",
+    ...(record.becameCurrent === undefined
+      ? {}
+      : { becameCurrent: record.becameCurrent }),
     outcome: outcome ?? "created",
     profileId: requireString(record, "profileId", operation, 128),
     databaseId: requireString(record, "databaseId", operation, 128),
@@ -646,11 +653,20 @@ function parseRegisteredProfile(
   const profileId = requireString(record, "id", operation, 128)
   const databaseId = requireString(record, "databaseId", operation, 128)
   const keyFile = requireString(record, "keyFile", operation)
-  for (const flag of ["current", "keyFilePresent", "storagePresent", "databasePresent"]) {
+  for (const flag of ["current", "keyFilePresent", "databasePresent"]) {
     const value = record[flag]
     if (value !== undefined && typeof value !== "boolean") {
       throw malformedResponse(operation)
     }
+  }
+  // storagePresent is null for MongoDB profiles: registered, but not
+  // inspected (reachability is unknown until a connection is made).
+  if (
+    record.storagePresent !== undefined &&
+    record.storagePresent !== null &&
+    typeof record.storagePresent !== "boolean"
+  ) {
+    throw malformedResponse(operation)
   }
   if (
     record.defaultVaultId !== null &&

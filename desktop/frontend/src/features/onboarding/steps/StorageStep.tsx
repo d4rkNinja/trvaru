@@ -290,7 +290,9 @@ export function StorageStep({
               Database and collection names are non-secret configuration. The
               connection URI is used only to validate, test, and{" "}
               {draft.mode === "existing" ? "register" : "initialize"} storage;
-              it is never saved.
+              it is never saved. MongoDB must be a replica set or sharded
+              cluster: a standalone mongod does not support the transactions
+              Trvaru requires, while a single-member replica set does.
             </p>
           </div>
 
@@ -426,16 +428,42 @@ export function StorageStep({
               Test connection
             </Button>
             {connectionCheck.message ? (
-              <p
-                className={
-                  connectionCheck.status === "failed"
-                    ? "text-sm text-destructive"
-                    : "text-sm text-muted-foreground"
-                }
-                role={connectionCheck.status === "failed" ? "alert" : "status"}
-              >
-                {connectionCheck.message}
-              </p>
+              <div className="flex flex-col gap-2">
+                <p
+                  className={
+                    connectionCheck.status === "failed"
+                      ? "text-sm text-destructive"
+                      : "text-sm text-muted-foreground"
+                  }
+                  role={connectionCheck.status === "failed" ? "alert" : "status"}
+                >
+                  {connectionCheck.message}
+                </p>
+                {connectionCheck.status === "failed" ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() => {
+                        document.getElementById("mongo-uri")?.focus()
+                      }}
+                    >
+                      Edit connection
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() => onDraftChange({ storageType: "local" })}
+                    >
+                      Use Local file instead
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">
                 Optional advance check.{" "}

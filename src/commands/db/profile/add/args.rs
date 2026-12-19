@@ -5,7 +5,7 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "add",
-        about: "Add a datastore route without storing connection credentials.",
+        about: "Add a datastore route without storing connection credentials. Registration does not change the current profile unless none is set; use 'db profile use' to switch.",
         hidden: false,
         positionals: &[crate::commands::support::PositionalSpec::required("id")],
         templates: &[crate::commands::support::OptionTemplate::ProfileConfig],

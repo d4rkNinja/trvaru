@@ -119,8 +119,18 @@ fn profile_json(profile: &ProfileSummary) -> Value {
         "databaseId": profile.database_id,
         "defaultVaultId": profile.default_vault_id,
         "keyFilePresent": profile.key_file_present,
+        // Null for MongoDB: registered, but storage was never inspected,
+        // so presence/reachability cannot be claimed from a listing call.
         "storagePresent": profile.storage_present,
     })
+}
+
+fn storage_presence_label(present: Option<bool>) -> &'static str {
+    match present {
+        Some(true) => "present",
+        Some(false) => "absent",
+        None => "not inspected (MongoDB profile is registered; supply a connection URI to inspect)",
+    }
 }
 
 fn profile_text(profile: &ProfileSummary) -> String {
@@ -129,13 +139,14 @@ fn profile_text(profile: &ProfileSummary) -> String {
         crate::modules::profile::registry::ProfileStorage::MongoDb { .. } => "mongodb",
     };
     format!(
-        "{}{}\n  backend: {}\n  key file: {}\n  database id: {}\n  default vault: {}",
+        "{}{}\n  backend: {}\n  key file: {}\n  database id: {}\n  default vault: {}\n  storage: {}",
         sanitize_control_text(&profile.id),
         if profile.current { " (current)" } else { "" },
         backend,
         sanitize_control_text(&profile.key_file),
         profile.database_id.as_deref().unwrap_or("unbound"),
         profile.default_vault_id.as_deref().unwrap_or("none"),
+        storage_presence_label(profile.storage_present),
     )
 }
 
@@ -203,10 +214,21 @@ pub(crate) fn run_profile_use(
             "previous": selection.previous,
         }))
     } else {
-        text_outcome(format!(
-            "Selected datastore profile {}.",
-            sanitize_control_text(&selection.profile_id)
-        ))
+        // An explicit switch names both profiles so the rerouting is never
+        // silent; JSON above carries the same previous/new pair.
+        let new = sanitize_control_text(&selection.profile_id);
+        match &selection.previous {
+            Some(previous) if previous == &selection.profile_id => text_outcome(format!(
+                "Datastore profile {new} is already the current profile."
+            )),
+            Some(previous) => text_outcome(format!(
+                "Switched current datastore profile from {} to {new}.",
+                sanitize_control_text(previous)
+            )),
+            None => text_outcome(format!(
+                "Selected datastore profile {new} as the current profile (no profile was current before)."
+            )),
+        }
     }
 }
 
@@ -366,6 +388,7 @@ pub(crate) fn run_profile_add(
                 "databaseId": receipt.database_id,
                 "vaultId": receipt.vault_id,
                 "initialized": true,
+                "becameCurrent": receipt.became_current,
                 "verification": {
                     "datastoreReadback": receipt.verification.datastore_readback,
                     "ownerKeyOpened": receipt.verification.owner_key_opened,
@@ -374,8 +397,15 @@ pub(crate) fn run_profile_add(
                 }
             }));
         }
+        if receipt.became_current {
+            return text_outcome(format!(
+                "Initialized and registered datastore profile {} (current).",
+                sanitize_control_text(&receipt.profile_id)
+            ));
+        }
         return text_outcome(format!(
-            "Initialized and registered datastore profile {}.",
+            "Initialized and registered datastore profile {}. The current profile is unchanged; run 'db profile use {}' to switch to it.",
+            sanitize_control_text(&receipt.profile_id),
             sanitize_control_text(&receipt.profile_id)
         ));
     }
@@ -390,14 +420,23 @@ pub(crate) fn run_profile_add(
         passphrase,
         mongo_uri,
         config_dir: config_dir(matches),
-        select: true,
+        // Registration never silently switches the current profile. The
+        // engine still selects a first-ever profile when none is current;
+        // an explicit switch stays `db profile use`.
+        select: false,
     };
     let profile = service.register_existing(request).map_err(profile_error)?;
     if json_requested(matches, invocation.json_requested()) {
         json_outcome(&profile_json(&profile))
+    } else if profile.current {
+        text_outcome(format!(
+            "Registered datastore profile {} (current).",
+            sanitize_control_text(&profile.id)
+        ))
     } else {
         text_outcome(format!(
-            "Registered datastore profile {}.",
+            "Registered datastore profile {}. The current profile is unchanged; run 'db profile use {}' to switch to it.",
+            sanitize_control_text(&profile.id),
             sanitize_control_text(&profile.id)
         ))
     }
@@ -410,6 +449,8 @@ fn database_status_json(status: &DatabaseStatus) -> Value {
         "databaseId": status.database_id,
         "defaultVaultId": status.default_vault_id,
         "storageLocation": sanitize_control_text(&status.storage_location),
+        // Null means registered but not inspected (MongoDB without a URI);
+        // never report an uninspected profile as present.
         "storagePresent": status.storage_present,
         "databasePresent": status.database_present,
         "databaseRevision": status.database_revision,
@@ -435,10 +476,11 @@ pub(crate) fn run_database_status(
         json_outcome(&database_status_json(&status))
     } else {
         text_outcome(format!(
-            "profile: {}\nbackend: {}\nlocation: {}\ndatabase id: {}\nrevision: {}\nvaults: {}\nstate: {}",
+            "profile: {}\nbackend: {}\nlocation: {}\nstorage: {}\ndatabase id: {}\nrevision: {}\nvaults: {}\nstate: {}",
             sanitize_control_text(&status.profile_id),
             status.backend,
             sanitize_control_text(&status.storage_location),
+            storage_presence_label(status.storage_present),
             status.database_id.as_deref().unwrap_or("unbound"),
             status
                 .database_revision
@@ -477,12 +519,16 @@ pub(crate) fn run_database_ping(
         json_outcome(&json!({
             "ok": probe.ok,
             "transactionCapable": probe.transaction_capable,
+            // Machine-readable connectivity state: available, disconnected,
+            // not-authorized, or invalid. Consumers must switch on this,
+            // never on the human-readable detail text.
+            "state": probe.state.as_str(),
             "detail": sanitize_control_text(&probe.detail),
         }))
     } else {
         text_outcome(format!(
             "{} ({})",
-            if probe.ok { "ok" } else { "failed" },
+            probe.state.as_str(),
             sanitize_control_text(&probe.detail)
         ))
     }

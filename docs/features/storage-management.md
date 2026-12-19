@@ -8,7 +8,7 @@ Users need default encrypted local storage that “just works,” while advanced
 
 ## Existing implementation status
 
-Legacy ships protected local files, direct MongoDB storage, up to 64 profiles, schema-v1-read/v2-write profile registry, atomic publication, ACL repair, transaction requirements, TLS policy, private catalogs, and revision anchors. Rust now has concrete local-file and zero-knowledge MongoDB adapters behind `DatabaseStorePort`, onboarding initialization with revision anchors, authenticated catalog/vault lifecycle operations, a typed profile-registry service, and CLI/desktop adapters for the implemented subset. The current implementation is **in progress**, not complete feature closure: repair/migration/key/recovery administration commands remain scaffolded, MongoDB live replica-set evidence for the new profile workflows is not yet recorded, Ratatui storage/profile workflows are not implemented, and legacy `datastore-profiles.json` byte compatibility is still unimplemented.
+Legacy ships protected local files, direct MongoDB storage, up to 64 profiles, schema-v1-read/v2-write profile registry, atomic publication, ACL repair, transaction requirements, TLS policy, private catalogs, and revision anchors. Rust now has concrete local-file and zero-knowledge MongoDB adapters behind `DatabaseStorePort`, onboarding initialization with revision anchors, authenticated catalog/vault lifecycle operations, a typed profile-registry service, and CLI/desktop adapters for the implemented subset. The current implementation is **in progress**, not complete feature closure: repair/migration/key/recovery administration commands remain scaffolded, Ratatui storage/profile workflows are not implemented, and legacy `datastore-profiles.json` byte compatibility is still unimplemented. Live evidence now recorded for the profile workflows: typed `db ping`/status states against a local replica set, registration preserving the current profile across file and MongoDB adds, and independent-client synchronization on a shared replica set (owner-issued share key, per-device anchors, bidirectional visibility, vault creation by a peer, honest integrity failures) verified on one- and three-member replica sets. See `docs/security/revision-integrity.md` for the anchor advancement rules and their limits.
 
 ## Proposed improvements
 
@@ -21,6 +21,7 @@ Initialize default storage; run connectivity checks; create named local/MongoDB 
 ## Business rules
 
 - Storage profiles contain references/metadata, never secrets.
+- Registering an additional profile never silently changes the current profile. A newly registered profile becomes current only when no current profile is set (first-ever registration or an orphaned current pointer); switching stays the explicit `db profile use` operation, which reports both the previous and the new profile. Earlier adapters selected the added route unconditionally, rerouting subsequent operations (including TUI launches) to the new backend without naming the switch.
 - MongoDB is zero-knowledge and cannot decrypt records.
 - Multi-document mutations require transactions on a transaction-capable deployment.
 - Remote plaintext MongoDB transport is rejected; localhost plaintext is a documented local exception; `--allow-insecure-transport` only relaxes non-local plaintext transport.
@@ -34,6 +35,8 @@ Initialize default storage; run connectivity checks; create named local/MongoDB 
 ## Request and response contracts
 
 Operations accept typed profile/backend/identity/revision/repair inputs and return redacted status, health, conflict, and migration reports. Secrets or credential-bearing URIs are never response data.
+
+Profile and database status presence is evidence-bound. `storagePresent` is `true`/`false` only when the backend was actually inspected (local files, verified by path inspection); for MongoDB profiles, metadata-only lookups (`db profile status`, `db profile list`, `db status`) report `storagePresent: null` — the profile is registered, but remote storage was not checked and reachability must never be inferred from registration. Live MongoDB reachability is reported only by the separate authenticated check (`db ping`, desktop `database_ping`), which takes a per-operation connection URI and returns a typed `state`: `available` (server answered and credentials were accepted), `disconnected` (server did not answer; no authorization conclusion possible), `not-authorized` (server answered and rejected the credentials), or `invalid` (connection string/transport rejected before network contact). Consumers must switch on `state`, never on the human-readable `detail` text. Earlier builds reported `storagePresent: true` for every registered MongoDB profile; that was a metadata flag, not liveness, and consumers must not treat it as such.
 
 ## Validation rules and permissions
 

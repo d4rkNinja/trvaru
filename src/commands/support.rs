@@ -740,7 +740,9 @@ fn key_only_args(command: Command) -> Command {
 }
 
 fn tui_routing_args(command: Command) -> Command {
-    profile_config_args(command).arg(flg(
+    // The TUI resolves one profile for this invocation only. The selector
+    // never rewrites the registry's saved current profile.
+    profile_selection_args(command).arg(flg(
         "allow-insecure-transport",
         "allow-insecure-transport",
         "Permit non-TLS MongoDB transport for remote hosts on explicitly isolated networks.",

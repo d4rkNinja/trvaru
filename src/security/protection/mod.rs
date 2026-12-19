@@ -151,6 +151,23 @@ pub trait ProtectedFileSystemPort: Send + Sync {
         path: &ProtectedPathBuf,
     ) -> Result<(), ProtectionError>;
 
+    /// Validates a directory that initialization will create with
+    /// owner-only permissions, without creating anything: the nearest
+    /// existing ancestor must be a real, non-link directory, every missing
+    /// component below it must be a valid creatable name, and no existing
+    /// component may be a link or non-directory. This mirrors the creation
+    /// walk of `ensure_owner_only_directory` so preflight validation can
+    /// honestly predict initialization for the application's own default
+    /// locations, whose parent chain may be several components deep on a
+    /// fresh home. It never creates directories.
+    ///
+    /// # Errors
+    /// Returns [`ProtectionError`] with kind `InvalidPath` or `Unsafe`.
+    fn validate_creatable_directory_chain(
+        &self,
+        directory: &ProtectedPathBuf,
+    ) -> Result<(), ProtectionError>;
+
     /// Observes what occupies a path without following the final symlink.
     ///
     /// # Errors

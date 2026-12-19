@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   Activity,
   ArrowDown,
@@ -259,8 +259,9 @@ export function UsageScreen({
   const [visibleColumns, setVisibleColumns] = useState<ReadonlySet<OptionalColumn>>(
     readVisibleColumns,
   )
-  // A clipped interval picked from the runtime timeline. It narrows the
-  // explorer locally; it is not another engine query.
+  // A clipped interval picked from the runtime timeline. It narrows
+  // executions locally and bounds the All activity event query to the
+  // same bucket, so the chip, rows, and explorer copy agree on scope.
   const [windowSelection, setWindowSelection] = useState<{ start: string; label: string } | null>(
     null,
   )
@@ -278,9 +279,14 @@ export function UsageScreen({
   const [page, setPage] = useState(0)
   // Clearing the project selection empties the dependent lists in the same
   // commit (render-adjust; the empty initializers already cover mount).
+  // The run-configuration value must clear with any project change: configs
+  // belong to one project, so keeping the old value in either the cleared
+  // state or a directly switched project silently hides every run that
+  // does not carry the previous project's configuration id.
   const [prevProjectIdForLists, setPrevProjectIdForLists] = useState(projectId)
   if (prevProjectIdForLists !== projectId) {
     setPrevProjectIdForLists(projectId)
+    setRunConfigFilter("")
     if (!projectId) {
       setEnvironments([])
       setRunConfigurations([])
@@ -297,6 +303,25 @@ export function UsageScreen({
   // so a response issued under an older filter set can never append rows or
   // move the cursor once that filter set has been replaced.
   const eventsRequestId = useRef(0)
+  // Query identity for loaded event pages. A refresh nonce or sliding
+  // preset window is the same query and merges into the loaded pages; a
+  // changed filter, custom window, or selected interval is a new query
+  // and resets pagination.
+  const eventsQueryKey = JSON.stringify([
+    view,
+    projectId,
+    environmentId,
+    credentialFilter,
+    eventTypeFilter,
+    range.preset,
+    range.custom?.since ?? "",
+    range.custom?.until ?? "",
+    windowSelection?.start ?? "",
+  ])
+  const loadedEventsQueryKey = useRef(eventsQueryKey)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const eventsRefreshAnchor = useRef<{ scrollTop: number; height: number } | null>(null)
+  const [eventsRefreshEpoch, setEventsRefreshEpoch] = useState(0)
 
   const dashboardQuery = request
     ? {
@@ -321,6 +346,21 @@ export function UsageScreen({
   const projectsDashboard = projectsResource.data
   const credentialsDashboard = credentialsResource.data
   const dashboardsLoading = projectsResource.loading || credentialsResource.loading
+
+  // The clipped interval's engine bounds. Events are queried inside the
+  // bucket; executions filter locally by the same half-open range. The
+  // bucket end is exclusive, while the event listing includes its `until`
+  // bound, so the query ends one millisecond before the next bucket.
+  const intervalWindowMs = request?.bucket === "hour" ? 3_600_000 : 86_400_000
+  const intervalStartMs = windowSelection ? Date.parse(windowSelection.start) : null
+  const intervalSince =
+    intervalStartMs !== null && Number.isFinite(intervalStartMs)
+      ? new Date(intervalStartMs).toISOString()
+      : request?.since
+  const intervalUntil =
+    intervalStartMs !== null && Number.isFinite(intervalStartMs)
+      ? new Date(intervalStartMs + intervalWindowMs - 1).toISOString()
+      : request?.until
 
   function refreshAll() {
     range.refresh()
@@ -446,34 +486,84 @@ export function UsageScreen({
   }, [service, projectId, environmentId, status, request?.since, request?.until, refreshNonce])
 
   // Timeline events load only when their view is open, cursor-paginated.
+  // A new query resets pagination. A same-query refresh (nonce or sliding
+  // preset window) merges a fresh first page into the pages already
+  // loaded, preserving rows, their tail cursor, and scroll position.
+  // Event rows are immutable records, so fresher rows at the head never
+  // rewrite older loaded rows; the merge is anchored on the previously
+  // loaded first row.
   useEffect(() => {
     if (view !== "events") return
     const requestId = ++eventsRequestId.current
     let cancelled = false
     const isCurrent = () => !cancelled && requestId === eventsRequestId.current
+    // The recorded key names the pages currently loaded. A refresh that
+    // merges into them keeps it; a reset replaces the pages, so the
+    // recorded key follows the new query once its first page commits.
+    const isRefreshOfLoadedPages = loadedEventsQueryKey.current === eventsQueryKey
+    if (!isRefreshOfLoadedPages) {
+      loadedEventsQueryKey.current = eventsQueryKey
+    }
     ;(async () => {
-      setEventsLoading(true)
-      // The page reset supersedes any load-more still in flight for the old filter set.
+      // A reset supersedes any load-more still in flight for the old query.
+      // A same-query refresh shares the request id instead, so it reads
+      // the latest loaded rows and tail cursor when its page resolves.
+      if (!isRefreshOfLoadedPages) {
+        setEventsLoading(true)
+        setEvents([])
+        setEventsCursor(undefined)
+        setEventsLoaded(false)
+      }
       setEventsLoadingMore(false)
       setEventsError(null)
-      setEvents([])
-      setEventsCursor(undefined)
-      setEventsLoaded(false)
       try {
         const pageResult = await service.listUsageEvents({
           projectId: projectId || undefined,
           environmentId: environmentId || undefined,
           credentialId: credentialFilter || undefined,
           eventType: eventTypeFilter || undefined,
-          since: request?.since,
-          until: request?.until,
+          since: intervalSince,
+          until: intervalUntil,
           limit: EVENTS_PAGE_SIZE,
         })
-        if (isCurrent()) {
+        if (!isCurrent()) return
+        if (isRefreshOfLoadedPages) {
+          // Anchor on the rows visible when the refresh completes, not
+          // when it was issued: a load-more may have appended meanwhile.
+          const scroller = scrollRef.current
+          const anchoredScrollTop = scroller?.scrollTop ?? 0
+          const anchoredScrollHeight = scroller?.scrollHeight ?? 0
+          let mergedLength = 0
+          setEvents((current) => {
+            if (current.length === 0) {
+              mergedLength = pageResult.items.length
+              return pageResult.items
+            }
+            const loadedIds = new Set(current.map((row) => row.id))
+            const anchorIndex = pageResult.items.findIndex((row) => row.id === current[0].id)
+            // Fresher rows sit above the loaded head. Keep every loaded
+            // row from that anchor onward, skipping duplicates.
+            const inserted =
+              anchorIndex >= 0
+                ? pageResult.items.slice(0, anchorIndex)
+                : pageResult.items.filter((row) => !loadedIds.has(row.id))
+            const merged = [...inserted, ...current]
+            mergedLength = merged.length
+            return merged
+          })
+          // The tail cursor only moves when this refresh loaded the whole
+          // set (no cursor was pending); otherwise it still names the last
+          // loaded row and remains valid after fresher rows are inserted.
+          if (mergedLength <= pageResult.items.length) {
+            setEventsCursor(pageResult.nextCursor)
+          }
+          eventsRefreshAnchor.current = { scrollTop: anchoredScrollTop, height: anchoredScrollHeight }
+          setEventsRefreshEpoch((epoch) => epoch + 1)
+        } else {
           setEvents(pageResult.items)
           setEventsCursor(pageResult.nextCursor)
-          setEventsLoaded(true)
         }
+        setEventsLoaded(true)
       } catch (cause) {
         if (isCurrent()) {
           setEventsError(cause instanceof Error ? cause.message : "Events could not be loaded.")
@@ -485,10 +575,32 @@ export function UsageScreen({
     })()
     return () => {
       cancelled = true
-      // Also invalidate load-more: its rows belong to the filter set being replaced.
+      // Also invalidate load-more: its rows belong to the replaced loaded set.
       eventsRequestId.current += 1
     }
-  }, [service, view, projectId, environmentId, credentialFilter, eventTypeFilter, request?.since, request?.until, refreshNonce])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [service, eventsQueryKey, request?.since, request?.until, refreshNonce])
+
+  // Commit the refreshed rows first, then restore the scroller by the
+  // height the merge added above the previously loaded head. When nothing
+  // was added above, the pending offset is zero and scrollTop is unchanged.
+  // The pending anchor is consumed imperatively so no render-phase or
+  // post-commit state churn is needed.
+  useLayoutEffect(() => {
+    const restored = eventsRefreshAnchor.current
+    if (!restored || eventsRefreshEpoch === 0) return
+    eventsRefreshAnchor.current = null
+    const scroller = scrollRef.current
+    if (scroller) {
+      const addedHeight = Math.max(0, scroller.scrollHeight - restored.height)
+      scroller.scrollTop = restored.scrollTop + addedHeight
+    }
+  }, [events, eventsRefreshEpoch])
+
+  // The recorded query identity is advanced inside the events effect
+  // itself, only on a reset run. A nonce-only re-run must not overwrite
+  // it, or the next query change would be misread as a refresh of pages
+  // it does not belong to.
 
   async function loadMoreEvents() {
     if (!eventsCursor || eventsLoadingMore) return
@@ -500,8 +612,9 @@ export function UsageScreen({
         projectId: projectId || undefined,
         environmentId: environmentId || undefined,
         credentialId: credentialFilter || undefined,
-        since: request?.since,
-        until: request?.until,
+        eventType: eventTypeFilter || undefined,
+        since: intervalSince,
+        until: intervalUntil,
         limit: EVENTS_PAGE_SIZE,
         cursor: eventsCursor,
       })
@@ -575,8 +688,8 @@ export function UsageScreen({
 
   const filteredExecutions = useMemo(() => {
     const needle = search.trim().toLowerCase()
-    const windowStart = windowSelection ? Date.parse(windowSelection.start) : null
-    const windowMs = request?.bucket === "hour" ? 3_600_000 : 86_400_000
+    const windowStart = intervalStartMs
+    const windowMs = intervalWindowMs
     return executions.filter((execution) => {
       if (windowStart !== null) {
         const at = Date.parse(execution.requestedAt)
@@ -600,7 +713,7 @@ export function UsageScreen({
         .toLowerCase()
         .includes(needle)
     })
-  }, [executions, status, search, runConfigFilter, agentFilter, executableFilter, durationFilter, windowSelection, request?.bucket])
+  }, [executions, status, search, runConfigFilter, agentFilter, executableFilter, durationFilter, intervalStartMs, intervalWindowMs])
 
   const sortedExecutions = useMemo(() => {
     const direction = sortDir === "asc" ? 1 : -1
@@ -677,24 +790,34 @@ export function UsageScreen({
     [credentialsDashboard],
   )
 
-  // Credential and event-type filters only exist for the events view; the
-  // executions table has no such fields, so it must not claim them.
+  // Each explorer filter belongs to one view: credential/event-type apply
+  // only to All activity, while search/status/run-configuration/agent/
+  // executable/duration apply only to Executions. Values persist across
+  // tab switches but must never be claimed (chip/clear/count) on a view
+  // they do not filter. Project, environment, period, and the selected
+  // interval apply to both views.
   const eventFiltersActive = view === "events" && Boolean(credentialFilter || eventTypeFilter)
-  const explorerFiltersActive = Boolean(
+  const executionFiltersActive = view === "executions" && Boolean(
     status || search.trim() || runConfigFilter || agentFilter || executableFilter || durationFilter,
-  ) || eventFiltersActive
+  )
+  const explorerFiltersActive = executionFiltersActive || eventFiltersActive
   const globalFiltersActive = Boolean(projectId || environmentId)
   const anyFiltersActive = explorerFiltersActive || globalFiltersActive || windowSelection !== null
 
   function clearExplorerFilters() {
-    setStatus("")
-    setSearch("")
-    setCredentialFilter("")
-    setRunConfigFilter("")
-    setAgentFilter("")
-    setExecutableFilter("")
-    setDurationFilter("")
-    setEventTypeFilter("")
+    // Clear only the filters the current view claims. Hidden filters from
+    // the other view belong to that view and survive until it is active.
+    if (view === "executions") {
+      setStatus("")
+      setSearch("")
+      setRunConfigFilter("")
+      setAgentFilter("")
+      setExecutableFilter("")
+      setDurationFilter("")
+    } else if (view === "events") {
+      setCredentialFilter("")
+      setEventTypeFilter("")
+    }
     setWindowSelection(null)
   }
   function clearAllFilters() {
@@ -1323,7 +1446,7 @@ export function UsageScreen({
   )
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip overflow-y-auto">
+    <div ref={scrollRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip overflow-y-auto">
       <DashboardHeader
         title="Runtime Activity & Execution Monitor"
         description="Recorded managed executions, credential references, and timeline events for this vault."
@@ -1356,22 +1479,26 @@ export function UsageScreen({
           allLabel="All environments"
           disabled={!projectId || environmentOptions.length === 0}
         />
-        <DashboardFilterSelect
-          label="Run configuration"
-          value={runConfigFilter}
-          onChange={setRunConfigFilter}
-          options={runConfigurationOptions}
-          allLabel="Any configuration"
-          disabled={!projectId || runConfigurationOptions.length === 0}
-        />
-        <DashboardFilterSelect
-          label="Agent"
-          value={agentFilter}
-          onChange={setAgentFilter}
-          options={agentOptions}
-          allLabel="Any agent"
-          disabled={agentOptions.length === 0}
-        />
+        {view === "executions" ? (
+          <>
+            <DashboardFilterSelect
+              label="Run configuration"
+              value={runConfigFilter}
+              onChange={setRunConfigFilter}
+              options={runConfigurationOptions}
+              allLabel="Any configuration"
+              disabled={!projectId || runConfigurationOptions.length === 0}
+            />
+            <DashboardFilterSelect
+              label="Agent"
+              value={agentFilter}
+              onChange={setAgentFilter}
+              options={agentOptions}
+              allLabel="Any agent"
+              disabled={agentOptions.length === 0}
+            />
+          </>
+        ) : null}
         <div className="grid gap-1">
           <span className="text-xs text-muted-foreground">Export</span>
           <DropdownMenu>
@@ -1483,24 +1610,24 @@ export function UsageScreen({
                   onRemove: () => setEnvironmentId(""),
                 }]
               : []),
-            ...(runConfigFilter
+            ...(view === "executions" && runConfigFilter
               ? [{
                   id: "run-config",
                   label: "Run config: " + (runConfigurationOptions.find((option) => option.value === runConfigFilter)?.label ?? shortId(runConfigFilter)),
                   onRemove: () => setRunConfigFilter(""),
                 }]
               : []),
-            ...(agentFilter
+            ...(view === "executions" && agentFilter
               ? [{
                   id: "agent",
                   label: "Agent: " + (agentOptions.find((a) => a.value === agentFilter)?.label ?? shortId(agentFilter)),
                   onRemove: () => setAgentFilter(""),
                 }]
               : []),
-            ...(executableFilter
+            ...(view === "executions" && executableFilter
               ? [{ id: "executable", label: "Executable: " + executableFilter, onRemove: () => setExecutableFilter("") }]
               : []),
-            ...(durationFilter
+            ...(view === "executions" && durationFilter
               ? [{ id: "duration", label: "Duration: " + durationFilter, onRemove: () => setDurationFilter("") }]
               : []),
             ...(windowSelection
@@ -1509,7 +1636,7 @@ export function UsageScreen({
             ...(view === "events" && eventTypeFilter
               ? [{ id: "event-type", label: "Event: " + eventTypeFilter, onRemove: () => setEventTypeFilter("") }]
               : []),
-            ...(status ? [{ id: "status", label: "Status: " + status, onRemove: () => setStatus("") }] : []),
+            ...(view === "executions" && status ? [{ id: "status", label: "Status: " + status, onRemove: () => setStatus("") }] : []),
             ...(view === "events" && credentialFilter
               ? [{
                   id: "credential",
@@ -1517,7 +1644,7 @@ export function UsageScreen({
                   onRemove: () => setCredentialFilter(""),
                 }]
               : []),
-            ...(search.trim()
+            ...(view === "executions" && search.trim()
               ? [{ id: "search", label: "Search: “" + search.trim() + "”", onRemove: () => setSearch("") }]
               : []),
           ]}

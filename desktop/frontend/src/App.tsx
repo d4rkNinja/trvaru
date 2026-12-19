@@ -184,6 +184,7 @@ type Phase =
   | {
       kind: "locked"
       vaultId?: string
+      profileId?: string
       storageKind?: string
       storageLocation?: string
       storageFilePresent?: boolean
@@ -306,19 +307,94 @@ function AppContent({
     [],
   )
 
+  // The profile/storage identity that unlocked the current shell. Lock
+  // transitions must carry it onto the locked phase; starting from only a
+  // vault id made every post-lock unlock fall back to local wording and the
+  // hidden optional URI branch even for MongoDB profiles.
+  const unlockedIdentityRef = useRef<{
+    profileId?: string
+    storageKind?: string
+    storageLocation?: string
+  }>({})
+
+  function lockedPhaseFromStatus(
+    status: CredentialAccessStatus,
+    extra?: { vaultId?: string },
+  ): Extract<Phase, { kind: "locked" }> {
+    return {
+      kind: "locked",
+      vaultId: extra?.vaultId ?? status.vaultId,
+      profileId: status.profileId,
+      storageKind: status.storageKind,
+      storageLocation: status.storageLocation,
+      storageFilePresent: status.storageFilePresent,
+      keyFilePresent: status.keyFilePresent,
+    }
+  }
+
+  // After the engine locks, re-resolve which profile is current. Settings
+  // may have switched profiles/vault defaults before calling onLocked, so
+  // the previously unlocked session identity can be stale. The engine lock
+  // itself never decides the next unlock target; credential_unlock resolves
+  // the current profile again at unlock time.
+  async function refreshLockedIdentity(): Promise<{
+    profileId?: string
+    storageKind?: string
+    storageLocation?: string
+    storageFilePresent?: boolean
+    keyFilePresent?: boolean
+  }> {
+    try {
+      const status = await credentialService.status()
+      if (status.locked) {
+        unlockedIdentityRef.current = {
+          profileId: status.profileId,
+          storageKind: status.storageKind,
+          storageLocation: status.storageLocation,
+        }
+        return {
+          profileId: status.profileId,
+          storageKind: status.storageKind,
+          storageLocation: status.storageLocation,
+          storageFilePresent: status.storageFilePresent,
+          keyFilePresent: status.keyFilePresent,
+        }
+      }
+    } catch {
+      // Fall through to the last unlocked identity below.
+    }
+    return unlockedIdentityRef.current
+  }
+
   async function transitionToLockedNow(extra?: { vaultId?: string }) {
     try {
       await credentialService.lock()
     } finally {
-      setPhase({ kind: "locked", vaultId: extra?.vaultId })
+      const identity = await refreshLockedIdentity()
+      setPhase({
+        kind: "locked",
+        vaultId: extra?.vaultId,
+        ...identity,
+      })
     }
   }
 
   function transitionToLockedWithBeat(extra?: { vaultId?: string }) {
     // The engine lock is synchronous; the beat exists only so the exit
     // reads as a deliberate reverse of unlock. Content is gone the moment
-    // this runs — the unlocked shell never renders during it.
-    setPhase({ kind: "locked", vaultId: extra?.vaultId, locking: true })
+    // this runs — the unlocked shell never renders during it. The locked
+    // beat itself hides content, so carrying the pre-lock identity here is
+    // only a transition placeholder; the authoritative identity is
+    // refreshed from credential status before the unlock form settles.
+    const identity = unlockedIdentityRef.current
+    setPhase({
+      kind: "locked",
+      vaultId: extra?.vaultId,
+      profileId: identity.profileId,
+      storageKind: identity.storageKind,
+      storageLocation: identity.storageLocation,
+      locking: true,
+    })
     lockTimer.current = window.setTimeout(() => {
       void transitionToLockedNow(extra)
     }, 320)
@@ -364,15 +440,16 @@ function AppContent({
           settle({ kind: "onboarding" })
           return
         }
+        if (!access.locked) {
+          unlockedIdentityRef.current = {
+            profileId: access.profileId,
+            storageKind: access.storageKind,
+            storageLocation: access.storageLocation,
+          }
+        }
         settle(
           access.locked
-            ? {
-                kind: "locked",
-                storageKind: access.storageKind,
-                storageLocation: access.storageLocation,
-                storageFilePresent: access.storageFilePresent,
-                keyFilePresent: access.keyFilePresent,
-              }
+            ? lockedPhaseFromStatus(access)
             : { kind: "unlocked", status: access },
         )
       } catch (cause) {
@@ -430,9 +507,34 @@ function AppContent({
       <ViewTransition className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<LoadingScreen />}>
           <OnboardingScreen
-            onCompleted={(destination) => {
+            onCompleted={async (destination, identity) => {
               if (destination) setWorkspaceLanding(destination)
-              setPhase({ kind: "locked" })
+              // Setup can add a non-current profile beside an existing
+              // installation. Only a setup that became current may seed the
+              // first unlock identity; otherwise resolve the current
+              // profile from the engine instead of guessing local storage.
+              if (identity?.becameCurrent === false) {
+                const resolved = await refreshLockedIdentity()
+                setPhase({ kind: "locked", ...resolved })
+                return
+              }
+              unlockedIdentityRef.current = {
+                profileId: identity?.profileId,
+                storageKind:
+                  identity?.storageType === "mongodb"
+                    ? "mongodb"
+                    : identity?.storageType === "local"
+                      ? "local"
+                      : undefined,
+                storageLocation: identity?.storageLocation,
+              }
+              setPhase({
+                kind: "locked",
+                vaultId: identity?.vaultId || undefined,
+                profileId: identity?.profileId,
+                storageKind: identity?.storageType,
+                storageLocation: identity?.storageLocation,
+              })
             }}
           />
         </Suspense>
@@ -450,6 +552,7 @@ function AppContent({
             key={unlockNonce}
             service={credentialService}
             vaultId={phase.vaultId}
+            profileId={phase.profileId}
             storageKind={phase.storageKind}
             storageLocation={phase.storageLocation}
             storageFilePresent={phase.storageFilePresent}
@@ -464,7 +567,14 @@ function AppContent({
               setPhase({ kind: "loading" })
               setPhase({ kind: "onboarding" })
             }}
-            onUnlocked={(status) => setPhase({ kind: "unlocked", status })}
+            onUnlocked={(status) => {
+              unlockedIdentityRef.current = {
+                profileId: status.profileId,
+                storageKind: status.storageKind,
+                storageLocation: status.storageLocation,
+              }
+              setPhase({ kind: "unlocked", status })
+            }}
           />
           <RecoveryResetDialog
             open={forgotOpen}

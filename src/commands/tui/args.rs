@@ -46,3 +46,25 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
 pub(crate) fn command() -> Command {
     crate::commands::support::build_command(&SPEC)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn profile_selector_is_accepted_for_one_session() {
+        let matches = super::command()
+            .try_get_matches_from(["tui", "--profile", "team"])
+            .expect("--profile must be accepted");
+        assert_eq!(
+            matches.get_one::<String>("profile").map(String::as_str),
+            Some("team")
+        );
+    }
+
+    #[test]
+    fn profile_selector_is_optional() {
+        let matches = super::command()
+            .try_get_matches_from(["tui"])
+            .expect("the selector is optional");
+        assert!(matches.get_one::<String>("profile").is_none());
+    }
+}
