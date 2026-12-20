@@ -1,6 +1,16 @@
 # Validation evidence
 
 This register records current evidence and its limits. It must not be read as a release approval. Evidence is host- and scope-bound; unlisted platforms, deployment shapes, and interface behaviors are unverified.
+## 2026-12-20 branch integration and npm dependency refresh
+
+Scope: native Windows x86_64 host. Dependency-only integration of outstanding npm Dependabot content into `main`; no feature behavior, packaged desktop, live MongoDB, cross-platform, or release-readiness claim.
+
+- Integrated `@fontsource-variable/geist` 5.3.1, `vite` 8.4.2, and `vitest` 5.1.2 with npm-generated lockfile updates. Preserved newer `main` versions including `lucide-react` 1.90.0, `@testing-library/user-event` 14.6.15, `@types/node` 26.6.12, and `jsdom` 31.2.0.
+- Frontend: `npm --prefix desktop/frontend ci` installed 516 packages with zero reported vulnerabilities; typecheck, lint, 96 test files / 841 tests, and the production build passed. Lint and build emitted warnings only.
+- Rust: formatting, check, Clippy, and the locked release build passed. Library tests passed 670 with 2 ignored; organization-parity passed 4; the doc-test target passed with 0 tests. The initial CLI run passed 48 tests and failed 2 because the default machine-local workspace registry had reached its 64-entry limit. Both failures and the full isolated CLI binary then passed: 50 passed, 0 failed.
+- `scripts/check-module-boundaries.py`, `scripts/check-docs.py`, and `scripts/check-ui-anti-slop.py` passed using Python 3.12 because `python3` is unavailable on this host. `cargo audit --file Cargo.lock` and `cargo deny --locked check all` exited 0 with the repository's allowed warnings.
+- Limits: the initial single `cargo test --locked` command was not green because of shared machine-local state. Evidence is target-specific and isolation-bound; no macOS/Linux, live MongoDB, packaged-webview, or release-artifact verification was performed.
+
 ## 2026-12-17 Desktop source-filter width and transient drawer state (B5-UI-03/B5-UI-04)
 
 Scope: native Windows x86_64 host, Vite browser preview driven by headless Chromium at 760x600 and 980x760 with the mock IPC backend. Synthetic data only; this is not packaged-webview or cross-platform evidence.
