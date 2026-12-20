@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
-import { formatTimestamp } from "@/lib/format"
+import { formatBucketLabel, formatTimestamp } from "@/lib/format"
 import { credentialsDashboard as credFixture, projectsDashboard as projFixture } from "@/features/dashboard/__fixtures__/dashboard"
 import type { ProjectsDashboard } from "@/features/dashboard/contracts"
 import type { DashboardService } from "@/features/dashboard/service"
@@ -138,6 +138,48 @@ describe("usage screen", () => {
     expect(await screen.findByText("Executions could not be loaded")).toBeInTheDocument()
     expect(screen.getAllByText("unavailable").length).toBeGreaterThan(0)
     expect(screen.queryByText("0")).not.toBeInTheDocument()
+  })
+
+  it("shows a known zero on the Failed card for a success-only period", async () => {
+    // Backend emits only nonzero outcome buckets: with just a completed
+    // bucket loaded, failed and timed-out are known zeros, not missing
+    // data, and the strip agrees ("none in period", ok tone).
+    render(<UsageScreen service={makeService()} dashboardService={makeDashboardService()} />)
+    expect(await screen.findByText("/bin/echo")).toBeInTheDocument()
+    const failedHint = screen.getByText("incl. non-zero exits; timed out and denied counted separately")
+    const failedCard = failedHint.closest("div")
+    expect(failedCard?.textContent).toContain("0")
+    expect(failedCard?.textContent).not.toContain("unavailable")
+    // Unfinished may also say "none in period"; the Failures indicator is one of them.
+    expect(screen.getAllByText("none in period").length).toBeGreaterThan(0)
+  })
+
+  it("counts non-zero exits as failed while keeping timed out and denied separate", async () => {
+    // Backend outcome mapping: completed rows with a nonzero exit (or a
+    // failure classification) land in the failed bucket, so the card
+    // explains nonzero exits instead of claiming spawn/timeout/signal.
+    // Timed-out and denied keep their own statuses and strip parts.
+    const dashboard = {
+      ...projFixture,
+      range: { ...projFixture.range, bucket: "day" as const },
+      overview: { ...projFixture.overview, executions: 25, denied: 1, successfulExecutions: 2, failedExecutions: 23, finishedExecutions: 25 },
+      outcomes: [
+        { id: "completed", label: "Successful", count: 2, active: false },
+        { id: "failed", label: "Failed", count: 22, active: false },
+        { id: "timed-out", label: "Timed out", count: 1, active: false },
+        { id: "denied", label: "Denied", count: 1, active: false },
+      ],
+    }
+    const dashboardService = makeDashboardService({
+      projectsDashboard: vi.fn(async () => dashboard),
+    })
+    render(<UsageScreen service={makeService()} dashboardService={dashboardService} />)
+    expect(await screen.findByText("/bin/echo")).toBeInTheDocument()
+    const failedCard = screen
+      .getByText("incl. non-zero exits; timed out and denied counted separately")
+      .closest("div")
+    expect(failedCard?.textContent).toContain("22")
+    expect(screen.getByText("22 failed, 1 timed out, 1 denied")).toBeInTheDocument()
   })
 
   it("shows the first-run empty state with next actions when nothing is recorded", async () => {
@@ -1042,9 +1084,14 @@ describe("usage screen", () => {
     await user.click(screen.getByRole("button", { name: /Pause/ }))
 
     // Select the Jan 1 interval through the keyboard-accessible selector.
+    // The option shows the bucket start in the reader's local zone (the
+    // engine label "01-01" is UTC text), so derive the expectation from
+    // the same formatter the rows use; on a host east of UTC the tick
+    // may even fall on the previous local day.
+    const jan1Label = formatBucketLabel(jan1Start, "01-01")
     await user.click(screen.getByLabelText("Inspect interval"))
-    await user.click(await screen.findByRole("option", { name: "01-01" }))
-    expect(await screen.findByText(/Explorer narrowed to 01-01/)).toBeInTheDocument()
+    await user.click(await screen.findByRole("option", { name: jan1Label }))
+    expect(await screen.findByText(new RegExp(`Explorer narrowed to ${jan1Label.replace(":", "\\:")}`))).toBeInTheDocument()
     expect(screen.queryByText("/bin/jan2-run")).not.toBeInTheDocument()
     expect(screen.getByText("/bin/jan1-run")).toBeInTheDocument()
 
@@ -1065,13 +1112,13 @@ describe("usage screen", () => {
     expect(eventRows).toHaveLength(1)
     expect(within(eventRows[0]).getByText(formatTimestamp(jan1Event.timestamp))).toBeInTheDocument()
     expect(within(eventRows[0]).queryByText(formatTimestamp(jan2Event.timestamp))).not.toBeInTheDocument()
-    expect(screen.getByText(/Interval: 01-01/)).toBeInTheDocument()
+    expect(screen.getByText(`Interval: ${jan1Label}`)).toBeInTheDocument()
 
     // Clearing the interval restores the original period range for both
     // the executions rows and the All activity query.
-    await user.click(screen.getByRole("button", { name: "Remove filter Interval: 01-01" }))
+    await user.click(screen.getByRole("button", { name: `Remove filter Interval: ${jan1Label}` }))
     expect((await screen.findAllByText("2 events")).length).toBeGreaterThan(0)
-    expect(screen.queryByText(/Interval: 01-01/)).not.toBeInTheDocument()
+    expect(screen.queryByText(`Interval: ${jan1Label}`)).not.toBeInTheDocument()
     expect(listUsageEvents).toHaveBeenLastCalledWith(
       expect.not.objectContaining({
         since: jan1Start,
@@ -1085,5 +1132,167 @@ describe("usage screen", () => {
     await user.click(screen.getByRole("tab", { name: "Executions" }))
     expect(await screen.findByText("/bin/jan2-run")).toBeInTheDocument()
     expect(screen.getByText("/bin/jan1-run")).toBeInTheDocument()
+  })
+
+  // Regression: with Today frozen partway through its final hour bucket,
+  // selecting that bucket must not surface events recorded after the
+  // frozen period end — neither in the first page nor on Load more — and
+  // switching period must clear the selection. The dashboard fixture
+  // stands in for the frozen period: range "today" at a fixed now yields
+  // an hour bucket from local midnight; the screen's own period request
+  // is what the interval must intersect.
+  it("intersects the final Today interval with the frozen period end, first page and load-more", async () => {
+    const user = userEvent.setup()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      // Freeze "now" at 07:30 local inside the 07:00 hour bucket.
+      const frozen = new Date()
+      frozen.setHours(7, 30, 0, 0)
+      const bucketStart = new Date(frozen)
+      bucketStart.setMinutes(0, 0, 0)
+      const bucketStartIso = bucketStart.toISOString()
+      const periodEndIso = frozen.toISOString()
+      const beforePause = new Date(frozen.getTime() - 20 * 60_000)
+      const afterPause = new Date(frozen.getTime() + 52 * 60_000) // 08:22, same bucket
+
+      const mkEvent = (id: string, sequence: number, at: Date): UsageEvent => ({
+        ...event,
+        id,
+        sequence,
+        executionId: `exec_${id}`,
+        timestamp: at.toISOString(),
+      })
+      // Newest-first, as the engine returns them. Enough rows to force a
+      // second page inside the bucket so the load-more path is exercised.
+      const preRows = Array.from({ length: 55 }, (_, index) =>
+        mkEvent(
+          `pre_${index}`,
+          100 - index,
+          new Date(beforePause.getTime() - index * 1000),
+        ),
+      )
+      const lateEvent = mkEvent("late_after_pause", 200, afterPause)
+      const allRows = [lateEvent, ...preRows]
+
+      const intervalDashboard: ProjectsDashboard = {
+        ...projFixture,
+        range: { since: bucketStartIso, until: periodEndIso, bucket: "hour" },
+        outcomeSeries: {
+          buckets: [
+            {
+              start: bucketStartIso,
+              label: "07:00",
+              completed: 55,
+              failed: 0,
+              denied: 0,
+              cancelled: 0,
+              timedOut: 0,
+              interrupted: 0,
+              terminated: 0,
+              active: 0,
+              other: 0,
+            },
+          ],
+        },
+      }
+      const listUsageEvents = vi.fn<ProjectsService["listUsageEvents"]>((query) => {
+        // Emulate the engine listing: exact since/until bounds, then paging.
+        const since = query?.since ? Date.parse(query.since) : Number.NEGATIVE_INFINITY
+        const until = query?.until ? Date.parse(query.until) : Number.POSITIVE_INFINITY
+        const rows = allRows.filter((row) => {
+          const at = Date.parse(row.timestamp)
+          return at >= since && at <= until
+        })
+        const limit = query?.limit ?? 50
+        const start = query?.cursor ? rows.findIndex((row) => row.id === query.cursor) + 1 : 0
+        const items = rows.slice(start, start + limit)
+        const nextCursor = start + limit < rows.length ? items[items.length - 1].id : undefined
+        return Promise.resolve({ items, nextCursor })
+      })
+
+      vi.setSystemTime(frozen)
+      render(
+        <UsageScreen
+          service={makeService({ listUsageEvents })}
+          dashboardService={makeDashboardService({
+            projectsDashboard: vi.fn(async () => intervalDashboard),
+          })}
+        />,
+      )
+      // Land on Today with the clock frozen at 07:30.
+      await user.click(screen.getByLabelText("Dashboard period"))
+      await user.click(await screen.findByRole("option", { name: "Today" }))
+      expect(screen.queryByText(/Explorer narrowed/)).not.toBeInTheDocument()
+      await screen.findByLabelText("Inspect interval")
+
+      // Pause: the applied period (and its until) stops advancing.
+      await user.click(screen.getByRole("button", { name: /Pause/ }))
+
+      // Unfiltered All activity honors the frozen period: no late event.
+      // The clock drifts slightly under fake timers, so capture the
+      // applied period end from the actual query instead of assuming it.
+      await user.click(screen.getByRole("tab", { name: "All activity" }))
+      expect((await screen.findAllByText("50 events loaded")).length).toBeGreaterThan(0)
+      expect(listUsageEvents).toHaveBeenLastCalledWith(
+        expect.objectContaining({ since: expect.any(String), until: expect.any(String) }),
+      )
+      const appliedUntil = listUsageEvents.mock.calls.at(-1)?.[0]?.until
+      expect(appliedUntil).toBeTruthy()
+      expect(Date.parse(appliedUntil as string)).toBeLessThan(Date.parse(afterPause.toISOString()))
+      expect(screen.queryByText(formatTimestamp(afterPause.toISOString()))).not.toBeInTheDocument()
+
+      // Narrow to the final (current) hour bucket. The query must end at
+      // the frozen period end, not the bucket end, on the first page…
+      // The option names the bucket in local zone (date + clock), so it
+      // matches the row timestamps beside it rather than the engine's
+      // UTC "07:00" label.
+      const bucketLabel = formatBucketLabel(bucketStartIso, "07:00")
+      await user.click(screen.getByLabelText("Inspect interval"))
+      await user.click(await screen.findByRole("option", { name: bucketLabel }))
+      expect(
+        await screen.findByText(new RegExp(`Explorer narrowed to ${bucketLabel.replace(":", "\\:")}`)),
+      ).toBeInTheDocument()
+      expect(screen.getByText(`Interval: ${bucketLabel}`)).toBeInTheDocument()
+      await waitFor(() =>
+        expect(listUsageEvents).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            since: bucketStartIso,
+            until: appliedUntil,
+            limit: 50,
+          }),
+        ),
+      )
+      expect((await screen.findAllByText("50 events loaded")).length).toBeGreaterThan(0)
+      expect(screen.queryByText(formatTimestamp(afterPause.toISOString()))).not.toBeInTheDocument()
+
+      // …and on the paginated load-more, which shares the same bounds.
+      await user.click(screen.getByRole("button", { name: "Load more events" }))
+      expect((await screen.findAllByText(/loaded/)).some((el) => /55/.test(el.textContent ?? ""))).toBe(true)
+      expect(listUsageEvents).toHaveBeenLastCalledWith(
+        expect.objectContaining({ since: bucketStartIso, until: appliedUntil, cursor: "pre_49" }),
+      )
+      expect(screen.queryByText(formatTimestamp(afterPause.toISOString()))).not.toBeInTheDocument()
+      const eventRows = screen
+        .getAllByRole("row")
+        .filter((row) => within(row).queryByRole("button", { name: /Open execution details for event/ }))
+      expect(eventRows).toHaveLength(55)
+
+      // Switching period clears the now-invalid interval selection: the
+      // chip disappears and the query falls back to the new period bounds.
+      await user.click(screen.getByLabelText("Dashboard period"))
+      await user.click(await screen.findByRole("option", { name: "Last 24 hours" }))
+      await waitFor(() => expect(screen.queryByText(`Interval: ${bucketLabel}`)).not.toBeInTheDocument())
+      expect(screen.queryByText(/Explorer narrowed/)).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(listUsageEvents).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ since: bucketStartIso }),
+        ),
+      )
+      // The period has genuinely advanced (unpaused range switch): the
+      // later event is now inside the applied period and may appear.
+      expect(listUsageEvents.mock.calls.length).toBeGreaterThan(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

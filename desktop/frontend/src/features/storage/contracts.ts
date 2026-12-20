@@ -58,6 +58,8 @@ export type DatabasePingResult = {
   ok: boolean
   transactionCapable: boolean
   state: "available" | "disconnected" | "not-authorized" | "invalid"
+  /** Backend actually checked: "mongodb" for a MongoDB probe, "file" for a local profile check. */
+  backend: "mongodb" | "file"
   detail: string
 }
 
@@ -160,6 +162,8 @@ export type WorkspaceImportReceipt = {
   files: number
   bytes: number
   ownerKeyPresent: boolean
+  keySupplied: boolean
+  keyNote: string | null
   opened: boolean
   activationRequested: boolean
   activated: boolean

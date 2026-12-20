@@ -326,6 +326,7 @@ function parseAccessStatus(
       "profileId",
       "databaseId",
       "vaultId",
+      "vaultSelectionRequired",
       "storageKind",
       "storageLocation",
       "storageFilePresent",
@@ -344,6 +345,15 @@ function parseAccessStatus(
     ...(optionalString(record, "vaultId", operation, 128) === undefined
       ? {}
       : { vaultId: optionalString(record, "vaultId", operation, 128) }),
+    ...(optionalBoolean(record, "vaultSelectionRequired", operation) === undefined
+      ? {}
+      : {
+          vaultSelectionRequired: optionalBoolean(
+            record,
+            "vaultSelectionRequired",
+            operation,
+          ),
+        }),
     ...(optionalString(record, "storageKind", operation, 128) === undefined
       ? {}
       : { storageKind: optionalString(record, "storageKind", operation, 128) }),

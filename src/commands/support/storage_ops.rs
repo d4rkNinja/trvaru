@@ -499,6 +499,11 @@ pub(crate) fn run_database_ping(
     invocation: &CommandInvocation,
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
+    // An explicit datastore selection must agree with the probe inputs.
+    // In particular `--datastore mongodb` with a URI is a direct MongoDB
+    // probe: it must never fall back to a saved file profile, and
+    // `--data-file` (a local-file target) conflicts with it outright.
+    let datastore = explicit(matches, "datastore");
     let mongo_uri = if flag(matches, "database-url-stdin") {
         let mut stdin = std::io::stdin().lock();
         crate::commands::init::frames::read_secret_frames(&mut stdin, 1)
@@ -507,9 +512,47 @@ pub(crate) fn run_database_ping(
     } else {
         None
     };
+    let wants_mongo = matches!(datastore.as_deref(), Some("mongodb" | "mongo"))
+        || (mongo_uri.is_some() && explicit(matches, "profile").is_none());
+    if mongo_uri.is_some() && explicit(matches, "data-file").is_some() {
+        return Err(usage(
+            "--data-file selects a local vault file and conflicts with a MongoDB probe (--database-url-stdin); omit one of them",
+        ));
+    }
+    match datastore.as_deref() {
+        Some("mongodb" | "mongo") => {
+            if mongo_uri.is_none() {
+                return Err(usage(
+                    "--datastore mongodb requires --database-url-stdin with a per-operation MongoDB connection URI",
+                ));
+            }
+        }
+        Some("file" | "local") => {
+            if mongo_uri.is_some() {
+                return Err(usage(
+                    "--datastore file conflicts with --database-url-stdin (a MongoDB probe); use --datastore mongodb for a direct MongoDB probe",
+                ));
+            }
+        }
+        Some(other) => {
+            return Err(usage(format!(
+                "unsupported datastore {other} for db ping; expected mongodb"
+            )));
+        }
+        None if mongo_uri.is_none() && explicit(matches, "profile").is_none() => {
+            return Err(usage(
+                "db ping needs a target: pass --datastore mongodb --database-url-stdin for a direct MongoDB probe, or --profile <id> for a saved profile",
+            ));
+        }
+        None => {}
+    }
+    let _ = wants_mongo;
     let probe = database_service(context)?
         .test_connection(
             config_dir(matches).as_deref(),
+            // Only an explicitly named profile scopes the probe. The
+            // service never resolves a saved profile when a URI is given
+            // without one, so a direct probe cannot be rerouted locally.
             explicit(matches, "profile").as_deref(),
             mongo_uri.as_ref(),
             flag(matches, "allow-insecure-transport"),
@@ -523,12 +566,16 @@ pub(crate) fn run_database_ping(
             // not-authorized, or invalid. Consumers must switch on this,
             // never on the human-readable detail text.
             "state": probe.state.as_str(),
+            // Backend actually checked (mongodb or file). A direct MongoDB
+            // probe reports mongodb even when profiles exist locally.
+            "backend": probe.backend,
             "detail": sanitize_control_text(&probe.detail),
         }))
     } else {
         text_outcome(format!(
-            "{} ({})",
+            "{} [{}] ({})",
             probe.state.as_str(),
+            probe.backend,
             sanitize_control_text(&probe.detail)
         ))
     }
@@ -580,6 +627,26 @@ fn unlock_and_vault(
 ) -> Result<std::sync::Arc<VaultService>, AppError> {
     // Unlock through the one shared credential helper so CLI frame ordering and
     // prompting remain identical across credential/vault/database workflows.
+    let _service = unlock(matches, context, 0)?;
+    vault_service(context)
+}
+
+/// Unlocks for `db vault use` with the explicit target as the only vault
+/// authority. A `--vault` routing override on this command would fight the
+/// positional, so it is rejected instead of silently winning; without one,
+/// unlock resolves by default/sole-vault or opens the catalog with no
+/// selection, and `VaultService::select` then resolves the positional
+/// directly against the authenticated catalog.
+fn unlock_vault_use_target(
+    matches: &ArgMatches,
+    context: &AppContext,
+    _target: &str,
+) -> Result<std::sync::Arc<VaultService>, AppError> {
+    if explicit(matches, "vault").is_some() {
+        return Err(usage(
+            "`db vault use` takes its vault from the positional argument; remove the conflicting --vault override",
+        ));
+    }
     let _service = unlock(matches, context, 0)?;
     vault_service(context)
 }
@@ -685,6 +752,13 @@ pub(crate) fn run_vault_rename(
 }
 
 /// `trvaru db vault use`.
+///
+/// The explicit positional target is resolved directly against the
+/// authenticated catalog: it must not pass through default/active-vault
+/// resolution during unlock, or a profile without a default could never
+/// select one. The unlock therefore suppresses any `--vault` routing
+/// override for this command; the positional is the authority. Selection
+/// is then persisted as this profile's default.
 pub(crate) fn run_vault_use(
     matches: &ArgMatches,
     invocation: &CommandInvocation,
@@ -693,8 +767,9 @@ pub(crate) fn run_vault_use(
     let reference = matches
         .get_one::<String>("vaultId")
         .ok_or_else(|| usage("a vault id or name is required"))?;
-    let service = unlock_and_vault(matches, context)?;
-    let metadata = service.select(reference).map_err(credential_error)?;
+    let reference = reference.clone();
+    let service = unlock_vault_use_target(matches, context, &reference)?;
+    let metadata = service.select(&reference).map_err(credential_error)?;
     service
         .set_default(&metadata.id)
         .map_err(credential_error)?;

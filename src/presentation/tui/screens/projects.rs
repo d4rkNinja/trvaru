@@ -527,7 +527,9 @@ mod tests {
     use ratatui::backend::TestBackend;
 
     use super::super::super::projects::{ProjectFocus, RunDraft, RunOutcome};
-    use super::super::super::state::{AppState, ConfirmAction, ConfirmDialog, Dialog, Mode, View};
+    use super::super::super::state::{
+        AppState, ConfirmAction, ConfirmDialog, Dialog, Mode, TextAction, TextDialog, View,
+    };
     use super::super::super::theme::{Theme, ThemeId};
     use crate::modules::environment::{EnvironmentSummary, EnvironmentVariableDetails};
     use crate::modules::project::ProjectSummary;
@@ -649,6 +651,74 @@ mod tests {
             text.contains("Variables") && text.contains("dev"),
             "the active environment must be visible at 56x12, got: {text}"
         );
+    }
+
+    #[test]
+    fn new_project_draft_survives_resize_to_56x12_and_back() {
+        // Regression: typing a New Project name at 100x28, resizing to
+        // 56x12 and back with no keypress in between must keep the dialog,
+        // the draft, and modal ownership. At every size the rendered
+        // buffer must show the form (or, below the minimum, the size
+        // notice) rather than the underlying Projects screen.
+        let mut state = projects_state(ProjectFocus::Project);
+        state.mode = Mode::ConfirmDialog;
+        state.dialog = Some(Dialog::Text(TextDialog {
+            title: "New project name".to_owned(),
+            buffer: zeroize::Zeroizing::new("platform".to_owned()),
+            masked: false,
+            bound: 256,
+            action: TextAction::ProjectCreateName,
+            return_mode: Mode::Normal,
+            cursor: 8,
+            error: None,
+        }));
+
+        let render_at = |state: &AppState, width: u16, height: u16| {
+            let backend = TestBackend::new(width, height);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|frame| super::super::render(frame, state, theme()))
+                .unwrap();
+            buffer_text(&terminal)
+        };
+
+        let wide = render_at(&state, 100, 28);
+        assert!(
+            wide.contains("New project name") && wide.contains("platform"),
+            "the wide frame must show the draft, got:\n{wide}"
+        );
+
+        state.handle_resize();
+        let narrow = render_at(&state, 56, 12);
+        assert!(
+            narrow.contains("New project name") && narrow.contains("platform"),
+            "the compact frame must keep showing the same form, got:\n{narrow}"
+        );
+
+        // Below the minimum the size notice stands in for the form, but
+        // the draft itself must not be dropped.
+        let tiny = render_at(&state, 40, 8);
+        assert!(
+            tiny.contains("Terminal too small"),
+            "below-minimum renders the size notice, got:\n{tiny}"
+        );
+        assert!(
+            state.dialog.is_some(),
+            "the draft survives even the below-minimum frame"
+        );
+
+        state.handle_resize();
+        let restored = render_at(&state, 100, 28);
+        assert!(
+            restored.contains("New project name") && restored.contains("platform"),
+            "widening must restore exactly the same form and draft, got:\n{restored}"
+        );
+        assert_eq!(state.mode, Mode::ConfirmDialog);
+        let Some(Dialog::Text(dialog)) = &state.dialog else {
+            panic!("the New Project dialog must survive the resize round trip");
+        };
+        assert_eq!(&*dialog.buffer, "platform");
+        assert_eq!(dialog.cursor, 8);
     }
 
     #[test]

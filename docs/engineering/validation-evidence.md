@@ -1,6 +1,86 @@
 # Validation evidence
 
 This register records current evidence and its limits. It must not be read as a release approval. Evidence is host- and scope-bound; unlisted platforms, deployment shapes, and interface behaviors are unverified.
+## 2026-12-20 chart ticks and interval labels render in the reader's local zone
+
+Scope: native Windows x86_64 host. jsdom component/unit evidence under three zones (`TZ` unset on this host, `TZ=UTC`, `TZ=Asia/Kolkata`); no packaged Tauri webview run was performed in this session.
+
+- Defect: on an Asia/Kolkata machine the Today chart's first tick read `19:30` with no date or zone although the period starts at local midnight, and the interval picker labelled the current bucket `07:30` while history rows showed ~1:17 PM local. Bucket starts are `07:30 UTC = 1:00 PM IST`; a midnight-crossing period made the zone-less clock ambiguous.
+- Root cause: the Rust engine emits each bucket's `label` as UTC text (`HH:mm` for hours, `MM-DD` for days) alongside the full ISO `start`. The frontend chart used `label` verbatim for the axis, tooltip, and interval selector, while event/execution rows render `formatTimestamp` in the local zone. Bounds (`start`) were always correct; only the rendered text mismatched.
+- Fix (frontend only; engine bounds unchanged): `lib/format.ts` gained `formatBucketTick` (short local clock for hour buckets, local month/day for day buckets; bucket kind passed by callers, fallback heuristic from the engine label), `formatBucketLabel` (date + clock for single-interval surfaces), and `displayZoneName` (e.g. `IST`), re-exported through `dashboard/shared/format`. `UsageScreen` (activity + outcomes-over-time charts, interval selector/option/chip/footnote), `ProjectsDashboardScreen` (executions + outcomes), `CredentialsDashboardScreen` (activity trend + lifecycle), and `ForecastChart` now render ticks from `bucket.start`, carry the fuller local label into chart tooltips (via a new optional `tooltipLabel` point field in `TimeSeriesChart`), and state `Times in <zone>.` in the chart frame descriptions. The interval selector, hover tooltip, and narrowed-explorer copy name the bucket with date + clock in the same zone as the rows; the engine UTC label survives only as the fallback for an unparseable start. Selecting an interval still queries `bucket.start`, unchanged.
+- Evidence: new `format.test.ts` cases derive expected ticks/labels from `Intl` in the running environment and assert the engine label is used only for unparseable starts. `UsageScreen.test.tsx` interval tests now select options by their local date+clock label and assert the same `since`/`until` queries as before (start unchanged), and the final-bucket pause test still proves the late post-pause event is excluded on first page and load-more. Runs: host zone (35 passed over `format.test.ts` + `UsageScreen.test.tsx`), `TZ=Asia/Kolkata` (35 passed; `07:30Z` renders `01:00 pm`, and the local-midnight first tick `19:30Z` renders `01:00 am`), and `TZ=UTC` (35 passed). Dashboard screens: 14 passed. Full frontend suite: 850 passed, 1 load-flake failure in `VariableTable.perf.test.tsx` that passes isolated (4 passed); `typecheck` passed; `lint` 0 errors; `build` passed; docs/boundary/anti-slop gates passed. Rust untouched, so cargo gates were not required for this entry.
+- Limit: jsdom component evidence only; no live webview chart/tooltip hover was driven at either zone, and the concrete-zone runs rely on `TZ` honoring (verified on this host: `Asia/Kolkata` resolves to `Asia/Calcutta`, `UTC` to `UTC`).
+
+## 2026-12-20 confirmation diagnostics suggest only flags the route accepts
+
+Scope: native Windows x86_64 host. Black-box CLI evidence over piped (non-interactive) stdin; interactive terminal prompting was not driven.
+
+- Defect: `note restore <title>` without confirmation returned `CONFIRMATION_REQUIRED` (exit 17) advising "pass --yes or --confirm", but the shipped route accepts only `--confirm`; retrying with `--yes` failed `USAGE_ERROR` (exit 2).
+- Root cause: the shared `confirm_interactive` helper hard-coded both flags in its non-interactive diagnostic, regardless of what the calling route registers.
+- Fix: `confirm_interactive` now takes the calling route's accepted flag list and recommends exactly those. Audited every call site: all `organization_ops` routes (folder/tag remove; note reveal, copy, archive, duplicate, restore; note history show and restore) and `migrate apply` accept only `--confirm` and now say so; credential remove, field copy, and field remove accept both and keep "pass --yes or --confirm"; credential history restore accepts only `--yes` and now says so. Confirmation requirements, exit codes (17), and mutation behavior are unchanged.
+- Evidence: `note_restore_diagnostic_suggests_only_the_accepted_flag` archives a note, runs restore unconfirmed (exit 17, message suggests only `--confirm`, note still archived), copies the suggested flag exactly and restores successfully; then edits the note, runs `note history restore` unconfirmed (exit 17, only `--confirm` suggested, revision unchanged), and retries with the copied flag to a successful restore. Full `org_parity` suite (6 passed), `cargo fmt --check`, `cargo check`, `cargo clippy -D warnings`, and release build passed.
+- Limit: non-interactive diagnostics only; the interactive dialoguer prompt path is unchanged and not driven here.
+
+## 2026-12-20 Runtime Activity interval selection intersects the applied period
+
+Scope: native Windows x86_64 host. jsdom component evidence with a frozen clock and engine-emulating event listing; no live AppImage/webview run was performed in this session.
+
+- Defect: with Today paused partway through its final hour bucket, selecting that bucket queried All activity with the full bucket bounds, so events recorded after the frozen period end appeared inside a paused period; the summary still reflected only pre-pause runs. Removing the interval chip (period bounds) hid them again.
+- Root cause: in `UsageScreen`, `intervalSince`/`intervalUntil` were derived solely from the selected bucket whenever a selection existed, discarding the applied period's `since`/`until`. Both the initial events query and `loadMoreEvents` consumed those bounds, so the leak existed on first page and pagination alike. Executions were unaffected (server-bounded by the period, filtered locally).
+- Fix: the selected bucket is now intersected with the applied period on both ends (`max(bucketStart, periodSince)` to `min(bucketEnd-1ms, periodUntil)`), so a frozen live period caps the final bucket until the period itself advances; pause semantics and event-type filters are untouched, and no engine timestamps change. An empty intersection inverts the bounds so the engine can only return no rows. Changing period preset or custom range now also clears any carried-over interval selection in the same render commit (sliding preset ticks keep the preset identity, so they never clear a valid selection); the previously working general range switch clearing behavior is preserved and pinned by test.
+- Evidence: new `UsageScreen.test.tsx` regression freezes Today at 07:30 local, pauses, generates a synthetic event at 08:22 in the same bucket, and proves: unfiltered All activity excludes it; narrowing to the 07:00 bucket queries with `until` equal to the applied (frozen) period end on both the first page and Load more (cursor `pre_49`, 55 rows, late event absent throughout); switching to Last 24 hours clears the `Interval: 07:00` chip and the stale bucket bounds. Existing interval test (mid-period day bucket, clear restores period bounds) still passes. Full frontend suite: 846 passed / 96 files; `typecheck` passed; `lint` 0 errors (21 pre-existing warnings); `build` passed; docs/boundary/anti-slop gates passed.
+- Limit: jsdom only; the released-AppImage reproduction was from the report, not re-driven here.
+
+## 2026-12-20 Secure Notes tag filter no longer overlaps the sort selector
+
+Scope: native Windows x86_64 host. Headless-Chrome geometry/focus probes against the dev web preview (mock IPC, real React app) plus jsdom component tests. No packaged Tauri webview or Linux-native run was performed.
+
+- Defect: at 1390px with the sidebar expanded, the right edge of `Add tags…` ran ~44–51px under `Last modified`; outlines intersected. 1210px and 760px wrapped correctly.
+- Root cause: the toolbar wrapper is bounded (`min-w-0 flex-1 basis-40 sm:max-w-56`), but inside it the tag picker's grid root has no shrink permission, and the combobox chips surface (`ComboboxChips`) plus its bare input (`min-w-0` absent; input carried `min-w-16 flex-1`) use automatic minimum sizes. Measured before the fix at 1390px: wrapper 167.2px wide, chips surface 226px (scrollW 226 vs clientW 167), overlapping the sort trigger by 50.8px on the same row.
+- Fix: `ComboboxChips` and `ComboboxChipsInput` now use `min-w-0`; chips cap at `max-w-full min-w-0` so a long tag truncates instead of widening the row; `TagPicker`'s root is `grid min-w-0`. The placeholder/label, `:focus-within` ring on the surface, and the sort trigger keep their existing distinct treatments; the wrapper's flex sizing and wrap behavior are unchanged.
+- Browser evidence (headless Chrome, preview iframe at exact viewport widths; sidebar expanded): before fix 1390px overlapPx=50.8. After fix, all cases overlapPx=0 with no intersecting toolbar child pairs and no page-level horizontal overflow (`docScrollW` == viewport width): 1210, 1280, 1366, 1390, 1440 at default font in dark and light, and the same set at the app's large font size (root 18px) in both themes — 1280/1366/1390 then wrap to a second row instead of colliding. Center hit-tests resolve to the tag input for the tag surface and to the sort value for the sort trigger (separate targets). Screenshots confirm clean wrapped rows at 1210 (large font) and a single row with an 8px gap at 1390.
+- Focus-ring limit: programmatic focus and dispatched Tab events in headless Chrome do not engage `:focus-visible`/`focus-within` ring painting (computed shadows stay transparent even on the sort trigger), so ring distinctness is evidenced by the unchanged ring utilities on both controls (surface `focus-within:ring-2`, trigger `focus-visible:ring-2`) and the visible focus state in screenshots, not by a computed-style paint assertion. Real keyboard traversal was not driven.
+- Regression test: `TagPicker.test.tsx` "bounds its surface to its wrapper so it cannot collide with neighbours" pins `min-w-0` on surface/input/root (jsdom has no layout engine). Full frontend suite: 845 passed / 96 files; `typecheck` passed; `lint` 0 errors (21 pre-existing warnings); `build` passed; `check-docs.py`, `check-module-boundaries.py`, `check-ui-anti-slop.py` passed.
+
+## 2026-12-20 note list labels archived rows in text and JSON
+
+Scope: native Windows x86_64 host. Black-box CLI evidence over the shared note service; no MongoDB-backed or desktop-webview scenario was run.
+
+- Defect: `note list --include-archived` returned archived and live rows identically. Text had no archived badge and JSON had neither `archived` nor `archivedAt`, so inclusive output could not distinguish which row was archived. Default filtering correctly excluded archived notes.
+- Fix: `NoteMetadata` now carries `archived_at` from the stored note. CLI and desktop IPC note JSON include `archived` (boolean) and `archivedAt` (timestamp or null) for every row. CLI text appends ` [archived]` beside an archived note's title. Filtering, ordering, paging, limits, and masking/content exclusion are unchanged.
+- Evidence: `note_list_labels_archived_rows_in_text_and_json` creates two notes, archives one, and proves default listing excludes it (total 1); inclusive JSON returns both rows exactly once with the archived row `archived:true` plus a timestamp and the live row `archived:false`/`archivedAt:null`; inclusive text marks only the archived row; restoring clears both JSON state and the text badge while total remains 2. The existing pagination test and full `org_parity` suite (5 passed) also pass. `cargo fmt --check`, `cargo check`, `cargo clippy -D warnings`, and release build passed.
+- Limit: desktop frontend parsing intentionally ignores the additive fields, so no desktop archived badge was added or exercised in this CLI-focused change.
+
+## 2026-12-20 multi-vault catalog-only unlock for profiles without a default vault
+
+Scope: native Windows x86_64 host. File-backed engine/CLI evidence plus desktop frontend unit evidence. No live MongoDB, packaged desktop webview, macOS, or Linux verification was performed, so no cross-backend or cross-platform claim is made.
+
+- Defect: a separately enrolled peer (profile with no default vault) could unlock a one-vault database, but after the owner created a second vault every unlock failed with "The credential reference is ambiguous", including `db vault list`, `db vault use <id>`, plain `ls`, and the TUI. The ambiguity came from vault resolution inside `CredentialService::unlock`, which ran before any caller could list vaults or select one.
+- Fix: unlock now separates catalog authentication from active-vault resolution. With several vaults and no explicit/default vault, unlock authenticates the owner slot and catalog (including anchor reconciliation) but opens no vault payload, reports `vault_selection_required`/`vaultSelectionRequired`, and fails credential operations closed with `VaultSelectionRequired`. `db vault list`/`--show-labels` work in that state, `db vault use <id>` resolves its explicit target directly and persists it as the profile default, and the TUI/desktop present a vault picker instead of a dead-end error. Explicit/default resolution, payload authentication, and all existing protections are unchanged.
+- Engine evidence: `peer_profile_without_default_lists_and_selects_after_second_vault` (peer enrolled while one vault exists, owner adds a second vault, peer lists/selects both vaults by id and reopens through the persisted default) and `fresh_profile_in_multi_vault_database_lists_and_selects` (fresh profile enrolled directly into a two-vault database) pass in `src/infrastructure/credential_integration_test.rs`.
+- CLI evidence (release binary, file-backed, synthetic passphrases under `target/trvaru-test-tmp/`): peer enrolled with one vault; owner created a second vault; peer `db vault list` and `db vault list --show-labels` exited 0 showing both vaults; plain peer `ls` exited 2 with "No vault is selected for this profile…" (not ambiguity); peer `db vault use <id2>` and `db vault use <id1>` each exited 0, and plain `ls` after each selection exited 0 through the persisted default.
+- Desktop evidence: `UnlockScreen offers a vault choice when the profile has no default vault` covers the new picker phase (forms cleared, both vaults offered as named buttons, selection persisted through the storage service, success only after engine-confirmed status).
+- Limits: the new engine regression tests and the CLI reproduction are file-backed over the shared service engine; the storage routing/catalog path is shared with MongoDB, but no MongoDB-backed multi-vault peer scenario was run. The full Rust suite on this host additionally shows two pre-existing CLI black-box workspace failures ("too many known workspaces") reproduced identically on the unmodified baseline; they are unrelated to this change.
+
+## 2026-12-20 direct MongoDB ping routing (no local-profile substitution)
+
+Scope: native Windows x86_64 host. Release-binary CLI evidence plus repository-local mongod 8.3 evidence. No remote/TLS deployment, multi-member replica set, packaged desktop webview, macOS, or Linux verification was performed.
+
+- Defect: `db ping --datastore mongodb --database-url-stdin` resolved a saved profile first. From an empty registry it failed with "profile selection is ambiguous"; with a file-backed default selected it reported the local file's status as `ok:true, transactionCapable:true, state:"available"` for an unreachable MongoDB URI, because the file branch ignored the supplied URI.
+- Fix: `DatabaseService::test_connection` now treats a supplied URI as authoritative and probes it directly without resolving a profile (an explicitly named profile must exist and be MongoDB, otherwise the combination is rejected naming the file profile). The CLI rejects `--datastore file` with a URI, `--data-file` with a MongoDB probe, `--datastore mongodb` without a URI, and ping with no target. Every ping response (CLI JSON/text and desktop IPC) now includes `backend` (`mongodb`/`file`) naming the backend actually checked.
+- CLI evidence (release binary, empty and mixed registries): direct probe against a dead port returned `state:"disconnected", backend:"mongodb"`; an invalid URI returned `state:"invalid", backend:"mongodb"` without echoing the URI; the same probe in a registry containing a file profile still returned the MongoDB result; file profile + Mongo inputs exited 2 naming the file profile and never reported `available`; file-profile ping without Mongo inputs returned `backend:"file"`.
+- Live-server evidence (repository-local mongod 8.3 under `target/trvaru-test-tmp/`): a healthy standalone returned `state:"available", backend:"mongodb", transactionCapable:false`; the ignored live probe test proved `available`/`not-authorized`/`disconnected` classification against an auth-enabled mongod; the ignored single-node replica-set onboarding test passed, proving the transaction-capable deployment path. A direct CLI ping against an initiated replica set was not captured because `mongosh` is not installed on this host.
+- Tests: `mongo_ping_direct_probe_works_with_empty_registry` (new) and the ping assertions in `mongo_profile_status_never_claims_uninspected_storage_and_ping_states_are_typed` pass, including `backend` identification and the file-profile conflict.
+
+## 2026-12-20 TUI resize preserves modal drafts (New Project regression)
+
+Scope: native Windows x86_64 host. Ratatui `TestBackend` buffer evidence over the shared presentation state; no live terminal resize was driven.
+
+- Defect: at 100x28, opening New Project (`2`, then `n`) and typing a name, then resizing to 56x12 and back with no keypress, lost the dialog and draft. `AppState::handle_resize` preserved credential-create forms, dirty note editors, and confirmations, but dropped every other dialog — including the generic `Dialog::Text` used for the New Project name — and reset the mode, silently discarding unsubmitted input.
+- Fix: modal dialogs hold only layout-independent state (buffer/cursor/error, editor document, picker index, pending action) and re-derive geometry per frame, so `handle_resize` now preserves every dialog and its `ConfirmDialog` mode exactly as authored, mirroring the existing draft rules. Revealed plaintext and the command palette are still dropped. The text dialog already renders (clamped) at 56x12, and below the 56x12 minimum the existing size notice stands in while the draft waits untouched; widening restores the same form, text, cursor, and modal ownership, so form keystrokes never reach underlying shortcut handlers.
+- Evidence: `resize_preserves_a_text_draft_and_its_modal_ownership` (state round trip: text, cursor, validation error, action, and modal mode preserved) and `new_project_draft_survives_resize_to_56x12_and_back` (rendered buffers at 100x28, 56x12, below-minimum 40x8, and back at 100x28 all keep or restore the form). Full `presentation::tui` suite: 202 passed.
+- Limits: buffer-level evidence only; no interactive terminal was resized live in this session.
+
 ## 2026-12-20 branch integration and npm dependency refresh
 
 Scope: native Windows x86_64 host. Dependency-only integration of outstanding npm Dependabot content into `main`; no feature behavior, packaged desktop, live MongoDB, cross-platform, or release-readiness claim.
@@ -990,3 +1070,118 @@ Evidence:
 - Native platform file-picker interaction is not proven by jsdom or the audit
   shell; typed IPC shape and component integration are verified, but a human
   Windows native-dialog pass remains unverified.
+
+## 2026-12-20 — release-notes sharing command corrected and proven copyable
+
+Change: the 0.1.0-beta.8 onboarding entry and `docs/architecture/key-lifecycle.md`
+named a nonexistent enrollment route (`key share` → `db profile add`); both now
+name the supported public route, `db key create` → out-of-band share-key-file
+transfer → `db profile add`, and state that a copied share key is whole-database
+authority, not a separately revocable per-user seat. `docs/cli/cli-commands.md`
+gained a copyable sharing section (commands, stdin frames, owner-only transfer).
+`docs/migration/command-inventory.md` frame order for `db key create` corrected
+(command secrets first, MongoDB URI last; works for file and MongoDB profiles).
+
+Evidence (release binary `trvaru 0.1.0-beta.8`, clean two-client fixture under
+`target/trvaru-test-tmp/two-client-manual/`, local mongod 8.3.4 single-node
+replica set initiated via PyMongo since `mongosh` is absent):
+
+- `trvaru db key share --help` exits 2 (`unrecognized subcommand 'share'`);
+  `db key create --help` exits 0 and is the public route.
+- Owner `db profile add --initialize` (MongoDB) → `db key create`
+  (`formatVersion:2`, `semantics:whole-database-share-key-one-time-bootstrap`,
+  `verified:true`) → transfer of only the share-key file (owner-only DACL
+  applied on receipt) → peer `db profile add` registers the same
+  `databaseId` (`storagePresent:null`, current).
+- Peer `add peer-note` and owner `add owner-note` both exit 0; peer
+  `get owner-note --reveal` prints `owner-secret-value`; owner
+  `get peer-note --reveal` prints `peer-secret-value`. Fixture output ends
+  `FIXTURE PASS`.
+- Copyability gaps found and fixed in the guide during the fixture run:
+  `db profile add` has no `--passphrase-stdin` flag (terminal prompts or
+  piped frames), a transferred key file under inherited ACLs is rejected
+  (`SECURITY_INTEGRITY_FAILURE`, broader than owner-only) until restricted
+  to the owner account, and credential commands read frames as passphrase,
+  MongoDB URI, then command frames (value last).
+
+## 2026-12-20 — Runtime Activity Failed card zero/unavailable semantics
+
+Change: the Failed metric card derived its value from the projects
+dashboard outcomes by `find(...)?.count`, but the backend emits only
+nonzero buckets, so a success-only period (for example two successful
+runs, no failures) rendered "unavailable" while the status strip correctly
+said "none in period". The card also captioned the count "spawn, timeout,
+or signal failures", which does not match the engine definition: the
+failed outcome covers status `failed` plus `completed` rows with a
+non-zero exit or a failure classification (child exited; rows still show
+status `completed` with their exit code), while `timed-out` and `denied`
+keep their own statuses and cards. Fix in `UsageScreen.tsx`: an absent
+bucket in a loaded dashboard is a known zero (`outcomeCount` defaults to
+0 only when the dashboard loaded, `undefined`/`unavailable` only when it
+did not); the hint now reads "incl. non-zero exits; timed out and denied
+counted separately"; the Failures strip item names its parts from the
+same derived counts (failed / timed out / denied), with an
+interrupted/terminated-only fallback that does not imply the other three.
+
+Evidence:
+
+- `UsageScreen.test.tsx` (27 passed): new success-only test (Failed card
+  shows `0`, no `unavailable`, strip "none in period"); new mixed-period
+  test (22 failed incl. non-zero exits, 1 timed out, 1 denied → card `22`,
+  strip "22 failed, 1 timed out, 1 denied"); existing unavailable test
+  still passes (no dashboard → `unavailable`, no fabricated `0`).
+- `npm --prefix desktop/frontend run typecheck`: passed.
+- `npm --prefix desktop/frontend run lint`: 0 errors (21 pre-existing
+  warnings).
+- `npm --prefix desktop/frontend run test`: 844 passed, 96 files.
+- `npm --prefix desktop/frontend run build`: passed (>500 kB chunk
+  warning pre-existing).
+- `scripts/check-ui-anti-slop.py`: passed.
+- Limit: jsdom component tests only; no live Tauri webview pass.
+
+## 2026-12-20 — workspace import --key contract made explicit; anchor seeding for registered external keys
+
+Change: `workspace import ARCHIVE --destination DEST --key OWNER` without
+`--open` exited 0 with `ownerKeyPresent:false` and no indication that the
+supplied key was neither registered nor selected, so a later authenticated
+verification could not locate it. Fix: import-only remains a plain-import
+success (files verified, no activation requested), but the receipt now
+carries `keySupplied` and a `keyNote` stating the key was not registered or
+selected and naming the supported next step (`workspace locate-key`, then
+`workspace open`) in CLI JSON/text, desktop IPC DTO, and frontend contracts;
+`workspace import --help` states the same contract. While proving the
+follow-up, a second gap surfaced: `locate-key` registered the key location
+but unlock then failed anchor reconciliation with a generic error, because
+unlock requires `<key>.database-anchor` beside the external key while an
+imported workspace carries its anchor inside the archive. `locate-key` and
+`open` (explicit or registered key) now seed that sibling anchor from the
+workspace's structurally verified in-workspace anchor when absent, never
+overwriting an existing sibling anchor.
+
+Evidence:
+
+- `tests/cli_blackbox.rs` `workspace_import_open_without_owner_key_reports_imported_not_opened`
+  (isolated `APPDATA`, fresh profile): plain import reports
+  `keySupplied:false`/`keyNote:null`; import-only with `--key` exits 0 with
+  `keySupplied:true`, `ownerKeyPresent:false`, and a `keyNote` naming the
+  destination; text output names `workspace locate-key`; authenticated
+  verification before registration fails with "no owner key was found";
+  after `locate-key` + authenticated `workspace open`
+  (`ownerKeyPresent:true`, `unlocked:true`, `active:true`), verification
+  passes with `authenticated:true`. Keyed `--open` import reports
+  `keySupplied:true`, `keyNote:null`, `imported-and-opened`.
+- `workspace_help_lists_only_supported_routable_subcommands`: import help
+  must state `--key` is not registered without `--open`.
+- `workspace_verify_with_passphrase_but_no_owner_key_fails_nonzero` and the
+  workspace library filter (28 passed, isolated `APPDATA`) still pass.
+- `cargo fmt --all -- --check`, `cargo check --locked --all-targets`,
+  `cargo clippy --locked --all-targets -- -D warnings`: passed (fmt applied).
+- Frontend `typecheck` passed; `lint` 0 errors (21 pre-existing warnings);
+  affected tests (`onboarding/service.test.ts`,
+  `storage/screens/StorageScreen.test.tsx`) 76 passed.
+- Host note: the real `%APPDATA%\Trvaru\workspaces.json` already holds 64
+  entries (63 from `target/trvaru-test-tmp`), so un-isolated workspace
+  black-box tests fail at create with "too many known workspaces"; evidence
+  above used isolated `APPDATA` roots under `target/trvaru-test-tmp`.
+  No production registry pruning was performed.
+- Limit: no live Tauri webview pass for the import dialog receipt note.

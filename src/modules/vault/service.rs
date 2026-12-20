@@ -534,7 +534,7 @@ impl VaultService {
             Box<dyn crate::modules::database::store::DatabaseStorePort + '_>,
             DatabaseDocument,
             VaultCatalog,
-            String,
+            Option<String>,
             String,
             Option<String>,
         ),
@@ -567,7 +567,7 @@ impl VaultService {
         database: &DatabaseDocument,
         vault: &VaultDocument,
         entry: Option<&VaultCatalogEntry>,
-        active_id: &str,
+        active_id: Option<&str>,
         default_id: Option<&str>,
     ) -> Result<VaultMetadata, CredentialError> {
         let guard = self
@@ -595,7 +595,7 @@ impl VaultService {
             updated_at: vault.updated_at.clone(),
             vault_revision: vault.revision,
             database_revision: vault.database_revision,
-            active: vault.id == active_id,
+            active: Some(vault.id.as_str()) == active_id,
             default: Some(vault.id.as_str()) == default_id,
             credential_count: payload
                 .items
@@ -624,7 +624,7 @@ impl VaultService {
                 &database,
                 vault,
                 entry,
-                &active,
+                active.as_deref(),
                 default.as_deref(),
             )?);
         }
@@ -778,7 +778,7 @@ impl VaultService {
             &database,
             &vault,
             Some(&entry),
-            &vault.id,
+            Some(&vault.id),
             default.as_deref(),
         )
     }
@@ -1173,10 +1173,13 @@ impl VaultService {
         let (mut store, database, catalog, active, profile, config_dir) = self.catalog_context()?;
         let entry = match vault_id_or_name {
             Some(value) => Self::resolve_catalog_entry(&catalog.entries, value)?,
+            // No explicit target and no active vault: there is nothing to
+            // verify as "the current vault", so fail closed as not-found
+            // rather than guessing one of several catalog entries.
             None => catalog
                 .entries
                 .iter()
-                .find(|entry| entry.id == active)
+                .find(|entry| Some(entry.id.as_str()) == active.as_deref())
                 .cloned()
                 .ok_or(CredentialError::NotFound)?,
         };
@@ -1188,7 +1191,7 @@ impl VaultService {
             &database,
             &vault,
             Some(&entry),
-            &active,
+            active.as_deref(),
             self.default_vault_id(config_dir.as_deref(), &profile)
                 .as_deref(),
         )?;
@@ -1264,7 +1267,7 @@ impl VaultService {
                 "removing the final vault is rejected; destroy the database through the explicit database lifecycle instead",
             ));
         }
-        if state.vault_id == entry.id {
+        if state.vault_id.as_deref() == Some(entry.id.as_str()) {
             return Err(invalid(
                 "select and configure another active/default vault before removing this vault",
             ));
@@ -1348,6 +1351,12 @@ impl VaultService {
             .lock()
             .map_err(|_| CredentialError::Internal)?;
         let state = guard.as_ref().ok_or(CredentialError::Locked)?;
+        // Destruction reports the vault that authenticated the session;
+        // a catalog-only session has no such vault to name, so it cannot
+        // preview or execute destruction. Select a vault first.
+        let Some(vault_id) = state.vault_id.clone() else {
+            return Err(CredentialError::VaultSelectionRequired);
+        };
         let data_file = match &state.routing {
             StorageRouting::File { data_file } => data_file.clone(),
             StorageRouting::MongoDb { .. } => {
@@ -1359,7 +1368,7 @@ impl VaultService {
         Ok(DestroyStateSnapshot {
             profile_id: state.profile_id.clone(),
             database_id: state.database_id.clone(),
-            vault_id: state.vault_id.clone(),
+            vault_id,
             key_file: state.key_file.clone(),
             data_file,
             config_dir: state.config_dir.clone(),

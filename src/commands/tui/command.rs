@@ -10,7 +10,7 @@ use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};
 use crate::core::errors::{AppError, ErrorCode};
 use crate::modules::credential::domain::CredentialError;
-use crate::modules::credential::service::{CredentialService, UnlockRequest};
+use crate::modules::credential::service::{AccessStatus, CredentialService, UnlockRequest};
 use crate::modules::database::DatabaseService;
 use crate::modules::key::{KeyContextRequest, KeyService, ProfileRouting};
 use crate::modules::security::SecurityService;
@@ -178,7 +178,9 @@ fn prompt_mongo_uri(
     }
 }
 
-/// Runs one unlock attempt with the invocation-scoped routing.
+/// Runs one unlock attempt with the invocation-scoped routing. The status
+/// reports whether a vault resolved or the catalog merely opened without
+/// one (profile without a default, multiple vaults).
 fn unlock_once(
     service: &CredentialService,
     passphrase: &SecretString,
@@ -186,17 +188,64 @@ fn unlock_once(
     config_dir: Option<&str>,
     mongo_uri: Option<&SecretString>,
     allow_insecure_transport: bool,
-) -> Result<(), CredentialError> {
-    service
-        .unlock(&UnlockRequest {
-            passphrase: passphrase.clone_secret(),
-            profile_id: profile_id.map(str::to_owned),
-            config_dir: config_dir.map(str::to_owned),
-            vault_id: None,
-            mongo_uri: mongo_uri.map(SecretString::clone_secret),
-            allow_insecure_transport,
-        })
-        .map(|_| ())
+) -> Result<AccessStatus, CredentialError> {
+    service.unlock(&UnlockRequest {
+        passphrase: passphrase.clone_secret(),
+        profile_id: profile_id.map(str::to_owned),
+        config_dir: config_dir.map(str::to_owned),
+        vault_id: None,
+        mongo_uri: mongo_uri.map(SecretString::clone_secret),
+        allow_insecure_transport,
+    })
+}
+
+/// Offers the authenticated catalog's vaults as a picker and selects the
+/// chosen vault, persisting it as this profile's default so later CLI/TUI
+/// invocations resolve it without prompting again. Listing and selection
+/// go through the shared vault service; this adapter only collects the
+/// choice.
+fn prompt_vault_selection(vaults: &crate::modules::vault::VaultService) -> Result<(), AppError> {
+    let metadata = vaults
+        .list()
+        .map_err(|error| crate::presentation::tui::app::app_error(&error))?;
+    if metadata.is_empty() {
+        return Err(AppError::new(
+            ErrorCode::CredentialMissing,
+            "The authenticated database catalog contains no vaults; the TUI was not opened",
+        ));
+    }
+    let items: Vec<String> = metadata
+        .iter()
+        .map(|vault| format!("{} ({})", sanitize_control_text(&vault.name), vault.id))
+        .collect();
+    let selection = dialoguer::Select::new()
+        .with_prompt("Select a vault for this profile")
+        .items(&items)
+        .default(0)
+        .interact()
+        .map_err(|error| match &error {
+            dialoguer::Error::IO(io) if io.kind() == std::io::ErrorKind::Interrupted => {
+                cancelled_prompt("Vault selection")
+            }
+            // `interact()` on a Select only surfaces I/O failures in practice;
+            // any other dialoguer failure is still an honest prompt failure.
+            dialoguer::Error::IO(_) => {
+                AppError::unclassified(format!("vault selection prompt failed: {error}"))
+            }
+        })?;
+    let chosen = metadata.get(selection).ok_or_else(|| {
+        AppError::new(
+            ErrorCode::CredentialMissing,
+            "The selected vault is no longer available; the TUI was not opened",
+        )
+    })?;
+    vaults
+        .select(&chosen.id)
+        .map_err(|error| crate::presentation::tui::app::app_error(&error))?;
+    vaults
+        .set_default(&chosen.id)
+        .map_err(|error| crate::presentation::tui::app::app_error(&error))?;
+    Ok(())
 }
 
 #[allow(clippy::too_many_lines)] // Interactive unlock and recovery prompts must remain ordered before raw-mode startup.
@@ -215,6 +264,9 @@ pub(crate) fn execute(
     let service = context
         .services()
         .credential_service::<CredentialService>()?;
+    let vaults = context
+        .services()
+        .vault_service::<crate::modules::vault::VaultService>()?;
     let keys = context.services().key_service::<KeyService>()?;
     let security = context.services().security_service::<SecurityService>()?;
     let database = context.services().database_service::<DatabaseService>()?;
@@ -266,6 +318,7 @@ pub(crate) fn execute(
     // normal state for dialoguer's line input.
     let mut passphrase = prompt_password(&passphrase_label)?;
     let mut attempts = 0;
+    let mut unlock_status: Option<AccessStatus> = None;
     let unlock_error = loop {
         match unlock_once(
             &service,
@@ -275,7 +328,10 @@ pub(crate) fn execute(
             mongo_uri.as_ref(),
             allow_insecure_transport,
         ) {
-            Ok(()) => break None,
+            Ok(status) => {
+                unlock_status = Some(status);
+                break None;
+            }
             Err(error) => match unlock_retry(&error, routing.requires_mongo_uri) {
                 UnlockRetry::Passphrase => {
                     attempts += 1;
@@ -351,15 +407,28 @@ pub(crate) fn execute(
         eprintln!(
             "Recovery reset verified. Owner access was replaced; database and vault root keys were not rotated."
         );
-        unlock_once(
-            &service,
-            &new_secret,
-            profile_id.as_deref(),
-            config_dir.as_deref(),
-            mongo_uri.as_ref(),
-            allow_insecure_transport,
-        )
-        .map_err(|error| crate::presentation::tui::app::app_error(&error))?;
+        unlock_status = Some(
+            unlock_once(
+                &service,
+                &new_secret,
+                profile_id.as_deref(),
+                config_dir.as_deref(),
+                mongo_uri.as_ref(),
+                allow_insecure_transport,
+            )
+            .map_err(|error| crate::presentation::tui::app::app_error(&error))?,
+        );
+    }
+
+    // A catalog-only unlock (profile without a default vault facing several
+    // vaults) authenticated the database but selected no vault. Offer the
+    // picker before raw mode so the TUI never opens vault-less, and persist
+    // the choice as this profile's default through the shared vault service.
+    if unlock_status
+        .as_ref()
+        .is_some_and(|status| status.vault_selection_required)
+    {
+        prompt_vault_selection(&vaults)?;
     }
 
     let theme = if let Some(id) = matches.get_one::<String>("theme") {

@@ -22,7 +22,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "key",
                 "key",
                 "file",
-                "Explicit owner-key file to resolve after import.",
+                "Owner-key file used only with --open. Without --open the import does not register or select this key; register it afterwards with 'workspace locate-key <file> --workspace <destination>'.",
             ),
             crate::commands::support::flag(
                 "open",

@@ -15,7 +15,7 @@ import {
 } from "lucide-react"
 
 import { PageBody } from "@/components/layout/page"
-import { formatTimestamp } from "@/lib/format"
+import { displayZoneName, formatBucketLabel, formatBucketTick, formatTimestamp } from "@/lib/format"
 import { executionStatusVariant, recordedOutcomeVariant } from "@/lib/execution-status"
 import { useVisibleRefresh } from "@/hooks/use-visible-refresh"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -293,6 +293,27 @@ export function UsageScreen({
     }
   }
 
+  // An interval picked under one period must not survive a period switch:
+  // the new period's buckets start at different instants, so a carried-over
+  // selection would narrow the explorer to a stale window (and, once
+  // intersected with the new period, could invert to an empty query the
+  // user never asked for). Detect the switch during render — the same
+  // commit as the preset/custom change — and clear it. Sliding presets
+  // keep the preset identity, so a live Today tick never clears a valid
+  // in-period selection; the query bounds alone advance with the period.
+  const [prevRangeIdentityForWindow, setPrevRangeIdentityForWindow] = useState(
+    JSON.stringify([range.preset, range.custom?.since ?? "", range.custom?.until ?? ""]),
+  )
+  const rangeIdentityForWindow = JSON.stringify([
+    range.preset,
+    range.custom?.since ?? "",
+    range.custom?.until ?? "",
+  ])
+  if (prevRangeIdentityForWindow !== rangeIdentityForWindow) {
+    setPrevRangeIdentityForWindow(rangeIdentityForWindow)
+    setWindowSelection(null)
+  }
+
   const [events, setEvents] = useState<UsageEvent[]>([])
   const [eventsCursor, setEventsCursor] = useState<string | undefined>(undefined)
   const [eventsLoading, setEventsLoading] = useState(false)
@@ -351,16 +372,37 @@ export function UsageScreen({
   // bucket; executions filter locally by the same half-open range. The
   // bucket end is exclusive, while the event listing includes its `until`
   // bound, so the query ends one millisecond before the next bucket.
+  //
+  // The bucket is always intersected with the applied period: the final
+  // bucket of a live period (e.g. Today's current hour) extends past the
+  // period's `until`, and while paused that `until` is frozen — an event
+  // recorded later inside the bucket must not leak into the narrowed
+  // explorer until the period itself advances past it. The same
+  // intersection also keeps a late-arriving bucket start from preceding
+  // the period's `since`. When the intersection is empty (selection
+  // outside the applied period, e.g. after the range moved underneath
+  // it), the query bounds invert so the engine can only return no rows.
   const intervalWindowMs = request?.bucket === "hour" ? 3_600_000 : 86_400_000
   const intervalStartMs = windowSelection ? Date.parse(windowSelection.start) : null
-  const intervalSince =
-    intervalStartMs !== null && Number.isFinite(intervalStartMs)
-      ? new Date(intervalStartMs).toISOString()
-      : request?.since
-  const intervalUntil =
-    intervalStartMs !== null && Number.isFinite(intervalStartMs)
-      ? new Date(intervalStartMs + intervalWindowMs - 1).toISOString()
-      : request?.until
+  const periodSinceMs = request?.since ? Date.parse(request.since) : null
+  const periodUntilMs = request?.until ? Date.parse(request.until) : null
+  const hasInterval = intervalStartMs !== null && Number.isFinite(intervalStartMs)
+  const intervalStartBoundMs = hasInterval
+    ? Math.max(
+        intervalStartMs,
+        periodSinceMs !== null && Number.isFinite(periodSinceMs) ? periodSinceMs : intervalStartMs,
+      )
+    : null
+  const intervalEndBoundMs = hasInterval
+    ? Math.min(
+        intervalStartMs + intervalWindowMs - 1,
+        periodUntilMs !== null && Number.isFinite(periodUntilMs)
+          ? periodUntilMs
+          : intervalStartMs + intervalWindowMs - 1,
+      )
+    : null
+  const intervalSince = intervalStartBoundMs !== null ? new Date(intervalStartBoundMs).toISOString() : request?.since
+  const intervalUntil = intervalEndBoundMs !== null ? new Date(intervalEndBoundMs).toISOString() : request?.until
 
   function refreshAll() {
     range.refresh()
@@ -885,8 +927,17 @@ export function UsageScreen({
   }
 
   const outcomes = projectsDashboard?.outcomes ?? []
-  const completedCount = outcomes.find((outcome) => outcome.id === "completed")?.count
-  const failedCount = outcomes.find((outcome) => outcome.id === "failed")?.count
+  // The backend emits only nonzero outcome buckets, so an absent bucket in
+  // a loaded dashboard is a known zero, not missing data. Failed is the
+  // engine outcome for runs that did not succeed: status failed, plus
+  // completed runs with a nonzero exit or a failure classification (the
+  // child exited, so rows still show status completed with their exit
+  // code). Timed-out and denied keep their own statuses and cards.
+  const outcomeCount = (id: string) =>
+    projectsDashboard ? (outcomes.find((outcome) => outcome.id === id)?.count ?? 0) : undefined
+  const completedCount = outcomeCount("completed")
+  const failedCount = outcomeCount("failed")
+  const timedOutCount = outcomeCount("timed-out")
   const overview = projectsDashboard?.overview
   const duration = projectsDashboard?.duration
   const activeProjectsCount = projectsDashboard
@@ -904,6 +955,9 @@ export function UsageScreen({
     .filter((value): value is string => Boolean(value))
     .sort()
     .at(-1)
+  // Strip total spans every non-success terminal outcome; a loaded
+  // dashboard with no such buckets is a known zero. The Failed card alone
+  // counts only the failed outcome, so the strip names its parts.
   const recordedFailures = projectsDashboard
     ? projectsDashboard.outcomes
         .filter((outcome) =>
@@ -911,6 +965,7 @@ export function UsageScreen({
         )
         .reduce((sum, outcome) => sum + outcome.count, 0)
     : undefined
+  const deniedCount = overview?.denied
   const executionsDelta = projectsDashboard
     ? percentChange(
         projectsDashboard.series.totals.executions,
@@ -922,11 +977,15 @@ export function UsageScreen({
     value === undefined ? "unavailable" : formatCount(value)
 
   // Server series points for the activity chart; bucketed by requested time.
+  // Tick text is re-rendered from the bucket start in the reader's local
+  // zone (the engine label is UTC); the full local label rides along for
+  // tooltips so a hovered bucket names its date as well as its clock.
   const chartPoints = useMemo(
     () =>
       (projectsDashboard?.series.buckets ?? []).map((bucket) => ({
         start: bucket.start,
-        label: bucket.label,
+        label: formatBucketTick(bucket.start, bucket.label, projectsDashboard?.range.bucket),
+        tooltipLabel: formatBucketLabel(bucket.start, bucket.label),
         executions: bucket.executions,
         deliveries: bucket.deliveries,
         durationMs: bucket.durationMs,
@@ -1045,7 +1104,8 @@ export function UsageScreen({
           id: "failed",
           label: "Failed",
           value: metricValue(failedCount),
-          hint: "spawn, timeout, or signal failures",
+          hint:
+            "incl. non-zero exits; timed out and denied counted separately",
           tone: metricsUnavailable ? "attention" : "default",
         },
         {
@@ -1139,7 +1199,7 @@ export function UsageScreen({
   const executionChart = (
     <ChartFrame
       title="Execution activity"
-      description="Managed executions per period bucket, by requested time."
+      description={`Managed executions per period bucket, by requested time. Times in ${displayZoneName()}.`}
       actions={
         <Select
           value={chartMetric}
@@ -1234,7 +1294,8 @@ export function UsageScreen({
     () =>
       (projectsDashboard?.outcomeSeries.buckets ?? []).map((bucket) => ({
         start: bucket.start,
-        label: bucket.label,
+        label: formatBucketTick(bucket.start, bucket.label, projectsDashboard?.range.bucket),
+        tooltipLabel: formatBucketLabel(bucket.start, bucket.label),
         completed: bucket.completed,
         failed: bucket.failed,
         denied: bucket.denied,
@@ -1253,7 +1314,7 @@ export function UsageScreen({
   const outcomeSeriesChart = (
     <ChartFrame
       title="Outcomes over time"
-      description="Recorded executions per period bucket, stacked by outcome. The active segment has no terminal record; it is not verified as running."
+      description={`Recorded executions per period bucket, stacked by outcome. Times in ${displayZoneName()}. The active segment has no terminal record; it is not verified as running.`}
       actions={
         <Select
           value={windowSelection?.start ?? "all"}
@@ -1263,7 +1324,7 @@ export function UsageScreen({
               return
             }
             const bucket = outcomeSeriesPoints.find((point) => point.start === value)
-            if (bucket) setWindowSelection({ start: bucket.start, label: bucket.label })
+            if (bucket) setWindowSelection({ start: bucket.start, label: bucket.tooltipLabel })
           }}
         >
           <SelectTrigger size="sm" className="w-40 max-w-full min-w-0" aria-label="Inspect interval">
@@ -1279,7 +1340,7 @@ export function UsageScreen({
               )
               .map((point) => (
                 <SelectItem key={point.start} value={point.start}>
-                  {point.label}
+                  {point.tooltipLabel}
                 </SelectItem>
               ))}
           </SelectContent>
@@ -1327,9 +1388,10 @@ export function UsageScreen({
           onPointSelect={(point) => {
             const start = typeof point.start === "string" ? point.start : null
             if (!start) return
+            const bucket = outcomeSeriesPoints.find((entry) => entry.start === start)
             setWindowSelection({
               start,
-              label: typeof point.label === "string" ? point.label : start,
+              label: bucket?.tooltipLabel ?? formatBucketLabel(start),
             })
           }}
         />
@@ -1575,7 +1637,22 @@ export function UsageScreen({
                 ? "unavailable"
                 : recordedFailures === 0
                   ? "none in period"
-                  : formatCount(recordedFailures) + " failed, denied, or timed out"
+                  : [
+                      failedCount !== undefined && failedCount > 0
+                        ? formatCount(failedCount) + " failed"
+                        : null,
+                      timedOutCount !== undefined && timedOutCount > 0
+                        ? formatCount(timedOutCount) + " timed out"
+                        : null,
+                      deniedCount !== undefined && deniedCount > 0
+                        ? formatCount(deniedCount) + " denied"
+                        : null,
+                    ]
+                      .filter((part): part is string => part !== null)
+                      .join(", ") ||
+                    // Interrupted/terminated only: keep the total honest
+                    // without implying failed, timed-out, or denied counts.
+                    formatCount(recordedFailures) + " interrupted or terminated"
             }
           />
           <StatusIndicator

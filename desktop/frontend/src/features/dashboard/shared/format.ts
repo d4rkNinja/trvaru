@@ -1,5 +1,13 @@
 /** Deterministic formatting shared by every dashboard surface. */
 
+/**
+ * Bucket tick/tooltip labels are re-rendered from the bucket start in the
+ * reader's local zone via `@/lib/format`; the engine's own label is UTC
+ * text and is only a fallback for unparseable starts. Re-exported here so
+ * dashboard surfaces keep one import site.
+ */
+export { displayZoneName, formatBucketLabel, formatBucketTick } from "@/lib/format"
+
 const numberFormat = new Intl.NumberFormat()
 
 export function formatCount(value: number): string {

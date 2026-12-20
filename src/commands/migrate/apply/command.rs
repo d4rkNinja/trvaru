@@ -43,9 +43,12 @@ pub(crate) fn execute(
                 )
             },
         );
-        confirm_interactive(&format!(
-            "Apply the additive legacy organization migration for {scope} after creating a verified encrypted backup? Reported conflicts: {conflicts} ({blocking} blocking)."
-        ))?
+        confirm_interactive(
+            &format!(
+                "Apply the additive legacy organization migration for {scope} after creating a verified encrypted backup? Reported conflicts: {conflicts} ({blocking} blocking)."
+            ),
+            &["--confirm"],
+        )?
     };
     let report = service
         .apply(&ApplyMigrationRequest {

@@ -410,8 +410,14 @@ unpinned), `show <item> <noteId>` (`--reveal`), `remove <item> <noteId>`
 **`db status`** — `--json`. Frames: `[mongodb-url,] passphrase`.
 **`db key status`** — same handler as db status; `--json`.
 **`db key create`** — required `--output-key-file <path>`; `--json` (default).
-File datastore only. Frames: `[mongodb-url,] passphrase, share-passphrase,
-share-passphrase-confirm`.
+Creates a verified whole-database share key for the resolved profile
+(file or MongoDB). Frames: `passphrase, share-passphrase,
+share-passphrase-confirm[, mongodb-url]` — command secrets first, the
+MongoDB URI last when the selected profile requires one. Transfer the
+created key file out of band, then enroll the recipient with
+`db profile add` using that key file. A share key is whole-database
+authority, not a per-vault/per-user seat and not independently revocable
+once copied.
 **`db doctor health`** — `--accept-current`, `--heal`, `--dry-run`, `--json`.
 **`db recovery create`** — required `--recovery-file`; `--json` (default).
 **`db recovery verify`** — required `--recovery-file`; `--json` (default).

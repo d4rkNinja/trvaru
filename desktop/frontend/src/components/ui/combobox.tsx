@@ -227,7 +227,11 @@ function ComboboxChips({
     <ComboboxPrimitive.Chips
       data-slot="combobox-chips"
       className={cn(
-        "flex min-h-8 flex-wrap items-center gap-1 rounded-surface border border-input bg-input-surface bg-clip-padding px-(--spacing-section) py-1 text-sm transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-input-surface-hover focus-within:ring-2 focus-within:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-disabled:cursor-not-allowed data-disabled:opacity-50 has-aria-invalid:border-destructive has-aria-invalid:ring-2 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40",
+        // min-w-0: as a grid/flex item the automatic minimum size would
+        // otherwise be the chips input's intrinsic width, letting this
+        // surface overflow its bounded wrapper and run under neighbours
+        // (Secure Notes tag filter). Bare input min-w-0 pairs below.
+        "flex min-h-8 min-w-0 flex-wrap items-center gap-1 rounded-surface border border-input bg-input-surface bg-clip-padding px-(--spacing-section) py-1 text-sm transition-colors duration-(--motion-instant) ease-(--ease-enter) hover:bg-input-surface-hover focus-within:ring-2 focus-within:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-disabled:cursor-not-allowed data-disabled:opacity-50 has-aria-invalid:border-destructive has-aria-invalid:ring-2 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40",
         dimmed && "opacity-50",
         className
       )}
@@ -251,7 +255,7 @@ function ComboboxChip({
     <ComboboxPrimitive.Chip
       data-slot="combobox-chip"
       className={cn(
-        "flex h-[calc(--spacing(5.25))] w-fit items-center justify-center gap-1 rounded-control bg-muted px-(--spacing-group) text-xs font-medium whitespace-nowrap text-foreground has-disabled:pointer-events-none has-disabled:cursor-not-allowed has-disabled:opacity-50 has-data-[slot=combobox-chip-remove]:pr-0",
+        "flex h-[calc(--spacing(5.25))] max-w-full min-w-0 w-fit items-center justify-center gap-1 rounded-control bg-muted px-(--spacing-group) text-xs font-medium whitespace-nowrap text-foreground has-disabled:pointer-events-none has-disabled:cursor-not-allowed has-disabled:opacity-50 has-data-[slot=combobox-chip-remove]:pr-0",
         tagged && "tag-badge-surface",
         className
       )}
@@ -283,7 +287,7 @@ function ComboboxChipsInput({
     <ComboboxPrimitive.Input
       data-slot="combobox-chip-input"
       className={cn(
-        "min-w-16 flex-1 outline-none",
+        "min-w-0 flex-1 outline-none",
         bare && "border-0 bg-transparent px-1 shadow-none focus-visible:ring-0 dark:bg-transparent",
         className
       )}

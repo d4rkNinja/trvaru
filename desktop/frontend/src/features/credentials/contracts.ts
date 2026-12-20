@@ -53,6 +53,12 @@ export interface CredentialAccessStatus {
   profileId?: string
   databaseId?: string
   vaultId?: string
+  /**
+   * True when the catalog authenticated but no vault resolved (profile
+   * without a default facing several vaults). The shell must offer a vault
+   * choice instead of opening credential access.
+   */
+  vaultSelectionRequired?: boolean
   /** "local" | "mongodb" for the resolved profile; absent when unresolved. */
   storageKind?: string
   /**

@@ -397,6 +397,7 @@ pub(crate) fn run_folder_remove(
     let confirmed = flag(matches, "confirm")
         || confirm_interactive(
             "Remove the selected folder with the requested content-handling strategy?",
+            &["--confirm"],
         )?;
     let receipt = service
         .remove(RemoveFolderRequest {
@@ -665,6 +666,7 @@ pub(crate) fn run_tag_remove(
     let confirmed = flag(matches, "confirm")
         || confirm_interactive(
             "Remove this tag and all of its associations? Credentials and notes are preserved.",
+            &["--confirm"],
         )?;
     let receipt = service
         .remove(
@@ -683,14 +685,19 @@ pub(crate) fn run_tag_remove(
 }
 
 fn note_json(note: &NoteMetadata) -> Value {
-    json!({"id": note.id, "credentialId": note.credential_id, "folderId": note.folder_id, "title": sanitize_control_text(&note.title), "format": note.format, "sensitivity": note.sensitivity, "tags": note.tags, "tagIds": note.tag_ids, "pinned": note.pinned, "revision": note.revision, "createdAt": note.created_at, "updatedAt": note.updated_at})
+    json!({"id": note.id, "credentialId": note.credential_id, "folderId": note.folder_id, "title": sanitize_control_text(&note.title), "format": note.format, "sensitivity": note.sensitivity, "tags": note.tags, "tagIds": note.tag_ids, "pinned": note.pinned, "archived": note.archived_at.is_some(), "archivedAt": note.archived_at, "revision": note.revision, "createdAt": note.created_at, "updatedAt": note.updated_at})
 }
 
 fn note_text(note: &NoteMetadata) -> String {
     format!(
-        "{}{}\t{}\t{}\trevision {}\n",
+        "{}{}{}\t{}\t{}\trevision {}\n",
         if note.pinned { "📌 " } else { "" },
         sanitize_control_text(&note.title),
+        if note.archived_at.is_some() {
+            " [archived]"
+        } else {
+            ""
+        },
         note.sensitivity,
         note.updated_at,
         note.revision
@@ -850,7 +857,10 @@ pub(crate) fn run_note_show(
         .map_err(credential_error)?;
     if flag(matches, "reveal") {
         let confirmed = flag(matches, "confirm")
-            || confirm_interactive("Reveal sensitive note content in this terminal?")?;
+            || confirm_interactive(
+                "Reveal sensitive note content in this terminal?",
+                &["--confirm"],
+            )?;
         let note_content = service
             .reveal_content(explicit(matches, "vault").as_deref(), &reference, confirmed)
             .map_err(credential_error)?;
@@ -977,7 +987,10 @@ pub(crate) fn run_note_copy(
     let (reference, metadata) = current_note(matches, &service)?;
     let confirmed = if metadata.sensitivity == "sensitive" {
         flag(matches, "confirm")
-            || confirm_interactive("Copy sensitive note content to the OS clipboard?")?
+            || confirm_interactive(
+                "Copy sensitive note content to the OS clipboard?",
+                &["--confirm"],
+            )?
     } else {
         true
     };
@@ -1010,7 +1023,8 @@ pub(crate) fn run_note_remove(
     unlock(matches, context, 0)?;
     let service = note_service(context)?;
     let (reference, metadata) = current_note(matches, &service)?;
-    let confirmed = flag(matches, "confirm") || confirm_interactive("Archive this secure note?")?;
+    let confirmed = flag(matches, "confirm")
+        || confirm_interactive("Archive this secure note?", &["--confirm"])?;
     let receipt = service
         .remove(
             explicit(matches, "vault").as_deref(),
@@ -1036,7 +1050,8 @@ pub(crate) fn run_note_duplicate(
     let service = note_service(context)?;
     let (reference, metadata) = current_note(matches, &service)?;
     let confirmed = if metadata.sensitivity == "sensitive" {
-        flag(matches, "confirm") || confirm_interactive("Duplicate this sensitive secure note?")?
+        flag(matches, "confirm")
+            || confirm_interactive("Duplicate this sensitive secure note?", &["--confirm"])?
     } else {
         true
     };
@@ -1074,8 +1089,8 @@ pub(crate) fn run_note_restore(
         .into_iter()
         .find(|note| note.id == reference.reference || note.title == reference.reference)
         .ok_or_else(|| usage("no archived secure note matches"))?;
-    let confirmed =
-        flag(matches, "confirm") || confirm_interactive("Restore this archived secure note?")?;
+    let confirmed = flag(matches, "confirm")
+        || confirm_interactive("Restore this archived secure note?", &["--confirm"])?;
     let receipt = service
         .restore_archived(
             explicit(matches, "vault").as_deref(),
@@ -1129,7 +1144,10 @@ pub(crate) fn run_note_history_show(
             version_id: positional(matches, "version")?,
             include_archived: flag(matches, "include-archived"),
             confirmed: flag(matches, "confirm")
-                || confirm_interactive("Reveal this historical secure-note version?")?,
+                || confirm_interactive(
+                    "Reveal this historical secure-note version?",
+                    &["--confirm"],
+                )?,
         })
         .map_err(credential_error)?;
     if json_requested(matches, invocation.json_requested()) {
@@ -1168,7 +1186,10 @@ pub(crate) fn run_note_history_restore(
         }
     };
     let confirmed = flag(matches, "confirm")
-        || confirm_interactive("Restore this historical secure-note version?")?;
+        || confirm_interactive(
+            "Restore this historical secure-note version?",
+            &["--confirm"],
+        )?;
     let receipt = service
         .history_restore(&NoteHistoryRestoreRequest {
             vault_id: explicit(matches, "vault"),

@@ -13,7 +13,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import type { UsageForecast } from "../contracts"
 import { EmptyAnalytics } from "./EmptyAnalytics"
 import { AXIS_PROPS, GRID_PROPS, SEMANTIC_COLORS, chartConfig } from "./chart-config"
-import { formatTimestamp } from "./format"
+import { formatBucketLabel, formatBucketTick, formatTimestamp } from "./format"
 
 /**
  * Actual activity against a dashed projection.
@@ -31,13 +31,18 @@ export function ForecastChart({ forecast }: { forecast: UsageForecast }) {
       />
     )
   }
+  // Ticks render from `start` in the reader's local zone; the tooltip
+  // heading carries the fuller date+clock label. The engine label (UTC)
+  // remains only the fallback for an unparseable start.
   const points = forecast.points.map((point) => ({
     start: point.start,
-    label: point.label,
+    label: formatBucketTick(point.start, point.label),
+    tooltipLabel: formatBucketLabel(point.start, point.label),
     actual: point.actual,
     projected: point.projected,
   }))
   const labels = new Map(points.map((point) => [point.start, point.label]))
+  const tooltipLabels = new Map(points.map((point) => [point.start, point.tooltipLabel]))
   const marker = [...points].reverse().find((point) => point.actual != null)?.start
   const config = chartConfig([
     { id: "actual", label: "Recorded", color: SEMANTIC_COLORS.recorded },
@@ -62,7 +67,11 @@ export function ForecastChart({ forecast }: { forecast: UsageForecast }) {
             tickFormatter={(value) => labels.get(String(value)) ?? String(value)}
           />
           <YAxis {...AXIS_PROPS} width={40} allowDecimals={false} />
-          <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
+          <ChartTooltip
+            cursor={false}
+            content={<ChartTooltipContent />}
+            labelFormatter={(value) => tooltipLabels.get(String(value)) ?? labels.get(String(value)) ?? String(value)}
+          />
           {forecast.threshold != null ? (
             <ReferenceLine
               y={forecast.threshold}

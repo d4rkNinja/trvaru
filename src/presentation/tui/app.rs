@@ -4300,7 +4300,9 @@ fn revealed_to_secret(value: &RevealedFieldValue) -> SecretString {
 pub(crate) fn app_error(error: &CredentialError) -> AppError {
     use crate::core::errors::ErrorCode;
     let code = match error {
-        CredentialError::Validation(_) => ErrorCode::UsageError,
+        CredentialError::Validation(_) | CredentialError::VaultSelectionRequired => {
+            ErrorCode::UsageError
+        }
         CredentialError::Locked | CredentialError::Authentication => {
             ErrorCode::AuthenticationFailed
         }

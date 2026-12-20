@@ -81,6 +81,11 @@ pub(crate) struct DatabaseConnectionStatus {
     /// not on the human-readable detail text.
     pub(crate) state: crate::modules::database::store::ProbeState,
     pub(crate) detail: String,
+    /// Backend that was actually checked: `mongodb` for a direct or
+    /// profile-routed MongoDB probe, `file` for a local-file profile
+    /// check. Responses must name it so a local-file result can never be
+    /// mistaken for the requested MongoDB server (or vice versa).
+    pub(crate) backend: &'static str,
 }
 
 /// Shared database administration service consumed by all interfaces.
@@ -243,6 +248,18 @@ impl DatabaseService {
 
     /// Tests backend connectivity. For MongoDB the URI is supplied only for
     /// this operation and is never persisted in profile metadata.
+    ///
+    /// Routing is explicit and never substitutions-based:
+    ///
+    /// - A supplied MongoDB URI is authoritative. It is probed directly,
+    ///   without reading any profile registry, so a direct probe works from
+    ///   a clean or mixed registry. `--profile` only scopes that probe: a
+    ///   named profile must exist and be a MongoDB profile, otherwise the
+    ///   combination is rejected instead of probing a different backend.
+    /// - Without a URI, the resolved profile is the target. A MongoDB
+    ///   profile then fails closed (a live check needs a per-operation URI),
+    ///   while a file profile performs the local structural check and
+    ///   reports `backend: "file"`.
     pub(crate) fn test_connection(
         &self,
         config_dir: Option<&str>,
@@ -250,6 +267,26 @@ impl DatabaseService {
         mongo_uri: Option<&SecretString>,
         allow_insecure_transport: bool,
     ) -> Result<DatabaseConnectionStatus, DatabaseError> {
+        if let Some(uri) = mongo_uri {
+            if let Some(requested) = profile_id {
+                let profile = self.resolve_profile(config_dir, Some(requested))?;
+                if !matches!(profile.storage, ProfileStorage::MongoDb { .. }) {
+                    return Err(validation(format!(
+                        "profile {requested} is a file profile, not MongoDB; refusing to substitute its local database for the requested MongoDB probe (omit --profile for a direct MongoDB probe)"
+                    )));
+                }
+            }
+            let probe = self
+                .stores
+                .probe_mongo(uri.expose_secret(), allow_insecure_transport);
+            return Ok(DatabaseConnectionStatus {
+                ok: probe.ok,
+                transaction_capable: probe.transaction_capable,
+                state: probe.state,
+                detail: probe.detail,
+                backend: "mongodb",
+            });
+        }
         let profile = self.resolve_profile(config_dir, profile_id)?;
         match &profile.storage {
             ProfileStorage::File { .. } => {
@@ -265,22 +302,12 @@ impl DatabaseService {
                         crate::modules::database::store::ProbeState::Disconnected
                     },
                     detail: status.detail,
+                    backend: "file",
                 })
             }
-            ProfileStorage::MongoDb { .. } => {
-                let uri = mongo_uri.ok_or_else(|| {
-                    validation("MongoDB connection tests require a per-operation connection URI")
-                })?;
-                let probe = self
-                    .stores
-                    .probe_mongo(uri.expose_secret(), allow_insecure_transport);
-                Ok(DatabaseConnectionStatus {
-                    ok: probe.ok,
-                    transaction_capable: probe.transaction_capable,
-                    state: probe.state,
-                    detail: probe.detail,
-                })
-            }
+            ProfileStorage::MongoDb { .. } => Err(validation(
+                "MongoDB connection tests require a per-operation connection URI (pass --database-url-stdin for a direct probe)",
+            )),
         }
     }
 

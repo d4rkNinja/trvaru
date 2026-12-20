@@ -555,3 +555,345 @@ fn note_list_pagination_reports_total_and_continuation_without_duplicates() {
         serde_json::from_slice(&stale_output.stdout).expect("error envelope");
     assert_eq!(error["error"]["code"].as_str(), Some("USAGE_ERROR"));
 }
+
+fn create_note_for_label(config: &str, title: &str, content: &str) -> serde_json::Value {
+    let mut args = org_args(config, &["note", "create", title]);
+    args.push("--content-stdin".to_owned());
+    let output = run(&args, &frames(MASTER, &[content]));
+    assert_no_canaries(&output, &[MASTER, RECOVERY, content]);
+    json_stdout(&output, "create note for archived label")
+}
+
+fn list_notes_json(config: &str, extra: &[&str]) -> serde_json::Value {
+    let mut route = vec!["note", "list"];
+    route.extend(extra.iter().copied());
+    let output = run(&org_args(config, &route), &frames(MASTER, &[]));
+    assert_no_canaries(&output, &[MASTER, RECOVERY]);
+    json_stdout(&output, "note list with archived state")
+}
+
+fn list_notes_text(config: &str, extra: &[&str]) -> String {
+    let mut args = vec![
+        "note".to_owned(),
+        "list".to_owned(),
+        "--passphrase-stdin".to_owned(),
+        "--config-dir".to_owned(),
+        config.to_owned(),
+    ];
+    args.extend(extra.iter().map(|part| (*part).to_owned()));
+    let output = run(&args, &frames(MASTER, &[]));
+    assert_no_canaries(
+        &output,
+        &[
+            MASTER,
+            RECOVERY,
+            "alpha-content-canary",
+            "beta-content-canary",
+        ],
+    );
+    assert!(
+        output.status.success(),
+        "text note list failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn notes_by_id(page: &serde_json::Value) -> std::collections::BTreeMap<String, serde_json::Value> {
+    page["items"]
+        .as_array()
+        .expect("note list items")
+        .iter()
+        .map(|item| {
+            (
+                item["id"].as_str().expect("note id").to_owned(),
+                item.clone(),
+            )
+        })
+        .collect()
+}
+
+///Inclusive listings label archived rows without changing filtering, paging,
+/// or masking: default listing excludes the archived note, `--include-archived`
+/// shows both rows with an explicit archived state in text and JSON, and
+/// restoring clears the label while the row count stays stable.
+#[test]
+fn note_list_labels_archived_rows_in_text_and_json() {
+    let dir = TestDir::new("note-archived-labels");
+    let config = init_vault(&dir);
+    let pass_frames = frames(MASTER, &[]);
+
+    let create = |title: &str, content: &str| create_note_for_label(&config, title, content);
+    let archived_receipt = create("alpha-archived", "alpha-content-canary");
+    let active_receipt = create("beta-active", "beta-content-canary");
+    let archived_id = archived_receipt["noteId"]
+        .as_str()
+        .expect("archived note id");
+    let active_id = active_receipt["noteId"].as_str().expect("active note id");
+
+    let list_json = |extra: &[&str]| list_notes_json(&config, extra);
+    let list_text = |extra: &[&str]| list_notes_text(&config, extra);
+    let by_id = |page: &serde_json::Value| notes_by_id(page);
+
+    // Both live: default and inclusive listings agree (2 rows, no archived).
+    let page = list_json(&[]);
+    assert_eq!(page["total"].as_u64(), Some(2));
+    let rows = by_id(&page);
+    assert_eq!(rows.len(), 2);
+    for row in rows.values() {
+        assert_eq!(row["archived"].as_bool(), Some(false));
+        assert!(
+            row["archivedAt"].is_null(),
+            "live note must carry null archivedAt"
+        );
+    }
+
+    // Archive alpha; default listing must still exclude it.
+    let remove_args = org_args(&config, &["note", "remove", "alpha-archived", "--confirm"]);
+    let remove_output = run(&remove_args, &pass_frames);
+    assert_no_canaries(&remove_output, &[MASTER, RECOVERY]);
+    let _ = json_stdout(&remove_output, "archive note");
+    let page = list_json(&[]);
+    assert_eq!(
+        page["total"].as_u64(),
+        Some(1),
+        "default list excludes archived"
+    );
+    assert!(list_text(&[]).contains("beta-active"));
+    assert!(!list_text(&[]).contains("alpha-archived"));
+
+    // Inclusive JSON: both rows, alpha explicitly archived, beta not; no dupes.
+    let page = list_json(&["--include-archived"]);
+    assert_eq!(page["total"].as_u64(), Some(2));
+    let rows = by_id(&page);
+    assert_eq!(rows.len(), 2, "inclusive rows must not duplicate");
+    let alpha = &rows[archived_id];
+    assert_eq!(alpha["archived"].as_bool(), Some(true));
+    let archived_at = alpha["archivedAt"].as_str().expect("archivedAt timestamp");
+    assert_ne!(archived_at, "");
+    let beta = &rows[active_id];
+    assert_eq!(beta["archived"].as_bool(), Some(false));
+    assert!(beta["archivedAt"].is_null());
+
+    // Inclusive text: the badge appears on alpha's row only.
+    let text = list_text(&["--include-archived"]);
+    let alpha_row = text
+        .lines()
+        .find(|line| line.contains("alpha-archived"))
+        .expect("archived row in text list");
+    assert!(alpha_row.contains("[archived]"), "got: {text}");
+    let beta_row = text
+        .lines()
+        .find(|line| line.contains("beta-active"))
+        .expect("active row in text list");
+    assert!(!beta_row.contains("[archived]"), "got: {text}");
+
+    // Restore: inclusive rows unchanged in count, archived state cleared.
+    let restore_args = org_args(&config, &["note", "restore", "alpha-archived", "--confirm"]);
+    let restore_output = run(&restore_args, &pass_frames);
+    assert_no_canaries(&restore_output, &[MASTER, RECOVERY]);
+    let _ = json_stdout(&restore_output, "restore note");
+    let page = list_json(&["--include-archived"]);
+    assert_eq!(page["total"].as_u64(), Some(2));
+    let rows = by_id(&page);
+    assert_eq!(rows.len(), 2);
+    for row in rows.values() {
+        assert_eq!(row["archived"].as_bool(), Some(false));
+        assert!(row["archivedAt"].is_null());
+    }
+    let text = list_text(&["--include-archived"]);
+    assert!(!text.contains("[archived]"), "got: {text}");
+    let page = list_json(&[]);
+    assert_eq!(
+        page["total"].as_u64(),
+        Some(2),
+        "restored note is live again"
+    );
+}
+
+fn suggested_confirmation_flag(output: &std::process::Output, context: &str) -> String {
+    let envelope: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("error envelope stdout");
+    assert_eq!(
+        envelope["error"]["code"].as_str(),
+        Some("CONFIRMATION_REQUIRED"),
+        "{context}: {envelope}"
+    );
+    let message = envelope["error"]["message"]
+        .as_str()
+        .expect("confirmation message")
+        .to_owned();
+    // The diagnostic must recommend exactly the flag the route accepts:
+    // copying it verbatim has to work, so an unaccepted suggestion (the
+    // shipped --yes wording on a --confirm-only route) fails here.
+    let flag = message
+        .split("pass ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("message must suggest a flag")
+        .trim_end_matches([')', ','])
+        .to_owned();
+    assert!(
+        !message.contains("--yes") || flag == "--yes",
+        "{context}: message suggests an unaccepted flag: {message}"
+    );
+    flag
+}
+
+fn archived_note_by_id(config: &str, note_id: &str) -> serde_json::Value {
+    let page = json_stdout(
+        &run(
+            &org_args(config, &["note", "list", "--include-archived"]),
+            &frames(MASTER, &[]),
+        ),
+        "list notes for restore check",
+    );
+    page["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|item| item["id"].as_str() == Some(note_id))
+        .expect("note still listed")
+        .clone()
+}
+
+///Drives the archived-note restore accept loop: deny without confirmation,
+/// prove no mutation, then copy the diagnosed flag exactly and restore.
+fn exercise_archived_restore(config: &str, note_id: &str, pass_frames: &[u8]) {
+    let denied = run(
+        &org_args(config, &["note", "restore", "restore-me"]),
+        pass_frames,
+    );
+    assert_no_canaries(&denied, &[MASTER, RECOVERY]);
+    assert_eq!(denied.status.code(), Some(17), "exit must stay 17");
+    let flag = suggested_confirmation_flag(&denied, "note restore");
+    assert_eq!(flag, "--confirm", "restore accepts only --confirm");
+
+    let after_denial = archived_note_by_id(config, note_id);
+    assert_eq!(after_denial["archived"].as_bool(), Some(true));
+
+    let restored = run(
+        &org_args(config, &["note", "restore", "restore-me", flag.as_str()]),
+        pass_frames,
+    );
+    assert_no_canaries(&restored, &[MASTER, RECOVERY]);
+    let _ = json_stdout(&restored, "restore with suggested flag");
+    let after_restore = archived_note_by_id(config, note_id);
+    assert_eq!(after_restore["archived"].as_bool(), Some(false));
+    assert!(after_restore["archivedAt"].is_null());
+}
+
+///Drives the history-restore accept loop on the live note: edit once for a
+/// prior version, deny without confirmation, prove the revision is
+/// unchanged, then copy the diagnosed flag exactly and restore.
+fn exercise_history_restore(config: &str, pass_frames: &[u8]) {
+    let edit_args = org_args(config, &["note", "edit", "restore-me", "--content-stdin"]);
+    let edited = run(&edit_args, &frames(MASTER, &["restore-canary-v2"]));
+    assert_no_canaries(&edited, &[MASTER, RECOVERY, "restore-canary-v2"]);
+    let edited = json_stdout(&edited, "edit note to create history");
+    let edited_revision = edited["noteRevision"].as_u64().expect("edited revision");
+
+    let history = json_stdout(
+        &run(
+            &org_args(config, &["note", "history", "list", "restore-me"]),
+            pass_frames,
+        ),
+        "list note history",
+    );
+    let version_id = history["items"]
+        .as_array()
+        .expect("history items")
+        .first()
+        .expect("history version")["versionId"]
+        .as_str()
+        .expect("version id")
+        .to_owned();
+
+    let denied_restore = run(
+        &org_args(
+            config,
+            &[
+                "note",
+                "history",
+                "restore",
+                "restore-me",
+                version_id.as_str(),
+            ],
+        ),
+        pass_frames,
+    );
+    assert_no_canaries(&denied_restore, &[MASTER, RECOVERY]);
+    assert_eq!(denied_restore.status.code(), Some(17));
+    let history_flag = suggested_confirmation_flag(&denied_restore, "note history restore");
+    assert_eq!(history_flag, "--confirm");
+
+    let shown = json_stdout(
+        &run(
+            &org_args(config, &["note", "show", "restore-me"]),
+            pass_frames,
+        ),
+        "show after denied history restore",
+    );
+    assert_eq!(
+        shown["revision"].as_u64(),
+        Some(edited_revision),
+        "denied history restore must not change the note"
+    );
+
+    let history_restored = run(
+        &org_args(
+            config,
+            &[
+                "note",
+                "history",
+                "restore",
+                "restore-me",
+                version_id.as_str(),
+                history_flag.as_str(),
+            ],
+        ),
+        pass_frames,
+    );
+    assert_no_canaries(&history_restored, &[MASTER, RECOVERY]);
+    let _ = json_stdout(&history_restored, "history restore with suggested flag");
+    let shown = json_stdout(
+        &run(
+            &org_args(config, &["note", "show", "restore-me"]),
+            pass_frames,
+        ),
+        "show after history restore",
+    );
+    assert_eq!(
+        shown["revision"].as_u64(),
+        Some(edited_revision + 1),
+        "accepted flag must perform the history restore"
+    );
+}
+
+///The terminal is piped in these tests, so an unconfirmed restore must fail
+/// closed with a diagnostic whose suggested flag — copied exactly — is the
+/// one the route accepts, and the note must stay archived until then. The
+/// same wording audit covers `note history restore`, which accepts only
+/// `--confirm` and must keep its confirmation requirement.
+#[test]
+fn note_restore_diagnostic_suggests_only_the_accepted_flag() {
+    let dir = TestDir::new("note-restore-confirmation");
+    let config = init_vault(&dir);
+    let pass_frames = frames(MASTER, &[]);
+
+    let mut create_args = org_args(&config, &["note", "create", "restore-me"]);
+    create_args.push("--content-stdin".to_owned());
+    let created = run(&create_args, &frames(MASTER, &["restore-canary-v1"]));
+    assert_no_canaries(&created, &[MASTER, RECOVERY, "restore-canary-v1"]);
+    let created = json_stdout(&created, "create note to restore");
+    let note_id = created["noteId"].as_str().expect("note id").to_owned();
+
+    let archived = run(
+        &org_args(&config, &["note", "remove", "restore-me", "--confirm"]),
+        &pass_frames,
+    );
+    let _ = json_stdout(&archived, "archive note to restore");
+
+    exercise_archived_restore(&config, &note_id, &pass_frames);
+    exercise_history_restore(&config, &pass_frames);
+}

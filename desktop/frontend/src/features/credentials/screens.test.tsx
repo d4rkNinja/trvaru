@@ -20,6 +20,18 @@ import { CredentialEditor } from "./components/CredentialEditor"
 import { CredentialDetailsPane } from "./components/CredentialDetailsPane"
 import { CredentialList } from "./components/CredentialList"
 import { folderAncestors } from "./components/credential-breadcrumbs-data"
+import type { VaultMetadata } from "@/features/storage/contracts"
+
+const vaultChoiceState = vi.hoisted(() => ({
+  listVaults: vi.fn(),
+  useVault: vi.fn(),
+}))
+vi.mock("@/features/storage/service", () => ({
+  createTauriStorageService: () => ({
+    listVaults: vaultChoiceState.listVaults,
+    useVault: vaultChoiceState.useVault,
+  }),
+}))
 import {
   CREDENTIALS_LAYOUT_STORAGE_KEY,
   parseCredentialsLayout,
@@ -1269,6 +1281,69 @@ describe("credentials screens", () => {
     )
     expect(screen.getByText("Selected vault vault_01…cdef")).toBeInTheDocument()
     expect(screen.queryByText(vaultId)).not.toBeInTheDocument()
+  })
+
+  it("UnlockScreen offers a vault choice when the profile has no default vault", async () => {
+    const user = userEvent.setup()
+    const ts = "2024-01-01T00:00:00.000Z"
+    const vault = (id: string, name: string): VaultMetadata => ({
+      id,
+      databaseId: "database_1",
+      name,
+      active: false,
+      default: false,
+      createdAt: ts,
+      updatedAt: ts,
+      vaultRevision: 0,
+      databaseRevision: 3,
+      credentialCount: 2,
+      folderCount: 0,
+      tagCount: 0,
+      noteCount: 0,
+      historyCount: 0,
+    })
+    const personal = vault("vault_personal", "Personal")
+    const work = vault("vault_work", "Work")
+    vaultChoiceState.listVaults.mockResolvedValue([personal, work])
+    vaultChoiceState.useVault.mockResolvedValue(undefined)
+    const unlock = vi.fn(async () => ({
+      locked: false,
+      profileId: "peer-b",
+      databaseId: "database_1",
+      vaultSelectionRequired: true,
+    }))
+    const status = vi.fn(async () => ({
+      locked: false,
+      profileId: "peer-b",
+      databaseId: "database_1",
+      vaultId: work.id,
+    }))
+    const onUnlocked = vi.fn()
+    render(
+      <AppearanceProvider>
+        <UnlockScreen
+          service={makeService({ unlock, status })}
+          profileId="peer-b"
+          onUnlocked={onUnlocked}
+        />
+      </AppearanceProvider>,
+    )
+    await user.type(screen.getByLabelText("Master passphrase"), "correct horse")
+    await user.click(screen.getByRole("button", { name: /^unlock$/i }))
+    // The catalog authenticated but no vault resolved: the passphrase form
+    // is replaced by the vault choice, and the secret inputs are cleared.
+    expect(await screen.findByText("Choose a vault")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Master passphrase")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Work/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Personal/ })).toBeInTheDocument()
+    expect(onUnlocked).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole("button", { name: /Work/ }))
+    expect(vaultChoiceState.useVault).toHaveBeenCalledWith("vault_work")
+    // Success is only reported after the engine re-confirms an unlocked,
+    // vault-scoped session.
+    await waitFor(() => expect(onUnlocked).toHaveBeenCalled())
+    expect(onUnlocked).toHaveBeenCalledWith(expect.objectContaining({ vaultId: "vault_work" }))
   })
 
   it("UnlockScreen disables inputs, recovery, and start-over while unlocking", async () => {

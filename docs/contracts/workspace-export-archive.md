@@ -138,7 +138,10 @@ The service then:
    against the container.
 8. Atomically renames staging to the destination.
 9. With `--open`, resolves the owner key and activates the workspace; a
-   missing, incorrect, or locked key does not fail the import.
+   missing, incorrect, or locked key does not fail the import. Without
+   `--open`, a supplied `--key` is not consulted, registered, or selected:
+   the receipt reports `keySupplied` and a `keyNote` naming
+   `workspace locate-key` as the registration step.
 10. On any failure, removes only staging. The destination is never partially
     populated.
 
