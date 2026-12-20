@@ -259,6 +259,8 @@ export interface OnboardingImportWorkspaceReceipt {
   files: number
   bytes: number
   ownerKeyPresent: boolean
+  keySupplied: boolean
+  keyNote: string | null
   opened: boolean
   activationRequested: boolean
   activated: boolean

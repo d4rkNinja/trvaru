@@ -74,7 +74,7 @@ fn tag_receipt(receipt: &crate::modules::credential::tags::TagMutationReceipt) -
 }
 
 fn note_json(note: &NoteMetadata) -> Value {
-    json!({"id":note.id,"credentialId":note.credential_id,"folderId":note.folder_id,"title":note.title,"format":note.format,"sensitivity":note.sensitivity,"tags":note.tags,"tagIds":note.tag_ids,"pinned":note.pinned,"revision":note.revision,"createdAt":note.created_at,"updatedAt":note.updated_at})
+    json!({"id":note.id,"credentialId":note.credential_id,"folderId":note.folder_id,"title":note.title,"format":note.format,"sensitivity":note.sensitivity,"tags":note.tags,"tagIds":note.tag_ids,"pinned":note.pinned,"archived":note.archived_at.is_some(),"archivedAt":note.archived_at,"revision":note.revision,"createdAt":note.created_at,"updatedAt":note.updated_at})
 }
 
 fn note_receipt(receipt: &crate::modules::note::NoteMutationReceipt) -> Value {

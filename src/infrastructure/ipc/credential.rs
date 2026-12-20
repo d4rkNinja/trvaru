@@ -87,6 +87,10 @@ pub(crate) fn credential_error(error: CredentialError) -> IpcError {
         CredentialError::Ambiguous => {
             ipc_error_named("ambiguous", "credential reference is ambiguous")
         }
+        CredentialError::VaultSelectionRequired => ipc_error_named(
+            "vault-selection-required",
+            "no vault is selected for this profile; list the vaults and select one explicitly",
+        ),
         CredentialError::Conflict | CredentialError::DuplicateName => {
             ipc_error_named("conflict", "credential revision or name conflict")
         }
@@ -531,6 +535,7 @@ pub(crate) struct AccessStatusResponse {
     profile_id: Option<String>,
     database_id: Option<String>,
     vault_id: Option<String>,
+    vault_selection_required: bool,
     storage_kind: Option<String>,
     storage_location: Option<String>,
     storage_file_present: Option<bool>,
@@ -544,6 +549,7 @@ impl From<&AccessStatus> for AccessStatusResponse {
             profile_id: status.profile_id.clone(),
             database_id: status.database_id.clone(),
             vault_id: status.vault_id.clone(),
+            vault_selection_required: status.vault_selection_required,
             storage_kind: status.storage_kind.clone(),
             storage_location: status.storage_location.clone(),
             storage_file_present: status.storage_file_present,

@@ -585,6 +585,8 @@ function parseWorkspaceImportReceipt(
     "files",
     "bytes",
     "ownerKeyPresent",
+    "keySupplied",
+    "keyNote",
     "opened",
     "activationRequested",
     "activated",
@@ -614,6 +616,9 @@ function parseWorkspaceImportReceipt(
     files: requireCount(record, "files", operation),
     bytes: requireCount(record, "bytes", operation),
     ownerKeyPresent: requireBoolean(record, "ownerKeyPresent", operation),
+    keySupplied: requireBoolean(record, "keySupplied", operation),
+    keyNote:
+      record.keyNote === null ? null : requireString(record, "keyNote", operation, 512),
     opened: requireBoolean(record, "opened", operation),
     activationRequested: requireBoolean(record, "activationRequested", operation),
     activated: requireBoolean(record, "activated", operation),

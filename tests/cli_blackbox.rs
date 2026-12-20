@@ -217,6 +217,12 @@ fn workspace_help_lists_only_supported_routable_subcommands() {
             !leaf_text.contains("UNIMPLEMENTED"),
             "workspace {name} must not present a deferred stub: {leaf_text}"
         );
+        if *name == "import" {
+            assert!(
+                leaf_text.contains("does not register or select this key"),
+                "import help must state --key is not registered without --open: {leaf_text}"
+            );
+        }
     }
 }
 
@@ -6749,10 +6755,182 @@ fn workspace_import_open_without_owner_key_reports_imported_not_opened() {
     );
     let plain_json = assert_compact_stdout_json(&plain);
     assert_eq!(plain_json["status"].as_str(), Some("imported"));
+    assert_eq!(plain_json["keySupplied"].as_bool(), Some(false));
+    assert!(plain_json["keyNote"].is_null());
     assert_eq!(plain_json["activationRequested"].as_bool(), Some(false));
     assert_eq!(plain_json["activated"].as_bool(), Some(false));
     assert_eq!(plain_json["opened"].as_bool(), Some(false));
     assert!(plain_json["activationFailure"].is_null());
+
+    // Import-only with --key: the key is deliberately NOT registered or
+    // selected. Exit stays 0 (files imported), but the result must say so
+    // and name locate-key as the next step; authenticated verification
+    // still cannot see the key until it is registered.
+    let import_only_destination = dir.path().join("imported-key-only");
+    let import_only = run_with_frames(
+        &[
+            "workspace",
+            "import",
+            "--json",
+            "--key",
+            parked_owner_key.to_str().expect("utf8 owner key path"),
+            "--destination",
+            import_only_destination
+                .to_str()
+                .expect("utf8 import-only destination"),
+            archive.to_str().expect("utf8 archive path"),
+        ],
+        b"",
+    );
+    assert!(
+        import_only.status.success(),
+        "import-only with --key must succeed as a plain import\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&import_only.stdout),
+        String::from_utf8_lossy(&import_only.stderr)
+    );
+    let import_only_json = assert_compact_stdout_json(&import_only);
+    assert_eq!(import_only_json["status"].as_str(), Some("imported"));
+    assert_eq!(import_only_json["keySupplied"].as_bool(), Some(true));
+    assert_eq!(import_only_json["ownerKeyPresent"].as_bool(), Some(false));
+    assert_eq!(import_only_json["activated"].as_bool(), Some(false));
+    let key_note = import_only_json["keyNote"]
+        .as_str()
+        .expect("import-only --key must carry an explicit keyNote");
+    assert!(
+        key_note.contains("not registered or selected"),
+        "keyNote must state the key was not registered: {key_note}"
+    );
+    assert!(
+        key_note.contains(&import_only_destination.to_string_lossy().into_owned()),
+        "keyNote must name the imported destination: {key_note}"
+    );
+    assert_output_has_no_canaries(&import_only, &[master, recovery]);
+
+    // Human output says the same contract and names the follow-up command.
+    let import_only_text_destination = dir.path().join("imported-key-only-text");
+    let import_only_text = run_with_frames(
+        &[
+            "workspace",
+            "import",
+            "--key",
+            parked_owner_key.to_str().expect("utf8 owner key path"),
+            "--destination",
+            import_only_text_destination
+                .to_str()
+                .expect("utf8 import-only text destination"),
+            archive.to_str().expect("utf8 archive path"),
+        ],
+        b"",
+    );
+    assert!(import_only_text.status.success());
+    let import_only_text_stdout =
+        String::from_utf8(import_only_text.stdout.clone()).expect("stdout utf8");
+    assert!(
+        import_only_text_stdout.contains("supplied --key was not registered or selected"),
+        "text output must state the key was not registered:\n{import_only_text_stdout}"
+    );
+    assert!(
+        import_only_text_stdout.contains("workspace locate-key <owner-key-path> --workspace"),
+        "text output must name the locate-key next step:\n{import_only_text_stdout}"
+    );
+
+    // The key is still invisible to authenticated verification until the
+    // operator registers it: requested authentication fails nonzero, and
+    // the owner-key check reports that no registered key was found.
+    let verify_frames_import_only = format!("{master}\n");
+    let unverified = run_with_frames(
+        &[
+            "workspace",
+            "verify",
+            "--json",
+            "--passphrase-stdin",
+            import_only_destination.to_str().expect("utf8 destination"),
+        ],
+        verify_frames_import_only.as_bytes(),
+    );
+    assert!(
+        !unverified.status.success(),
+        "import-only --key must not make authenticated verification pass\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&unverified.stdout),
+        String::from_utf8_lossy(&unverified.stderr)
+    );
+    let unverified_stdout = String::from_utf8(unverified.stdout.clone()).expect("stdout utf8");
+    assert!(
+        unverified_stdout.contains("no owner key was found"),
+        "verification must report the unregistered key as not found:\n{unverified_stdout}"
+    );
+
+    // Registering the supplied key location is the supported next step:
+    // locate-key resolves it against the imported workspace, and the next
+    // authenticated verification passes.
+    let located = run_with_frames(
+        &[
+            "workspace",
+            "locate-key",
+            "--json",
+            "--workspace",
+            import_only_destination.to_str().expect("utf8 destination"),
+            parked_owner_key.to_str().expect("utf8 owner key path"),
+        ],
+        b"",
+    );
+    assert!(
+        located.status.success(),
+        "locate-key must register the supplied owner key\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&located.stdout),
+        String::from_utf8_lossy(&located.stderr)
+    );
+    let located_json = assert_compact_stdout_json(&located);
+    assert_eq!(located_json["matchesWorkspace"].as_bool(), Some(true));
+    // Registration alone does not authenticate the workspace: verify now
+    // resolves the registered key (owner-key check passes) but the
+    // imported workspace still has no machine-local anchor beside the
+    // key, so the supported open step must run first. It materializes
+    // the runtime registry, publishes/verifies the anchor beside the
+    // registered key, and selects the workspace.
+    let opened_after_locate = run_with_frames(
+        &[
+            "workspace",
+            "open",
+            "--json",
+            "--passphrase-stdin",
+            import_only_destination.to_str().expect("utf8 destination"),
+        ],
+        verify_frames_import_only.as_bytes(),
+    );
+    assert!(
+        opened_after_locate.status.success(),
+        "workspace open must succeed after locate-key\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&opened_after_locate.stdout),
+        String::from_utf8_lossy(&opened_after_locate.stderr)
+    );
+    let opened_json = assert_compact_stdout_json(&opened_after_locate);
+    assert_eq!(opened_json["ownerKeyPresent"].as_bool(), Some(true));
+    assert_eq!(opened_json["unlocked"].as_bool(), Some(true));
+    assert_eq!(opened_json["active"].as_bool(), Some(true));
+    let verified_after_locate = run_with_frames(
+        &[
+            "workspace",
+            "verify",
+            "--json",
+            "--passphrase-stdin",
+            import_only_destination.to_str().expect("utf8 destination"),
+        ],
+        verify_frames_import_only.as_bytes(),
+    );
+    assert!(
+        verified_after_locate.status.success(),
+        "authenticated verification must pass after locate-key and open\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&verified_after_locate.stdout),
+        String::from_utf8_lossy(&verified_after_locate.stderr)
+    );
+    let verified_stdout =
+        String::from_utf8(verified_after_locate.stdout.clone()).expect("stdout utf8");
+    assert!(
+        verified_stdout.contains("\"authenticated\":true"),
+        "{verified_stdout}"
+    );
+    assert_output_has_no_canaries(&verified_after_locate, &[master, recovery]);
 
     // Supplying the correct owner key completes the requested activation.
     let keyed_destination = dir.path().join("imported-keyed");
@@ -6778,6 +6956,8 @@ fn workspace_import_open_without_owner_key_reports_imported_not_opened() {
     );
     let keyed_json = assert_compact_stdout_json(&keyed);
     assert_eq!(keyed_json["status"].as_str(), Some("imported-and-opened"));
+    assert_eq!(keyed_json["keySupplied"].as_bool(), Some(true));
+    assert!(keyed_json["keyNote"].is_null());
     assert_eq!(keyed_json["activationRequested"].as_bool(), Some(true));
     assert_eq!(keyed_json["activated"].as_bool(), Some(true));
     assert_eq!(keyed_json["opened"].as_bool(), Some(true));
@@ -7762,6 +7942,7 @@ fn mongo_profile_status_never_claims_uninspected_storage_and_ping_states_are_typ
     let ping = json_success(&output);
     assert_eq!(ping["ok"], serde_json::json!(false));
     assert_eq!(ping["state"], "disconnected");
+    assert_eq!(ping["backend"], "mongodb");
 
     // A malformed URI is invalid before any network contact, and the URI
     // text is never echoed back.
@@ -7781,6 +7962,7 @@ fn mongo_profile_status_never_claims_uninspected_storage_and_ping_states_are_typ
     let ping = json_success(&output);
     assert_eq!(ping["ok"], serde_json::json!(false));
     assert_eq!(ping["state"], "invalid");
+    assert_eq!(ping["backend"], "mongodb");
     let ping_text = String::from_utf8_lossy(&output.stdout);
     assert!(
         !ping_text.contains("not a uri at all"),
@@ -7802,6 +7984,138 @@ fn mongo_profile_status_never_claims_uninspected_storage_and_ping_states_are_typ
         .output()
         .expect("run ping without uri");
     assert_eq!(output.status.code(), Some(2));
+
+    // Regression: an explicit MongoDB probe must never be rerouted to a
+    // saved file profile. With the file-backed profile selected and a dead
+    // MongoDB URI supplied, ping rejects the combination naming the file
+    // profile instead of reporting the local file as the MongoDB server.
+    let output = run_with_frames(
+        &[
+            "db",
+            "ping",
+            "--datastore",
+            "mongodb",
+            "--config-dir",
+            cfg,
+            "--json",
+            "--database-url-stdin",
+        ],
+        b"mongodb://127.0.0.1:59997/admin?directConnection=true\n",
+    );
+    let ping = json_success(&output);
+    assert_eq!(ping["ok"], serde_json::json!(false));
+    assert_eq!(ping["state"], "disconnected");
+    assert_eq!(ping["backend"], "mongodb");
+
+    let output = run_with_frames(
+        &[
+            "db",
+            "ping",
+            "--profile",
+            "default",
+            "--config-dir",
+            cfg,
+            "--json",
+            "--database-url-stdin",
+        ],
+        b"mongodb://127.0.0.1:59997/admin?directConnection=true\n",
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&output.stderr);
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        err.contains("file profile") || out.contains("file profile"),
+        "file-profile/Mongo-probe conflict must be named, stderr={err} stdout={out}"
+    );
+    assert!(
+        !out.contains("\"available\""),
+        "conflicting ping must never report available: {out}"
+    );
+
+    // A local-file target conflicts with a MongoDB probe outright.
+    let output = run_with_frames(
+        &[
+            "db",
+            "ping",
+            "--datastore",
+            "mongodb",
+            "--data-file",
+            dir.path().join("vault.db").to_string_lossy().as_ref(),
+            "--config-dir",
+            cfg,
+            "--json",
+            "--database-url-stdin",
+        ],
+        b"mongodb://127.0.0.1:59997/admin?directConnection=true\n",
+    );
+    assert_eq!(output.status.code(), Some(2));
+}
+
+/// Regression: a direct MongoDB probe works from an empty profile registry
+/// (no saved profile to resolve) and reports the mongodb backend. It must
+/// not demand a profile id or fall back to local state.
+#[test]
+fn mongo_ping_direct_probe_works_with_empty_registry() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let empty_config = dir.path().join("empty-config");
+    std::fs::create_dir_all(&empty_config).expect("empty config dir");
+    let cfg = empty_config.to_str().expect("utf8 config dir");
+
+    let output = run_with_frames(
+        &[
+            "db",
+            "ping",
+            "--datastore",
+            "mongodb",
+            "--config-dir",
+            cfg,
+            "--json",
+            "--database-url-stdin",
+        ],
+        b"mongodb://127.0.0.1:59997/admin?directConnection=true\n",
+    );
+    let ping = json_success(&output);
+    assert_eq!(ping["ok"], serde_json::json!(false));
+    assert_eq!(ping["state"], "disconnected");
+    assert_eq!(ping["backend"], "mongodb");
+
+    let output = run_with_frames(
+        &[
+            "db",
+            "ping",
+            "--datastore",
+            "mongodb",
+            "--config-dir",
+            cfg,
+            "--json",
+            "--database-url-stdin",
+        ],
+        b"not a uri at all\n",
+    );
+    let ping = json_success(&output);
+    assert_eq!(ping["ok"], serde_json::json!(false));
+    assert_eq!(ping["state"], "invalid");
+    assert_eq!(ping["backend"], "mongodb");
+
+    // A named profile that does not exist is still an explicit error, not
+    // a silent direct probe under a wrong name.
+    let output = run_with_frames(
+        &[
+            "db",
+            "ping",
+            "--datastore",
+            "mongodb",
+            "--profile",
+            "ghost",
+            "--config-dir",
+            cfg,
+            "--json",
+            "--database-url-stdin",
+        ],
+        b"mongodb://127.0.0.1:59997/admin?directConnection=true\n",
+    );
+    assert_eq!(output.status.code(), Some(11));
 }
 
 /// Regression: registering an additional profile must not silently reroute

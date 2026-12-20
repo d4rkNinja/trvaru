@@ -690,6 +690,12 @@ pub(crate) enum CredentialError {
     /// The requested non-id reference is ambiguous.
     #[error("credential reference is ambiguous")]
     Ambiguous,
+    /// The database catalog is authenticated and open, but this profile has
+    /// no active vault selected yet: no default vault is configured and the
+    /// database holds more than one vault. Vault listing/selection are
+    /// available; credential operations require an explicit selection first.
+    #[error("no vault is selected for this profile")]
+    VaultSelectionRequired,
     /// An active credential with the same normalized name already exists in the vault.
     #[error("an active credential with this name already exists in the vault")]
     DuplicateName,

@@ -139,6 +139,11 @@ pub(crate) struct ImportReceipt {
     pub(crate) files: usize,
     pub(crate) bytes: u64,
     pub(crate) owner_key_present: bool,
+    /// Whether the caller supplied `--key`/`keyPath` for this import.
+    /// Import-only (no `--open`) deliberately does not register that key
+    /// location or select the workspace; the next step is
+    /// `workspace locate-key` (register) or a later `--open` import.
+    pub(crate) key_supplied: bool,
     pub(crate) opened: bool,
     pub(crate) activation_requested: bool,
     pub(crate) activated: bool,

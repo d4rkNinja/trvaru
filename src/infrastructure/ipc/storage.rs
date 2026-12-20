@@ -378,6 +378,7 @@ pub(crate) async fn database_ping(
             "ok": probe.ok,
             "transactionCapable": probe.transaction_capable,
             "state": probe.state.as_str(),
+            "backend": probe.backend,
             "detail": probe.detail,
         }))
     })

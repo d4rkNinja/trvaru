@@ -709,6 +709,7 @@ impl WorkspaceService {
             .found
             .as_ref()
             .ok_or_else(|| Self::classify_key_failure(&key_discovery))?;
+        self.seed_key_anchor_from_workspace(&layout, &manifest, &container, &found.path)?;
         let timestamp = self.timestamp()?;
         self.materialize_runtime_registry(&layout, &manifest, &registry, &found.path, &timestamp)?;
 
@@ -1250,6 +1251,51 @@ impl WorkspaceService {
         })
     }
 
+    /// Seeds the machine-local revision anchor beside an externally
+    /// registered owner key from the workspace's verified in-workspace
+    /// anchor, when the sibling anchor is absent. Unlock requires the
+    /// anchor at `<key>.database-anchor`; an imported workspace carries
+    /// its anchor inside the archive, so without this copy the
+    /// registered key authenticates structurally but every unlock fails
+    /// anchor reconciliation. An existing sibling anchor is never
+    /// overwritten: it is the local rollback guard and may legitimately
+    /// trail or match the imported state only through the normal
+    /// transition-verified advancement during unlock.
+    fn seed_key_anchor_from_workspace(
+        &self,
+        layout: &WorkspaceLayout,
+        manifest: &WorkspaceManifest,
+        container: &crate::modules::database::documents::FileContainer,
+        key_path: &Path,
+    ) -> Result<(), WorkspaceError> {
+        let Some(relative) = manifest.owner_key_anchor() else {
+            return Ok(());
+        };
+        let source = layout.resolve(relative)?;
+        // The in-workspace anchor must parse and match the container
+        // before any byte is trusted as the new local anchor.
+        discovery::read_anchor(self.fs.as_ref(), &source, container)?;
+        let destination = layout::key_anchor_path_for(key_path);
+        if destination == source {
+            return Ok(());
+        }
+        let destination_protected = Self::protected(&destination)?;
+        match self.fs.inspect_path(&destination_protected) {
+            Ok(PathOccupant::Vacant) => {
+                self.fs
+                    .copy_owner_only_file(&source, &destination_protected)
+                    .map_err(|_| {
+                        inaccessible("owner-key revision anchor cannot be seeded beside the key")
+                    })?;
+                Ok(())
+            }
+            Ok(_) => Ok(()),
+            Err(_) => Err(inaccessible(
+                "owner-key revision anchor cannot be inspected beside the key",
+            )),
+        }
+    }
+
     /// Registers an external owner-key location after structural verification
     /// against the workspace's database identity.
     pub(crate) fn locate_key(
@@ -1309,6 +1355,7 @@ impl WorkspaceService {
             ));
         }
         let location = key_path.to_string_lossy().into_owned();
+        self.seed_key_anchor_from_workspace(&layout, &manifest, &container, &key_path)?;
         if self.local.find(manifest.workspace_id())?.is_none() {
             let timestamp = self.timestamp()?;
             self.local.activate(LocalWorkspaceEntry {
@@ -1780,6 +1827,7 @@ impl WorkspaceService {
             files: file_count,
             bytes: total,
             owner_key_present,
+            key_supplied: request.key_path.is_some(),
             opened,
             activation_requested: request.open_after,
             activated: opened,

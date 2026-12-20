@@ -47,7 +47,7 @@ export { TimeSeriesChart } from "./TimeSeriesChart"
 export type { TimeSeriesSeries } from "./time-series-chart-data"
 export { useAnalyticsResource } from "./useAnalyticsResource"
 export type { AnalyticsResource } from "./useAnalyticsResource"
-export { formatCount, formatDay, formatDuration, formatDurationTick, formatTimestamp, humanizeEnum, percentChange, shortId } from "./format"
+export { displayZoneName, formatBucketLabel, formatBucketTick, formatCount, formatDay, formatDuration, formatDurationTick, formatTimestamp, humanizeEnum, percentChange, shortId } from "./format"
 export {
   AXIS_PROPS,
   GRID_PROPS,

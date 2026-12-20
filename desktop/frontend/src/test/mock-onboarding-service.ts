@@ -26,6 +26,8 @@ export const importedWorkspaceResult: OnboardingImportWorkspaceReceipt = {
   files: 9,
   bytes: 2048,
   ownerKeyPresent: false,
+  keySupplied: false,
+  keyNote: null,
   opened: false,
   activationRequested: false,
   activated: false,

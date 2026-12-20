@@ -100,6 +100,11 @@ pub(crate) fn credential_error(error: CredentialError) -> AppError {
             ErrorCode::UsageError,
             "The credential reference is ambiguous.".to_owned(),
         ),
+        CredentialError::VaultSelectionRequired => (
+            ErrorCode::UsageError,
+            "No vault is selected for this profile. Run `trvaru db vault list` to see the vaults in this database, then `trvaru db vault use <vault-id>` to select one."
+                .to_owned(),
+        ),
         CredentialError::DuplicateName => (
             ErrorCode::UsageError,
             "An active credential with this name already exists in the vault.".to_owned(),
@@ -833,11 +838,23 @@ pub(crate) fn status_json(status: &AccessStatus, vault_count: Option<usize>) -> 
 
 /// Interactive confirmation; non-interactive callers must have passed a
 /// confirm flag before reaching here.
-pub(crate) fn confirm_interactive(prompt: &str) -> Result<bool, AppError> {
+///
+/// `accepted_flags` names exactly the confirmation flags the calling route
+/// accepts (for example `["--confirm"]`, or `["--yes", "--confirm"]` on
+/// routes that register both). The non-interactive diagnostic recommends
+/// only those, so copying the suggestion verbatim always works — a shared
+/// message that mentions a flag the route rejects would send the caller
+/// into a usage error.
+pub(crate) fn confirm_interactive(prompt: &str, accepted_flags: &[&str]) -> Result<bool, AppError> {
     if !(std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
+        let suggestion = if accepted_flags.len() == 1 {
+            format!("pass {}", accepted_flags[0])
+        } else {
+            format!("pass {} or {}", accepted_flags[0], accepted_flags[1])
+        };
         return Err(AppError::new(
             ErrorCode::ConfirmationRequired,
-            "explicit confirmation is required (pass --yes or --confirm)",
+            format!("explicit confirmation is required ({suggestion})"),
         ));
     }
     dialoguer::Confirm::new()

@@ -53,6 +53,9 @@ import {
   PROJECTS_LAYOUT_KEY,
   SEMANTIC_COLORS,
   TimeSeriesChart,
+  displayZoneName,
+  formatBucketLabel,
+  formatBucketTick,
   formatCount,
   formatDuration,
   formatTimestamp,
@@ -299,7 +302,8 @@ export function ProjectsDashboardScreen({
     () =>
       dashboard?.outcomeSeries.buckets.map((bucket) => ({
         start: bucket.start,
-        label: bucket.label,
+        label: formatBucketTick(bucket.start, bucket.label, dashboard.range.bucket),
+        tooltipLabel: formatBucketLabel(bucket.start, bucket.label),
         completed: bucket.completed,
         failed: bucket.failed,
         denied: bucket.denied,
@@ -442,7 +446,7 @@ export function ProjectsDashboardScreen({
             key={widgetId}
             className="@min-[62rem]:col-span-2"
             title="Execution activity"
-            description="Managed executions per bucket, stacked by recorded outcome. Active and unknown records are never counted as finished."
+            description={`Managed executions per bucket, stacked by recorded outcome. Times in ${displayZoneName()}. Active and unknown records are never counted as finished.`}
             actions={
               <ChartInfo
                 label="Execution activity"
@@ -638,7 +642,8 @@ export function ProjectsDashboardScreen({
               <TimeSeriesChart
                 points={dashboard.series.buckets.map((bucket) => ({
                   start: bucket.start,
-                  label: bucket.label,
+                  label: formatBucketTick(bucket.start, bucket.label, dashboard.range.bucket),
+                  tooltipLabel: formatBucketLabel(bucket.start, bucket.label),
                   references: bucket.references,
                   deliveries: bucket.deliveries,
                   executions: bucket.executions,

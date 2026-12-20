@@ -109,7 +109,7 @@ export function TagPicker({
   }
 
   return (
-    <div className="grid gap-(--spacing-group)">
+    <div className="grid min-w-0 gap-(--spacing-group)">
     <Combobox
       multiple
       items={optionNames}
@@ -164,7 +164,7 @@ export function TagPicker({
           disabled={disabled || atLimit}
           placeholder={selected.length === 0 ? "Add tags…" : ""}
           bare
-          className="h-6 min-w-16 flex-1"
+          className="h-6 min-w-0 flex-1"
           aria-label="Search or create tags"
           onFocus={() => setOpen(true)}
         />

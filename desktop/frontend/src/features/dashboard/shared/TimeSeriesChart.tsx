@@ -80,10 +80,16 @@ export function TimeSeriesChart({
     [points, series],
   )
   const labels = new Map(keyedPoints.map((point) => [String(point[xKey]), String(point.label ?? point[xKey])]))
+  // Points may carry a fuller `tooltipLabel` (date + clock) than the short
+  // axis tick; the tooltip prefers it so a hovered bucket is unambiguous
+  // even when ticks repeat across midnight.
+  const tooltipLabels = new Map(
+    keyedPoints.map((point) => [String(point[xKey]), String(point.tooltipLabel ?? point.label ?? point[xKey])]),
+  )
   const tick = (value: unknown) => labels.get(String(value)) ?? String(value)
   // Tooltip heading uses the same human tick text as the axis, never the
   // raw ISO bucket key Recharts hands the label formatter.
-  const tooltipLabel = (value: unknown) => tick(value)
+  const tooltipLabel = (value: unknown) => tooltipLabels.get(String(value)) ?? tick(value)
   const tooltipFormatter = valueFormatter
     ? (value: unknown) => valueFormatter(Number(value))
     : undefined

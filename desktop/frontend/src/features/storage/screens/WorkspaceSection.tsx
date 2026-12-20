@@ -854,6 +854,7 @@ function ImportDialog({
                 value={receipt.ownerKeyPresent ? "present — ready to open" : "not in the archive — supply it when opening"}
               />
               <MetadataRow label="Active workspace" value={receipt.opened ? "now the imported workspace" : "unchanged"} />
+              {receipt.keyNote ? <MetadataRow label="Supplied owner key" value={receipt.keyNote} /> : null}
             </MetadataList>
           </div>
         ) : (

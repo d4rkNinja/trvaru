@@ -2119,37 +2119,32 @@ impl AppState {
     }
 
     /// Drops geometry-anchored overlays after a terminal resize while keeping
-    /// in-memory drafts.
+    /// in-memory drafts and modal ownership.
     ///
     /// Revealed plaintext and the command palette are tied to stale
-    /// coordinates and are always dropped. A dirty note editor and an
-    /// in-progress credential-create form are drafts: they hold no layout
-    /// state of their own, and silently discarding typed secrets would be
-    /// worse than re-rendering them (or showing the size notice) on the next
-    /// frame. Their mode is preserved so the form returns when the terminal
-    /// expands again.
+    /// coordinates and are always dropped. Every other modal owns only
+    /// layout-independent state (text buffer and cursor, editor document,
+    /// picker index, pending action) and re-derives its geometry on the
+    /// next frame, so all of them survive a resize exactly as authored:
+    /// a dirty note editor, a text or multiline draft (including the
+    /// New Project name dialog), an open picker, a pending confirmation,
+    /// and an in-progress credential-create form. Silently discarding
+    /// typed input at a breakpoint would lose work the operator never
+    /// submitted, and below the minimum size the frame renderer shows
+    /// the size notice while the draft waits untouched. Modal mode is
+    /// preserved with the dialog, so keystrokes keep routing to the form
+    /// (never to underlying shortcut handlers) and the same form, focus,
+    /// and cursor return when the terminal expands again.
     ///
     /// Credential Details is a non-secret route, not an overlay: the split
     /// closing or opening must preserve it (with its selection) exactly like
     /// a draft, while any reveal or palette overlay sitting above it is
     /// still discarded. The narrow layout renders Details full-width from
     /// the same mode, so no route change is needed when the split closes.
-    ///
-    /// A confirmation dialog is likewise preserved exactly as authored: it
-    /// becomes actionable only through an explicit approve key, and the
-    /// pending action, its lines, and its scroll offset hold no geometry.
-    /// Dropping it on resize would silently discard an authorization the
-    /// operator may have been about to grant or refuse, and the dialog
-    /// re-renders (scroll clamped) at the new size.
     pub(crate) fn handle_resize(&mut self) {
         // A transition is anchored to the old geometry; drop it rather than
         // masking a mismatched region.
         self.transition = None;
-        let dirty_note_editor = matches!(
-            &self.dialog,
-            Some(Dialog::NoteEditor(editor)) if editor.has_unsaved_changes()
-        );
-        let confirm_pending = matches!(self.dialog, Some(Dialog::Confirm(_)));
         let create_in_progress = self.create.is_some();
         // Where the credential details route was underneath a dropped
         // overlay (or directly active) before this resize.
@@ -2166,17 +2161,19 @@ impl AppState {
             Mode::ConfirmDialog => match &self.dialog {
                 Some(Dialog::Confirm(dialog)) => dialog.return_mode == Mode::Details,
                 Some(Dialog::TypePicker(picker)) => picker.return_mode == Mode::Details,
+                Some(Dialog::ListPicker(picker)) => picker.return_mode == Mode::Details,
+                Some(Dialog::Text(dialog)) => dialog.return_mode == Mode::Details,
+                Some(Dialog::Multiline(dialog)) => dialog.return_mode == Mode::Details,
                 Some(Dialog::NoteEditor(editor)) => editor.return_mode == Mode::Details,
-                _ => false,
+                None => false,
             },
             _ => false,
         };
         self.reveal = None;
         self.palette = None;
-        if !dirty_note_editor && !confirm_pending {
-            self.dialog = None;
-        }
-        if dirty_note_editor || confirm_pending || create_in_progress {
+        // Drafts and other modals hold no geometry of their own; the dialog
+        // and its ConfirmDialog mode survive the resize untouched.
+        if create_in_progress || self.dialog.is_some() {
             // Drafts keep their own mode untouched.
         } else if self.mode == Mode::Details || underlying_details {
             self.mode = Mode::Details;
@@ -2940,6 +2937,45 @@ mod tests {
         );
         assert_eq!(dialog.scroll.get(), 2, "the scroll offset is preserved");
         assert_eq!(state.mode, Mode::ConfirmDialog);
+    }
+
+    #[test]
+    fn resize_preserves_a_text_draft_and_its_modal_ownership() {
+        // Regression: the New Project name dialog is a Dialog::Text. A
+        // resize 100x28 -> 56x12 -> 100x28 with no keypress in between must
+        // restore the same dialog, draft text, cursor, and modal mode, so
+        // later keystrokes still route to the form instead of underlying
+        // shortcuts (which would consume form characters as commands).
+        let mut state = AppState::new(None);
+        state.mode = Mode::ConfirmDialog;
+        state.dialog = Some(super::Dialog::Text(super::TextDialog {
+            title: "New project name".to_owned(),
+            buffer: zeroize::Zeroizing::new("platform".to_owned()),
+            masked: false,
+            bound: 256,
+            action: super::TextAction::ProjectCreateName,
+            return_mode: Mode::Normal,
+            cursor: 5,
+            error: Some("Project name is required.".to_owned()),
+        }));
+        state.handle_resize();
+        state.handle_resize();
+        let Some(super::Dialog::Text(dialog)) = &state.dialog else {
+            panic!("the text draft must survive a resize round trip");
+        };
+        assert_eq!(&*dialog.buffer, "platform", "draft text is preserved");
+        assert_eq!(dialog.cursor, 5, "cursor position is preserved");
+        assert_eq!(dialog.action, super::TextAction::ProjectCreateName);
+        assert_eq!(
+            dialog.error.as_deref(),
+            Some("Project name is required."),
+            "validation state is preserved"
+        );
+        assert_eq!(
+            state.mode,
+            Mode::ConfirmDialog,
+            "modal ownership survives the resize"
+        );
     }
 
     #[test]

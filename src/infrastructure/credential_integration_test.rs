@@ -128,6 +128,76 @@ mod tests {
         }
     }
 
+    /// Builds a fresh service instance over the fixture's initialized
+    /// database and registry, unlocked with the owner passphrase. A second
+    /// instance models a separately enrolled peer profile (or a newly
+    /// registered owner profile) resolving the same config directory.
+    fn relocked_service(fixture: &Fixture, profile_id: Option<&str>) -> Arc<CredentialService> {
+        let service = Arc::new(CredentialService::new(
+            Arc::new(RustCryptoPrimitives::new()),
+            Arc::new(LocalProtectedFileSystem::new()),
+            Arc::new(LocalDatabaseStoreFactory::new()),
+            Arc::new(crate::core::types::time::SystemClock),
+            Arc::new(crate::infrastructure::locking::LocalLocking::new()),
+        ));
+        let status = service
+            .unlock(&UnlockRequest {
+                passphrase: SecretString::new("owner-passphrase-16+".to_string()),
+                profile_id: profile_id.map(str::to_owned),
+                config_dir: Some(fixture.dir.join("config").to_string_lossy().into_owned()),
+                vault_id: None,
+                mongo_uri: None,
+                allow_insecure_transport: false,
+            })
+            .expect("fresh unlock must succeed");
+        let _ = status;
+        service
+    }
+
+    /// Registers an additional peer profile for the fixture database.
+    /// Registration always stores no default vault, matching separately
+    /// enrolled peers and freshly registered owner profiles.
+    fn register_peer_profile(fixture: &Fixture, profile_id: &str) {
+        let crypto = Arc::new(RustCryptoPrimitives::new());
+        let fs = Arc::new(LocalProtectedFileSystem::new());
+        let stores = Arc::new(LocalDatabaseStoreFactory::new());
+        let clock = Arc::new(crate::core::types::time::SystemClock);
+        let locking = Arc::new(crate::infrastructure::locking::LocalLocking::new());
+        let onboarding = Arc::new(
+            crate::modules::onboarding::application::OnboardingService::new(
+                crypto.clone(),
+                fs.clone(),
+                locking.clone(),
+                stores.clone(),
+                clock.clone(),
+            ),
+        );
+        let profiles = crate::modules::profile::ProfileService::new(
+            crypto, fs, locking, stores, onboarding, clock,
+        );
+        profiles
+            .register_existing(crate::modules::profile::RegisterProfileRequest {
+                profile_id: profile_id.to_owned(),
+                storage: crate::modules::profile::ProfileStorageInput::File {
+                    data_file: fixture
+                        .dir
+                        .join("trvaru.vault")
+                        .to_string_lossy()
+                        .into_owned(),
+                },
+                key_file: fixture
+                    .dir
+                    .join("trvaru.key")
+                    .to_string_lossy()
+                    .into_owned(),
+                passphrase: SecretString::new("owner-passphrase-16+".to_string()),
+                mongo_uri: None,
+                config_dir: Some(fixture.dir.join("config").to_string_lossy().into_owned()),
+                select: false,
+            })
+            .expect("peer profile registration must succeed");
+    }
+
     fn login_create(name: &str, password: &str) -> CreateCredentialRequest {
         CreateCredentialRequest {
             vault_id: None,
@@ -2518,6 +2588,161 @@ mod tests {
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].name, "Personal");
         assert!(remaining[0].default);
+    }
+
+    /// Regression for the multi-vault no-default lockout: a peer enrolled
+    /// while the database held one vault must keep working after the owner
+    /// creates a second vault. Unlock opens the authenticated catalog,
+    /// listing works before any selection, credential operations refuse
+    /// until a vault is chosen, explicit selection resolves directly and
+    /// persists as the peer profile's own default, and reopening resolves
+    /// that default in both directions.
+    #[test]
+    fn peer_profile_without_default_lists_and_selects_after_second_vault() {
+        let fixture = Fixture::new();
+        register_peer_profile(&fixture, "peer-b");
+
+        // One-vault era: the peer resolves the sole vault without a default.
+        let peer = relocked_service(&fixture, Some("peer-b"));
+        let peer_status = peer.status().expect("peer status");
+        assert!(!peer_status.locked);
+        assert!(!peer_status.vault_selection_required);
+        assert!(peer_status.vault_id.is_some());
+
+        // The original owner creates a second vault. The owner's own
+        // profile keeps its default; the peer's profile gains none.
+        let owner_vaults = crate::modules::vault::VaultService::new(fixture.service.clone());
+        let owner_status = fixture.service.status().expect("owner status");
+        let personal_id = owner_status.vault_id.expect("owner vault id");
+        let work = owner_vaults
+            .create("Work", false, false)
+            .expect("create second vault");
+
+        // The peer now unlocks into the catalog: listing works, credential
+        // reads refuse until a vault is selected.
+        let peer = relocked_service(&fixture, Some("peer-b"));
+        let peer_status = peer.status().expect("peer status after second vault");
+        assert!(!peer_status.locked);
+        assert!(peer_status.vault_selection_required);
+        assert_eq!(peer_status.vault_id, None);
+        let blocked = peer.list_credentials(&ListCredentialsRequest {
+            vault_id: None,
+            query: None,
+            case_sensitive: false,
+            tags: Vec::new(),
+            tag_match: TagMatch::All,
+            without_tags: false,
+            folder: None,
+            unfiled: false,
+            include_descendants: false,
+            include_removed: false,
+            sort: CredentialSort::Name,
+            direction: SortDirection::Ascending,
+            offset: 0,
+            limit: 10,
+        });
+        assert!(matches!(
+            blocked,
+            Err(CredentialError::VaultSelectionRequired)
+        ));
+
+        let peer_vaults = crate::modules::vault::VaultService::new(peer.clone());
+        let listed = peer_vaults
+            .list()
+            .expect("peer lists vaults without a default");
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|vault| !vault.active && !vault.default));
+        assert!(listed.iter().any(|vault| vault.id == personal_id));
+        assert!(listed.iter().any(|vault| vault.id == work.vault_id));
+
+        // Explicit selection by id resolves directly and persists default.
+        let selected = peer_vaults.select(&work.vault_id).expect("select by id");
+        assert_eq!(selected.id, work.vault_id);
+        assert!(selected.active);
+        peer_vaults
+            .set_default(&work.vault_id)
+            .expect("persist peer default");
+
+        // Reopening the peer resolves the persisted default, and switching
+        // to the other supported id round-trips the same way.
+        let peer = relocked_service(&fixture, Some("peer-b"));
+        let reopened = peer.status().expect("peer reopened status");
+        assert_eq!(reopened.vault_id.as_deref(), Some(work.vault_id.as_str()));
+        assert!(!reopened.vault_selection_required);
+        let peer_vaults = crate::modules::vault::VaultService::new(peer.clone());
+        peer_vaults
+            .select(&personal_id)
+            .expect("select other vault");
+        peer_vaults
+            .set_default(&personal_id)
+            .expect("persist other default");
+        let peer = relocked_service(&fixture, Some("peer-b"));
+        assert_eq!(
+            peer.status()
+                .expect("peer final status")
+                .vault_id
+                .as_deref(),
+            Some(personal_id.as_str())
+        );
+    }
+
+    /// Regression: a profile registered fresh into an already multi-vault
+    /// database (new owner profile, or a peer enrolled late) starts with no
+    /// default and must still list, select either vault, and reopen into
+    /// the persisted selection.
+    #[test]
+    fn fresh_profile_in_multi_vault_database_lists_and_selects() {
+        let fixture = Fixture::new();
+        let owner_vaults = crate::modules::vault::VaultService::new(fixture.service.clone());
+        let owner_status = fixture.service.status().expect("owner status");
+        let personal_id = owner_status.vault_id.expect("owner vault id");
+        let work = owner_vaults
+            .create("Work", false, false)
+            .expect("create second vault");
+
+        register_peer_profile(&fixture, "fresh-c");
+        let fresh = relocked_service(&fixture, Some("fresh-c"));
+        let status = fresh.status().expect("fresh status");
+        assert!(!status.locked);
+        assert!(status.vault_selection_required);
+        assert_eq!(status.vault_id, None);
+
+        let fresh_vaults = crate::modules::vault::VaultService::new(fresh.clone());
+        let listed = fresh_vaults.list().expect("fresh profile lists vaults");
+        assert_eq!(listed.len(), 2);
+
+        fresh_vaults
+            .select(&personal_id)
+            .expect("select personal by id");
+        fresh_vaults
+            .set_default(&personal_id)
+            .expect("persist personal default");
+        let reopened = relocked_service(&fixture, Some("fresh-c"));
+        assert_eq!(
+            reopened
+                .status()
+                .expect("fresh reopened status")
+                .vault_id
+                .as_deref(),
+            Some(personal_id.as_str())
+        );
+
+        let reopened_vaults = crate::modules::vault::VaultService::new(reopened);
+        reopened_vaults
+            .select(&work.vault_id)
+            .expect("select work by id");
+        reopened_vaults
+            .set_default(&work.vault_id)
+            .expect("persist work default");
+        let reopened = relocked_service(&fixture, Some("fresh-c"));
+        assert_eq!(
+            reopened
+                .status()
+                .expect("fresh final status")
+                .vault_id
+                .as_deref(),
+            Some(work.vault_id.as_str())
+        );
     }
 
     struct CountingFileSystem {

@@ -242,6 +242,8 @@ pub(crate) struct WorkspaceImportDto {
     files: usize,
     bytes: u64,
     owner_key_present: bool,
+    key_supplied: bool,
+    key_note: Option<String>,
     opened: bool,
     activation_requested: bool,
     activated: bool,
@@ -488,12 +490,23 @@ pub(crate) fn workspace_import(
             open_after: request.open_after.unwrap_or(false),
             key_path: request.key_path.map(Into::into),
         })
-        .map(|receipt| WorkspaceImportDto {
+        .map(|receipt| {
+            let key_note = if receipt.key_supplied && !receipt.activation_requested {
+                Some(format!(
+                    "supplied keyPath was not registered or selected (import-only; no openAfter): register it with workspace_locate_key for destination {}",
+                    receipt.path
+                ))
+            } else {
+                None
+            };
+            WorkspaceImportDto {
             path: receipt.path,
             workspace_id: receipt.workspace_id,
             files: receipt.files,
             bytes: receipt.bytes,
             owner_key_present: receipt.owner_key_present,
+            key_supplied: receipt.key_supplied,
+            key_note,
             opened: receipt.opened,
             activation_requested: receipt.activation_requested,
             activated: receipt.activated,
@@ -501,6 +514,7 @@ pub(crate) fn workspace_import(
             activation_failure: receipt
                 .activation_failure
                 .map(|failure| failure.as_str().to_owned()),
+            }
         })
         .map_err(workspace_error)
 }

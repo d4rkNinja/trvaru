@@ -543,6 +543,21 @@ pub(crate) fn run_export(
     )))
 }
 
+fn import_key_note(receipt: &ImportReceipt) -> Option<String> {
+    // Import-only deliberately ignores --key: registration happens through
+    // locate-key (or a later --open import). Name that contract in the
+    // result whenever the caller supplied a key without --open, so exit 0
+    // never reads as "key registered".
+    if receipt.key_supplied && !receipt.activation_requested {
+        Some(format!(
+            "supplied --key was not registered or selected (import-only; no --open): register it with 'workspace locate-key <owner-key-path> --workspace {}', then verify or open the workspace",
+            receipt.path
+        ))
+    } else {
+        None
+    }
+}
+
 fn import_json(receipt: &ImportReceipt) -> Value {
     json!({
         "path": receipt.path,
@@ -550,6 +565,8 @@ fn import_json(receipt: &ImportReceipt) -> Value {
         "files": receipt.files,
         "bytes": receipt.bytes,
         "ownerKeyPresent": receipt.owner_key_present,
+        "keySupplied": receipt.key_supplied,
+        "keyNote": import_key_note(receipt),
         "opened": receipt.opened,
         "activationRequested": receipt.activation_requested,
         "activated": receipt.activated,
@@ -574,6 +591,16 @@ fn import_exit_code(receipt: &ImportReceipt) -> i32 {
 
 fn import_text(receipt: &ImportReceipt) -> String {
     let mut output = match receipt.status {
+        ImportStatus::Imported if receipt.key_supplied => format!(
+            "Workspace imported and verified.\nLocation: {}\nIdentifier: {}\nFiles: {}  bytes: {}\nOwner key present: {}  opened: {}\nStatus: imported\nThe workspace was not activated, because --open was not requested. The supplied --key was not registered or selected.\nNext step: workspace locate-key <owner-key-path> --workspace {}\nThen verify or open the workspace with that key.",
+            receipt.path,
+            receipt.workspace_id,
+            receipt.files,
+            receipt.bytes,
+            receipt.owner_key_present,
+            receipt.opened,
+            receipt.path
+        ),
         ImportStatus::Imported => format!(
             "Workspace imported and verified.\nLocation: {}\nIdentifier: {}\nFiles: {}  bytes: {}\nOwner key present: {}  opened: {}\nStatus: imported\nThe workspace was not activated, because --open was not requested.",
             receipt.path,

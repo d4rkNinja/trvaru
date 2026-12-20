@@ -44,6 +44,9 @@ import {
   SEMANTIC_COLORS,
   SectionHeading,
   TimeSeriesChart,
+  displayZoneName,
+  formatBucketLabel,
+  formatBucketTick,
   formatCount,
   formatTimestamp,
   humanizeEnum,
@@ -198,7 +201,8 @@ export function CredentialsDashboardScreen({
     () =>
       dashboard?.series.buckets.map((bucket) => ({
         start: bucket.start,
-        label: bucket.label,
+        label: formatBucketTick(bucket.start, bucket.label, dashboard.range.bucket),
+        tooltipLabel: formatBucketLabel(bucket.start, bucket.label),
         value: metricValue(bucket, metric),
       })) ?? [],
     [dashboard, metric],
@@ -567,13 +571,14 @@ export function CredentialsDashboardScreen({
           <ChartFrame
             key={widgetId}
             title="Lifecycle"
-            description="Created, updated, and deleted credentials per bucket. Updates come from retained history snapshots and are bounded."
+            description={`Created, updated, and deleted credentials per bucket. Times in ${displayZoneName()}. Updates come from retained history snapshots and are bounded.`}
           >
             {hasLifecycle ? (
               <TimeSeriesChart
                 points={dashboard.lifecycle.buckets.map((bucket) => ({
                   start: bucket.start,
-                  label: bucket.label,
+                  label: formatBucketTick(bucket.start, bucket.label, dashboard.range.bucket),
+                  tooltipLabel: formatBucketLabel(bucket.start, bucket.label),
                   created: bucket.created,
                   updated: bucket.updated,
                   deleted: bucket.deleted,
@@ -763,8 +768,8 @@ export function CredentialsDashboardScreen({
                 title="Access activity"
                 description={
                   dashboard.range.bucket === "hour"
-                    ? "Recorded credential activity per hour in the selected period."
-                    : "Recorded credential activity per day in the selected period."
+                    ? `Recorded credential activity per hour in the selected period. Times in ${displayZoneName()}.`
+                    : `Recorded credential activity per day in the selected period. Times in ${displayZoneName()}.`
                 }
                 actions={
                   <div className="flex flex-wrap items-end gap-2">

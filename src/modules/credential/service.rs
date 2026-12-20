@@ -282,12 +282,19 @@ impl std::fmt::Debug for StorageRouting {
 pub(crate) struct UnlockedState {
     pub(crate) profile_id: String,
     pub(crate) database_id: String,
-    pub(crate) vault_id: String,
+    // The selected vault, when one has been resolved for this invocation.
+    // `None` means the authenticated catalog is open but no vault is active
+    // yet (a profile without a default facing a multi-vault database):
+    // listing and selecting vaults are available, credential operations are
+    // not. Resolving an explicit target switches this to `Some`.
+    pub(crate) vault_id: Option<String>,
     pub(crate) key_file: String,
     // Revision position proven at unlock. Post-unlock reads/writes refuse
     // to move backwards from it (or sideways at the same revision with a
     // different digest): another enrolled client may have advanced state,
     // but a rollback or fork must never be served or silently adopted.
+    // While no vault is selected only the database revision is meaningful;
+    // vault selection re-baselines the vault fields to the selected vault.
     pub(crate) unlock_database_revision: u64,
     pub(crate) unlock_vault_revision: u64,
     pub(crate) unlock_vault_metadata_digest: String,
@@ -321,7 +328,7 @@ impl UnlockedState {
         vault: &VaultDocument,
         vault_root: Zeroizing<[u8; KEY_BYTES]>,
     ) {
-        self.vault_id.clone_from(&vault.id);
+        self.vault_id = Some(vault.id.clone());
         self.vault_root = vault_root;
         self.unlock_database_revision = vault.database_revision;
         self.unlock_vault_revision = vault.revision;
@@ -338,6 +345,21 @@ struct AuthenticatedSnapshot {
     database_root: Zeroizing<[u8; KEY_BYTES]>,
     vault_root: Zeroizing<[u8; KEY_BYTES]>,
     plaintext: SecretBytes,
+}
+
+/// The result of authenticating a database catalog at unlock: either one
+/// vault was resolved and fully opened, or the catalog is open with no
+/// vault selected because this profile has no default and the database
+/// holds multiple vaults. The selection-required arm carries no vault root
+/// or payload — nothing past the catalog was authenticated for a specific
+/// vault, and credential operations stay refused until a selection is made
+/// through the fully authenticating vault service.
+enum AuthenticatedCatalog {
+    Vault(Box<AuthenticatedSnapshot>),
+    SelectionRequired {
+        database: Box<DatabaseDocument>,
+        database_root: Zeroizing<[u8; KEY_BYTES]>,
+    },
 }
 
 /// Unlock request. The passphrase is operation-scoped input; it is not stored
@@ -396,12 +418,19 @@ pub(crate) struct SnapshotMutationContext {
 /// not applicable, e.g. MongoDB routing or no resolved profile). A profile
 /// registry entry alone never proves a vault file exists — the unlock
 /// surface must say so instead of claiming the vault is stored.
+///
+/// `vault_selection_required` is true when the catalog authenticated but no
+/// vault could be resolved (no explicit target, no profile default, and
+/// multiple vaults): `locked` stays false and `vault_id` stays `None`, and
+/// the interface must offer a vault choice instead of treating the profile
+/// as unlocked into a vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AccessStatus {
     pub locked: bool,
     pub profile_id: Option<String>,
     pub database_id: Option<String>,
     pub vault_id: Option<String>,
+    pub vault_selection_required: bool,
     pub storage_kind: Option<String>,
     pub storage_location: Option<String>,
     pub storage_file_present: Option<bool>,
@@ -1298,7 +1327,15 @@ impl CredentialService {
         }
     }
 
-    /// Reads and authenticates one complete vault snapshot.
+    /// Authenticates the database catalog and, when a vault resolves,
+    /// that vault's complete snapshot.
+    ///
+    /// Vault resolution order is unchanged: explicit target, then profile
+    /// default, then the sole vault of a one-vault database. When none of
+    /// those applies (no default, multiple vaults) the catalog still
+    /// authenticates and opens without a vault so listing/selection can
+    /// proceed; only credential access waits for a selection. The revision
+    /// anchor is reconciled in both arms exactly as before.
     ///
     /// Returns owned records so a caller can retry after a concurrent
     /// transition without holding a borrow of the store.
@@ -1309,7 +1346,7 @@ impl CredentialService {
         opened_key: &OpenedKeyFile,
         requested_vault_id: Option<&str>,
         passphrase: &SecretString,
-    ) -> Result<AuthenticatedSnapshot, CredentialError> {
+    ) -> Result<AuthenticatedCatalog, CredentialError> {
         let Some((database, vaults)) = store
             .read_database_with_vaults(&opened_key.database_id)
             .map_err(CredentialError::from_store)?
@@ -1332,15 +1369,41 @@ impl CredentialService {
         database_root.copy_from_slice(root.expose_secret());
         let database_root = Zeroizing::new(database_root);
 
-        let selected_vault_index = if let Some(explicit) = requested_vault_id {
+        if let Some(explicit) = requested_vault_id {
             validate_opaque_id(explicit, "vault id")?;
-            vaults.iter().position(|vault| vault.id == explicit)
+        }
+        // An empty database has no resolvable vault and no catalog entries
+        // to offer; that corruption-shaped state keeps failing closed as
+        // not-found rather than opening an empty selection session.
+        let selected_vault_index = if let Some(explicit) = requested_vault_id {
+            Some(vaults.iter().position(|vault| vault.id == explicit))
         } else if let Some(default) = &profile.default_vault_id {
-            vaults.iter().position(|vault| vault.id == *default)
+            Some(vaults.iter().position(|vault| vault.id == *default))
         } else if vaults.len() == 1 {
-            Some(0)
+            Some(Some(0))
+        } else if vaults.is_empty() {
+            Some(None)
         } else {
-            return Err(CredentialError::Ambiguous);
+            None
+        };
+        let Some(selected_vault_index) = selected_vault_index else {
+            // Catalog-only opening: the owner slot proved the database root
+            // and the anchor still reconciles against the full vault set,
+            // exactly as a resolved unlock. No vault payload is opened, so
+            // no vault content is exposed before selection.
+            self.reconcile_key_file_anchor(
+                profile,
+                store,
+                opened_key,
+                &database,
+                &vaults,
+                &database_root,
+                passphrase,
+            )?;
+            return Ok(AuthenticatedCatalog::SelectionRequired {
+                database: Box::new(database),
+                database_root,
+            });
         };
         let vault = vaults
             .get(selected_vault_index.ok_or(CredentialError::NotFound)?)
@@ -1360,13 +1423,15 @@ impl CredentialService {
             &database_root,
             passphrase,
         )?;
-        Ok(AuthenticatedSnapshot {
-            database,
-            vault,
-            database_root,
-            vault_root,
-            plaintext,
-        })
+        Ok(AuthenticatedCatalog::Vault(Box::new(
+            AuthenticatedSnapshot {
+                database,
+                vault,
+                database_root,
+                vault_root,
+                plaintext,
+            },
+        )))
     }
 
     /// Unlocks owner access for this invocation-scoped service instance.
@@ -1456,26 +1521,59 @@ impl CredentialService {
                 Err(error) => return Err(error),
             }
         };
-        let AuthenticatedSnapshot {
-            database,
-            vault,
-            database_root,
-            vault_root,
-            plaintext,
-        } = snapshot;
-        let payload_json: Value = serde_json::from_slice(plaintext.expose_secret())
-            .map_err(|_| CredentialError::Malformed)?;
-        parse_structured_payload(&payload_json)?;
+        let (database, vault_id, vault_root, unlock_vault_revision, vault_digest, database_root) =
+            match snapshot {
+                AuthenticatedCatalog::Vault(snapshot) => {
+                    let AuthenticatedSnapshot {
+                        database,
+                        vault,
+                        database_root,
+                        vault_root,
+                        plaintext,
+                    } = *snapshot;
+                    let payload_json: Value = serde_json::from_slice(plaintext.expose_secret())
+                        .map_err(|_| CredentialError::Malformed)?;
+                    parse_structured_payload(&payload_json)?;
+                    let state = UnlockedState {
+                        profile_id: profile.id.clone(),
+                        database_id: database.id.clone(),
+                        vault_id: Some(vault.id.clone()),
+                        key_file: profile.key_file.clone(),
+                        unlock_database_revision: database.revision,
+                        unlock_vault_revision: vault.revision,
+                        unlock_vault_metadata_digest: vault.payload_metadata_digest.clone(),
+                        database_root,
+                        vault_root,
+                        routing,
+                        config_dir: request.config_dir.clone(),
+                    };
+                    let mut guard = self.state.lock().map_err(|_| CredentialError::Internal)?;
+                    *guard = Some(state);
+                    drop(guard);
+                    return self.status();
+                }
+                AuthenticatedCatalog::SelectionRequired {
+                    database,
+                    database_root,
+                } => (
+                    *database,
+                    None,
+                    Zeroizing::new([0u8; KEY_BYTES]),
+                    0,
+                    String::new(),
+                    database_root,
+                ),
+            };
 
         let mut guard = self.state.lock().map_err(|_| CredentialError::Internal)?;
         *guard = Some(UnlockedState {
             profile_id: profile.id.clone(),
             database_id: database.id.clone(),
-            vault_id: vault.id.clone(),
+            vault_id,
             key_file: profile.key_file.clone(),
             unlock_database_revision: database.revision,
-            unlock_vault_revision: vault.revision,
-            unlock_vault_metadata_digest: vault.payload_metadata_digest.clone(),
+            unlock_vault_revision,
+            unlock_vault_metadata_digest: vault_digest,
             database_root,
             vault_root,
             routing,
@@ -1519,7 +1617,8 @@ impl CredentialService {
                 locked: false,
                 profile_id: Some(state.profile_id.clone()),
                 database_id: Some(state.database_id.clone()),
-                vault_id: Some(state.vault_id.clone()),
+                vault_id: state.vault_id.clone(),
+                vault_selection_required: state.vault_id.is_none(),
                 storage_kind,
                 storage_location,
                 // An unlocked session authenticated these artifacts moments
@@ -1540,6 +1639,7 @@ impl CredentialService {
                 profile_id: Some(resolved.profile_id),
                 database_id: None,
                 vault_id: None,
+                vault_selection_required: false,
                 storage_kind: Some(resolved.storage_kind),
                 storage_location: Some(resolved.storage_location),
                 storage_file_present: resolved.storage_file_present,
@@ -1551,6 +1651,7 @@ impl CredentialService {
                 profile_id: None,
                 database_id: None,
                 vault_id: None,
+                vault_selection_required: false,
                 storage_kind: None,
                 storage_location: None,
                 storage_file_present: None,
@@ -1601,9 +1702,15 @@ impl CredentialService {
         state: &UnlockedState,
         requested: Option<&str>,
     ) -> Result<(), CredentialError> {
+        // Credential operations need an active vault. A catalog-open session
+        // (no default, multiple vaults) must select one explicitly first;
+        // an explicit request matching no selection is a boundary mismatch.
+        let Some(active) = state.vault_id.as_deref() else {
+            return Err(CredentialError::VaultSelectionRequired);
+        };
         if let Some(vault) = requested {
             validate_opaque_id(vault, "vault id")?;
-            if vault != state.vault_id {
+            if vault != active {
                 return Err(CredentialError::CrossVault);
             }
         }
@@ -1617,9 +1724,12 @@ impl CredentialService {
         // `open_store_independent` ties the returned store to `&self` only,
         // so the session position in `state` can advance and stay usable
         // after this call while the store is still alive.
+        let Some(active_vault_id) = state.vault_id.clone() else {
+            return Err(CredentialError::VaultSelectionRequired);
+        };
         let mut store = self.open_store_independent(&state.routing)?;
         let (database, vault) = match store
-            .read_database_and_vault(&state.database_id, &state.vault_id)
+            .read_database_and_vault(&state.database_id, &active_vault_id)
             .map_err(CredentialError::from_store)?
         {
             DatabaseVaultRead::DatabaseMissing => return Err(CredentialError::Authentication),

@@ -1517,6 +1517,7 @@ const handlers: Record<string, Handler> = {
     ok: true,
     transactionCapable: true,
     state: "available",
+    backend: "mongodb",
     detail: "Preview datastore reachable.",
   }),
   profile_use: () => PROFILE_SUMMARY,
@@ -1656,6 +1657,11 @@ const handlers: Record<string, Handler> = {
       files: 12,
       bytes: 4096,
       ownerKeyPresent: false,
+      keySupplied: req.keyPath != null,
+      keyNote:
+        req.keyPath != null && req.openAfter !== true
+          ? `supplied keyPath was not registered or selected (import-only; no openAfter): register it with workspace_locate_key for destination ${destination}`
+          : null,
       opened: req.openAfter === true,
       activationRequested: req.openAfter === true,
       activated: req.openAfter === true,

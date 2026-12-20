@@ -42,6 +42,52 @@ The routes below are wired to the shared credential, organization, and migration
 - `migrate preview [--vault <id>] [--json]` — read-only combined inspection/dry-run of the legacy context/service → folder/tag mapping with the full conflict report.
 - `migrate apply --backup-file <path> [--vault <id>] [--confirm] [--json]` — verified migration-scoped encrypted backup, explicit confirmation, atomic single-mutation apply, post-migration verification. CLI-only; see `docs/migration/organization-migration.md` for the backup-format and no-restore-workflow limitations.
 
+## Sharing a database with another device/person
+
+Enroll a second client on the same encrypted database with these routes:
+
+1. On the owner device, create a whole-database share key:
+   `trvaru db key create --config-dir <owner-config-dir> --profile <owner-profile> --output-key-file <share-key-file> --passphrase-stdin`
+   stdin frames in order: owner passphrase, share-key passphrase, share-key
+   passphrase confirmation, then the MongoDB URI last when the profile is
+   MongoDB-backed. This replaces the old onboarding wording that named
+   `db key share`; `trvaru db key share` is not a public route (it exits 2
+   as an unrecognized subcommand).
+2. Transfer only the created share-key file out of band (never the anchor
+   or registry state of the owner device). Store it owner-only on the
+   receiving device: the protected reader rejects a key file whose
+   permissions are broader than owner-only, so a plain copy under default
+   inherited ACLs fails enrollment with `SECURITY_INTEGRITY_FAILURE`
+   ("protected file permissions are broader than owner-only") until the
+   recipient restricts the file to their own account (for example
+   `icacls <share-key-file> /inheritance:r /grant:r <you>:(F)` on Windows
+   or `chmod 600 <share-key-file>` on POSIX).
+3. On the recipient device, register the existing database with that key file:
+   `trvaru db profile add <profile-id> --config-dir <recipient-config-dir> --datastore mongodb --database <name> --database-collection <name> --vault-collection <name> --key-file <transferred-share-key-file>`
+   `db profile add` has no stdin flags: in a terminal it prompts for the
+   key-file passphrase (and the MongoDB URI for MongoDB profiles); piped
+   stdin is read as protected frames in order: share-key passphrase, then
+   the MongoDB URI last.
+   Omit the MongoDB routing flags for a file-backed database and pass
+   `--data-file <path>` instead (one passphrase frame). Registration does
+   not switch the current profile unless none is set; use
+   `db profile use <id>` to switch. The recipient unlocks with the
+   share-key passphrase, not the owner passphrase.
+
+Example of the write/read proof after enrollment:
+
+- Owner writes: `trvaru add owner-note --profile <owner-profile> --config-dir <owner-config-dir> --passphrase-stdin --value-stdin` with frames `owner-passphrase`, `owner-value` (plus `mongodb-uri` between them for MongoDB).
+- Recipient reads: `trvaru get owner-note --profile <profile-id> --config-dir <recipient-config-dir> --passphrase-stdin --database-url-stdin --reveal` with frames `share-passphrase`, `mongodb-uri`.
+- Recipient writes: `trvaru add peer-note --profile <profile-id> --config-dir <recipient-config-dir> --passphrase-stdin --value-stdin --database-url-stdin` with frames `share-passphrase`, `mongodb-uri`, `peer-value` (credential commands read passphrase, then MongoDB URI, then command frames such as the value).
+- Owner reads: `trvaru get peer-note --profile <owner-profile> --config-dir <owner-config-dir> --passphrase-stdin --reveal` with frames `owner-passphrase` (plus `mongodb-uri` for MongoDB).
+
+A copied share key is **whole-database authority**: full access to the
+entire encrypted database snapshot, not a separately revocable per-user
+seat and not per-vault or per-credential sharing. There is no per-recipient
+credential to disable once the key file has been copied; removing one
+holder requires authority rotation at database scale (owner-key/recovery
+rotation), not deleting a seat.
+
 ## Protected stdin-frame order
 
 Frames are strict UTF-8 lines (CRLF normalized, at most 1 MiB each, at most 5 total):

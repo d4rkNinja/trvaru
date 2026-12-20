@@ -323,7 +323,7 @@ pub(crate) fn run_remove(
             "Remove credential '{}'?",
             crate::presentation::terminal::sanitize_control_text(name)
         );
-        if !confirm_interactive(&prompt)? {
+        if !confirm_interactive(&prompt, &["--yes", "--confirm"])? {
             return Err(AppError::new(
                 crate::core::errors::ErrorCode::ConfirmationRequired,
                 "removal was declined",
@@ -519,7 +519,7 @@ pub(crate) fn run_field_get(
                     "Copy sensitive field '{}' to the OS clipboard? Other applications may read it.",
                     crate::presentation::terminal::sanitize_control_text(&key)
                 );
-                if !confirm_interactive(&prompt)? {
+                if !confirm_interactive(&prompt, &["--yes", "--confirm"])? {
                     return Err(AppError::new(
                         crate::core::errors::ErrorCode::ConfirmationRequired,
                         "clipboard copy was declined",
@@ -806,10 +806,13 @@ pub(crate) fn run_field_remove(
 ) -> Result<CommandOutcome, AppError> {
     let confirmed_flag = flag(matches, "yes") || flag(matches, "confirm");
     if !confirmed_flag
-        && !confirm_interactive(&format!(
-            "Remove field '{}'?",
-            crate::presentation::terminal::sanitize_control_text(field_key)
-        ))?
+        && !confirm_interactive(
+            &format!(
+                "Remove field '{}'?",
+                crate::presentation::terminal::sanitize_control_text(field_key)
+            ),
+            &["--yes", "--confirm"],
+        )?
     {
         return Err(AppError::new(
             crate::core::errors::ErrorCode::ConfirmationRequired,
@@ -1395,7 +1398,10 @@ pub(crate) fn run_history_restore(
         .to_owned();
     let mut confirmed = flag(matches, "yes");
     if !confirmed {
-        confirmed = confirm_interactive("Restore this history version as a new revision?")?;
+        confirmed = confirm_interactive(
+            "Restore this history version as a new revision?",
+            &["--yes"],
+        )?;
     }
     if !confirmed {
         return Err(AppError::new(

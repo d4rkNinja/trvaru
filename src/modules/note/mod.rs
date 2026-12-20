@@ -90,6 +90,10 @@ pub(crate) struct NoteMetadata {
     pub tags: Vec<String>,
     pub tag_ids: Vec<String>,
     pub pinned: bool,
+    /// Archive settlement time; `Some` only when the note is archived.
+    /// Listing/filtering never depends on this field — adapters render it as
+    /// the archived-state label in inclusive listings.
+    pub archived_at: Option<String>,
     pub revision: u64,
     pub created_at: String,
     pub updated_at: String,
@@ -261,6 +265,7 @@ impl NoteService {
             tags,
             tag_ids: note.tag_ids.clone(),
             pinned: note.pinned,
+            archived_at: note.archived_at.clone(),
             revision: note.revision,
             created_at: note.created_at.clone(),
             updated_at: note.updated_at.clone(),

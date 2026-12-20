@@ -104,6 +104,26 @@ describe("TagPicker", () => {
     expect(screen.queryByRole("option", { name: /Create/ })).toBeNull()
   })
 
+  // Regression: in the Secure Notes toolbar (1390px, expanded sidebar) the
+  // chips surface overflowed its sm:max-w-56 wrapper by ~44px and ran under
+  // the sort selector. The surface, its root, and the bare input must all
+  // allow shrinking below intrinsic width (min-w-0) so the wrapper bound —
+  // not content size — decides the rendered width. jsdom cannot measure
+  // layout, so this pins the classes the browser probe verified.
+  it("bounds its surface to its wrapper so it cannot collide with neighbours", () => {
+    const { container } = render(
+      <TagPicker service={fakeService([])} selected={[]} onChange={vi.fn()} />,
+    )
+    const surface = container.querySelector('[data-slot="combobox-chips"]')
+    expect(surface).not.toBeNull()
+    expect(surface?.classList.contains("min-w-0")).toBe(true)
+    const input = screen.getByRole("combobox")
+    expect(input.classList.contains("min-w-0")).toBe(true)
+    expect(input.classList.contains("flex-1")).toBe(true)
+    const root = surface?.parentElement
+    expect(root?.classList.contains("min-w-0")).toBe(true)
+  })
+
   it("shows a load failure with retry instead of silently emptying", async () => {
     const service = {
       isBackendAvailable: () => true,

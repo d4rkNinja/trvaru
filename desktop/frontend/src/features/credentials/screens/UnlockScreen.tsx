@@ -19,8 +19,10 @@ import { useClearOnWindowChange } from "@/hooks/use-clear-on-window-change"
 import { shortId } from "@/features/dashboard/shared/format"
 import type { CredentialAccessStatus } from "../contracts"
 import { CredentialServiceError, type CredentialService } from "../service"
+import { createTauriStorageService } from "@/features/storage/service"
+import type { VaultMetadata } from "@/features/storage/contracts"
 
-type UnlockPhase = "idle" | "processing" | "success" | "error"
+type UnlockPhase = "idle" | "processing" | "success" | "error" | "select-vault"
 
 /** Per the engine contract: success only once Rust reports an unlocked
  * session with all three routing ids present, never on promise resolution
@@ -86,6 +88,8 @@ export function UnlockScreen({
   const [phase, setPhase] = useState<UnlockPhase>("idle")
   const [error, setError] = useState<string | null>(null)
   const [authFailures, setAuthFailures] = useState(0)
+  const [vaultChoices, setVaultChoices] = useState<VaultMetadata[] | null>(null)
+  const [selectionBusy, setSelectionBusy] = useState(false)
   const successTimer = useRef<number | null>(null)
 
   // Losing focus or hiding the window re-masks the secrets, matching every
@@ -103,7 +107,7 @@ export function UnlockScreen({
     [],
   )
 
-  const busy = phase === "processing" || phase === "success"
+  const busy = phase === "processing" || phase === "success" || phase === "select-vault"
   const storageMissing = storageFilePresent === false
   const keyMissing = keyFilePresent === false && !storageMissing
   const missingFile = storageMissing || keyFilePresent === false
@@ -137,6 +141,31 @@ export function UnlockScreen({
         ...(vaultId ? { vaultId } : {}),
         ...(mongoUri.trim().length > 0 ? { mongoUri } : {}),
       })
+      // The engine authenticated the catalog but resolved no vault: this
+      // profile has no default and the database holds several vaults. Offer
+      // the vault choice in place instead of dead-ending the unlock.
+      if (status.vaultSelectionRequired) {
+        setPassphrase("")
+        setMongoUri("")
+        try {
+          const choices = await createTauriStorageService().listVaults()
+          if (choices.length === 0) {
+            setPhase("error")
+            setError(
+              "This database contains no vaults to open. The vault was not opened.",
+            )
+            return
+          }
+          setVaultChoices(choices)
+          setPhase("select-vault")
+        } catch {
+          setPhase("error")
+          setError(
+            "The database opened, but its vaults could not be listed. Choose a vault from vault settings, then try again.",
+          )
+        }
+        return
+      }
       if (!isConfirmedUnlock(status)) {
         setPhase("error")
         setError("Unlock did not complete. The vault is still locked, so nothing was opened.")
@@ -152,8 +181,6 @@ export function UnlockScreen({
     } catch (cause) {
       const isAuthFailure =
         cause instanceof CredentialServiceError && cause.category === "authentication"
-      const isAmbiguous =
-        cause instanceof CredentialServiceError && cause.category === "ambiguous"
       const isNotFound =
         cause instanceof CredentialServiceError && cause.category === "not-found"
       if (isAuthFailure) setAuthFailures((count) => count + 1)
@@ -161,14 +188,46 @@ export function UnlockScreen({
       setError(
         isAuthFailure
           ? "Incorrect passphrase. The vault stays locked; check the passphrase and try again."
-          : isAmbiguous
-            ? "More than one vault exists and no default is set, so the target vault is ambiguous. Open vault settings from setup can fix this; the vault was not opened."
-            : isNotFound
-              ? "The stored vault or owner key file could not be found on this device."
-              : cause instanceof Error
-                ? cause.message
-                : "Unlock failed.",
+          : isNotFound
+            ? "The stored vault or owner key file could not be found on this device."
+            : cause instanceof Error
+              ? cause.message
+              : "Unlock failed.",
       )
+    }
+  }
+
+  async function chooseVault(vault: VaultMetadata) {
+    if (selectionBusy) return
+    setSelectionBusy(true)
+    setError(null)
+    try {
+      // `vault_admin_use` selects in the engine and persists the choice as
+      // this profile's default; confirm by re-reading engine status rather
+      // than trusting the selection call alone.
+      await createTauriStorageService().useVault(vault.id)
+      const status = await service.status()
+      if (!isConfirmedUnlock(status)) {
+        setVaultChoices(null)
+        setPhase("error")
+        setError(
+          "The vault selection did not take effect. The vault was not opened.",
+        )
+        return
+      }
+      setPassphrase("")
+      setMongoUri("")
+      setPhase("success")
+      successTimer.current = window.setTimeout(() => onUnlocked(status), 420)
+    } catch (cause) {
+      setPhase("error")
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "The selected vault could not be opened.",
+      )
+    } finally {
+      setSelectionBusy(false)
     }
   }
 
@@ -266,6 +325,46 @@ export function UnlockScreen({
               </p>
             ) : null}
           </header>
+          {phase === "select-vault" && vaultChoices ? (
+            <div className="grid gap-4">
+              <div>
+                <h2 className="text-base font-medium">Choose a vault</h2>
+                <p className="pt-1 text-caption text-muted-foreground">
+                  This profile has no default vault, and the database holds
+                  more than one. Your choice becomes this profile&apos;s
+                  default.
+                </p>
+              </div>
+              <div className="grid gap-2" role="list">
+                {vaultChoices.map((vault) => (
+                  <Button
+                    key={vault.id}
+                    type="button"
+                    variant="outline"
+                    disabled={selectionBusy}
+                    onClick={() => void chooseVault(vault)}
+                    size="row"
+                    className="h-auto justify-start text-left"
+                  >
+                    <span className="grid gap-0.5">
+                      <span>{vault.name}</span>
+                      <span className="font-technical text-xs text-muted-foreground">
+                        {vault.credentialCount} credentials · vault{" "}
+                        {shortId(vault.id)}
+                      </span>
+                    </span>
+                  </Button>
+                ))}
+              </div>
+              {error ? (
+                <Alert variant="destructive">
+                  <TriangleAlert aria-hidden="true" />
+                  <AlertTitle>Vault selection failed</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
+          ) : (
           <form onSubmit={submit} className="grid gap-4">
             <div className="grid gap-2">
               <Label htmlFor="unlock-passphrase">Master passphrase</Label>
@@ -388,6 +487,7 @@ export function UnlockScreen({
               </div>
             ) : null}
           </form>
+          )}
           {onStartOver ? (
             <div className="mt-8 border-t pt-5">
               <p className="text-caption text-muted-foreground">
