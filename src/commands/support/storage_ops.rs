@@ -83,6 +83,7 @@ fn database_error(error: DatabaseError) -> AppError {
             (ErrorCode::UsageError, error.message)
         }
         DatabaseErrorCategory::Unsafe => (ErrorCode::SecurityIntegrityFailure, error.message),
+        DatabaseErrorCategory::Conflict => (ErrorCode::RevisionConflict, error.message),
         DatabaseErrorCategory::Connection | DatabaseErrorCategory::Unsupported => {
             (ErrorCode::DatastoreFailure, error.message)
         }

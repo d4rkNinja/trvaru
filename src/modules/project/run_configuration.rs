@@ -251,6 +251,7 @@ impl RunConfigurationService {
     }
 
     #[allow(clippy::too_many_arguments)] // Creation fields stay one-per-parameter for auditability.
+    #[allow(clippy::needless_pass_by_value)] // Owned values are the caller contract; retry attempts borrow them per attempt.
     pub(crate) fn create(
         &self,
         vault_id: Option<&str>,
@@ -325,13 +326,13 @@ impl RunConfigurationService {
                         vault_id: payload.vault_id.clone(),
                         name: name.to_owned(),
                         normalized_name: normalized.clone(),
-                        description,
+                        description: description.clone(),
                         executable: executable.to_owned(),
                         arguments: arguments.to_vec(),
-                        working_directory,
-                        environments,
+                        working_directory: working_directory.clone(),
+                        environments: environments.clone(),
                         timeout_ms,
-                        conflict_strategy,
+                        conflict_strategy: conflict_strategy.clone(),
                         is_default,
                         revision: 0,
                         created_at: timestamp.to_owned(),
@@ -411,11 +412,11 @@ impl RunConfigurationService {
                     return Err(CredentialError::Conflict);
                 }
                 let mut changed = false;
-                if let Some(name) = name {
-                    if !valid_display_name(&name, 128) {
+                if let Some(name) = &name {
+                    if !valid_display_name(name, 128) {
                         return Err(invalid("run configuration name is invalid"));
                     }
-                    let normalized = normalize_name(&name);
+                    let normalized = normalize_name(name);
                     if payload.run_configurations.iter().any(|candidate| {
                         candidate.project_id == project_id
                             && candidate.id != record.id
@@ -423,34 +424,34 @@ impl RunConfigurationService {
                     }) {
                         return Err(CredentialError::DuplicateName);
                     }
-                    record.name.clone_from(&name);
+                    record.name.clone_from(name);
                     record.normalized_name = normalized;
                     changed = true;
                 }
-                if let Some(description) = description {
+                if let Some(description) = &description {
                     if !valid_optional_text(description.as_deref(), 1_024) {
                         return Err(invalid("run configuration description is invalid"));
                     }
-                    record.description = description;
+                    record.description.clone_from(description);
                     changed = true;
                 }
-                if let Some(executable) = executable {
-                    validate_executable(&executable)?;
-                    record.executable = executable;
+                if let Some(executable) = &executable {
+                    validate_executable(executable)?;
+                    record.executable.clone_from(executable);
                     changed = true;
                 }
-                if let Some(arguments) = arguments {
-                    validate_arguments(&arguments)?;
-                    record.arguments = arguments;
+                if let Some(arguments) = &arguments {
+                    validate_arguments(arguments)?;
+                    record.arguments.clone_from(arguments);
                     changed = true;
                 }
-                if let Some(working_directory) = working_directory {
+                if let Some(working_directory) = &working_directory {
                     record.working_directory = normalize_segment(working_directory.as_deref())?;
                     changed = true;
                 }
-                if let Some(environments) = environments {
+                if let Some(environments) = &environments {
                     record.environments =
-                        validate_environments(payload, project_idx, &environments)?;
+                        validate_environments(payload, project_idx, environments)?;
                     changed = true;
                 }
                 if let Some(timeout_ms) = timeout_ms {
@@ -462,9 +463,9 @@ impl RunConfigurationService {
                     record.timeout_ms = timeout_ms;
                     changed = true;
                 }
-                if let Some(strategy_value) = conflict_strategy {
+                if let Some(strategy_value) = &conflict_strategy {
                     validate_strategy(strategy_value.as_deref())?;
-                    record.conflict_strategy = strategy_value;
+                    record.conflict_strategy.clone_from(strategy_value);
                     changed = true;
                 }
                 if let Some(flag) = is_default

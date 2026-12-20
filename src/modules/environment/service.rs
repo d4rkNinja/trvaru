@@ -282,6 +282,22 @@ fn invalid(message: &'static str) -> CredentialError {
     CredentialError::Validation(message.into())
 }
 
+/// Normalizes an optional environment working-directory segment for storage.
+/// `Some(None)` clears the directory; `Some(Some(segment))` validates one
+/// path segment; `None` (the patch field itself) leaves it unchanged.
+fn normalized_working_directory(
+    working_directory: Option<&Option<String>>,
+) -> Result<Option<String>, CredentialError> {
+    match working_directory.and_then(Option::as_deref) {
+        None => Ok(None),
+        Some(segment) => {
+            crate::modules::project::model::normalize_working_directory_segment(segment)
+                .map(Some)
+                .ok_or_else(|| invalid("environment working directory segment is invalid"))
+        }
+    }
+}
+
 /// Builds the typed duplicate-variable conflict for merged environments.
 ///
 /// The message names only the variable and the two environments; direct
@@ -667,7 +683,7 @@ impl EnvironmentService {
         vault_id: Option<&str>,
         project_reference: &str,
         environment_reference: Option<&str>,
-        operation: impl FnOnce(
+        mut operation: impl FnMut(
             &mut crate::modules::project::model::ProjectRecord,
             Option<usize>,
             &str,
@@ -702,6 +718,7 @@ impl EnvironmentService {
             })
     }
 
+    #[allow(clippy::needless_pass_by_value)] // Owned values are the caller contract; retry attempts borrow them per attempt.
     pub(crate) fn create(
         &self,
         vault_id: Option<&str>,
@@ -748,8 +765,8 @@ impl EnvironmentService {
                     vault_id: context.vault_id.to_owned(),
                     name: name.into(),
                     normalized_name: normalized.clone(),
-                    description,
-                    working_directory,
+                    description: description.clone(),
+                    working_directory: working_directory.clone(),
                     variables: Vec::new(),
                     history: initial_history(0, timestamp, "created"),
                     revision: 0,
@@ -944,6 +961,7 @@ impl EnvironmentService {
 
     #[allow(clippy::option_option)] // Some(None) clears the description; None leaves it unchanged.
     #[allow(clippy::too_many_arguments)] // Metadata patch keeps one explicit parameter per field.
+    #[allow(clippy::needless_pass_by_value)] // Owned values are the caller contract; retry attempts borrow them per attempt.
     pub(crate) fn update_metadata(
         &self,
         vault_id: Option<&str>,
@@ -1008,25 +1026,17 @@ impl EnvironmentService {
                     project.environments[index].normalized_name = normalized;
                     changed = true;
                 }
-                if let Some(description) = description {
+                if let Some(description) = &description {
                     if !valid_optional_text(description.as_deref(), 1_024) {
                         return Err(invalid("environment description is invalid"));
                     }
-                    project.environments[index].description = description;
+                    project.environments[index]
+                        .description
+                        .clone_from(description);
                     changed = true;
                 }
-                if let Some(working_directory) = working_directory {
-                    let normalized = match working_directory.as_deref() {
-                        None => None,
-                        Some(segment) => Some(
-                            crate::modules::project::model::normalize_working_directory_segment(
-                                segment,
-                            )
-                            .ok_or_else(|| {
-                                invalid("environment working directory segment is invalid")
-                            })?,
-                        ),
-                    };
+                if let Some(working_directory) = &working_directory {
+                    let normalized = normalized_working_directory(Some(working_directory))?;
                     if project.environments[index].working_directory != normalized {
                         project.environments[index].working_directory = normalized;
                         changed = true;
@@ -1168,7 +1178,7 @@ impl EnvironmentService {
                 environment.variables.push(EnvironmentVariableRecord {
                     id: prefixed_uuid4_from_bytes("envvar_", &raw),
                     name: input.name.clone(),
-                    source,
+                    source: source.clone(),
                     sensitive: input.sensitive,
                     description: input.description.clone(),
                     required: input.required,
