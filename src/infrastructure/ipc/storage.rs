@@ -72,6 +72,7 @@ fn database_error(error: crate::modules::database::DatabaseError) -> IpcError {
         DatabaseErrorCategory::Unsafe => ipc_error_named("storage", error.message),
         DatabaseErrorCategory::Connection => ipc_error_named("connection", error.message),
         DatabaseErrorCategory::Unsupported => ipc_error_named("unsupported", error.message),
+        DatabaseErrorCategory::Conflict => ipc_error_named("conflict", error.message),
         DatabaseErrorCategory::Internal => internal("internal database service error"),
     }
 }

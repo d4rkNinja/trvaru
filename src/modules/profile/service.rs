@@ -335,6 +335,10 @@ impl ProfileService {
                     "profile selection is ambiguous; pass an explicit profile id",
                 )
             }
+            crate::modules::profile::access::ProfileAccessError::Busy => ProfileError::new(
+                ProfileErrorCategory::Conflict,
+                "profile registry is temporarily unavailable due to contention",
+            ),
             _ => ProfileError::new(
                 ProfileErrorCategory::Unsafe,
                 "profile registry is malformed or unsafe",

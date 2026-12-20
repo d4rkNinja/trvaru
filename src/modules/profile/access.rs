@@ -63,6 +63,8 @@ pub(crate) enum ProfileAccessError {
     AmbiguousProfile,
     #[error("profile routing is invalid")]
     InvalidRouting,
+    #[error("profile registry is temporarily unavailable due to contention")]
+    Busy,
 }
 
 /// Chooses the configuration directory from candidate environment values.
@@ -118,6 +120,7 @@ pub(crate) fn read_registry(
             current: None,
             profiles: vec![],
         }),
+        Err(error) if error.kind() == ProtectionErrorKind::Busy => Err(ProfileAccessError::Busy),
         Err(_) => Err(ProfileAccessError::MalformedRegistry),
     }
 }

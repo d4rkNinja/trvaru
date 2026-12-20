@@ -616,6 +616,7 @@ impl NoteService {
     }
 
     #[allow(clippy::too_many_lines)]
+    #[allow(clippy::needless_pass_by_value)] // Owned request is the caller contract; retry attempts borrow it per attempt.
     pub(crate) fn update(
         &self,
         request: UpdateNoteRequest,
@@ -629,16 +630,16 @@ impl NoteService {
                     return Err(CredentialError::Conflict);
                 }
                 let mut changed = false;
-                match request.title {
+                match &request.title {
                     MaskedUpdate::Keep => {}
                     MaskedUpdate::Replace(title) => {
-                        validate_label(&title, "note title")?;
-                        note.title = title;
+                        validate_label(title, "note title")?;
+                        note.title.clone_from(title);
                         changed = true;
                     }
                     MaskedUpdate::Clear => return Err(invalid("note title cannot be cleared")),
                 }
-                match request.content {
+                match &request.content {
                     MaskedUpdate::Keep => {}
                     MaskedUpdate::Replace(content) => {
                         Self::validate_content(content.expose_secret())?;
@@ -647,13 +648,13 @@ impl NoteService {
                     }
                     MaskedUpdate::Clear => return Err(invalid("note content cannot be cleared")),
                 }
-                if let MaskedUpdate::Replace(format) = request.format {
+                if let MaskedUpdate::Replace(format) = &request.format {
                     note.content_format = format.wire().into();
                     changed = true;
                 }
-                if let MaskedUpdate::Replace(sensitivity) = request.sensitivity {
+                if let MaskedUpdate::Replace(sensitivity) = &request.sensitivity {
                     if note.sensitivity == "sensitive"
-                        && sensitivity == NoteSensitivity::Standard
+                        && *sensitivity == NoteSensitivity::Standard
                         && !request.confirm_sensitivity_downgrade
                     {
                         return Err(CredentialError::ConfirmationRequired);
@@ -662,10 +663,10 @@ impl NoteService {
                     changed = true;
                 }
                 if note.credential_id.is_none() {
-                    match request.folder {
+                    match &request.folder {
                         MaskedUpdate::Keep => {}
                         MaskedUpdate::Replace(folder) => {
-                            let folder_index = folder_index(payload, &folder)?;
+                            let folder_index = folder_index(payload, folder)?;
                             note.folder_id = Some(payload.folders[folder_index].id.clone());
                             changed = true;
                         }
@@ -674,9 +675,9 @@ impl NoteService {
                             changed = true;
                         }
                     }
-                    match request.tags {
+                    match &request.tags {
                         MaskedUpdate::Replace(tags) => {
-                            note.tag_ids = ensure_tag_ids(payload, &tags, timestamp, crypto)?;
+                            note.tag_ids = ensure_tag_ids(payload, tags, timestamp, crypto)?;
                             changed = true;
                         }
                         MaskedUpdate::Clear => {

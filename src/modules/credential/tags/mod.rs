@@ -171,6 +171,7 @@ impl TagService {
         })
     }
 
+    #[allow(clippy::needless_pass_by_value)] // Owned request is the caller contract; retry attempts borrow it per attempt.
     pub(crate) fn update(
         &self,
         request: UpdateTagRequest,
@@ -184,26 +185,26 @@ impl TagService {
                     return Err(CredentialError::Conflict);
                 }
                 let mut changed = false;
-                match request.name {
+                match &request.name {
                     MaskedUpdate::Keep => {}
                     MaskedUpdate::Replace(name) => {
-                        validate_tag(&name)?;
-                        if normalize_name(&name).is_empty()
-                            || duplicate_tag(&payload.tag_definitions, &name, Some(&tag.id))
+                        validate_tag(name)?;
+                        if normalize_name(name).is_empty()
+                            || duplicate_tag(&payload.tag_definitions, name, Some(&tag.id))
                         {
                             return Err(invalid("a tag with this normalized name already exists"));
                         }
-                        tag.normalized_name = normalize_name(&name);
-                        tag.name = name;
+                        tag.normalized_name = normalize_name(name);
+                        tag.name.clone_from(name);
                         changed = true;
                     }
                     MaskedUpdate::Clear => return Err(invalid("tag name cannot be cleared")),
                 }
-                match request.color {
+                match &request.color {
                     MaskedUpdate::Keep => {}
                     MaskedUpdate::Replace(color) => {
-                        validate_optional_text(Some(&color), 64, "tag color")?;
-                        tag.color = Some(color);
+                        validate_optional_text(Some(color), 64, "tag color")?;
+                        tag.color = Some(color.clone());
                         changed = true;
                     }
                     MaskedUpdate::Clear => {
