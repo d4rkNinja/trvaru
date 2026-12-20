@@ -485,6 +485,14 @@ describe("credential row context menu", () => {
 
   it("selected, hovered, and focused rows are visually distinct treatments", async () => {
     await renderScreen([summary("item_1", "Router admin"), summary("item_2", "Switch admin")])
+    // The selection is seeded by an effect after the page loads; the row
+    // text can render before that effect runs, so wait for the seeded
+    // selection instead of assuming it (timing differs under CI load).
+    await waitFor(() =>
+      expect((rowOf("Router admin").closest("div") as HTMLElement).className).toContain(
+        "bg-selected",
+      ),
+    )
     const selected = rowOf("Router admin").closest("div") as HTMLElement
     const unselected = rowOf("Switch admin").closest("div") as HTMLElement
     // Selected: tinted fill; unselected: no fill until hover. Focus is a
