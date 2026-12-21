@@ -1,15 +1,16 @@
 # Secure note contracts
 
-**Feature IDs:** `KAV-CRED-010`  
-**Operation IDs:** `OP-NOTE-001`–`OP-NOTE-008`  
-**Status:** implementation contract for the implemented Rust subset. Note operations are implemented in `NoteService` (`src/modules/note/`) over the shared `CredentialService` transaction boundary with CLI, TUI, and desktop IPC adapters. Evidence is macOS engine integration plus jsdom frontend coverage only; CLI black-box, raw-IPC, cross-platform, interactive-session, and plaintext-lifetime review evidence are missing. The shared organization rules in [organization.md](organization.md) (transaction boundary, reference resolution, masked updates, revision model, error classification) apply to every operation here.
+**Feature IDs:** `KAV-CRED-010`
+**Operation IDs:** `OP-NOTE-001`–`OP-NOTE-009`
+
+**Status:** implementation contract for the implemented Rust subset. Note operations are implemented in `NoteService` (`src/modules/note/`) over the shared `CredentialService` transaction boundary with CLI, TUI, and desktop IPC adapters. Evidence is Linux engine integration, CLI black-box, raw-IPC, TUI state plus one `tuistory` PTY pagination session, and jsdom/browser-preview frontend coverage. Cross-platform, packaged-live-webview, and plaintext-lifetime review evidence remain missing. The shared organization rules in [organization.md](organization.md) (transaction boundary, reference resolution, masked updates, revision model, error classification) apply to every operation here.
 
 ## Content and secrecy rules
 
 1. Content is 1 byte–1 MiB of printable text plus tab/CR/LF; other control characters are rejected at service and schema level.
 2. List, metadata, receipt, and error responses never carry content. Content leaves the engine only through `note_reveal_content` (explicit response) or `note_copy_content` (clipboard port, never returned to the caller).
 3. Secret transport uses zeroizing `SecretString` containers end to end; CLI content input is limited to `--content-stdin`/`--content-stdin-base64` protected stdin frames — never argv.
-4. `NoteMetadata` projections carry: id, optional credential/folder ids, title, format, sensitivity, resolved tag display names plus tag ids, pinned, revision, timestamps. No content, no content length, no content digest.
+4. `NoteMetadata` projections carry: id, optional credential/folder ids, title, format, sensitivity, resolved tag display names plus tag ids, pinned, revision, timestamps, and `archived_at`. No content, no content length, no content digest.
 
 ## Operations
 
@@ -33,7 +34,9 @@ Attached notes (`credential` set) reject folder/tag input with a validation erro
 
 ### `note_list` (`OP-NOTE-002`)
 
-Read-only, metadata-only. Filters: credential scope, folder, tag references (match-all), pinned-only, title substring query (Unicode case-insensitive after canonical normalization, so composed and decomposed accents match), include-archived, limit 1–100 (interfaces default to 50). Ordering: pinned first, then `updated_at` descending, then title, then the unique note id so equal sort keys stay in one total order. Pagination is by cursor: `cursor` is the previous page's `next_cursor` (the last returned note id), and each page reports the filter-wide `total`, the zero-based `offset` of its first row, and `next_cursor` when more rows remain. An unknown or filtered-out cursor is a validation error rather than a shifted window. `note_list_for_credential` (desktop IPC command) is the credential-scoped facet of this operation, not a separate operation.
+Read-only, metadata-only. Filters: credential scope, folder, tag references (match-all), pinned-only, title substring query (Unicode case-insensitive after canonical normalization, so composed and decomposed accents match), include-archived, limit 1–100 (interfaces default to 50). Sort modes are applied to the full filtered set before paging: live `updated` (pinned first, then `updated_at` descending, title, id), `title` (title ascending, then `updated_at` descending, pinned, id), or `created` (`created_at` descending, title, pinned, id). Every mode terminates with the unique note id so equal sort keys stay in one total order. Pagination is by cursor: `cursor` is the previous page's `next_cursor` (the last returned note id), and each page reports the filter-wide `total`, the zero-based `offset` of its first row, and `next_cursor` when more rows remain. An unknown or filtered-out cursor is a validation error rather than a shifted window.
+
+`note_list_archived` and `note_list_for_credential` (desktop IPC commands) are paged facets of this operation, not separate operations: each accepts `cursor`/`limit`, returns `items/total/offset/limit/nextCursor`, and applies full-set stable ordering. Archived `updated` is `updated_at` descending, title, id (the historic ordering, not `archived_at` descending); archived `title` is title ascending, `updated_at` descending, id; archived `created` is `created_at` descending, title, id. `note_list_archived` also accepts vault, credential, folder, tag, pinned, query, and sort filters before paging. Sorting and filtering a page in the interface is explicitly not a substitute for the engine's full-set ordering.
 
 ### `note_show` (`OP-NOTE-003`)
 
@@ -72,7 +75,11 @@ Pin or unpin through the same revisioned update path (the service reads the curr
 
 ### `note_remove` (`OP-NOTE-008`)
 
-Requires `expected_revision` and `confirmed: true` (`ConfirmationRequired` otherwise). Removal is archival: `archived_at` is set, the revision bumps, and the note leaves default listings. There is no hard-delete or unarchive surface. Credential removal archives all attached notes in the same transaction as the credential tombstone.
+Requires `expected_revision` and `confirmed: true` (`ConfirmationRequired` otherwise). Removal is archival: `archived_at` is set, the revision bumps, and the note leaves default listings. There is no hard-delete surface. Credential removal archives all attached notes in the same transaction as the credential tombstone.
+
+### `note_restore_archived` (`OP-NOTE-009`)
+
+Requires `expected_revision` and `confirmed: true`. Resolves the reference only among archived rows: a stable id resolves directly; an exact title resolves only against archived notes, so a live note with the same title does not make the operation ambiguous. Zero archived matches is `NotFound`; multiple archived title matches remain `Ambiguous` and fail closed. Restore clears `archived_at`, increments the revision, and captures snapshot history. The desktop IPC command is `note_restore_archived`.
 
 ## Error classification additions
 
@@ -83,11 +90,12 @@ Beyond the shared classes: malformed content (empty, oversize, control character
 | Operation | CLI route | Desktop IPC command | TUI action (key) |
 | --- | --- | --- | --- |
 | `OP-NOTE-001` | `note create` | `note_create` | `CreateNote` (`n` notes view), `CreateAttachedNote` (`Y` details) |
-| `OP-NOTE-002` | `note list` | `note_list`, `note_list_for_credential` | notes view list, `ViewCredentialNotes` (`Z` details) |
+| `OP-NOTE-002` | `note list` | `note_list`, `note_list_archived`, `note_list_for_credential` | notes view list, `ViewCredentialNotes` (`Z` details) |
 | `OP-NOTE-003` | `note show` | `note_get_metadata` | notes details pane |
 | `OP-NOTE-004` | `note show --reveal` | `note_reveal_content` | `RevealNote` (`r`) |
-| `OP-NOTE-005` | `note copy` | `note_copy_content` | `CopyNote` (`c`) |
+| `OP-NOTE-005` | `note copy` (no CLI route) | `note_copy_content` | `CopyNote` (`c`) |
 | `OP-NOTE-006` | `note edit`/`note rename` | `note_update` | `EditNote` (`e`), `RenameNote` (`m`), `AssignNoteFolder` (`o`), `EditNoteTags` (`t`) |
 | `OP-NOTE-007` | `note pin`/`note unpin` | `note_pin`/`note_unpin` | `ToggleNotePin` (`p`) |
 | `OP-NOTE-008` | `note remove` | `note_remove` | `RemoveNote` (`D`) |
+| `OP-NOTE-009` | `note restore`; history fallback `note history restore` | `note_restore_archived`, `note_history_restore` | history restore |
 

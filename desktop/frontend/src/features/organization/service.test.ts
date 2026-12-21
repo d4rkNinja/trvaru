@@ -99,6 +99,9 @@ describe("note service contracts", () => {
         tags: ["prod"], tagIds: ["t1"], pinned: true, revision: 0,
         createdAt: "2024-01-01T00:00:00.000Z", updatedAt: "2024-01-01T00:00:00.000Z",
       }],
+      total: 1,
+      offset: 0,
+      limit: 100,
     }))
     const service = createTauriNoteService({ invokeFn: invokeFn as never, isTauriFn: () => true })
     const notes = await service.list()

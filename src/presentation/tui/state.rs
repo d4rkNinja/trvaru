@@ -1330,6 +1330,10 @@ pub(crate) struct OrgState {
     /// Selected row in the tags inventory.
     pub(crate) tag_selected: usize,
     pub(crate) notes: Vec<NoteMetadata>,
+    /// Cursor for the next page of the filtered note set, if any.
+    pub(crate) notes_next_cursor: Option<String>,
+    /// Filter-wide note count reported by the service.
+    pub(crate) notes_total: usize,
     pub(crate) view: View,
     pub(crate) note_selected: usize,
     /// Restrict the notes view to one owning credential.
@@ -1402,6 +1406,40 @@ impl OrgState {
     #[must_use]
     pub(crate) fn selected_note(&self) -> Option<&NoteMetadata> {
         self.notes.get(self.note_selected)
+    }
+
+    /// Installs the first authoritative page, discarding any prior cursor.
+    pub(crate) fn set_note_page(&mut self, page: &crate::modules::note::NoteListPage) {
+        self.notes.clone_from(&page.items);
+        self.notes_next_cursor.clone_from(&page.next_cursor);
+        self.notes_total = page.total;
+        self.clamp_note_selection();
+    }
+
+    /// Appends the next page without disturbing the loaded prefix.
+    pub(crate) fn append_note_page(&mut self, page: &crate::modules::note::NoteListPage) {
+        self.notes.extend(page.items.iter().cloned());
+        self.notes_next_cursor.clone_from(&page.next_cursor);
+        self.notes_total = page.total;
+    }
+
+    /// Moves the note selection by one, returning true when it reached the
+    /// loaded end and another page exists. `G` drains pages before clamping.
+    pub(crate) fn note_cursor_step(&mut self) -> bool {
+        if self.note_selected + 1 < self.notes.len() {
+            self.note_selected += 1;
+            false
+        } else {
+            self.notes_next_cursor.is_some()
+        }
+    }
+
+    pub(crate) fn clamp_note_selection(&mut self) {
+        if self.notes.is_empty() {
+            self.note_selected = 0;
+        } else if self.note_selected >= self.notes.len() {
+            self.note_selected = self.notes.len() - 1;
+        }
     }
 
     /// Currently highlighted tag.
@@ -2249,7 +2287,26 @@ mod tests {
         ExportPolicy, FieldKey, FieldOrigin, ReauthenticationPolicy, RevealPolicy, TemplateId,
         ValidationConstraints, VaultId,
     };
+    use crate::modules::note::{NoteListPage, NoteMetadata};
     use crate::security::secrets::SecretString;
+
+    fn note(index: usize) -> NoteMetadata {
+        NoteMetadata {
+            id: format!("note_{index:03}"),
+            credential_id: None,
+            folder_id: None,
+            title: format!("Note {index:03}"),
+            format: "plain".to_owned(),
+            sensitivity: "standard".to_owned(),
+            tags: vec![],
+            tag_ids: vec![],
+            pinned: false,
+            archived_at: None,
+            revision: 0,
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-01T00:00:00Z".to_owned(),
+        }
+    }
 
     fn summary(name: &str) -> CredentialSummary {
         CredentialSummary {
@@ -2830,6 +2887,52 @@ mod tests {
         assert_eq!(index, 2);
         move_to_edge(&mut index, 0, true);
         assert_eq!(index, 0, "an empty collection clamps to zero");
+    }
+
+    #[test]
+    fn notes_continue_past_the_first_hundred_and_g_reaches_the_oldest() {
+        let mut state = AppState::new(None);
+        state.org.view = View::Notes;
+        let first = NoteListPage {
+            items: (1..=100).map(note).collect(),
+            total: 104,
+            offset: 0,
+            limit: 100,
+            next_cursor: Some("note_100".to_owned()),
+        };
+        state.org.set_note_page(&first);
+        assert_eq!(state.org.notes.len(), 100);
+        assert_eq!(state.org.notes_total, 104);
+        assert!(state.org.notes_next_cursor.is_some());
+        assert!(
+            !state.org.notes.iter().any(|row| row.id == "note_104"),
+            "the oldest row is not loaded yet"
+        );
+
+        state.org.note_selected = 99;
+        assert!(
+            state.org.note_cursor_step(),
+            "advancing past the loaded end asks for the next page"
+        );
+        let last = NoteListPage {
+            items: (101..=104).map(note).collect(),
+            total: 104,
+            offset: 100,
+            limit: 100,
+            next_cursor: None,
+        };
+        state.org.append_note_page(&last);
+        assert_eq!(state.org.notes.len(), 104);
+        assert!(state.org.notes_next_cursor.is_none());
+
+        // `G` moves to the final row of the fully loaded set.
+        move_to_edge(&mut state.org.note_selected, state.org.notes.len(), true);
+        assert_eq!(state.org.note_selected, 103);
+        assert_eq!(
+            state.org.selected_note().map(|row| row.id.as_str()),
+            Some("note_104"),
+            "G must reach the oldest note"
+        );
     }
 
     #[test]

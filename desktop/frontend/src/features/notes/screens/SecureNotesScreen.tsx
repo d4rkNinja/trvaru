@@ -167,6 +167,9 @@ export function SecureNotesScreen({
   onSaveHandlerChange?(handler: Pick<NoteEditorPaneHandle, "save" | "saveError"> | null): void
 }) {
   const [notes, setNotes] = useState<NoteMetadata[] | null>(null)
+  const [nextCursor, setNextCursor] = useState<string | undefined>(undefined)
+  const [total, setTotal] = useState(0)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [selected, setSelected] = useState<NoteMetadata | null>(null)
   const [query, setQuery] = useState("")
   const [submittedQuery, setSubmittedQuery] = useState("")
@@ -192,6 +195,7 @@ export function SecureNotesScreen({
   const splitRef = useRef<HTMLDivElement>(null)
   const isSplit = useSplitLayout(splitRef)
   const request = useRef(0)
+  const continuationInFlight = useRef(false)
   const paneRef = useRef<NoteEditorPaneHandle | null>(null)
   const pendingBusyRef = useRef(false)
   const revealButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -240,36 +244,81 @@ export function SecureNotesScreen({
     return () => window.removeEventListener("keydown", handler)
   }, [])
 
-  const refresh = useCallback(async () => {
-    const id = ++request.current
-    setLoading(true)
-    try {
-      const rows = archivedOnly
-        ? await service.listArchived({ limit: 100 })
-        : await service.list({
+  const pageRequest = useCallback(
+    (cursor?: string) =>
+      archivedOnly
+        ? service.listArchivedPage({
             ...(submittedQuery ? { query: submittedQuery } : {}),
             ...(folderFilter ? { folder: folderFilter } : {}),
             ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
             pinnedOnly,
+            sort: sortKey,
+            cursor,
             limit: 100,
           })
+        : service.listPage({
+            ...(submittedQuery ? { query: submittedQuery } : {}),
+            ...(folderFilter ? { folder: folderFilter } : {}),
+            ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
+            pinnedOnly,
+            sort: sortKey,
+            cursor,
+            limit: 100,
+          }),
+    [service, submittedQuery, folderFilter, tagFilter, pinnedOnly, archivedOnly, sortKey],
+  )
+
+  const refresh = useCallback(async () => {
+    const id = ++request.current
+    // Invalidate any in-flight continuation: its cursor belongs to the old
+    // filter/sort generation and must not append into this result set.
+    continuationInFlight.current = false
+    setLoadingMore(false)
+    setNextCursor(undefined)
+    setLoading(true)
+    try {
+      // The service filters and sorts the full matching set before paging,
+      // so a continuation is the only way to see rows beyond the first 100.
+      const page = await pageRequest()
       if (id !== request.current) return
-      setNotes(rows)
+      setNotes(page.items)
+      setNextCursor(page.nextCursor)
+      setTotal(page.total)
       setError(null)
       setSelected((previous) => {
         if (!previous) return null
-        const current = rows.find((note) => note.id === previous.id) ?? null
+        const current = page.items.find((note) => note.id === previous.id) ?? null
         return current && previous.revision === current.revision ? previous : current
       })
       setRevealed((current) =>
-        current && rows.some((note) => note.id === current.noteId) ? current : null,
+        current && page.items.some((note) => note.id === current.noteId) ? current : null,
       )
     } catch (cause) {
       if (id === request.current) setError(cause instanceof Error ? cause.message : "Secure notes could not be loaded.")
     } finally {
       if (id === request.current) setLoading(false)
     }
-  }, [service, submittedQuery, pinnedOnly, folderFilter, tagFilter, archivedOnly])
+  }, [pageRequest])
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || continuationInFlight.current) return
+    const id = request.current
+    continuationInFlight.current = true
+    setLoadingMore(true)
+    try {
+      const page = await pageRequest(nextCursor)
+      if (id !== request.current) return
+      setNotes((current) => [...(current ?? []), ...page.items])
+      setNextCursor(page.nextCursor)
+      setTotal(page.total)
+      setError(null)
+    } catch (cause) {
+      if (id === request.current) setError(cause instanceof Error ? cause.message : "More secure notes could not be loaded.")
+    } finally {
+      continuationInFlight.current = false
+      if (id === request.current) setLoadingMore(false)
+    }
+  }, [nextCursor, pageRequest])
 
   useEffect(() => {
     void refresh()
@@ -287,17 +336,9 @@ export function SecureNotesScreen({
     setHistoryRevealed(null)
   })
 
-  const sortedNotes = useMemo(() => {
-    const rows = [...(notes ?? [])]
-    if (sortKey === "title") {
-      rows.sort((a, b) => a.title.localeCompare(b.title) || b.updatedAt.localeCompare(a.updatedAt))
-    } else if (sortKey === "created") {
-      rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.title.localeCompare(b.title))
-    } else {
-      rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title))
-    }
-    return rows
-  }, [notes, sortKey])
+  // The engine applies `sortKey` to the entire filtered set before paging;
+  // re-sorting one page here would misplace rows that belong on another page.
+  const sortedNotes = useMemo(() => notes ?? [], [notes])
 
   const pinnedNotes = useMemo(() => sortedNotes.filter((note) => note.pinned), [sortedNotes])
   const unpinnedNotes = useMemo(() => sortedNotes.filter((note) => !note.pinned), [sortedNotes])
@@ -426,7 +467,7 @@ export function SecureNotesScreen({
     try {
       const receipt = await service.duplicate({ reference: note.id, confirmed: true })
       await refresh()
-      const created = (await service.list({ limit: 100 })).find((row) => row.id === receipt.noteId)
+      const created = (await service.listAll({ limit: 100 })).find((row) => row.id === receipt.noteId)
       if (created) {
         setSelected(created)
         setEditSession(null)
@@ -685,10 +726,34 @@ export function SecureNotesScreen({
               {unpinnedNotes.map(renderNoteRow)}
             </>
           ) : null}
+          {renderListFooter()}
         </div>
       )
     }
-    return <div className="grid gap-1 p-2">{sortedNotes.map(renderNoteRow)}</div>
+    return (
+      <div className="grid gap-1 p-2">
+        {sortedNotes.map(renderNoteRow)}
+        {renderListFooter()}
+      </div>
+    )
+  }
+
+  function renderListFooter() {
+    if (notes === null) return null
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-2 pb-1">
+        <p className="text-xs text-muted-foreground" role="status">
+          {total === 0
+            ? "0 notes"
+            : `Showing ${notes.length} of ${total} ${total === 1 ? "note" : "notes"}`}
+        </p>
+        {nextCursor && !loading ? (
+          <Button type="button" variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
+            {loadingMore ? "Loading…" : "Load more"}
+          </Button>
+        ) : null}
+      </div>
+    )
   }
 
   function renderDetailOrEditor() {
@@ -708,7 +773,7 @@ export function SecureNotesScreen({
               setPaneDirty(false)
               setArchivedOnly(false)
               await refresh()
-              const created = (await service.list({ limit: 100 }).catch(() => [] as NoteMetadata[])).find(
+              const created = (await service.listAll({ limit: 100 }).catch(() => [] as NoteMetadata[])).find(
                 (note) => note.id === receipt.noteId,
               )
               if (created) setSelected(created)

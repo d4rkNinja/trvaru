@@ -9,7 +9,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         hidden: false,
         positionals: &[],
         templates: &[
-            crate::commands::support::OptionTemplate::DatabaseOwnerRouting,
+            crate::commands::support::OptionTemplate::DatabaseVaultRouting,
             crate::commands::support::OptionTemplate::DatabaseSecrets,
         ],
         options: &[

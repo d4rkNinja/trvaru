@@ -44,11 +44,8 @@ const px = (x: number, y: number): BrandPixel => ({ x, y })
  */
 export const BRAND_T_PIXELS_FULL: readonly BrandPixel[] = (() => {
   const cells: BrandPixel[] = []
+  // The row loops already include the crossbar's chamfered corners.
   const bar: ReadonlyArray<readonly [number, number]> = [
-    [2, 0],
-    [10, 0],
-    [1, 1],
-    [11, 1],
     [0, 2],
     [12, 2],
   ]

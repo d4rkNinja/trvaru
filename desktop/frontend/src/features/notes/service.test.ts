@@ -74,7 +74,51 @@ describe("note list response parsing", () => {
           content: "should never be here",
         },
       ],
+      total: 1,
+      offset: 0,
+      limit: 100,
     })
     await expect(service.list()).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" })
+  })
+
+  it("returns page totals and continuation cursors", async () => {
+    const service = serviceWith({
+      items: [],
+      total: 104,
+      offset: 0,
+      limit: 100,
+      nextCursor: "note_100",
+    })
+    await expect(service.listPage()).resolves.toMatchObject({
+      total: 104,
+      offset: 0,
+      limit: 100,
+      nextCursor: "note_100",
+    })
+  })
+
+  it("follows every cursor for listAll", async () => {
+    const calls: string[] = []
+    const page = (cursor?: string) => ({
+      items: [],
+      total: 1,
+      offset: 0,
+      limit: 100,
+      nextCursor: cursor ? undefined : "note_100",
+    })
+    const service = createTauriNoteService({
+      isTauriFn: () => true,
+      invokeFn: vi.fn(async (_operation, args?: { request?: { cursor?: string } }) => {
+        calls.push(args?.request?.cursor ?? "first")
+        return page(args?.request?.cursor)
+      }) as never,
+    })
+    await service.listAll()
+    expect(calls).toEqual(["first", "note_100"])
+  })
+
+  it("rejects malformed page envelopes", async () => {
+    const service = serviceWith({ items: [], total: 1, offset: 5, limit: 100 })
+    await expect(service.listPage()).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" })
   })
 })

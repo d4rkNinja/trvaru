@@ -394,8 +394,111 @@ const NOTES: Request[] = [
  * restore flows behave coherently in the browser preview. This is not a
  * security boundary and never ships in the production bundle.
  */
-const previewNotes: Request[] = NOTES.map((note) => ({ ...note, tags: [...(note.tags as string[])], tagIds: [...(note.tagIds as string[])] }))
-const previewArchived = new Set<string>()
+const previewParams =
+  typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search)
+    : new URLSearchParams()
+const PREVIEW_MANY_NOTES = previewParams.get("notes") === "104"
+const PREVIEW_MANY_ARCHIVED = previewParams.get("archived") === "101"
+const PREVIEW_ARCHIVED_FILTERS = previewParams.get("archived") === "filters"
+const previewLiveFixtures: Request[] = PREVIEW_MANY_NOTES
+  ? Array.from({ length: 104 }, (_, index) => ({
+      id: `note_preview_bulk_${String(index + 1).padStart(3, "0")}`,
+      // The oldest note belongs at the front of title order.
+      title:
+        index === 0
+          ? "Aardvark oldest"
+          : `Bulk note ${String(index + 1).padStart(3, "0")}`,
+      format: "plain",
+      sensitivity: "standard",
+      tags: [],
+      tagIds: [],
+      pinned: false,
+      revision: 0,
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+      updatedAt: new Date(Date.UTC(2026, 0, 2, 0, 0, index)).toISOString(),
+    }))
+  : NOTES
+const previewArchivedFixtures: Request[] = PREVIEW_ARCHIVED_FILTERS
+  ? [
+      {
+        id: "note_preview_archived_alpha",
+        title: "Alpha archived",
+        format: "plain",
+        sensitivity: "standard",
+        tags: ["home"],
+        tagIds: ["tag_home"],
+        folderId: "folder_home",
+        pinned: true,
+        revision: 0,
+        createdAt: "2025-01-01T00:00:00Z",
+        updatedAt: "2025-01-02T00:00:00Z",
+        archivedAt: "2025-02-01T00:00:00Z",
+      },
+      {
+        id: "note_preview_archived_bravo",
+        title: "Bravo archived",
+        format: "plain",
+        sensitivity: "standard",
+        tags: ["production"],
+        tagIds: ["tag_prod"],
+        folderId: "folder_work",
+        pinned: false,
+        revision: 0,
+        createdAt: "2025-01-01T00:00:01Z",
+        updatedAt: "2025-01-02T00:00:01Z",
+        archivedAt: "2025-02-01T00:00:01Z",
+      },
+    ]
+  : PREVIEW_MANY_ARCHIVED
+  ? Array.from({ length: 101 }, (_, index) => ({
+      id: `note_preview_archived_${String(index + 1).padStart(3, "0")}`,
+      title:
+        index === 0
+          ? "Archived Aardvark oldest"
+          : `Archived bulk ${String(index + 1).padStart(3, "0")}`,
+      format: "plain",
+      sensitivity: "standard",
+      tags: index === 0 ? ["home"] : ["production"],
+      tagIds: index === 0 ? ["tag_home"] : ["tag_prod"],
+      folderId: index === 0 ? "folder_home" : "folder_work",
+      pinned: index === 0,
+      revision: 0,
+      createdAt: new Date(Date.UTC(2025, 0, 1, 0, 0, index)).toISOString(),
+      updatedAt: new Date(Date.UTC(2025, 0, 2, 0, 0, index)).toISOString(),
+      archivedAt: "2025-02-01T00:00:00Z",
+    }))
+  : []
+const previewNotes: Request[] = [
+  ...previewLiveFixtures,
+  ...previewArchivedFixtures,
+  ...(PREVIEW_ARCHIVED_FILTERS
+    ? [
+        {
+          id: "note_preview_live_twin",
+          title: "Alpha archived",
+          format: "plain",
+          sensitivity: "standard",
+          tags: ["home"],
+          tagIds: ["tag_home"],
+          folderId: "folder_home",
+          pinned: true,
+          revision: 0,
+          createdAt: "2025-01-01T00:00:02Z",
+          updatedAt: "2025-01-02T00:00:02Z",
+        },
+      ]
+    : []),
+].map(
+  (note) => ({
+    ...note,
+    tags: [...(note.tags as string[])],
+    tagIds: [...(note.tagIds as string[])],
+  }),
+)
+const previewArchived = new Set<string>(
+  previewArchivedFixtures.map((note) => String(note.id)),
+)
 const previewHistory: Record<string, Request[]> = {
   note_recovery: [
     {
@@ -442,19 +545,77 @@ function noteReceipt(note: Request, noteRevision: number): Request {
   return { noteId: String(note.id), noteRevision, vaultRevision: 43 }
 }
 
-function noteListFilter(req: Request): Request[] {
+function sortPreviewNotes(rows: Request[], sort: string, archived = false): Request[] {
+  return rows.sort((a, b) => {
+    const updated = String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""))
+    const created = String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""))
+    const title = String(a.title ?? "").localeCompare(String(b.title ?? ""))
+    const pinned = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+    const ordered = archived
+      ? sort === "title"
+        ? title || updated
+        : sort === "created"
+          ? created || title
+          : updated || title
+      : sort === "title"
+        ? title || updated || pinned
+        : sort === "created"
+          ? created || title || pinned
+          : pinned || updated || title
+    return ordered || String(a.id).localeCompare(String(b.id))
+  })
+}
+
+function noteListFilter(req: Request, archived = false): Request[] {
   const query = text(req.query).toLowerCase()
-  const folderId = text(req.folderId)
-  const tagId = text(req.tagId)
+  const folderId = text(req.folder)
+  const tags = Array.isArray(req.tags) ? (req.tags as string[]) : []
+  const tagIds = tags.map((reference) => {
+    const tag = previewFindTag(reference)
+    if (!tag) {
+      throw {
+        category: "validation",
+        code: "VALIDATION",
+        message: `tag ${reference} does not exist`,
+      }
+    }
+    return String(tag.id)
+  })
   const pinnedOnly = req.pinnedOnly === true
-  return previewNotes.filter((note) => {
-    if (previewArchived.has(String(note.id))) return false
+  const sort = text(req.sort, "updated")
+  const rows = previewNotes.filter((note) => {
+    if (previewArchived.has(String(note.id)) !== archived) return false
     if (query && !String(note.title).toLowerCase().includes(query)) return false
     if (folderId && note.folderId !== folderId) return false
-    if (tagId && !(note.tagIds as string[]).includes(tagId)) return false
+    if (tagIds.length > 0 && !tagIds.every((tag) => (note.tagIds as string[]).includes(tag))) {
+      return false
+    }
     if (pinnedOnly && note.pinned !== true) return false
     return true
   })
+  return sortPreviewNotes(rows, sort, archived)
+}
+
+function notePage(rows: Request[], req: Request): Request {
+  const requested = Number(req.limit ?? 50)
+  if (!Number.isSafeInteger(requested) || requested < 1 || requested > 100) {
+    throw { category: "validation", code: "VALIDATION", message: "note list limit must be 1-100" }
+  }
+  const limit = requested
+  const cursor = typeof req.cursor === "string" ? req.cursor : undefined
+  const cursorIndex = cursor ? rows.findIndex((note) => note.id === cursor) : -1
+  if (cursor && cursorIndex < 0) {
+    throw { category: "validation", code: "VALIDATION", message: "note list cursor is invalid or expired" }
+  }
+  const start = cursorIndex + 1
+  const items = rows.slice(start, start + limit)
+  return {
+    items,
+    total: rows.length,
+    offset: start,
+    limit,
+    nextCursor: start + items.length < rows.length ? items[items.length - 1]?.id : undefined,
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1073,14 +1234,22 @@ const handlers: Record<string, Handler> = {
   credential_move: () => ({ credentialIds: ["cred_router_admin"], vaultRevision: 43 }),
   credential_bulk_move: () => ({ credentialIds: ["cred_router_admin"], vaultRevision: 43 }),
 
-  note_list: (args) => ({ items: noteListFilter(request(args)) }),
-  note_list_archived: () =>
-    ({ items: previewNotes.filter((note) => previewArchived.has(String(note.id))) }),
+  note_list: (args) => {
+    const req = request(args)
+    return notePage(noteListFilter(req), req)
+  },
+  note_list_archived: (args) => {
+    const req = request(args)
+    return notePage(noteListFilter(req, true), req)
+  },
   note_list_for_credential: (args) => {
     const req = request(args)
     const credential = (req.credential ?? {}) as Request
     const credentialId = typeof credential.id === "string" ? credential.id : "cred_router_admin"
-    return { items: previewNotes.filter((note) => note.credentialId === credentialId && !previewArchived.has(String(note.id))) }
+    const rows = previewNotes.filter(
+      (note) => note.credentialId === credentialId && !previewArchived.has(String(note.id)),
+    )
+    return notePage(rows, req)
   },
   note_get_metadata: (args) => {
     const req = request(args)

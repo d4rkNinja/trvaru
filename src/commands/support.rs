@@ -113,6 +113,7 @@ pub(crate) enum OptionTemplate {
     ExecutionRouting,
     TransferRouting,
     DatabaseOwnerRouting,
+    DatabaseVaultRouting,
     DatabaseOwnerRoutingNoKey,
     DatabaseSecrets,
     KeyOnly,
@@ -489,6 +490,18 @@ fn legacy_database_args(command: Command) -> Command {
             "session",
             "Unlock with the stored OS session (keychain-gated) instead of the passphrase.",
         ))
+        // These legacy direct-routing overrides remain parseable so old
+        // scripts receive the credential-engine diagnostic, but they are not
+        // supported routing inputs and must not be advertised as such.
+        .mut_arg("data-file", |arg| arg.hide(true))
+        .mut_arg("database", |arg| arg.hide(true))
+        .mut_arg("collection", |arg| arg.hide(true))
+        .mut_arg("session", |arg| arg.hide(true))
+        .mut_arg("datastore", |arg| {
+            arg.help(
+                "Optional local datastore assertion (file or local); remote routing comes from the selected profile.",
+            )
+        })
 }
 
 fn legacy_key_args(command: Command) -> Command {
@@ -528,7 +541,7 @@ fn structured_database_args(command: Command) -> Command {
             "datastore",
             "datastore",
             "type",
-            "Datastore routing override.",
+            "Optional local datastore assertion (file or local); remote routing comes from the selected profile.",
         ))
         .arg(opt(
             "data-file",
@@ -554,6 +567,13 @@ fn structured_database_args(command: Command) -> Command {
             "path",
             "Protected portable key-file path.",
         ))
+        // Direct routing overrides are unsupported by the credential engine.
+        // Keep parsing them for compatibility diagnostics without advertising
+        // them; profiles own routing.
+        .mut_arg("data-file", |arg| arg.hide(true))
+        .mut_arg("database", |arg| arg.hide(true))
+        .mut_arg("collection", |arg| arg.hide(true))
+        .mut_arg("key-file", |arg| arg.hide(true))
         .arg(flg(
             "database-url-stdin",
             "database-url-stdin",
@@ -574,11 +594,23 @@ fn structured_database_args(command: Command) -> Command {
 fn execution_routing_args(command: Command) -> Command {
     profile_config_args(command)
         .arg(opt("profile", "profile", "id", "Bound database profile."))
-        .arg(opt("datastore", "datastore", "type", "Explicit datastore type override."))
+        .arg(opt(
+            "datastore",
+            "datastore",
+            "type",
+            "Optional local datastore assertion (file or local); remote routing comes from the selected profile.",
+        ))
         .arg(opt("data-file", "data-file", "path", "Local database file override."))
         .arg(opt("database", "database", "name", "MongoDB database name override."))
         .arg(opt("collection", "collection", "name", "MongoDB vault collection override."))
         .arg(opt("key-file", "key-file", "path", "Protected key file path override."))
+        // Direct routing overrides are unsupported by the credential engine.
+        // Keep parsing them for compatibility diagnostics without advertising
+        // them; profiles own routing.
+        .mut_arg("data-file", |arg| arg.hide(true))
+        .mut_arg("database", |arg| arg.hide(true))
+        .mut_arg("collection", |arg| arg.hide(true))
+        .mut_arg("key-file", |arg| arg.hide(true))
         .arg(flg(
             "database-url-stdin",
             "database-url-stdin",
@@ -607,11 +639,13 @@ fn execution_routing_args(command: Command) -> Command {
 }
 
 fn transfer_routing_args(command: Command) -> Command {
-    execution_routing_args(command).arg(flg(
-        "session",
-        "session",
-        "Unlock with the stored OS session (keychain-gated) instead of the passphrase.",
-    ))
+    execution_routing_args(command)
+        .arg(flg(
+            "session",
+            "session",
+            "Unlock with the stored OS session (keychain-gated) instead of the passphrase.",
+        ))
+        .mut_arg("session", |arg| arg.hide(true))
 }
 
 fn database_owner_args(command: Command, include_key: bool) -> Command {
@@ -647,6 +681,24 @@ fn database_owner_args(command: Command, include_key: bool) -> Command {
     } else {
         command
     }
+}
+
+fn database_vault_routing_args(command: Command) -> Command {
+    // `db vault` unlocks through the credential engine, which rejects these
+    // direct routing overrides. Keep them parseable so old scripts still get
+    // the profile-routing diagnostic, but do not advertise them as supported
+    // input for a route that cannot honor them.
+    database_owner_args(command, true)
+        .mut_arg("datastore", |arg| {
+            arg.help(
+                "Optional local datastore assertion (file or local); remote routing comes from the selected profile.",
+            )
+        })
+        .mut_arg("data-file", |arg| arg.hide(true))
+        .mut_arg("database", |arg| arg.hide(true))
+        .mut_arg("database-collection", |arg| arg.hide(true))
+        .mut_arg("vault-collection", |arg| arg.hide(true))
+        .mut_arg("key-file", |arg| arg.hide(true))
 }
 
 fn database_secret_args(command: Command) -> Command {
@@ -759,6 +811,7 @@ fn apply_template(command: Command, template: OptionTemplate) -> Command {
         OptionTemplate::ExecutionRouting => execution_routing_args(command),
         OptionTemplate::TransferRouting => transfer_routing_args(command),
         OptionTemplate::DatabaseOwnerRouting => database_owner_args(command, true),
+        OptionTemplate::DatabaseVaultRouting => database_vault_routing_args(command),
         OptionTemplate::DatabaseOwnerRoutingNoKey => database_owner_args(command, false),
         OptionTemplate::DatabaseSecrets => database_secret_args(command),
         OptionTemplate::KeyOnly => key_only_args(command),
@@ -787,6 +840,27 @@ pub(crate) fn build_command(spec: &CommandSpec) -> Command {
     for option in spec.options {
         command = command.arg(option_arg(option));
     }
+    // `LegacyKey` also serves `init`, where a direct key path is required.
+    // When it is composed with the credential-engine `LegacyDatabase`
+    // template, however, `--key-file` always rejects and must stay hidden.
+    if spec.templates.contains(&OptionTemplate::LegacyDatabase)
+        && spec.templates.contains(&OptionTemplate::LegacyKey)
+    {
+        command = command.mut_arg("key-file", |arg| arg.hide(true));
+    }
+    // `DatabaseSecrets` owns `--secrets-stdin` and is applied after the
+    // vault-routing template, so the hide must run on the composed shape.
+    if spec
+        .templates
+        .contains(&OptionTemplate::DatabaseVaultRouting)
+        && spec.templates.contains(&OptionTemplate::DatabaseSecrets)
+    {
+        command = command
+            .mut_arg("secrets-stdin", |arg| arg.hide(true))
+            .mut_arg("passphrase-stdin", |arg| {
+                arg.help("Read the passphrase as the first protected stdin frame.")
+            });
+    }
     if let Some(trailing) = spec.trailing {
         command = command.arg(
             Arg::new(trailing.name)
@@ -807,4 +881,154 @@ pub(crate) fn delegate(
 ) -> Result<CommandOutcome, AppError> {
     let service = context.services().service(feature)?;
     service.execute(invocation, context)
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Command;
+
+    use super::{CommandSpec, OptionTemplate, build_command};
+
+    const TEST_JSON: &[super::OptionSpec] = &[super::flag("json", "json", "Emit JSON.")];
+
+    fn argument<'a>(command: &'a Command, id: &str) -> &'a clap::Arg {
+        command
+            .get_arguments()
+            .find(|argument| argument.get_id() == id)
+            .expect("argument must remain registered")
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)] // One matrix covers legacy, structured, vault, key, and init template families.
+    fn credential_engine_templates_hide_rejected_routing_but_keep_parsing() {
+        let legacy = build_command(&CommandSpec {
+            name: "get",
+            about: "test",
+            hidden: false,
+            positionals: &[],
+            templates: &[OptionTemplate::LegacyDatabase, OptionTemplate::LegacyKey],
+            options: TEST_JSON,
+            trailing: None,
+            usage: None,
+        });
+        for id in ["data-file", "key-file", "database", "collection", "session"] {
+            assert!(argument(&legacy, id).is_hide_set(), "{id} must be hidden");
+        }
+        assert!(!argument(&legacy, "datastore").is_hide_set());
+        assert!(!argument(&legacy, "vault").is_hide_set());
+
+        let matches = legacy
+            .try_get_matches_from([
+                "get",
+                "--session",
+                "--data-file",
+                "target/trvaru-test-tmp/example.vault",
+                "--key-file",
+                "target/trvaru-test-tmp/example.key",
+                "--database",
+                "example",
+                "--collection",
+                "example",
+                "--json",
+            ])
+            .expect("hidden compatibility flags must remain parseable");
+        assert!(matches.get_flag("session"));
+        assert_eq!(
+            matches.get_one::<String>("data-file").map(String::as_str),
+            Some("target/trvaru-test-tmp/example.vault")
+        );
+
+        let structured = build_command(&CommandSpec {
+            name: "project",
+            about: "test",
+            hidden: false,
+            positionals: &[],
+            templates: &[OptionTemplate::StructuredDatabase],
+            options: &[],
+            trailing: None,
+            usage: None,
+        });
+        for id in ["data-file", "key-file", "database", "collection"] {
+            assert!(
+                argument(&structured, id).is_hide_set(),
+                "{id} must be hidden"
+            );
+        }
+        assert!(!argument(&structured, "datastore").is_hide_set());
+
+        let vault = build_command(&CommandSpec {
+            name: "vault",
+            about: "test",
+            hidden: false,
+            positionals: &[],
+            templates: &[
+                OptionTemplate::DatabaseVaultRouting,
+                OptionTemplate::DatabaseSecrets,
+            ],
+            options: &[],
+            trailing: None,
+            usage: None,
+        });
+        for id in [
+            "data-file",
+            "database",
+            "database-collection",
+            "vault-collection",
+            "key-file",
+        ] {
+            assert!(
+                argument(&vault, id).is_hide_set(),
+                "db vault must hide {id}"
+            );
+        }
+        assert!(!argument(&vault, "datastore").is_hide_set());
+        assert!(!argument(&vault, "allow-insecure-transport").is_hide_set());
+        assert!(argument(&vault, "secrets-stdin").is_hide_set());
+
+        // Key-service routes legitimately use a key-file override.
+        let key = build_command(&CommandSpec {
+            name: "key",
+            about: "test",
+            hidden: false,
+            positionals: &[],
+            templates: &[OptionTemplate::DatabaseOwnerRouting],
+            options: &[],
+            trailing: None,
+            usage: None,
+        });
+        for id in [
+            "data-file",
+            "database",
+            "database-collection",
+            "vault-collection",
+            "key-file",
+        ] {
+            assert!(
+                !argument(&key, id).is_hide_set(),
+                "key routes must keep {id} visible"
+            );
+        }
+
+        // `init` legitimately uses direct paths and must keep advertising them.
+        let init = build_command(&CommandSpec {
+            name: "init",
+            about: "test",
+            hidden: false,
+            positionals: &[],
+            templates: &[
+                OptionTemplate::LegacyDatabaseOnly,
+                OptionTemplate::ProfileSelection,
+                OptionTemplate::LegacyKey,
+            ],
+            options: &[],
+            trailing: None,
+            usage: None,
+        });
+        for id in ["data-file", "key-file", "database", "collection"] {
+            assert!(
+                !argument(&init, id).is_hide_set(),
+                "init must keep {id} visible"
+            );
+        }
+    }
 }

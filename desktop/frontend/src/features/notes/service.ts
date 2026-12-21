@@ -1,7 +1,7 @@
 import { invoke as tauriInvoke, isTauri as detectTauri } from "@tauri-apps/api/core"
 
 import { CredentialServiceError } from "@/features/credentials/service"
-import { NOTE_OPERATIONS, type NoteHistoryEntry, type NoteMetadata, type NoteMutationReceipt, type NoteService } from "./contracts"
+import { NOTE_OPERATIONS, type NoteHistoryEntry, type NoteListPage, type NoteMetadata, type NoteMutationReceipt, type NoteService } from "./contracts"
 
 type RecordValue = Record<string, unknown>
 
@@ -66,10 +66,48 @@ function parseReceipt(value: unknown, operation: string): NoteMutationReceipt {
   const item = record(value, operation)
   return { noteId: text(item.noteId, operation, 128), noteRevision: count(item.noteRevision, operation), vaultRevision: count(item.vaultRevision, operation) }
 }
-function parseList(value: unknown, operation: string): NoteMetadata[] {
+function parsePage(value: unknown, operation: string): NoteListPage {
   const root = record(value, operation)
-  if (!Array.isArray(root.items) || root.items.length > 10_000) throw malformed(operation)
-  return root.items.map((item) => parseNote(item, operation))
+  if (!Array.isArray(root.items) || root.items.length > 100) throw malformed(operation)
+  const total = count(root.total, operation)
+  const offset = count(root.offset, operation)
+  const limit = count(root.limit, operation)
+  if (limit < 1 || limit > 100 || offset > total) throw malformed(operation)
+  const nextCursor = optionalText(root.nextCursor, operation, 128)
+  if (root.nextCursor !== undefined && root.nextCursor !== null && nextCursor === undefined) throw malformed(operation)
+  return {
+    items: root.items.map((item) => parseNote(item, operation)),
+    total,
+    offset,
+    limit,
+    nextCursor,
+  }
+}
+function parseList(value: unknown, operation: string): NoteMetadata[] {
+  return parsePage(value, operation).items
+}
+
+/**
+ * Follows the service cursor until the matching set is exhausted. The
+ * engine caps a page at 100 and a vault at 10,000 notes; the guard stops a
+ * malformed response from looping forever.
+ */
+async function listAllPages(
+  invokePage: (cursor: string | undefined) => Promise<NoteListPage>,
+): Promise<NoteMetadata[]> {
+  const rows: NoteMetadata[] = []
+  let cursor: string | undefined
+  for (let page = 0; page < 100; page += 1) {
+    const result = await invokePage(cursor)
+    rows.push(...result.items)
+    if (!result.nextCursor) return rows
+    cursor = result.nextCursor
+  }
+  throw new CredentialServiceError({
+    category: "internal",
+    code: "MALFORMED_RESPONSE",
+    message: "The secure-note listing did not terminate.",
+  })
 }
 function parseHistoryEntry(value: unknown, operation: string): NoteHistoryEntry {
   const item = record(value, operation)
@@ -115,8 +153,21 @@ export function createTauriNoteService(dependencies: NoteServiceDependencies = {
   return {
     isBackendAvailable: () => isTauriFn(),
     list: (request = {}) => invoke(NOTE_OPERATIONS.list, request, parseList),
+    listAll: (request = {}) =>
+      listAllPages((cursor) =>
+        invoke(NOTE_OPERATIONS.list, { ...request, ...(cursor ? { cursor } : {}) }, parsePage),
+      ),
+    listPage: (request = {}) => invoke(NOTE_OPERATIONS.list, request, parsePage),
     listArchived: (request = {}) => invoke(NOTE_OPERATIONS.listArchived, request, parseList),
-    listForCredential: (credential, vaultId) => invoke(NOTE_OPERATIONS.listForCredential, { credential, vaultId }, parseList),
+    listArchivedPage: (request = {}) => invoke(NOTE_OPERATIONS.listArchived, request, parsePage),
+    listForCredential: (credential, vaultId) =>
+      listAllPages((cursor) =>
+        invoke(
+          NOTE_OPERATIONS.listForCredential,
+          { credential, vaultId, ...(cursor ? { cursor } : {}) },
+          parsePage,
+        ),
+      ),
     create: (input) => invoke(NOTE_OPERATIONS.create, input, parseReceipt),
     update: (input) => invoke(NOTE_OPERATIONS.update, input, parseReceipt),
     reveal: async (input) => {

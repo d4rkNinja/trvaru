@@ -11,7 +11,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
             "vaultId",
         )],
         templates: &[
-            crate::commands::support::OptionTemplate::DatabaseOwnerRouting,
+            crate::commands::support::OptionTemplate::DatabaseVaultRouting,
             crate::commands::support::OptionTemplate::DatabaseSecrets,
         ],
         options: &[crate::commands::support::flag(
