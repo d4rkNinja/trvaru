@@ -74,7 +74,14 @@ impl<'a> FileDatabaseStore<'a> {
         LocalLocking::new()
             .try_acquire(&path, metadata.as_bytes())
             .map_err(|error| match error.kind() {
-                ProtectionErrorKind::Busy | ProtectionErrorKind::Exists => StoreError::Conflict,
+                // Lock rendezvous failures (held lock or transient OS
+                // contention under parallel load) are retryable for the
+                // caller's bounded contention loop; the budget still
+                // fails closed on exhaustion. Unsafe keeps its hard
+                // classification.
+                ProtectionErrorKind::Busy
+                | ProtectionErrorKind::Exists
+                | ProtectionErrorKind::OperationFailed => StoreError::Conflict,
                 ProtectionErrorKind::Unsafe => StoreError::Unsupported,
                 _ => StoreError::Operation,
             })

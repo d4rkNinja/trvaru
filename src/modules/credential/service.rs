@@ -875,12 +875,16 @@ impl CredentialService {
         self.locking
             .try_acquire(&path, metadata.as_bytes())
             .map_err(|error| match error.kind() {
-                // Another writer is inside its mutation section. This is
-                // vault-level contention (retryable by the mutation loop),
-                // not a revision conflict on the addressed credential.
-                ProtectionErrorKind::Busy | ProtectionErrorKind::Exists => {
-                    CredentialError::VaultContention
-                }
+                // Another writer is inside its mutation section, or the
+                // lock rendezvous itself hit a transient OS contention
+                // error under parallel load. Both are vault-level
+                // contention (retryable by the bounded mutation loop,
+                // which fails closed when the budget is exhausted), not a
+                // hard datastore failure on the addressed credential.
+                // Unsafe/InvalidPath keep their hard classification.
+                ProtectionErrorKind::Busy
+                | ProtectionErrorKind::Exists
+                | ProtectionErrorKind::OperationFailed => CredentialError::VaultContention,
                 _ => CredentialError::Storage,
             })
     }
@@ -903,12 +907,16 @@ impl CredentialService {
         self.locking
             .try_acquire(&path, metadata.as_bytes())
             .map_err(|error| match error.kind() {
-                // Another writer is inside its mutation section. This is
-                // vault-level contention (retryable by the mutation loop),
-                // not a revision conflict on the addressed credential.
-                ProtectionErrorKind::Busy | ProtectionErrorKind::Exists => {
-                    CredentialError::VaultContention
-                }
+                // Another writer is inside its mutation section, or the
+                // lock rendezvous itself hit a transient OS contention
+                // error under parallel load. Both are vault-level
+                // contention (retryable by the bounded mutation loop,
+                // which fails closed when the budget is exhausted), not a
+                // hard datastore failure on the addressed credential.
+                // Unsafe/InvalidPath keep their hard classification.
+                ProtectionErrorKind::Busy
+                | ProtectionErrorKind::Exists
+                | ProtectionErrorKind::OperationFailed => CredentialError::VaultContention,
                 _ => CredentialError::Storage,
             })
     }
