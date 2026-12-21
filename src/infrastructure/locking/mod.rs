@@ -157,17 +157,18 @@ fn flock_exclusive(file: &fs::File) -> Result<(), ProtectionError> {
     rustix::fs::flock(file, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(|e| {
         // Advisory-lock rendezvous errors under many-process load are
         // transient contention for the bounded retry loops: held lock
-        // (EWOULDBLOCK/EAGAIN), interrupted call (EINTR), lock-table
-        // exhaustion (ENOLCK), fd exhaustion (EMFILE/ENFILE), and resource
-        // busy (EBUSY) all clear when peers drain. Classifying by std
-        // ErrorKind plus the named rustix consts covers hosts where std
-        // leaves these errnos Uncategorized. Other errnos stay hard
-        // failures; retry callers are budget-bounded either way.
+        // (EWOULDBLOCK; EAGAIN is the same value on Linux and macOS, so
+        // listing AGAIN too would be an unreachable duplicate pattern),
+        // interrupted call (EINTR), lock-table exhaustion (ENOLCK), fd
+        // exhaustion (EMFILE/ENFILE), and resource busy (EBUSY) all clear
+        // when peers drain. Classifying by std ErrorKind plus the named
+        // rustix consts covers hosts where std leaves these errnos
+        // Uncategorized. Other errnos stay hard failures; retry callers
+        // are budget-bounded either way.
         let kind = e.kind();
         if matches!(
             e,
             rustix::io::Errno::WOULDBLOCK
-                | rustix::io::Errno::AGAIN
                 | rustix::io::Errno::INTR
                 | rustix::io::Errno::NOLCK
                 | rustix::io::Errno::MFILE
