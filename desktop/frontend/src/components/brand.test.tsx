@@ -11,6 +11,7 @@ import {
 describe("brand geometry", () => {
   it("defines a solid T with a pixel fall on the 13x11 grid", () => {
     const keys = new Set(BRAND_T_PIXELS_FULL.map((p) => `${p.x},${p.y}`))
+    expect(keys.size).toBe(BRAND_T_PIXELS_FULL.length)
     // Crossbar and stem are solid.
     for (const [x, y] of [
       [6, 0],

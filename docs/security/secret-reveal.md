@@ -30,7 +30,7 @@ The same decision order applies to secure-note content: sensitive notes (the def
 
 ## Interface duties
 
-- **CLI**: reveal requires the explicit `--reveal` flag (`credential show --reveal`, `credential field get --reveal`); copy uses `credential field get --copy` through the platform adapter and prints nothing secret.
+- **CLI**: reveal requires the explicit `--reveal` flag (`credential show --reveal`, `credential field get --reveal`); copy uses `credential field get --copy` through the platform adapter and prints nothing secret. JSON is redacted-only for credential reads: `get`, `credential show`, `credential field get`, and structured `field get` reject `--json` with reveal flags as `USAGE_ERROR` before unlock/content output; `field get --copy --json` emits a redacted `{"copied":true}` receipt or a typed JSON failure.
 - **TUI**: revealed values render only inside a RevealView overlay cleared on exit; copy uses the shared adapter.
 - **Desktop**: reveal is an explicit `credential_reveal_field` IPC call feeding ephemeral component state; copy prefers `credential_copy_field` so plaintext never enters JavaScript.
 

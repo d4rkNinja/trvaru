@@ -15,8 +15,8 @@ use super::credential::{
     self, confirm_interactive, credential_error, details_for, details_json, details_text, explicit,
     field_updates_from_json, field_value_from_frame, field_value_from_json, fields_from_json, flag,
     has_arg, json_outcome, json_requested, name_reference, parse_field_type, primary_secret_key,
-    reveal, status_json, structured_reference, summary_json, summary_text, text_outcome, unlock,
-    unlocked_service,
+    reject_json_reveal, reveal, status_json, structured_reference, summary_json, summary_text,
+    text_outcome, unlock, unlocked_service,
 };
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};
@@ -211,6 +211,10 @@ pub(crate) fn run_show(
     context: &AppContext,
     reference: &CredentialReference,
 ) -> Result<CommandOutcome, AppError> {
+    // JSON is a redacted-only output contract. Rejecting the combination
+    // before unlock or reveal keeps an explicit JSON invocation from ever
+    // degrading to a raw plaintext stdout stream.
+    reject_json_reveal(matches, invocation.json_requested())?;
     let service = unlocked_service(matches, context)?;
     let details = details_for(&service, matches, reference)?;
     if flag(matches, "reveal") || flag(matches, "reveal-base64") {
@@ -485,6 +489,61 @@ pub(crate) fn run_field_list(
     }
 }
 
+/// Copies one field to the OS clipboard through the shared service. The
+/// adapter collects the confirmation; the service enforces the copy policy.
+fn run_field_copy(
+    matches: &ArgMatches,
+    invocation: &CommandInvocation,
+    context: &AppContext,
+    reference: CredentialReference,
+    key: &str,
+) -> Result<CommandOutcome, AppError> {
+    let service = unlocked_service(matches, context)?;
+    // Clipboard exposure of a sensitive or confirm-policy field requires an
+    // explicit operator confirmation distinct from the copy request itself,
+    // matching the TUI/desktop interaction contract. The confirmation is
+    // collected here in the adapter; the service re-enforces the policy.
+    let details = details_for(&service, matches, &reference)?;
+    let field = details
+        .fields
+        .iter()
+        .find(|field| field.key.as_str() == key)
+        .ok_or_else(|| {
+            credential_error(crate::modules::credential::domain::CredentialError::NotFound)
+        })?;
+    let needs_confirmation = field.sensitive
+        || field.copy_policy == crate::modules::credential::domain::CopyPolicy::Confirm;
+    if needs_confirmation {
+        let confirmed_flag = flag(matches, "yes") || flag(matches, "confirm");
+        if !confirmed_flag {
+            let prompt = format!(
+                "Copy sensitive field '{}' to the OS clipboard? Other applications may read it.",
+                crate::presentation::terminal::sanitize_control_text(key)
+            );
+            if !confirm_interactive(&prompt, &["--yes", "--confirm"])? {
+                return Err(AppError::new(
+                    crate::core::errors::ErrorCode::ConfirmationRequired,
+                    "clipboard copy was declined",
+                ));
+            }
+        }
+    }
+    service
+        .copy_field(&CopyFieldRequest {
+            vault_id: vault_opt(matches),
+            reference,
+            field_key: key.to_owned(),
+            confirmed: true,
+            auto_clear_seconds: None,
+        })
+        .map_err(credential_error)?;
+    if json_requested(matches, invocation.json_requested()) {
+        json_outcome(&json!({"copied": true}))
+    } else {
+        Ok(text_outcome("Copied field value to the clipboard."))
+    }
+}
+
 /// `trvaru credential field get` / `trvaru field get`.
 pub(crate) fn run_field_get(
     matches: &ArgMatches,
@@ -496,47 +555,9 @@ pub(crate) fn run_field_get(
         .map(str::to_owned)
         .or_else(|| explicit(matches, "key"))
         .ok_or_else(|| usage("a field key is required"))?;
+    reject_json_reveal(matches, invocation.json_requested())?;
     if flag(matches, "copy") {
-        let service = unlocked_service(matches, context)?;
-        // Clipboard exposure of a sensitive or confirm-policy field requires an
-        // explicit operator confirmation distinct from the copy request itself,
-        // matching the TUI/desktop interaction contract. The confirmation is
-        // collected here in the adapter; the service re-enforces the policy.
-        let details = details_for(&service, matches, &reference)?;
-        let field = details
-            .fields
-            .iter()
-            .find(|field| field.key.as_str() == key)
-            .ok_or_else(|| {
-                credential_error(crate::modules::credential::domain::CredentialError::NotFound)
-            })?;
-        let needs_confirmation = field.sensitive
-            || field.copy_policy == crate::modules::credential::domain::CopyPolicy::Confirm;
-        if needs_confirmation {
-            let confirmed_flag = flag(matches, "yes") || flag(matches, "confirm");
-            if !confirmed_flag {
-                let prompt = format!(
-                    "Copy sensitive field '{}' to the OS clipboard? Other applications may read it.",
-                    crate::presentation::terminal::sanitize_control_text(&key)
-                );
-                if !confirm_interactive(&prompt, &["--yes", "--confirm"])? {
-                    return Err(AppError::new(
-                        crate::core::errors::ErrorCode::ConfirmationRequired,
-                        "clipboard copy was declined",
-                    ));
-                }
-            }
-        }
-        service
-            .copy_field(&CopyFieldRequest {
-                vault_id: vault_opt(matches),
-                reference,
-                field_key: key,
-                confirmed: true,
-                auto_clear_seconds: None,
-            })
-            .map_err(credential_error)?;
-        return Ok(text_outcome("Copied field value to the clipboard."));
+        return run_field_copy(matches, invocation, context, reference, &key);
     }
     if flag(matches, "reveal") || flag(matches, "reveal-base64") {
         let service = unlocked_service(matches, context)?;

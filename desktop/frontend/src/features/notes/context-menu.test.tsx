@@ -43,7 +43,10 @@ function makeNoteService(notes: NoteMetadata[], overrides: Partial<NoteService> 
   return {
     isBackendAvailable: () => true,
     list: vi.fn(async () => notes),
+    listAll: vi.fn(async () => notes),
+    listPage: vi.fn(async () => ({ items: notes, total: notes.length, offset: 0, limit: 100, nextCursor: undefined })),
     listArchived: vi.fn(async () => [] as NoteMetadata[]),
+    listArchivedPage: vi.fn(async () => ({ items: [], total: 0, offset: 0, limit: 100, nextCursor: undefined })),
     listForCredential: vi.fn(async () => notes),
     create: vi.fn(async () => ({ noteId: "note_new", noteRevision: 0, vaultRevision: 4 })),
     update: vi.fn(async () => ({ noteId: notes[0]?.id ?? "note_1", noteRevision: 3, vaultRevision: 4 })),

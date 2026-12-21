@@ -35,7 +35,10 @@ function makeService(overrides: Partial<NoteService> = {}): NoteService {
   return {
     isBackendAvailable: () => true,
     list: vi.fn(async () => []),
+    listAll: vi.fn(async () => []),
+    listPage: vi.fn(async () => ({ items: [], total: 0, offset: 0, limit: 100, nextCursor: undefined })),
     listArchived: vi.fn(async () => []),
+    listArchivedPage: vi.fn(async () => ({ items: [], total: 0, offset: 0, limit: 100, nextCursor: undefined })),
     listForCredential: vi.fn(async () => []),
     create: vi.fn(receipt),
     update: vi.fn(receipt),

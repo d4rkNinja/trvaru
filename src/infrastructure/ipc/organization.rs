@@ -14,9 +14,9 @@ use crate::modules::credential::tags::{
     CreateTagRequest, TagDetails, TagService, UpdateTagRequest,
 };
 use crate::modules::note::{
-    CreateNoteRequest, ListNotesRequest, NoteFormat, NoteHistoryEntry, NoteHistoryListRequest,
-    NoteHistoryRestoreRequest, NoteHistoryVersionRequest, NoteMetadata, NoteReference,
-    NoteSensitivity, NoteService, UpdateNoteRequest,
+    CreateNoteRequest, ListArchivedNotesRequest, ListNotesRequest, NoteFormat, NoteHistoryEntry,
+    NoteHistoryListRequest, NoteHistoryRestoreRequest, NoteHistoryVersionRequest, NoteMetadata,
+    NoteReference, NoteSensitivity, NoteService, NoteSort, UpdateNoteRequest,
 };
 use crate::security::secrets::SecretString;
 
@@ -678,7 +678,7 @@ pub(crate) async fn note_create(
     .await
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct NoteListTransport {
     vault_id: Option<String>,
@@ -691,7 +691,30 @@ pub(crate) struct NoteListTransport {
     query: Option<String>,
     #[serde(default)]
     include_archived: bool,
+    sort: Option<String>,
+    cursor: Option<String>,
     limit: Option<u64>,
+}
+
+fn note_sort(value: Option<&str>) -> Result<NoteSort, IpcError> {
+    value
+        .map_or(Ok(NoteSort::Updated), NoteSort::parse)
+        .map_err(credential_error)
+}
+
+fn note_limit(value: Option<u64>) -> Result<usize, IpcError> {
+    usize::try_from(value.unwrap_or(50))
+        .map_err(|_| ipc_error_named("validation", "note limit is outside bounds"))
+}
+
+fn note_page_json(page: &crate::modules::note::NoteListPage) -> Value {
+    json!({
+        "items": page.items.iter().map(note_json).collect::<Vec<_>>(),
+        "total": page.total,
+        "offset": page.offset,
+        "limit": page.limit,
+        "nextCursor": page.next_cursor,
+    })
 }
 
 #[tauri::command]
@@ -700,33 +723,31 @@ pub(crate) async fn note_list(
     request: Option<NoteListTransport>,
 ) -> Result<Value, IpcError> {
     let notes = state.notes.clone();
-    let request = request.unwrap_or(NoteListTransport {
-        vault_id: None,
-        credential: None,
-        folder: None,
-        tags: vec![],
-        pinned_only: false,
-        query: None,
-        include_archived: false,
-        limit: None,
-    });
+    let request = request.unwrap_or_default();
+    bounded_optional(request.query.as_ref(), 512, "note query")?;
+    bounded_optional(request.cursor.as_ref(), 128, "note cursor")?;
+    let sort = note_sort(request.sort.as_deref())?;
+    let limit = note_limit(request.limit)?;
     blocking(move || {
         notes
-            .list(&ListNotesRequest {
-                vault_id: request.vault_id,
-                credential: request
-                    .credential
-                    .map(ReferenceTransport::into_reference)
-                    .transpose()?,
-                folder: request.folder,
-                tags: request.tags,
-                pinned_only: request.pinned_only,
-                query: request.query,
-                include_archived: request.include_archived,
-                limit: usize::try_from(request.limit.unwrap_or(50))
-                    .map_err(|_| ipc_error_named("validation", "note limit is outside bounds"))?,
-            })
-            .map(|rows| json!({"items":rows.iter().map(note_json).collect::<Vec<_>>()}))
+            .list_page(
+                &ListNotesRequest {
+                    vault_id: request.vault_id,
+                    credential: request
+                        .credential
+                        .map(ReferenceTransport::into_reference)
+                        .transpose()?,
+                    folder: request.folder,
+                    tags: request.tags,
+                    pinned_only: request.pinned_only,
+                    query: request.query,
+                    include_archived: request.include_archived,
+                    sort,
+                    limit,
+                },
+                request.cursor.as_deref(),
+            )
+            .map(|page| note_page_json(&page))
             .map_err(credential_error)
     })
     .await
@@ -992,6 +1013,8 @@ pub(crate) async fn note_remove(
 pub(crate) struct CredentialNotesTransport {
     vault_id: Option<String>,
     credential: ReferenceTransport,
+    cursor: Option<String>,
+    limit: Option<u64>,
 }
 
 #[tauri::command]
@@ -1000,11 +1023,18 @@ pub(crate) async fn note_list_for_credential(
     request: CredentialNotesTransport,
 ) -> Result<Value, IpcError> {
     let notes = state.notes.clone();
+    bounded_optional(request.cursor.as_ref(), 128, "note cursor")?;
+    let limit = note_limit(request.limit)?;
     blocking(move || {
         let credential = request.credential.into_reference()?;
         notes
-            .list_for_credential(request.vault_id.as_deref(), &credential)
-            .map(|rows| json!({"items":rows.iter().map(note_json).collect::<Vec<_>>()}))
+            .list_for_credential_page(
+                request.vault_id.as_deref(),
+                &credential,
+                limit,
+                request.cursor.as_deref(),
+            )
+            .map(|page| note_page_json(&page))
             .map_err(credential_error)
     })
     .await
@@ -1208,11 +1238,19 @@ pub(crate) async fn note_restore_archived(
     .await
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct NoteListArchivedTransport {
     vault_id: Option<String>,
     credential: Option<ReferenceTransport>,
+    folder: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    pinned_only: bool,
+    query: Option<String>,
+    sort: Option<String>,
+    cursor: Option<String>,
     limit: Option<u64>,
 }
 
@@ -1222,24 +1260,31 @@ pub(crate) async fn note_list_archived(
     request: Option<NoteListArchivedTransport>,
 ) -> Result<Value, IpcError> {
     let notes = state.notes.clone();
-    let request = request.unwrap_or(NoteListArchivedTransport {
-        vault_id: None,
-        credential: None,
-        limit: None,
-    });
+    let request = request.unwrap_or_default();
+    bounded_optional(request.query.as_ref(), 512, "note query")?;
+    bounded_optional(request.cursor.as_ref(), 128, "note cursor")?;
+    let sort = note_sort(request.sort.as_deref())?;
+    let limit = note_limit(request.limit)?;
     blocking(move || {
         let credential = request
             .credential
             .map(ReferenceTransport::into_reference)
             .transpose()?;
         notes
-            .list_archived(
-                request.vault_id.as_deref(),
-                credential.as_ref(),
-                usize::try_from(request.limit.unwrap_or(50))
-                    .map_err(|_| ipc_error_named("validation", "note limit is outside bounds"))?,
+            .list_archived_page(
+                &ListArchivedNotesRequest {
+                    vault_id: request.vault_id,
+                    credential,
+                    folder: request.folder,
+                    tags: request.tags,
+                    pinned_only: request.pinned_only,
+                    query: request.query,
+                    sort,
+                    limit,
+                },
+                request.cursor.as_deref(),
             )
-            .map(|rows| json!({"items":rows.iter().map(note_json).collect::<Vec<_>>()}))
+            .map(|page| note_page_json(&page))
             .map_err(credential_error)
     })
     .await

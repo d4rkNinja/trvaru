@@ -307,7 +307,7 @@ export function LockMatrix({
       {LOCK_GLYPH.flatMap((row, y) =>
         [...row].map((cell, x) => (
           <span
-            key={`${y}-${x}`}
+            key={`lock-${y}-${x}`}
             className={cn(
               "matrix-pixel",
               cell === "#" ? "matrix-lock-dot bg-foreground" : "bg-border/60",

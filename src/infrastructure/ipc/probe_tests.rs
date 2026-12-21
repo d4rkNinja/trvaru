@@ -721,6 +721,355 @@ fn raw_ipc_organization_and_note_security_probes() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // One end-to-end raw IPC paging proof.
+fn raw_ipc_note_pages_cover_all_live_and_archived_rows() {
+    let fixture = ProbeFixture::fresh("note-pages");
+    let notes = crate::modules::note::NoteService::new(fixture.service.clone());
+    for index in 0..104 {
+        notes
+            .create(crate::modules::note::CreateNoteRequest {
+                vault_id: None,
+                title: if index == 0 {
+                    "Aardvark oldest".to_owned()
+                } else {
+                    format!("IPC note {index:03}")
+                },
+                content: SecretString::new(format!("ipc-page-body-{index}")),
+                format: crate::modules::note::NoteFormat::Plain,
+                sensitivity: crate::modules::note::NoteSensitivity::Standard,
+                credential: None,
+                folder: None,
+                tags: vec![],
+                pinned: false,
+            })
+            .expect("seed paged note");
+    }
+
+    // The IPC surface exposes the full filtered total and a continuation
+    // cursor, and applies the requested sort before cutting pages.
+    let first = expect_success(
+        &fixture,
+        "note_list",
+        json!({"sort":"title","limit":100}),
+        "first title-sorted note page",
+    );
+    assert_eq!(first["total"].as_u64(), Some(104));
+    assert_eq!(first["offset"].as_u64(), Some(0));
+    assert_eq!(first["items"].as_array().map(Vec::len), Some(100));
+    assert_eq!(
+        first["items"][0]["title"].as_str(),
+        Some("Aardvark oldest"),
+        "title sort applies to the full result set, not the first 100 rows"
+    );
+    let cursor = first["nextCursor"]
+        .as_str()
+        .expect("next cursor")
+        .to_owned();
+    let mut seen = first["items"]
+        .as_array()
+        .expect("first items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("id").to_owned())
+        .collect::<BTreeSet<_>>();
+    let second = expect_success(
+        &fixture,
+        "note_list",
+        json!({"sort":"title","limit":100,"cursor":cursor}),
+        "second title-sorted note page",
+    );
+    assert_eq!(second["total"].as_u64(), Some(104));
+    assert_eq!(second["offset"].as_u64(), Some(100));
+    assert_eq!(second["items"].as_array().map(Vec::len), Some(4));
+    assert!(second["nextCursor"].is_null());
+    for item in second["items"].as_array().expect("second items") {
+        assert!(
+            seen.insert(item["id"].as_str().expect("id").to_owned()),
+            "page two must not repeat a row"
+        );
+    }
+    assert_eq!(seen.len(), 104);
+
+    // Archive 101 notes, then prove the archived IPC listing also pages.
+    for id in seen.iter().take(101) {
+        let metadata = notes
+            .get_metadata(
+                None,
+                &crate::modules::note::NoteReference {
+                    reference: id.clone(),
+                    credential: None,
+                },
+            )
+            .expect("archive metadata");
+        notes
+            .remove(
+                None,
+                &crate::modules::note::NoteReference {
+                    reference: id.clone(),
+                    credential: None,
+                },
+                metadata.revision,
+                true,
+            )
+            .expect("archive paged note");
+    }
+    let archived_first = expect_success(
+        &fixture,
+        "note_list_archived",
+        json!({"sort":"created","limit":100}),
+        "first archived page",
+    );
+    assert_eq!(archived_first["total"].as_u64(), Some(101));
+    assert_eq!(archived_first["items"].as_array().map(Vec::len), Some(100));
+    let archived_cursor = archived_first["nextCursor"]
+        .as_str()
+        .expect("archived cursor")
+        .to_owned();
+    let archived_second = expect_success(
+        &fixture,
+        "note_list_archived",
+        json!({"sort":"created","limit":100,"cursor":archived_cursor}),
+        "second archived page",
+    );
+    assert_eq!(archived_second["total"].as_u64(), Some(101));
+    assert_eq!(archived_second["items"].as_array().map(Vec::len), Some(1));
+    assert!(archived_second["nextCursor"].is_null());
+    assert!(
+        archived_second["items"][0]["archivedAt"].is_string(),
+        "archived rows keep their archived state"
+    );
+
+    // Cross-vault authorization still fails before any paged read.
+    let wrong_vault = wrong_vault_id(&fixture.vault_id);
+    expect_error(
+        &fixture,
+        "note_list",
+        Some(json!({"vaultId":wrong_vault,"sort":"title","cursor":cursor})),
+        "authorization-denied",
+        "paged cross-vault note list",
+    );
+    expect_error(
+        &fixture,
+        "note_list_archived",
+        Some(json!({"vaultId":wrong_vault,"cursor":archived_cursor})),
+        "authorization-denied",
+        "paged cross-vault archived list",
+    );
+    expect_error(
+        &fixture,
+        "note_list",
+        Some(json!({"sort":"unknown"})),
+        "validation",
+        "unknown sort mode",
+    );
+    expect_error(
+        &fixture,
+        "note_list",
+        Some(json!({"cursor":"note_missing"})),
+        "validation",
+        "unknown cursor",
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // One end-to-end raw IPC archived-filter proof.
+fn raw_ipc_archived_filters_exclude_live_twins() {
+    let fixture = ProbeFixture::fresh("archived-filters");
+    let alpha_folder = expect_success(
+        &fixture,
+        "folder_create",
+        json!({"name":"Archived Alpha folder"}),
+        "create Alpha folder",
+    );
+    let alpha_folder_id = alpha_folder["folderId"].as_str().expect("folder id");
+    let bravo_folder = expect_success(
+        &fixture,
+        "folder_create",
+        json!({"name":"Archived Bravo folder"}),
+        "create Bravo folder",
+    );
+    let bravo_folder_id = bravo_folder["folderId"].as_str().expect("folder id");
+    let alpha_tag = expect_success(
+        &fixture,
+        "tag_create",
+        json!({"name":"archive-alpha"}),
+        "create Alpha tag",
+    );
+    let alpha_tag_id = alpha_tag["tagId"].as_str().expect("tag id").to_owned();
+    expect_success(
+        &fixture,
+        "tag_create",
+        json!({"name":"archive-bravo"}),
+        "create Bravo tag",
+    );
+
+    let create = |title: &str, folder: &str, tag: &str, pinned: bool| {
+        expect_success(
+            &fixture,
+            "note_create",
+            json!({
+                "title":title,
+                "content":"archived filter body",
+                "format":"plain",
+                "sensitivity":"standard",
+                "folder":folder,
+                "tags":[tag],
+                "pinned":pinned,
+            }),
+            "create filtered note",
+        )["noteId"]
+            .as_str()
+            .expect("note id")
+            .to_owned()
+    };
+    let archived_alpha = create("Alpha archived", alpha_folder_id, "archive-alpha", true);
+    let archived_bravo = create("Bravo archived", bravo_folder_id, "archive-bravo", false);
+    let live_twin = create("Alpha archived", alpha_folder_id, "archive-alpha", true);
+    for id in [&archived_alpha, &archived_bravo] {
+        expect_success(
+            &fixture,
+            "note_remove",
+            json!({"reference":id,"expectedRevision":0,"confirmed":true}),
+            "archive filter fixture note",
+        );
+    }
+
+    let ids = |value: &Value| {
+        value["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|item| item["id"].as_str().expect("item id").to_owned())
+            .collect::<Vec<_>>()
+    };
+    let all = expect_success(
+        &fixture,
+        "note_list_archived",
+        json!({"limit":100}),
+        "all archived notes",
+    );
+    let mut all_ids = ids(&all);
+    all_ids.sort();
+    let mut expected_archived = vec![archived_alpha.clone(), archived_bravo.clone()];
+    expected_archived.sort();
+    assert_eq!(
+        all_ids, expected_archived,
+        "archived list includes the live twin or loses a row"
+    );
+
+    for (request, label) in [
+        (json!({"query":"Alpha archived"}), "search"),
+        (json!({"pinnedOnly":true}), "pinned"),
+        (json!({"folder":alpha_folder_id}), "folder"),
+        (json!({"tags":["archive-alpha"]}), "tag name"),
+        (json!({"tags":[alpha_tag_id]}), "tag id"),
+    ] {
+        let filtered = expect_success(&fixture, "note_list_archived", request, "archived filter");
+        assert_eq!(
+            ids(&filtered),
+            vec![archived_alpha.clone()],
+            "{label} must return only the matching archived row"
+        );
+    }
+
+    let live = expect_success(
+        &fixture,
+        "note_list",
+        json!({"query":"Alpha archived","pinnedOnly":true,"folder":alpha_folder_id,"tags":["archive-alpha"]}),
+        "live twin filter",
+    );
+    assert_eq!(
+        ids(&live),
+        vec![live_twin.clone()],
+        "the live twin must stay in the live view"
+    );
+    let empty = expect_success(
+        &fixture,
+        "note_list_archived",
+        json!({"query":"Alpha archived","tags":["archive-bravo"]}),
+        "combined archived filters",
+    );
+    assert_eq!(empty["total"].as_u64(), Some(0));
+
+    // The reverse scope is equally strict: archived rows must not leak into
+    // the live list even when every filter matches a live twin.
+    let live_all = expect_success(
+        &fixture,
+        "note_list",
+        json!({"query":"Alpha archived","pinnedOnly":true,"folder":alpha_folder_id,"tags":[alpha_tag_id],"limit":100}),
+        "live twin with all filters",
+    );
+    assert_eq!(ids(&live_all), vec![live_twin]);
+    let archived_combined = expect_success(
+        &fixture,
+        "note_list_archived",
+        json!({"query":"Alpha archived","pinnedOnly":true,"folder":alpha_folder_id,"tags":[alpha_tag_id],"limit":100}),
+        "archived combined filters",
+    );
+    assert_eq!(ids(&archived_combined), vec![archived_alpha]);
+}
+
+#[test]
+fn raw_ipc_archived_restore_ignores_a_live_title_twin() {
+    let fixture = ProbeFixture::fresh("note-restore-twin");
+    let notes = crate::modules::note::NoteService::new(fixture.service.clone());
+    let create = |body: &str| {
+        notes
+            .create(crate::modules::note::CreateNoteRequest {
+                vault_id: None,
+                title: "IPC twin runbook".into(),
+                content: SecretString::new(body.to_owned()),
+                format: crate::modules::note::NoteFormat::Plain,
+                sensitivity: crate::modules::note::NoteSensitivity::Standard,
+                credential: None,
+                folder: None,
+                tags: vec![],
+                pinned: false,
+            })
+            .expect("create twin")
+            .note_id
+    };
+    let archived_id = create("archived body");
+    notes
+        .remove(
+            None,
+            &crate::modules::note::NoteReference {
+                reference: archived_id.clone(),
+                credential: None,
+            },
+            0,
+            true,
+        )
+        .expect("archive first twin");
+    let live_id = create("live body");
+    assert_ne!(archived_id, live_id);
+
+    let restored = expect_success(
+        &fixture,
+        "note_restore_archived",
+        json!({"reference":"IPC twin runbook","expectedRevision":1,"confirmed":true}),
+        "restore archived title twin",
+    );
+    assert_eq!(restored["noteId"].as_str(), Some(archived_id.as_str()));
+
+    // The live twin still exists at its original revision and was not the
+    // mutation target. Ordinary title resolution is now ambiguous.
+    let live = expect_success(
+        &fixture,
+        "note_get_metadata",
+        json!({"reference":live_id}),
+        "live twin metadata",
+    );
+    assert_eq!(live["revision"].as_u64(), Some(0));
+    expect_error(
+        &fixture,
+        "note_get_metadata",
+        Some(json!({"reference":"IPC twin runbook"})),
+        "ambiguous",
+        "two live title twins fail closed",
+    );
+}
+
+#[test]
 fn raw_ipc_transport_shape_and_acl_probes() {
     let fixture = ProbeFixture::new("transport");
 

@@ -14,7 +14,7 @@ use super::credential::{
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};
 use crate::core::errors::AppError;
-use crate::modules::credential::domain::MaskedUpdate;
+use crate::modules::credential::domain::{CredentialError, MaskedUpdate};
 use crate::modules::credential::folders::{
     CreateFolderRequest, FolderDetails, FolderMutationReceipt, FolderRemoveStrategy, FolderService,
     FolderTreeNode, MoveCredentialsRequest, RemoveFolderRequest, UpdateFolderRequest,
@@ -26,7 +26,7 @@ use crate::modules::credential::tags::{
 use crate::modules::note::{
     CreateNoteRequest, ListNotesRequest, NoteFormat, NoteHistoryEntry, NoteHistoryListRequest,
     NoteHistoryRestoreRequest, NoteHistoryVersionRequest, NoteMetadata, NoteMutationReceipt,
-    NoteReference, NoteSensitivity, NoteService, UpdateNoteRequest,
+    NoteReference, NoteSensitivity, NoteService, NoteSort, UpdateNoteRequest,
 };
 use crate::presentation::terminal::sanitize_control_text;
 use crate::security::secrets::SecretString;
@@ -815,6 +815,7 @@ pub(crate) fn run_note_list(
                 pinned_only: flag(matches, "pinned"),
                 query: explicit(matches, "query"),
                 include_archived: flag(matches, "include-archived"),
+                sort: NoteSort::Updated,
                 limit: usize_limit(matches, "limit", 50, 100)?,
             },
             cursor.as_deref(),
@@ -1080,15 +1081,11 @@ pub(crate) fn run_note_restore(
     let service = note_service(context)?;
     let reference = note_reference(matches)?;
     let archived = service
-        .list_archived(
-            explicit(matches, "vault").as_deref(),
-            reference.credential.as_ref(),
-            100,
-        )
-        .map_err(credential_error)?
-        .into_iter()
-        .find(|note| note.id == reference.reference || note.title == reference.reference)
-        .ok_or_else(|| usage("no archived secure note matches"))?;
+        .get_archived_metadata(explicit(matches, "vault").as_deref(), &reference)
+        .map_err(|error| match error {
+            CredentialError::NotFound => usage("no archived secure note matches"),
+            other => credential_error(other),
+        })?;
     let confirmed = flag(matches, "confirm")
         || confirm_interactive("Restore this archived secure note?", &["--confirm"])?;
     let receipt = service
@@ -1167,24 +1164,27 @@ pub(crate) fn run_note_history_restore(
     unlock(matches, context, 0)?;
     let service = note_service(context)?;
     let reference = note_reference(matches)?;
-    let metadata = match service.get_metadata(explicit(matches, "vault").as_deref(), &reference) {
-        Ok(live) => live,
-        Err(cause) => {
-            // Archived notes are invisible to live resolution; look the
-            // revision up in the archived list before giving up.
-            let archived = service
-                .list_archived(
-                    explicit(matches, "vault").as_deref(),
-                    reference.credential.as_ref(),
-                    100,
+    let (metadata, reference) =
+        match service.get_metadata(explicit(matches, "vault").as_deref(), &reference) {
+            Ok(live) => (live, reference),
+            Err(cause) => {
+                // Archived notes are invisible to live resolution; look the
+                // revision up through the full archived set before giving up.
+                // Mutate by the resolved stable id so a live note sharing the
+                // archived title cannot change the target.
+                let archived = service
+                    .get_archived_metadata(explicit(matches, "vault").as_deref(), &reference)
+                    .map_err(|_| credential_error(cause))?;
+                let id = archived.id.clone();
+                (
+                    archived,
+                    NoteReference {
+                        reference: id,
+                        credential: reference.credential,
+                    },
                 )
-                .map_err(credential_error)?;
-            archived
-                .into_iter()
-                .find(|note| note.id == reference.reference || note.title == reference.reference)
-                .ok_or_else(|| credential_error(cause))?
-        }
-    };
+            }
+        };
     let confirmed = flag(matches, "confirm")
         || confirm_interactive(
             "Restore this historical secure-note version?",

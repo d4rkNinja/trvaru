@@ -1,3 +1,22 @@
+# Addendum — Beta 10 release preparation (2026-12-21)
+
+## State
+
+The maintainer explicitly authorized committing the accumulated post-beta.9
+work, opening and merging a PR into `main`, and publishing
+`v0.1.0-beta.10`. This supersedes the earlier passes' "no release
+authorization" constraint for this release only. The release branch is
+`release/0.1.0-beta.10`; the version surfaces and README beta link were
+aligned to `0.1.0-beta.10`, and the new CHANGELOG section contains the
+MongoDB guide, JSON-reveal, routing-help, Secure Notes pagination/filter,
+and brand/lock pixel fixes. `check-versions.py --tag v0.1.0-beta.10`, the
+README link check, and release-note extraction passed. No additional local
+test suite was requested; CI and the signed tag pipeline are the release
+gates. Preserve the existing evidence limits: no native Windows/macOS runtime
+claim and no production-readiness claim.
+
+---
+
 # Task handoff — Dot Matrix appearance redesign pass
 
 ## State
@@ -46,3 +65,356 @@ pill; dashboard symmetric card grid; Projects empty-state voids;
 27 unused `components/ui` modules left in place (vendored set, harmless).
 Tauri native window was not launched — all visual evidence is the dev
 preview with mock IPC, same limitation as the pass above.
+
+---
+
+# Addendum — Secure Notes full-set pagination and archived filters (2026-12-20)
+
+## State
+
+Secure Notes no longer truncates at 100 rows on Desktop or in the TUI. The shared Rust `NoteService` filters and stably sorts the complete matching set before slicing a cursor page, with filter-wide totals, continuation cursors, and unique-id tie-breakers. Desktop live/archived views and the TUI each load 100-row pages; Desktop shows loaded/total counts and `Load more`, TUI shows `showing N of total`, fetches on `j`/Down at the loaded end, and drains on `G`. Filter/sort changes restart from a cursor-free first page; a generation/ref guard prevents a stale continuation from appending after a refresh.
+
+Archived Desktop requests send query, folder, tags, pinned, sort, cursor, and limit. Archived filters stay scoped to archived rows. Restore is an explicit `OP-NOTE-009` operation: it resolves only archived ids/exact titles, ignores a live same-title twin, fails closed on multiple archived title matches, and requires confirmation plus expected revision. `note restore` and the archived history fallback use the resolved stable id.
+
+The follow-up "archived filters ignored" report did not expose a current production filtering defect. The concrete defect was in the dev-only preview mock: it resolved tag references only against `tagIds`, while `TagPicker` sends display names. The mock now resolves stable id, exact display name, or normalized name through `previewFindTag`, rejects unknown references, and then filters by resolved ids like the engine. Search, Pinned, and Folder were already wired through the production request path; earlier browser anomalies were fixture/automation artifacts.
+
+Documentation updated in this pass:
+- `docs/engineering/validation-evidence.md` — new 2026-12-20 Linux entry with exact final commands/results/scope/limits.
+- `docs/product/feature-catalog.md` — `KAV-CRED-010` now names full-set paging, archived-filter isolation, archived restore, and evidence limits.
+- `docs/contracts/application-operations.md` — added `OP-NOTE-009`; refreshed `OP-NOTE-002` paging/filter wording.
+- `docs/contracts/secure-notes.md`, `docs/features/secure-notes.md`, `docs/features/interface-parity.md`, `docs/testing/interface-parity-matrix.md`, `docs/engineering/feature-traceability.md` — `OP-NOTE-009`, sort/filter contracts, three-layer archived-filter coverage, and honest evidence scope.
+- `CHANGELOG.md` — user-facing pagination/restore/mock-tag-resolution entry.
+
+## Verification
+
+Final tree, Linux x86_64 / Rust 1.100.0:
+- `cargo fmt --all -- --check`, `cargo check --locked --all-targets`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo build --locked --release`: passed.
+- `cargo test --locked`: library 686 passed, 2 ignored; CLI blackbox 53; org parity 7; binary and doc targets no failures.
+- `npm --prefix desktop/frontend ci`: 515 packages / 522 audited, 0 vulnerabilities. Typecheck passed; lint 0 errors / 21 known warnings; frontend 98 files / 861 tests passed; production build passed (chunk-size warnings only). `VariableTable.perf.test.tsx` passed 4/4 in the final full run.
+- `check-docs.py`, `check-module-boundaries.py`, `check-ui-anti-slop.py`: passed after the documentation edits.
+- `cargo audit --file Cargo.lock` and `cargo deny --locked check all`: exit 0 (allowed unmaintained `zbus_*`/`zvariant*` warnings; deny reports advisories/bans/licenses/sources ok). Not a release approval.
+- Logs are under `target/trvaru-test-tmp/final-*`.
+
+Three-layer archived-filter proof:
+1. `desktop/frontend/src/features/notes/pagination.test.tsx` drives the real Search/Pinned/Folder/Tag controls over two archived notes plus one live Alpha twin, proves each filter leaves only archived Alpha, and proves live/archived view switching does not mix scopes.
+2. `desktop/frontend/src/dev/mock-ipc.test.ts` invokes the installed mock Tauri IPC surface and checks search, pinned, folder, tag name, tag id, and contradictory combined filters; the live twin appears only in `note_list`.
+3. `src/infrastructure/ipc/probe_tests.rs::raw_ipc_archived_filters_exclude_live_twins` proves the same isolation through real IPC routing/serde/service authorization, including reverse-scope checks.
+
+Additional regression coverage: 104 live + 101 archived engine paging in every sort mode; raw-IPC page envelopes and cursor/sort rejection; archived-restore live-twin collision; CLI restore/history collision; TUI continuation/count tests.
+
+Interactive evidence:
+- TUI PTY: 104-note disposable vault; initial `showing 100 of 104`, after `G` `showing 104 of 104`, final row `Aardvark oldest` (`target/trvaru-test-tmp/tui-pty-pagination/`, `/tmp/tui-notes-*.txt`, `/tmp/trvaru-tui-notes-all.png`).
+- Browser preview: live 100→104, archived 100→101 with unique rows and title-sort reset; `?archived=filters` gives archived Alpha/Bravo plus a live Alpha twin, and Search/Pinned/Folder/Tag each leave only archived Alpha. Live switch retains the tag filter without archived rows; returning to Archived stays archived-only (`target/trvaru-test-tmp/archived-filter-evidence/`). Browser errors: none; console was Vite/React development information. Component tests are the stable proof because reused refs and synthetic search clearing produced misleading automation state.
+
+Task-owned browser session `trvaru-notes-archived-filters`, TUI session `trvaru-notes`, and Vite preview PID 39670 (port 5199) were closed at the end of the pass. No commits or pushes.
+
+## Remaining limits
+
+No packaged Tauri live-webview or production ACL evidence; no interactive TUI multiline-editor session (PTY evidence is pagination only); no macOS/Windows/MongoDB/packaging/signed-release/cross-platform evidence; plaintext-lifetime review of IPC reveal responses and JS editor state remains open. Browser evidence is dev-preview only. No release artifact or supply-chain approval is claimed.
+
+---
+
+# Addendum — CLI JSON reveal rejection and clipboard receipt (2026-12-20)
+
+## State
+
+`get`, `credential show`, `credential field get`, and structured `field get`
+accepted `--json` with a reveal flag but then emitted raw plaintext. They now
+reject the combination through `reject_json_reveal` in
+`src/commands/support/credential.rs` with one machine-readable
+`USAGE_ERROR` envelope and exit 2 before unlock or content output. The message
+names only the reveal flags exposed by the route (`--reveal` or
+`--reveal/--reveal-base64`). Masked JSON is unchanged; explicit plaintext
+reveal remains a text-output operation without `--json`; no secret was added
+to default JSON.
+
+The related `credential field get --copy --json` text-output inconsistency is
+also fixed. Copy logic moved to `run_field_copy`; JSON success is the compact
+redacted receipt `{"copied":true}` and failures use the typed JSON envelope.
+Text confirmation without `--json` is unchanged. `note show --json --reveal`,
+`generate --json --reveal`, and `view --json --reveal` were reviewed and
+intentionally left alone: they already produce JSON and do not have the
+raw-text defect.
+
+Regression: `tests/cli_blackbox.rs::json_reveal_combinations_fail_before_plaintext_output`
+covers masked JSON, exact text reveal, all five reveal/flag-route combinations,
+route-accurate messages, exit 2, empty stderr, synthetic-secret canaries, and
+the copy JSON path. On headless Linux the clipboard is unavailable, so the
+copy assertion accepts the typed `UNCLASSIFIED_FAILURE` envelope; it does not
+claim native clipboard success.
+
+Documentation updated in this pass:
+- `CHANGELOG.md`, `docs/cli/cli-commands.md`,
+  `docs/contracts/cli-commands.md`, `docs/contracts/credentials.md`,
+  `docs/contracts/credential-fields.md`,
+  `docs/migration/command-compatibility.md`,
+  `docs/security/secret-reveal.md`,
+  `docs/features/credential-management.md`,
+  `docs/features/interface-parity.md`,
+  `docs/testing/interface-parity-matrix.md`, and
+  `docs/product/feature-catalog.md`.
+- `docs/engineering/validation-evidence.md` — separate 2026-12-20 Linux entry;
+  the Secure Notes entry is preserved.
+
+## Verification
+
+Final code tree, Linux x86_64 / Rust 1.100.0:
+- `cargo fmt --all -- --check`, `cargo check --locked --all-targets`,
+  `cargo clippy --locked --all-targets -- -D warnings`, and
+  `cargo build --locked --release`: passed.
+- `cargo test --locked`: library 686 passed / 2 ignored; CLI blackbox 54
+  passed; org parity 7 passed; binary and doc targets no failures.
+- `scripts/check-docs.py`, `scripts/check-module-boundaries.py`, and
+  `scripts/check-ui-anti-slop.py`: passed after the final documentation edits.
+- Logs: `target/trvaru-test-tmp/json-reveal-final-cargo-test.log`,
+  `json-reveal-final-cargo-check.log`, `json-reveal-final-gates.log`, and
+  `json-reveal-final-release-build.log`.
+
+No frontend code changed in this pass. The Secure Notes worktree changes were
+preserved and its earlier validation evidence remains intact.
+
+## Remaining limits
+
+No successful native clipboard write is claimed on this headless host; the
+observed copy result is the typed unavailable failure. No macOS, Windows,
+MongoDB, packaging, desktop/live-webview, or cross-platform evidence is added.
+No commit or push was performed.
+
+---
+
+# Addendum — Credential-engine help hides always-rejected routing flags (2026-12-20)
+
+## State
+
+`get --help` advertised `--session` as an OS-session unlock path even though
+the credential engine rejects it; `project list --help` advertised
+`--data-file` and other direct routing overrides that always fail closed in
+favor of profile routing. The same mismatch existed on other credential-engine
+routes. Audit also found `db vault * --database-collection`/
+`--vault-collection` were parseable but silently ignored, and
+`--secrets-stdin` could be bypassed by supplying both it and
+`--passphrase-stdin`.
+
+Legacy, structured, execution, and transfer templates now hide always-rejected
+routing options while leaving them registered for the existing diagnostics.
+`--datastore` remains visible with `file`/`local` and profile-routing wording.
+A dedicated `DatabaseVaultRouting` template covers all six `db vault` leaves
+without changing key-service routes that legitimately consume `--key-file`.
+Post-template composition handles `--key-file` on the legacy key composition
+and hides `--secrets-stdin` only on `db vault *` (after `DatabaseSecrets` is
+applied, avoiding clap ordering panics). The `db vault` `--passphrase-stdin`
+description now directly names its frame contract.
+
+Credential `unlock` rejects `--session`, direct file/database/collection
+overrides including the two collection-specific names, non-local
+`--datastore`, and `--secrets-stdin` unconditionally with guidance to
+`--passphrase-stdin`. Key-service routes use their own reader and keep their
+functional `--secrets-stdin` behavior. `init`, `db profile add`, and
+key/recovery routes keep their legitimate direct options.
+
+Tests:
+- `src/commands/support.rs::tests::credential_engine_templates_hide_rejected_routing_but_keep_parsing`
+- `tests/cli_blackbox.rs::credential_help_hides_always_rejected_routing_flags_but_keeps_diagnostics`
+
+The black-box regression proves help for `get`, `project list`, `run`,
+`generate`, `init`, `db profile add`, hidden `vault list`, `db vault list`,
+and `db key status`; it exercises the old flags with exit 2 diagnostics, one
+JSON `USAGE_ERROR` envelope where requested, empty stderr, profile guidance,
+collection-specific rejection, and `--secrets-stdin` alone or with
+`--passphrase-stdin`. Its matcher checks clap's option-token column, not
+description prose.
+
+Documentation updated: `CHANGELOG.md`, `docs/cli/cli-commands.md`,
+`docs/contracts/cli-commands.md`, `docs/contracts/credentials.md`,
+`docs/migration/command-compatibility.md`,
+`docs/features/credential-management.md`,
+`docs/product/feature-catalog.md`, and
+`docs/testing/windows-shell-compatibility.md` (old help observation marked
+historical, superseded by this Linux change). Evidence is in
+`docs/engineering/validation-evidence.md` as a separate 2026-12-20 Linux
+entry.
+
+## Verification
+
+Final exact tree, Linux x86_64 / Rust 1.100.0:
+- `cargo fmt --all -- --check`, `cargo check --locked --all-targets`,
+  `cargo clippy --locked --all-targets -- -D warnings`, and
+  `cargo build --locked --release`: passed.
+- `cargo test --locked`: library 687 passed / 2 ignored; CLI blackbox 55
+  passed; org parity 7 passed; binary and doc targets 0 failures.
+- `scripts/check-docs.py`, `scripts/check-module-boundaries.py`, and
+  `scripts/check-ui-anti-slop.py`: passed after the final documentation edits.
+- Logs: `target/trvaru-test-tmp/help-routing-final-cargo-test.log`,
+  `help-routing-final-cargo-check.log`, `help-routing-final-clippy.log`,
+  `help-routing-final-release-build.log`, and
+  `help-routing-final-gates.log`.
+
+No frontend code changed in this pass. The Secure Notes and earlier JSON
+reveal/clipboard work and its validation remain intact.
+
+## Remaining limits
+
+This pass does not globally hide direct-storage options on `db status`,
+`db key *`, recovery, or unavailable database stubs. Those need route-specific
+review because key-service operations legitimately consume direct inputs;
+`db key status` deliberately keeps `--key-file` visible. No macOS, Windows,
+MongoDB, packaging, desktop/live-webview, native-clipboard, or cross-platform
+evidence is added. No commit or push was performed.
+
+---
+
+# Addendum — MongoDB sharing guide URI flag and frame order (2026-12-20)
+
+## State
+
+`docs/cli/cli-commands.md` told MongoDB users to provide a URI frame for the
+owner read/write examples but omitted `--database-url-stdin`; both commands
+exited 2. The guide now separates file-backed and MongoDB-backed flows:
+
+- owner initialization for each backend, including `--initialize` inputs;
+- separate `db key create` commands: the MongoDB form includes
+  `--database-url-stdin` and puts the URI after the three passphrase frames;
+- share-key-only transfer and owner-only permissions;
+- distinct recipient `db profile add` registration commands and frame order;
+- file-backed read/write examples;
+- MongoDB read/write examples with `--database-url-stdin` in every command.
+
+MongoDB writes read owner/share-key passphrase, MongoDB URI, then value;
+reads read passphrase then MongoDB URI. The guide says profile registration
+does not persist the URI and when `--allow-insecure-transport` is required.
+`CHANGELOG.md` records the correction.
+
+## Verification
+
+Native Linux x86_64, Rust 1.100.0, release `trvaru`, synthetic fixtures under
+`target/trvaru-test-tmp/mongo-sharing-guide/`:
+
+- Official MongoDB 8.0.12 `mongod` ran as local single-node replica set `rs0`
+  on `127.0.0.1:27027`, initiated with an isolated PyMongo client because
+  `mongosh` is unavailable.
+- Executed the documented MongoDB owner initialization, `db key create`,
+  share-key transfer/chmod, recipient registration, owner write, recipient
+  read, recipient write, and owner read. All exited 0; recipient read produced
+  `mongo-owner-value`, owner read `mongo-peer-value`.
+- Executed the equivalent file-backed guide flow, producing
+  `file-owner-value` and `file-peer-value`; all commands exited 0.
+- Negative check: omitting `--database-url-stdin` from the recipient MongoDB
+  read while supplying the passphrase exited 2, empty stdout, with
+  `MongoDB profile unlock requires a MongoDB URI for this invocation`.
+
+`mongod` was stopped and its data/log/client directories removed; no
+task-owned MongoDB process remains. No Rust source changed in this pass.
+`cargo fmt --all -- --check`, `check-docs.py`, `check-module-boundaries.py`,
+and `check-ui-anti-slop.py` were run after the final documentation edits.
+
+## Remaining limits
+
+Local plaintext single-node replica-set evidence only. No remote/TLS,
+multi-member topology, MongoDB auth failure, non-Linux, packaging, or
+cross-platform evidence is added. No commit or push was performed.
+
+---
+
+# Addendum — Native Linux release validation and MongoDB picker evidence (2026-12-21)
+
+## State
+
+This was a validation pass, not release authorization and not a product-source
+change. Existing uncommitted source/docs work was preserved. New files were
+limited to validation scripts/evidence under
+`target/trvaru-test-tmp/release-validation/`, plus the validation-evidence and
+handoff documentation entries. No commit, tag, push, publish, release, feed
+change, or artifact upload occurred.
+
+Canonical evidence is the new 2026-12-21 entry at the top of
+`docs/engineering/validation-evidence.md`.
+
+## Verified in this pass
+
+- Signed Beta 8 AppImage/DEB and unsigned current-tree Beta 9 AppImage/DEB:
+  manual native Linux x86_64 fresh install/create/unlock/restart/reopen passed.
+  Beta 9 assets under `target/trvaru-test-tmp/release-validation/local-build/`
+  were built with `--no-sign`; AppImage SHA-256
+  `2450053c73361364887ba0491cb8b870298da372526bfafc1f1fad95db94dd1c`, DEB
+  `5e06daf4d7d87df537cb7328ea8d889968ba9ea36b37ae495852521ca3f65aae`.
+- Authenticated CLI portable flow: `PORTABLE_FLOW_OK`; export/import omitted
+  the owner key, verify/reopen/`db vault use`, ordinary two-vault writes, and
+  recovery/post-recovery writes passed.
+- Installed current-tree DEB Desktop:
+  - Secure Notes: 14 checks, `NOTES_REGRESSION_OK`; live 100→104,
+    archived 100→101, archived search/pinned/folder/tag isolated the archived
+    twin, archived-only restore passed, engine readback 105/100. Fixture reset
+    to 104 live / 101 archived, archived twin
+    `note_e80cb903-fc8d-45a7-8f41-e94efc2599a8`.
+  - Compact/dialog: 12 checks, `COMPACT_REGRESSION_OK`; New Project
+    cancel/remount, transient sidebar at 760x600, long header/actions geometry,
+    Edit Escape, overflow items, source filter labels, keyboard selection.
+  - Local-time charts: UTC and Asia/Kolkata runs, four checks each,
+    `CHART_TIMEZONE_OK`; direct axis OCR plus matching interval/narrowed copy.
+    Hover OCR is supplementary only.
+  - Runtime Activity: nine checks, `RUNTIME_REGRESSION_OK`; pause froze at
+    `Dec 21, 09:00 AM`, late execution
+    `exec_cf34bfe1-59e6-48af-8ea4-b5e911134df8` excluded, interval and
+    pre-pause engine counts both 72, period change cleared narrowing.
+- Real MongoDB two-vault Desktop picker: official MongoDB 8.0.12 single-node
+  replica set, local plaintext loopback. Onboarding, second-vault creation,
+  fresh-profile existing-vault registration, real `Choose a vault` picker,
+  selection persistence, real process restart, sidebar switch, and
+  session-scoped default all passed. `picker-run3.log` has eight checks and
+  ends `MONGO_PICKER_OK`; independent MongoDB/profile readback is saved at
+  `mongo-picker/picker-evidence/independent-readback.json`. Persisted picker
+  default is `vault_6cccd757-3b70-44ef-be89-188006532820` (`Mongo picker two`).
+
+## Final gates
+
+Native Linux x86_64 / Rust 1.100.0, logs under
+`target/trvaru-test-tmp/release-validation/final-gates/`:
+
+- fmt, `cargo check --locked --all-targets`, clippy `-D warnings`, and
+  `cargo build --locked --release`: passed.
+- `cargo test --locked`: library 687 passed / 2 ignored, CLI blackbox 55,
+  org parity 7, binary/doc targets 0 failures.
+- Frontend: `npm ci` 515 packages / 522 audited / 0 vulnerabilities;
+  typecheck passed; lint 0 errors / 21 existing warnings; 98 test files / 861
+  tests passed including perf 4/4; production build passed (chunk-size
+  warnings only).
+- module boundaries, docs, UI anti-slop: passed. `cargo audit`: exit 0 with
+  allowed unmaintained zbus/zvariant warnings. `cargo deny`: exit 0
+  (`advisories ok, bans ok, licenses ok, sources ok`).
+- One boundary run was initially blocked by an empty `Cargo.toml` directory
+  exposed by the managed session's document-portal FUSE mount. The task-owned
+  portal was stopped; the unchanged gate then passed. It was not a real
+  manifest or product defect.
+
+## Remaining limits / blocked
+
+- `docs/testing/updater-verification-matrix.md` remains all `Not run`. Signed
+  Beta 8/current Beta 9 installs are manual-install evidence only; no signed
+  Beta 8 → RC update, restart/reopen, rollback refusal, or feed proof was run.
+- Native Windows and macOS validation remain blocked by lack of native hosts.
+  No Windows NSIS/MSI or macOS installer/update claim is made.
+- MongoDB evidence is local plaintext, unauthenticated, single-node replica
+  set only. No TLS, remote, auth-failure, sharded/multi-member, or non-Linux
+  claim is made.
+- Production release remains unauthorized and blocked by the still-missing
+  native/platform and signed-update evidence, plus the production-readiness
+  gaps recorded elsewhere.
+
+## Canonical harness notes
+
+- Installed Desktop: `/usr/bin/trvaru-desktop`, cwd
+  `/home/factory-user/repos/trvaru`, canonical profile
+  `target/trvaru-test-tmp/release-validation/local-current-deb-qa/`.
+- All Desktop runs go through `run_managed.py` with a fresh managed DBus/AT-SPI
+  session. `atk-bridge: Socket name too long` may appear in successful runs.
+- MongoDB scripts: `mongo_desktop_flow.py` modes `onboarding`, `second`,
+  `picker`; picker evidence is the completed `picker-run3.log`. Do not rerun
+  full `picker` registration against the now-registered `picker` profile.
+- The older `desktop-onboarding.log`, `second-vault*.log`, and `picker*.log`
+  failures are harness-debugging history, not product defects. Canonical
+  passing runs are `second-vault-final.log` and `picker-run3.log`.
+- After evidence capture, clean up the disposable `mongod`, MongoDB
+  data/client/profile/probe artifacts, Desktop processes, managed
+  DBus/AT-SPI sessions, document-portal mounts, `/tmp/trv-a11y-*`, and
+  Xvfb/DBus helpers. Retain the logs/readbacks referenced above. Do not revert
+  pre-existing worktree changes.

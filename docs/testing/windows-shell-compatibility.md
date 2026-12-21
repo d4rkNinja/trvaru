@@ -76,11 +76,14 @@ exit 0.
 
 ## Observations not changed
 
-- `add`/`get` help lists `--data-file`, `--key-file`, `--database`, and
-  `--collection`, but the credential engine rejects explicit values with exit
-  2: routing comes from the datastore profile. This is a help-surface
-  inconsistency, not a shell-compatibility defect; no code was changed in this
-  task.
+- Historical observation, superseded 2026-12-20: `add`/`get` help listed
+  `--data-file`, `--key-file`, `--database`, and `--collection`, but the
+  credential engine rejects explicit values with exit 2: routing comes from
+  the datastore profile. This was never a shell-compatibility defect. The
+  help mismatch was fixed later by hiding these compatibility flags on
+  credential-engine routes while preserving the diagnostic; see the CLI
+  contract and the Linux help regression. That later change is not a new
+  Windows shell-compatibility verification.
 - `trvaru init` re-run over the existing complete installation reported an
   inconsistent installation with exit 15 rather than exit 14; exit 14 was
   verified through unsafe `--data-file`/`--config-dir` destinations.

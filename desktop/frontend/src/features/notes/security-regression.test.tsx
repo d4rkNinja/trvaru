@@ -45,7 +45,10 @@ function makeNoteService(notes: NoteMetadata[], overrides: Partial<NoteService> 
   return {
     isBackendAvailable: () => true,
     list: vi.fn(async () => notes),
+    listAll: vi.fn(async () => notes),
+    listPage: vi.fn(async () => ({ items: notes, total: notes.length, offset: 0, limit: 100, nextCursor: undefined })),
     listArchived: vi.fn(async () => [] as NoteMetadata[]),
+    listArchivedPage: vi.fn(async () => ({ items: [], total: 0, offset: 0, limit: 100, nextCursor: undefined })),
     listForCredential: vi.fn(async () => notes),
     create: vi.fn(async () => ({ noteId: "note_new", noteRevision: 0, vaultRevision: 4 })),
     update: vi.fn(async () => ({ noteId: notes[0]?.id ?? "note_1", noteRevision: 3, vaultRevision: 4 })),
@@ -205,10 +208,14 @@ describe("secure notes empty state", () => {
      * empty.
      */
     const all = [note("note_1", "Recovery procedure")]
+    const filterRows = (request: { query?: string } = {}) =>
+      request.query ? all.filter((row) => row.title.toLowerCase().includes(request.query!.toLowerCase())) : all
     const service = makeNoteService(all, {
-      list: vi.fn(async (request: { query?: string } = {}) =>
-        request.query ? all.filter((row) => row.title.toLowerCase().includes(request.query!.toLowerCase())) : all,
-      ),
+      list: vi.fn(async (request: { query?: string } = {}) => filterRows(request)),
+      listPage: vi.fn(async (request: { query?: string } = {}) => {
+        const rows = filterRows(request)
+        return { items: rows, total: rows.length, offset: 0, limit: 100, nextCursor: undefined }
+      }),
     })
     render(<SecureNotesScreen service={service} />)
     await waitFor(() => expect(screen.getByText("Recovery procedure")).toBeInTheDocument())

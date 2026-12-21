@@ -38,7 +38,7 @@ use crate::modules::execution::ExecutionService;
 use crate::modules::key::{KeyContextRequest, KeyService};
 use crate::modules::note::{
     CreateNoteRequest, ListNotesRequest, NoteFormat, NoteReference, NoteSensitivity, NoteService,
-    UpdateNoteRequest,
+    NoteSort, UpdateNoteRequest,
 };
 use crate::modules::project::ProjectService;
 use crate::modules::security::SecurityService;
@@ -444,33 +444,70 @@ fn refresh_org(org: &OrgServices, state: &mut AppState) {
     refresh_notes(org, state);
 }
 
-/// Reloads the notes projection, applying the attached-credential filter.
+/// Reloads the notes projection from the first page, applying the
+/// attached-credential filter. Filters and sort changes reset the cursor so
+/// continuation always walks the current result set.
 fn refresh_notes(org: &OrgServices, state: &mut AppState) {
     let credential = state
         .org
         .note_credential_filter
         .as_ref()
         .map(|(id, _)| CredentialReference::Id(id.clone()));
-    let result = org.notes.list(&ListNotesRequest {
-        vault_id: None,
-        credential,
-        folder: None,
-        tags: vec![],
-        pinned_only: false,
-        query: None,
-        include_archived: false,
-        limit: 100,
-    });
+    let result = org.notes.list_page(
+        &ListNotesRequest {
+            vault_id: None,
+            credential,
+            folder: None,
+            tags: vec![],
+            pinned_only: false,
+            query: None,
+            include_archived: false,
+            sort: NoteSort::Updated,
+            limit: 100,
+        },
+        None,
+    );
     match result {
-        Ok(notes) => {
-            state.org.notes = notes;
-            if state.org.notes.is_empty() {
-                state.org.note_selected = 0;
-            } else if state.org.note_selected >= state.org.notes.len() {
-                state.org.note_selected = state.org.notes.len() - 1;
-            }
-        }
+        Ok(page) => state.org.set_note_page(&page),
         Err(error) => state.set_status(error.to_string(), true),
+    }
+}
+
+/// Loads the next page after the last loaded note and appends it. Returns
+/// false when no continuation remains, so `G` and bottom navigation can
+/// advance through the full matching set without loading it eagerly.
+fn load_more_notes(org: &OrgServices, state: &mut AppState) -> bool {
+    let Some(cursor) = state.org.notes_next_cursor.clone() else {
+        return false;
+    };
+    let credential = state
+        .org
+        .note_credential_filter
+        .as_ref()
+        .map(|(id, _)| CredentialReference::Id(id.clone()));
+    let result = org.notes.list_page(
+        &ListNotesRequest {
+            vault_id: None,
+            credential,
+            folder: None,
+            tags: vec![],
+            pinned_only: false,
+            query: None,
+            include_archived: false,
+            sort: NoteSort::Updated,
+            limit: 100,
+        },
+        Some(&cursor),
+    );
+    match result {
+        Ok(page) => {
+            state.org.append_note_page(&page);
+            true
+        }
+        Err(error) => {
+            state.set_status(error.to_string(), true);
+            false
+        }
     }
 }
 
@@ -1022,7 +1059,7 @@ fn handle_notes_key(
 ) {
     match key.code {
         KeyCode::Char('j') | KeyCode::Down => {
-            if state.org.note_selected + 1 < state.org.notes.len() {
+            if state.org.note_cursor_step() && load_more_notes(org, state) {
                 state.org.note_selected += 1;
             }
         }
@@ -1033,6 +1070,9 @@ fn handle_notes_key(
             move_to_edge(&mut state.org.note_selected, state.org.notes.len(), false);
         }
         KeyCode::Char('G') => {
+            // Jump to the end of the full matching set, fetching any
+            // remaining pages first so G never stops at the first page.
+            while load_more_notes(org, state) {}
             move_to_edge(&mut state.org.note_selected, state.org.notes.len(), true);
         }
         KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('b') => {

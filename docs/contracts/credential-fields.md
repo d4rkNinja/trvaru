@@ -2,7 +2,7 @@
 
 **Feature IDs:** `KAV-CRED-004`, `KAV-CRED-005`, `KAV-CRED-006`, `KAV-CRED-007`, and `KAV-CRED-014`  
 **Operation IDs:** field mutation is a typed facet of `OP-CRED-007`; explicit release operations are `OP-CRED-005` and `OP-CRED-006`; generated writes use `OP-CRED-018`  
-**Status:** target application contract plus an implemented subset. The shared Rust credential service now implements custom-field add/update/remove/reorder, masked field-value updates, field list/get, and reveal/copy over the two storage classes, with CLI `credential field` routes, TUI field workflows, and desktop `credential_field_*` IPC. Legacy 0.3.4 has schema and command evidence for typed structured fields. Evidence is macOS-only unit/integration/jsdom subsets and the full gate sweep is pending rerun; this document is not release or cross-platform verification evidence. Sections below remain the target contract; implemented bound deltas are recorded in [credentials.md](credentials.md).
+**Status:** target application contract plus an implemented subset. The shared Rust credential service now implements custom-field add/update/remove/reorder, masked field-value updates, field list/get, and reveal/copy over the two storage classes, with CLI `credential field` routes, TUI field workflows, and desktop `credential_field_*` IPC. Legacy 0.3.4 has schema and command evidence for typed structured fields. Evidence includes Linux x86_64 CLI black-box coverage of redacted JSON, reveal rejection, and clipboard receipts, plus earlier macOS unit/integration/jsdom subsets; this document is not release, cross-platform, native-clipboard, or live-webview verification evidence. Sections below remain the target contract; implemented bound deltas are recorded in [credentials.md](credentials.md).
 
 ## Ownership and storage split
 
@@ -233,6 +233,7 @@ Rules:
 6. Missing, inapplicable, unreadable, archived, or malformed values do not produce partial plaintext. Legacy compatibility can explicitly reveal the `empty` state as a zero-length value byte-for-byte; that empty state is still not a present empty secret scalar and remains non-injectable under the execution contract. Implemented as `RevealedFieldValue::Empty`; reveal of any other non-present state is a typed not-found failure.
 7. Reveal responses are the only field responses that may carry plaintext. Audit/log/progress/error output records redacted metadata only.
 8. Agent and execution callers receive no special bypass. Their operation kind, exact authority, and field identity are inputs to the same evaluator.
+9. CLI JSON is redacted-only. `credential field get` and the structured `field get` adapter reject `--json` combined with `--reveal` (and `--reveal-base64` where exposed) as a `USAGE_ERROR` (exit 2) before unlock or content output. Plaintext reveal remains an explicit text-output operation without `--json`; the rejection is one machine-readable error envelope and never a raw value.
 
 ## `credential_copy_field` (`OP-CRED-006`)
 
@@ -266,7 +267,7 @@ Rules:
 
 1. Copy uses the same authorization-before-decryption rules as reveal. `copyPolicy: "never"` hard-denies; `confirm` requires explicit confirmation.
 2. The secret is written only to the platform clipboard adapter. It is not included in the response, broad desktop event, log, audit entry, process argument, shell command, or persistent frontend state.
-3. CLI copy is available only when a documented platform clipboard adapter exists and is appropriate for the invocation environment. Headless or unsupported platforms return typed unsupported failure; there is no fallback to printing/revealing the secret.
+3. CLI copy is available only when a documented platform clipboard adapter exists and is appropriate for the invocation environment. Headless or unsupported platforms return typed unsupported failure; there is no fallback to printing/revealing the secret. The CLI success receipt is the compact redacted JSON object `{"copied":true}` under `--json` (or a text confirmation without it), not the richer target DTO above. `credential field get --copy` and the structured `field get --copy` adapter share this behavior.
 4. Clipboard clearing is best-effort where the platform supports it. Clipboard managers, other applications, synchronous clipboard owners, screenshots, operating-system history, and user paste behavior can retain copies. Responses and interface copy must not claim guaranteed erasure.
 5. Copying the legacy explicit `empty` state is not approved by current evidence because an empty clipboard write is indistinguishable from clipboard clearing and is not injection-compatible secret material. It returns typed unsupported/no-value failure unless a future compatibility decision explicitly defines it. Implemented: `copy_field` on an empty value returns the typed unsupported outcome and `confirmed`/`auto_clear_seconds` are honored inside the Rust service boundary.
 6. If clipboard write outcome is uncertain, the result is typed ambiguous rather than success. Cancellation after a successful clipboard write cannot undo exposure; cancellation before write produces no copy.

@@ -1829,6 +1829,7 @@ mod tests {
                 pinned_only: true,
                 query: None,
                 include_archived: false,
+                sort: crate::modules::note::NoteSort::Updated,
                 limit: 10,
             })
             .expect("filtered standalone list");
@@ -1862,6 +1863,7 @@ mod tests {
                     pinned_only: false,
                     query: Some("Rotation".into()),
                     include_archived: false,
+                    sort: crate::modules::note::NoteSort::Updated,
                     limit: 10,
                 })
                 .expect("active note list after owner removal")
@@ -1881,6 +1883,7 @@ mod tests {
                     pinned_only: false,
                     query: Some("Deployment".into()),
                     include_archived: false,
+                    sort: crate::modules::note::NoteSort::Updated,
                     limit: 10,
                 })
                 .expect("post-removal list")
@@ -1930,6 +1933,7 @@ mod tests {
             pinned_only: false,
             query: None,
             include_archived,
+            sort: crate::modules::note::NoteSort::Updated,
             limit,
         };
 
@@ -2042,6 +2046,284 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // One ordered 104/101-row pagination proof.
+    fn note_pages_cover_104_live_and_101_archived_rows_in_every_sort_mode() {
+        use crate::modules::note::{
+            CreateNoteRequest, ListNotesRequest, NoteFormat, NoteReference, NoteSensitivity,
+            NoteService, NoteSort,
+        };
+
+        let fixture = Fixture::new();
+        let notes = NoteService::new(fixture.service.clone());
+        let mut created = Vec::new();
+        for index in 0..104 {
+            let id = notes
+                .create(CreateNoteRequest {
+                    vault_id: None,
+                    // The alphabetically first title belongs to the oldest
+                    // note, so title sorting must reach it on the last page.
+                    title: if index == 0 {
+                        "Aardvark oldest".to_owned()
+                    } else {
+                        format!("Note {index:03}")
+                    },
+                    content: SecretString::new(format!("paged body {index}")),
+                    format: NoteFormat::Plain,
+                    sensitivity: NoteSensitivity::Standard,
+                    credential: None,
+                    folder: None,
+                    tags: vec![],
+                    pinned: false,
+                })
+                .expect("create live note")
+                .note_id;
+            created.push(id);
+        }
+        // The oldest note has the earliest created_at; keep its id so the
+        // title-sorted walk proves it was not dropped after the first 100.
+        let oldest_id = created[0].clone();
+
+        for sort in [NoteSort::Updated, NoteSort::Title, NoteSort::Created] {
+            let request = |limit| ListNotesRequest {
+                vault_id: None,
+                credential: None,
+                folder: None,
+                tags: vec![],
+                pinned_only: false,
+                query: None,
+                include_archived: false,
+                sort,
+                limit,
+            };
+            let mut cursor = None;
+            let mut seen = std::collections::BTreeSet::new();
+            let mut ordered = Vec::new();
+            loop {
+                let page = notes
+                    .list_page(&request(100), cursor.as_deref())
+                    .expect("live page");
+                assert_eq!(page.total, 104);
+                for item in &page.items {
+                    assert!(seen.insert(item.id.clone()), "duplicate live row");
+                    ordered.push(item.id.clone());
+                }
+                match page.next_cursor {
+                    Some(next) => cursor = Some(next),
+                    None => break,
+                }
+            }
+            assert_eq!(seen.len(), 104, "live rows missing for {sort:?}");
+            assert!(seen.contains(&oldest_id));
+            if sort == NoteSort::Title {
+                assert_eq!(
+                    ordered.first(),
+                    Some(&oldest_id),
+                    "oldest note must be the first title-sorted row"
+                );
+                // A fresh walk at a small page size must apply title order
+                // to the full set before cutting pages, not reorder each
+                // 100-row slice independently.
+                let small = notes
+                    .list_page(&request(7), None)
+                    .expect("small title page");
+                assert_eq!(
+                    small.items.first().map(|item| item.id.clone()),
+                    Some(oldest_id.clone()),
+                    "the global title-first row leads every page size"
+                );
+            }
+        }
+
+        // Archive the first 101 notes (the oldest records), leaving three
+        // live. The archived view must still enumerate all 101.
+        for id in created.iter().take(101) {
+            let metadata = notes
+                .get_metadata(
+                    None,
+                    &NoteReference {
+                        reference: id.clone(),
+                        credential: None,
+                    },
+                )
+                .expect("archived candidate");
+            notes
+                .remove(
+                    None,
+                    &NoteReference {
+                        reference: id.clone(),
+                        credential: None,
+                    },
+                    metadata.revision,
+                    true,
+                )
+                .expect("archive note");
+        }
+
+        for sort in [NoteSort::Updated, NoteSort::Title, NoteSort::Created] {
+            let mut cursor = None;
+            let mut seen = std::collections::BTreeSet::new();
+            let mut pages = 0;
+            loop {
+                let page = notes
+                    .list_archived_page(
+                        &crate::modules::note::ListArchivedNotesRequest {
+                            vault_id: None,
+                            credential: None,
+                            folder: None,
+                            tags: vec![],
+                            pinned_only: false,
+                            query: None,
+                            sort,
+                            limit: 100,
+                        },
+                        cursor.as_deref(),
+                    )
+                    .expect("archived page");
+                assert_eq!(page.total, 101);
+                for item in &page.items {
+                    assert!(seen.insert(item.id.clone()), "duplicate archived row");
+                    assert!(item.archived_at.is_some());
+                }
+                pages += 1;
+                match page.next_cursor {
+                    Some(next) => cursor = Some(next),
+                    None => break,
+                }
+            }
+            assert_eq!(seen.len(), 101, "archived rows missing for {sort:?}");
+            assert_eq!(pages, 2);
+            assert!(seen.contains(&oldest_id));
+        }
+
+        // The default live list only sees the remaining three, while the
+        // include-archived cursor still reaches every live and archived row.
+        let mut cursor = None;
+        let mut seen = std::collections::BTreeSet::new();
+        loop {
+            let page = notes
+                .list_page(
+                    &ListNotesRequest {
+                        vault_id: None,
+                        credential: None,
+                        folder: None,
+                        tags: vec![],
+                        pinned_only: false,
+                        query: None,
+                        include_archived: true,
+                        sort: NoteSort::Title,
+                        limit: 100,
+                    },
+                    cursor.as_deref(),
+                )
+                .expect("include-archived page");
+            assert_eq!(page.total, 104);
+            for item in &page.items {
+                assert!(seen.insert(item.id.clone()));
+            }
+            match page.next_cursor {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        assert_eq!(seen.len(), 104);
+        assert!(seen.contains(&oldest_id));
+        assert_eq!(
+            notes
+                .list(&ListNotesRequest {
+                    vault_id: None,
+                    credential: None,
+                    folder: None,
+                    tags: vec![],
+                    pinned_only: false,
+                    query: None,
+                    include_archived: false,
+                    sort: NoteSort::Updated,
+                    limit: 100,
+                })
+                .expect("live list")
+                .len(),
+            3
+        );
+
+        // Archived full-set filters use the same semantics as live lists and
+        // reset the cursor to the first matching page.
+        let folders =
+            crate::modules::credential::folders::FolderService::new(fixture.service.clone());
+        let folder = folders
+            .create(crate::modules::credential::folders::CreateFolderRequest {
+                vault_id: None,
+                parent: None,
+                name: "archive-filter".into(),
+                description: None,
+                icon: None,
+                color: None,
+                sort_order: 0,
+            })
+            .expect("create folder");
+        notes
+            .create(CreateNoteRequest {
+                vault_id: None,
+                title: "Aardvark filtered archive".into(),
+                content: SecretString::new("filtered archive body".to_owned()),
+                format: NoteFormat::Plain,
+                sensitivity: NoteSensitivity::Standard,
+                credential: None,
+                folder: Some(folder.folder_id.clone()),
+                tags: vec!["archive-filter".into()],
+                pinned: true,
+            })
+            .expect("create filtered archived candidate");
+        let filtered_id = notes
+            .list_page(
+                &ListNotesRequest {
+                    vault_id: None,
+                    credential: None,
+                    folder: Some(folder.folder_id.clone()),
+                    tags: vec!["archive-filter".into()],
+                    pinned_only: true,
+                    query: Some("Aardvark".into()),
+                    include_archived: false,
+                    sort: NoteSort::Title,
+                    limit: 10,
+                },
+                None,
+            )
+            .expect("find filtered live row")
+            .items[0]
+            .id
+            .clone();
+        notes
+            .remove(
+                None,
+                &NoteReference {
+                    reference: filtered_id.clone(),
+                    credential: None,
+                },
+                0,
+                true,
+            )
+            .expect("archive filtered row");
+        let filtered = notes
+            .list_archived_page(
+                &crate::modules::note::ListArchivedNotesRequest {
+                    vault_id: None,
+                    credential: None,
+                    folder: Some(folder.folder_id),
+                    tags: vec!["archive-filter".into()],
+                    pinned_only: true,
+                    query: Some("Aardvark".into()),
+                    sort: NoteSort::Title,
+                    limit: 100,
+                },
+                None,
+            )
+            .expect("filtered archived page");
+        assert_eq!(filtered.total, 1);
+        assert_eq!(filtered.items[0].id, filtered_id);
+        assert!(filtered.next_cursor.is_none());
+    }
+
+    #[test]
     fn note_title_search_is_canonically_equivalent_without_rewriting_titles() {
         use crate::modules::note::{
             CreateNoteRequest, ListNotesRequest, NoteFormat, NoteReference, NoteSensitivity,
@@ -2092,6 +2374,7 @@ mod tests {
                         pinned_only: false,
                         query: Some(query.to_owned()),
                         include_archived: false,
+                        sort: crate::modules::note::NoteSort::Updated,
                         limit: 50,
                     },
                     None,
@@ -2318,6 +2601,118 @@ mod tests {
             .expect("final history");
         // edit, restore, archive, unarchive transitions were all captured.
         assert!(final_history.len() >= 4);
+    }
+
+    #[test]
+    fn archived_restore_resolves_only_archived_titles_when_a_live_twin_exists() {
+        use crate::modules::note::{
+            CreateNoteRequest, NoteFormat, NoteReference, NoteSensitivity, NoteService,
+        };
+
+        let fixture = Fixture::new();
+        let notes = NoteService::new(fixture.service.clone());
+        let reference = NoteReference {
+            reference: "Shared runbook".into(),
+            credential: None,
+        };
+        let create = |content: &str| {
+            notes
+                .create(CreateNoteRequest {
+                    vault_id: None,
+                    title: "Shared runbook".into(),
+                    content: SecretString::new(content.to_owned()),
+                    format: NoteFormat::Plain,
+                    sensitivity: NoteSensitivity::Standard,
+                    credential: None,
+                    folder: None,
+                    tags: vec![],
+                    pinned: false,
+                })
+                .expect("create note")
+                .note_id
+        };
+
+        let archived_id = create("archived twin");
+        notes
+            .remove(None, &reference, 0, true)
+            .expect("archive first note");
+        let live_id = create("live twin");
+
+        // The archived lookup sees only the archived twin, and the mutation
+        // that consumes its revision must use the same scope. Resolving
+        // through live+archived rows here would be Ambiguous.
+        let archived = notes
+            .get_archived_metadata(None, &reference)
+            .expect("archived title resolves despite live twin");
+        assert_eq!(archived.id, archived_id);
+        let restored = notes
+            .restore_archived(None, &reference, archived.revision, true)
+            .expect("restore archived twin despite live twin");
+        assert_eq!(restored.note_id, archived_id);
+        assert_eq!(restored.note_revision, 2);
+        assert_ne!(restored.note_id, live_id);
+
+        // Both titles are live again; default resolution remains fail-closed.
+        assert_eq!(
+            notes
+                .list(&crate::modules::note::ListNotesRequest {
+                    vault_id: None,
+                    credential: None,
+                    folder: None,
+                    tags: vec![],
+                    pinned_only: false,
+                    query: None,
+                    include_archived: false,
+                    sort: crate::modules::note::NoteSort::Updated,
+                    limit: 100,
+                })
+                .expect("live rows")
+                .len(),
+            2
+        );
+        assert!(matches!(
+            notes.get_metadata(None, &reference),
+            Err(CredentialError::Ambiguous)
+        ));
+
+        // Multiple archived matches remain intentionally ambiguous.
+        notes
+            .remove(
+                None,
+                &NoteReference {
+                    reference: archived_id.clone(),
+                    credential: None,
+                },
+                2,
+                true,
+            )
+            .expect("re-archive first note");
+        // One archived match is unambiguous even while another live twin
+        // exists; only multiple archived matches fail closed.
+        let still_archived = notes
+            .get_archived_metadata(None, &reference)
+            .expect("one archived match stays unambiguous");
+        assert_eq!(still_archived.id, archived_id);
+        assert_ne!(live_id, archived_id);
+        notes
+            .remove(
+                None,
+                &NoteReference {
+                    reference: live_id,
+                    credential: None,
+                },
+                0,
+                true,
+            )
+            .expect("archive second note");
+        assert!(matches!(
+            notes.get_archived_metadata(None, &reference),
+            Err(CredentialError::Ambiguous)
+        ));
+        assert!(matches!(
+            notes.restore_archived(None, &reference, 1, true),
+            Err(CredentialError::Ambiguous)
+        ));
     }
 
     #[test]

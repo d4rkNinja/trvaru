@@ -25,4 +25,14 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
 /// Builds this command's clap shape for the centralized parser.
 pub(crate) fn command() -> Command {
     crate::commands::support::build_command(&SPEC)
+        // Unlock rejects direct routing overrides; keep them parseable for the
+        // compatibility diagnostic without presenting them as accepted input.
+        .mut_arg("data-file", |arg| arg.hide(true))
+        .mut_arg("database", |arg| arg.hide(true))
+        .mut_arg("collection", |arg| arg.hide(true))
+        .mut_arg("datastore", |arg| {
+            arg.help(
+                "Optional local datastore assertion (file or local); remote routing comes from the selected profile.",
+            )
+        })
 }

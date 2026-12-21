@@ -260,7 +260,14 @@ pub(crate) fn unlock(
             "--session is not supported by the credential engine; routing comes from the datastore profile (see `trvaru db profile`).",
         ));
     }
-    for id in ["data-file", "key-file", "database", "collection"] {
+    for id in [
+        "data-file",
+        "key-file",
+        "database",
+        "collection",
+        "database-collection",
+        "vault-collection",
+    ] {
         if explicit(matches, id).is_some() {
             return Err(usage(format!(
                 "--{id} is not supported by the credential engine; routing comes from the datastore profile (see `trvaru db profile`)."
@@ -272,6 +279,16 @@ pub(crate) fn unlock(
     {
         return Err(usage(
             "--datastore overrides are not supported by the credential engine; routing comes from the datastore profile.",
+        ));
+    }
+
+    // `--secrets-stdin` is a key-service alias that some database routes
+    // share through a template. Reject it on this path instead of silently
+    // reading the wrong contract; `--passphrase-stdin` is the advertised
+    // credential-engine spelling.
+    if flag(matches, "secrets-stdin") {
+        return Err(usage(
+            "--secrets-stdin is not supported by the credential engine; use --passphrase-stdin for the vault passphrase frame",
         ));
     }
 
@@ -515,6 +532,31 @@ pub(crate) fn text_outcome(text: impl Into<String>) -> CommandOutcome {
 /// Whether machine output was requested for this leaf.
 pub(crate) fn json_requested(matches: &ArgMatches, json_flag: bool) -> bool {
     json_flag || flag(matches, "json")
+}
+
+/// Rejects reveal flags on commands whose JSON contract is redacted-only.
+///
+/// Plaintext reveal is an interactive/text-output operation. Silently
+/// returning a raw value after accepting `--json` breaks the machine-readable
+/// contract, so the combination fails before any content is produced.
+pub(crate) fn reject_json_reveal(
+    matches: &ArgMatches,
+    json_requested: bool,
+) -> Result<(), AppError> {
+    if json_requested && (flag(matches, "reveal") || flag(matches, "reveal-base64")) {
+        let accepted = match (
+            has_arg(matches, "reveal"),
+            has_arg(matches, "reveal-base64"),
+        ) {
+            (true, true) => "--reveal/--reveal-base64",
+            (false, true) => "--reveal-base64",
+            _ => "--reveal",
+        };
+        return Err(usage(format!(
+            "--json cannot be combined with {accepted}; rerun without --json for plaintext, or omit the reveal flag for redacted JSON"
+        )));
+    }
+    Ok(())
 }
 
 /// Converts a revealed field value to owned plaintext for an explicitly

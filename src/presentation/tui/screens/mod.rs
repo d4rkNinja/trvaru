@@ -1222,7 +1222,16 @@ fn render_note_list(frame: &mut Frame, state: &AppState, theme: Theme, area: Rec
         .note_credential_filter
         .as_ref()
         .map_or(String::new(), |(_, name)| format!(" · credential: {name}"));
-    let title = format!(" Secure notes{filter} ");
+    let count = if state.org.notes_total > 0 {
+        format!(
+            " · showing {} of {}",
+            state.org.notes.len(),
+            state.org.notes_total
+        )
+    } else {
+        String::new()
+    };
+    let title = format!(" Secure notes{count}{filter} ");
     let block = Block::default()
         .title(cell(&truncate(
             &format!("{}{}", focus_prefix(focused), title.trim_start()),
@@ -1800,6 +1809,7 @@ mod tests {
     use crate::modules::credential::domain::{
         CredentialDetails, CredentialId, TemplateId, VaultId,
     };
+    use crate::modules::note::NoteMetadata;
     use crate::presentation::tui::components::display_width;
     use crate::presentation::tui::state::{
         AppState, ConfirmAction, ConfirmDialog, Dialog, Mode, NoteEditor, View,
@@ -2203,6 +2213,55 @@ mod tests {
         assert!(
             !text.contains("Press 'n' to create one"),
             "filtered-empty must not claim the vault is empty, got: {text}"
+        );
+    }
+
+    fn note(index: usize) -> NoteMetadata {
+        NoteMetadata {
+            id: format!("note_{index:03}"),
+            credential_id: None,
+            folder_id: None,
+            title: format!("Note {index:03}"),
+            format: "plain".to_owned(),
+            sensitivity: "standard".to_owned(),
+            tags: vec![],
+            tag_ids: vec![],
+            pinned: false,
+            archived_at: None,
+            revision: 0,
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-01T00:00:00Z".to_owned(),
+        }
+    }
+
+    #[test]
+    fn notes_title_always_shows_the_loaded_count() {
+        let mut state = AppState::new(None);
+        state.org.view = View::Notes;
+        state.org.notes = (1..=100).map(note).collect();
+        state.org.notes_total = 100;
+        let complete = render_text(&state, 120, 30);
+        assert!(
+            complete.contains("showing 100 of 100"),
+            "fully loaded notes must still report the loaded count, got: {complete}"
+        );
+
+        state.org.notes_total = 104;
+        state.org.notes_next_cursor = Some("note_100".to_owned());
+        let partial = render_text(&state, 120, 30);
+        assert!(
+            partial.contains("showing 100 of 104"),
+            "a continued note list must report loaded/total, got: {partial}"
+        );
+
+        // A long attached-credential label must not truncate away the count
+        // at the minimum 80x24 size: the title is truncated to the pane, so
+        // the count must fit with the filter label at realistic widths.
+        state.org.note_credential_filter = Some(("cred_1".to_owned(), "Router admin".to_owned()));
+        let filtered = render_text(&state, 120, 30);
+        assert!(
+            filtered.contains("showing 100 of 104"),
+            "the loaded count must survive the credential label, got: {filtered}"
         );
     }
 }

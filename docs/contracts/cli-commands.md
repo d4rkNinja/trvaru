@@ -78,7 +78,9 @@ Current implementation note (2026-12-12, updated 2026-12-17): implemented shared
 - Secrets never appear in argv.
 - Stdin frames are strict UTF-8 lines, CR/LF normalized, at most 5 frames and 1 MiB/frame. One leading UTF-8 byte-order mark is tolerated and stripped because Windows PowerShell 5.1 may prepend it to native-command stdin. The implemented post-initialization order is passphrase first, optional MongoDB URI second, then command-specific protected frames in parser declaration order; `trvaru init` is the documented exception because `--database-url-stdin` prepends its MongoDB frame.
 - JSON success output is compact, redacted, one document per stdout line.
+- JSON is redacted-only for credential reads: `get`, `credential show`, `credential field get`, and `field get` reject `--json` combined with `--reveal`/`--reveal-base64` as a `USAGE_ERROR` (exit 2) before unlock or content output. Plaintext reveal remains available only through the explicit text-output path without `--json`; the error is a machine-readable envelope, never a raw value.
 - Human output is control-sanitized and non-ANSI in non-interactive mode.
+- Credential-engine help, including `db vault *`, advertises only supported routing inputs. `db vault *` also hides the key-service `--secrets-stdin` alias and rejects it with a pointer to the supported `--passphrase-stdin` frame. `--session`, `--data-file`, `--key-file`, `--database`, and `--collection` remain parseable compatibility flags but are hidden because they fail closed and direct users to `--profile`/`--config-dir`/`--profile-config-dir`; `--datastore` is documented as an optional local `file`/`local` assertion, not a remote routing override. Direct-path onboarding, profile registration, and key/recovery routes keep their legitimate direct options visible.
 - Confirmation strings and destructive input are byte-exact where compatibility requires.
 
 ## Exit contract

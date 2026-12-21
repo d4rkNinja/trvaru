@@ -897,3 +897,114 @@ fn note_restore_diagnostic_suggests_only_the_accepted_flag() {
     exercise_archived_restore(&config, &note_id, &pass_frames);
     exercise_history_restore(&config, &pass_frames);
 }
+
+/// A live note may reuse an archived note's title. Restore operations must
+/// resolve the archived record only, then mutate by its stable id; a
+/// live+archived title scan would incorrectly report the target as
+/// ambiguous (or, worse, target the wrong note).
+#[test]
+fn note_restore_and_history_restore_ignore_a_live_title_twin() {
+    let dir = TestDir::new("note-restore-title-twin");
+    let config = init_vault(&dir);
+    let pass_frames = frames(MASTER, &[]);
+    let create = |title: &str, body: &str| {
+        let mut args = org_args(&config, &["note", "create", title]);
+        args.push("--content-stdin".to_owned());
+        let output = run(&args, &frames(MASTER, &[body]));
+        assert_no_canaries(&output, &[MASTER, RECOVERY, body]);
+        json_stdout(&output, "create title-twin note")
+    };
+
+    let first = create("twin-runbook", "archived-body");
+    let first_id = first["noteId"].as_str().expect("first note id").to_owned();
+    let archive = |id: &str| {
+        let archived = run(
+            &org_args(&config, &["note", "remove", id, "--confirm"]),
+            &pass_frames,
+        );
+        let _ = json_stdout(&archived, "archive title twin");
+    };
+    archive(&first_id);
+    let second = create("twin-runbook", "live-body");
+    let second_id = second["noteId"]
+        .as_str()
+        .expect("second note id")
+        .to_owned();
+    assert_ne!(first_id, second_id);
+
+    // A live title twin must not make the archived restore ambiguous.
+    let restored = run(
+        &org_args(&config, &["note", "restore", "twin-runbook", "--confirm"]),
+        &pass_frames,
+    );
+    assert_no_canaries(&restored, &[MASTER, RECOVERY]);
+    let restored = json_stdout(&restored, "restore archived title twin");
+    assert_eq!(restored["noteId"].as_str(), Some(first_id.as_str()));
+
+    // Re-archive by stable id, then exercise history against the archived row
+    // while its live twin keeps the same title.
+    archive(&first_id);
+    let history = json_stdout(
+        &run(
+            &org_args(
+                &config,
+                &["note", "history", "list", &first_id, "--include-archived"],
+            ),
+            &pass_frames,
+        ),
+        "list archived twin history by stable id",
+    );
+    let version_id = history["items"]
+        .as_array()
+        .expect("history items")
+        .first()
+        .expect("archive history entry")["versionId"]
+        .as_str()
+        .expect("version id")
+        .to_owned();
+    let history_restored = run(
+        &org_args(
+            &config,
+            &[
+                "note",
+                "history",
+                "restore",
+                &first_id,
+                &version_id,
+                "--include-archived",
+                "--confirm",
+            ],
+        ),
+        &pass_frames,
+    );
+    assert_no_canaries(&history_restored, &[MASTER, RECOVERY]);
+    let history_restored = json_stdout(&history_restored, "restore history by stable id");
+    assert_eq!(history_restored["noteId"].as_str(), Some(first_id.as_str()));
+
+    // Both notes are live and the title is now genuinely ambiguous for
+    // ordinary operations; stable ids remain usable.
+    let listed = json_stdout(
+        &run(
+            &org_args(&config, &["note", "list", "--include-archived"]),
+            &pass_frames,
+        ),
+        "list title-twin notes",
+    );
+    assert_eq!(listed["total"].as_u64(), Some(2));
+    let first_shown = json_stdout(
+        &run(
+            &org_args(&config, &["note", "show", &first_id]),
+            &pass_frames,
+        ),
+        "stable id still resolves a title twin",
+    );
+    assert_eq!(first_shown["id"].as_str(), Some(first_id.as_str()));
+    let shown = json_stdout(
+        &run(
+            &org_args(&config, &["note", "show", &second_id]),
+            &pass_frames,
+        ),
+        "stable id still resolves a title twin",
+    );
+    assert_eq!(shown["id"].as_str(), Some(second_id.as_str()));
+}

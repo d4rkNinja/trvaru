@@ -105,6 +105,30 @@ pub(crate) struct NoteReference {
     pub credential: Option<CredentialReference>,
 }
 
+/// Stable ordering modes exposed to interface adapters. Every mode ends with
+/// the unique note id so equal display keys cannot reorder between pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum NoteSort {
+    /// Pinned first, then most recently updated. Matches the historic default.
+    #[default]
+    Updated,
+    /// Title ascending, then most recently updated.
+    Title,
+    /// Most recently created, then title.
+    Created,
+}
+
+impl NoteSort {
+    pub(crate) fn parse(value: &str) -> Result<Self, CredentialError> {
+        match value {
+            "updated" => Ok(Self::Updated),
+            "title" => Ok(Self::Title),
+            "created" => Ok(Self::Created),
+            _ => Err(invalid("note sort must be updated, title, or created")),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct ListNotesRequest {
     pub vault_id: Option<String>,
@@ -114,6 +138,21 @@ pub(crate) struct ListNotesRequest {
     pub pinned_only: bool,
     pub query: Option<String>,
     pub include_archived: bool,
+    pub sort: NoteSort,
+    pub limit: usize,
+}
+
+/// Full-set filters for the archived facet. Archived and live listings share
+/// the same filter semantics; only the archive scope differs.
+#[derive(Debug, Clone)]
+pub(crate) struct ListArchivedNotesRequest {
+    pub vault_id: Option<String>,
+    pub credential: Option<CredentialReference>,
+    pub folder: Option<String>,
+    pub tags: Vec<String>,
+    pub pinned_only: bool,
+    pub query: Option<String>,
+    pub sort: NoteSort,
     pub limit: usize,
 }
 
@@ -215,6 +254,67 @@ pub(crate) struct NoteHistoryRestoreRequest {
     pub include_archived: bool,
 }
 
+fn sort_notes(rows: &mut [&LegacySecureNote], sort: NoteSort) {
+    rows.sort_by(|a, b| {
+        let ordered = match sort {
+            NoteSort::Updated => b
+                .pinned
+                .cmp(&a.pinned)
+                .then(b.updated_at.cmp(&a.updated_at))
+                .then(a.title.cmp(&b.title)),
+            NoteSort::Title => a
+                .title
+                .cmp(&b.title)
+                .then(b.updated_at.cmp(&a.updated_at))
+                .then(b.pinned.cmp(&a.pinned)),
+            NoteSort::Created => b
+                .created_at
+                .cmp(&a.created_at)
+                .then(a.title.cmp(&b.title))
+                .then(b.pinned.cmp(&a.pinned)),
+        };
+        ordered.then(a.id.cmp(&b.id))
+    });
+}
+
+/// Builds one page from an already filtered/sorted row set. Cursors are the
+/// id of the last returned row, so the next page resumes strictly after it;
+/// a cursor missing from the current result is a typed validation error.
+fn page_from_rows(
+    payload: &StructuredVaultPayload,
+    rows: &[&LegacySecureNote],
+    cursor: Option<&str>,
+    limit: usize,
+) -> Result<NoteListPage, CredentialError> {
+    let total = rows.len();
+    let offset = match cursor {
+        Some(cursor) => rows
+            .iter()
+            .position(|note| note.id == cursor)
+            .map(|position| position.saturating_add(1))
+            .ok_or_else(|| invalid("note list cursor is invalid or expired"))?,
+        None => 0,
+    };
+    let items = rows
+        .iter()
+        .skip(offset)
+        .take(limit)
+        .map(|note| NoteService::metadata(payload, note))
+        .collect::<Vec<_>>();
+    let next_cursor = if offset.saturating_add(items.len()) < total {
+        items.last().map(|note| note.id.clone())
+    } else {
+        None
+    };
+    Ok(NoteListPage {
+        items,
+        total,
+        offset,
+        limit,
+        next_cursor,
+    })
+}
+
 #[derive(Clone)]
 pub(crate) struct NoteService {
     credentials: Arc<CredentialService>,
@@ -297,6 +397,41 @@ impl NoteService {
             .enumerate()
             .filter(|(_, note)| {
                 (note.id == reference.reference || note.title == reference.reference)
+                    && credential_id
+                        .as_ref()
+                        .is_none_or(|id| note.credential_id.as_ref() == Some(id))
+            })
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        match matches.len() {
+            0 => Err(CredentialError::NotFound),
+            1 => Ok(matches[0]),
+            _ => Err(CredentialError::Ambiguous),
+        }
+    }
+
+    /// Resolves only archived notes. Restore/unarchive is an archived-scope
+    /// mutation, so a live note with the same title must not make it
+    /// ambiguous; multiple archived title matches still fail closed.
+    fn resolve_archived(
+        payload: &StructuredVaultPayload,
+        reference: &NoteReference,
+    ) -> Result<usize, CredentialError> {
+        let credential_id = reference
+            .credential
+            .as_ref()
+            .map(|credential| {
+                let index = CredentialService::resolve_item(payload, credential)?;
+                Ok::<String, CredentialError>(payload.items[index].id.clone())
+            })
+            .transpose()?;
+        let matches = payload
+            .secure_notes
+            .iter()
+            .enumerate()
+            .filter(|(_, note)| {
+                note.archived_at.is_some()
+                    && (note.id == reference.reference || note.title == reference.reference)
                     && credential_id
                         .as_ref()
                         .is_none_or(|id| note.credential_id.as_ref() == Some(id))
@@ -424,6 +559,7 @@ impl NoteService {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn list(
         &self,
         request: &ListNotesRequest,
@@ -431,11 +567,11 @@ impl NoteService {
         self.list_page(request, None).map(|page| page.items)
     }
 
-    /// One stable page of note metadata. Ordering is pinned-first, then
-    /// update time descending, title, and the unique note id, so equal sort
-    /// keys cannot reorder rows between pages. `cursor` is the `next_cursor`
-    /// of the previous page; an unknown cursor is a validation error rather
-    /// than a silently shifted window.
+    /// One stable page of note metadata. Ordering is the requested sort mode,
+    /// always terminated by the unique note id, so equal sort keys cannot
+    /// reorder rows between pages. `cursor` is the `next_cursor` of the
+    /// previous page; an unknown cursor is a validation error rather than a
+    /// silently shifted window.
     pub(crate) fn list_page(
         &self,
         request: &ListNotesRequest,
@@ -484,58 +620,137 @@ impl NoteService {
                             })
                     })
                     .collect::<Vec<_>>();
-                rows.sort_by(|a, b| {
-                    b.pinned
-                        .cmp(&a.pinned)
-                        .then(b.updated_at.cmp(&a.updated_at))
-                        .then(a.title.cmp(&b.title))
-                        .then(a.id.cmp(&b.id))
-                });
-                let total = rows.len();
-                let offset = match cursor {
-                    Some(cursor) => rows
-                        .iter()
-                        .position(|note| note.id == cursor)
-                        .map(|position| position.saturating_add(1))
-                        .ok_or_else(|| invalid("note list cursor is invalid or expired"))?,
-                    None => 0,
-                };
-                let items = rows
-                    .iter()
-                    .skip(offset)
-                    .take(request.limit)
-                    .map(|note| Self::metadata(payload, note))
-                    .collect::<Vec<_>>();
-                let next_cursor = if offset.saturating_add(items.len()) < total {
-                    items.last().map(|note| note.id.clone())
-                } else {
-                    None
-                };
-                Ok(NoteListPage {
-                    items,
-                    total,
-                    offset,
-                    limit: request.limit,
-                    next_cursor,
-                })
+                sort_notes(&mut rows, request.sort);
+                page_from_rows(payload, &rows, cursor, request.limit)
             })
     }
 
+    /// One stable page of archived note metadata. Filtering and sorting apply to
+    /// the full archived set before paging. The default `Updated` mode keeps
+    /// the historic `updated_at`-descending order (not `archived_at`).
+    pub(crate) fn list_archived_page(
+        &self,
+        request: &ListArchivedNotesRequest,
+        cursor: Option<&str>,
+    ) -> Result<NoteListPage, CredentialError> {
+        if request.limit == 0 || request.limit > 100 {
+            return Err(invalid("note list limit must be 1-100"));
+        }
+        self.credentials
+            .read_payload(request.vault_id.as_deref(), |payload| {
+                let credential_id = request
+                    .credential
+                    .as_ref()
+                    .map(|credential| {
+                        let index = CredentialService::resolve_item(payload, credential)?;
+                        Ok::<String, CredentialError>(payload.items[index].id.clone())
+                    })
+                    .transpose()?;
+                let folder_id = request
+                    .folder
+                    .as_deref()
+                    .map(|folder| {
+                        folder_index(payload, folder).map(|index| payload.folders[index].id.clone())
+                    })
+                    .transpose()?;
+                let tag_ids = resolve_tag_ids(payload, &request.tags)?;
+                let query = request
+                    .query
+                    .as_deref()
+                    .map(crate::shared::text::normalized_search_key);
+                let mut rows = payload
+                    .secure_notes
+                    .iter()
+                    .filter(|note| {
+                        note.archived_at.is_some()
+                            && credential_id
+                                .as_ref()
+                                .is_none_or(|id| note.credential_id.as_ref() == Some(id))
+                            && folder_id
+                                .as_ref()
+                                .is_none_or(|id| note.folder_id.as_ref() == Some(id))
+                            && (!request.pinned_only || note.pinned)
+                            && tag_ids.iter().all(|id| note.tag_ids.contains(id))
+                            && query.as_ref().is_none_or(|q| {
+                                crate::shared::text::normalized_search_key(&note.title).contains(q)
+                            })
+                    })
+                    .collect::<Vec<_>>();
+                rows.sort_by(|a, b| {
+                    let ordered = match request.sort {
+                        // Preserve the historic archived order: most
+                        // recently updated first, then title.
+                        NoteSort::Updated => {
+                            b.updated_at.cmp(&a.updated_at).then(a.title.cmp(&b.title))
+                        }
+                        NoteSort::Title => {
+                            a.title.cmp(&b.title).then(b.updated_at.cmp(&a.updated_at))
+                        }
+                        NoteSort::Created => {
+                            b.created_at.cmp(&a.created_at).then(a.title.cmp(&b.title))
+                        }
+                    };
+                    ordered.then(a.id.cmp(&b.id))
+                });
+                page_from_rows(payload, &rows, cursor, request.limit)
+            })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn list_archived(
+        &self,
+        vault_id: Option<&str>,
+        credential: Option<&CredentialReference>,
+        limit: usize,
+    ) -> Result<Vec<NoteMetadata>, CredentialError> {
+        self.list_archived_page(
+            &ListArchivedNotesRequest {
+                vault_id: vault_id.map(str::to_owned),
+                credential: credential.cloned(),
+                folder: None,
+                tags: vec![],
+                pinned_only: false,
+                query: None,
+                sort: NoteSort::Updated,
+                limit,
+            },
+            None,
+        )
+        .map(|page| page.items)
+    }
+
+    #[cfg(test)]
     pub(crate) fn list_for_credential(
         &self,
         vault_id: Option<&str>,
         credential: &CredentialReference,
     ) -> Result<Vec<NoteMetadata>, CredentialError> {
-        self.list(&ListNotesRequest {
-            vault_id: vault_id.map(str::to_owned),
-            credential: Some(credential.clone()),
-            folder: None,
-            tags: vec![],
-            pinned_only: false,
-            query: None,
-            include_archived: false,
-            limit: 100,
-        })
+        self.list_for_credential_page(vault_id, credential, 100, None)
+            .map(|page| page.items)
+    }
+
+    /// One stable page of notes attached to a credential.
+    pub(crate) fn list_for_credential_page(
+        &self,
+        vault_id: Option<&str>,
+        credential: &CredentialReference,
+        limit: usize,
+        cursor: Option<&str>,
+    ) -> Result<NoteListPage, CredentialError> {
+        self.list_page(
+            &ListNotesRequest {
+                vault_id: vault_id.map(str::to_owned),
+                credential: Some(credential.clone()),
+                folder: None,
+                tags: vec![],
+                pinned_only: false,
+                query: None,
+                include_archived: false,
+                sort: NoteSort::Updated,
+                limit,
+            },
+            cursor,
+        )
     }
 
     pub(crate) fn get_metadata(
@@ -548,6 +763,20 @@ impl NoteService {
                 payload,
                 &payload.secure_notes[Self::resolve(payload, reference)?],
             ))
+        })
+    }
+
+    /// Resolves one archived note by id or exact title. Live notes are not
+    /// returned here; a live note that happens to share the requested title
+    /// does not make an archived lookup ambiguous.
+    pub(crate) fn get_archived_metadata(
+        &self,
+        vault_id: Option<&str>,
+        reference: &NoteReference,
+    ) -> Result<NoteMetadata, CredentialError> {
+        self.credentials.read_payload(vault_id, |payload| {
+            let index = Self::resolve_archived(payload, reference)?;
+            Ok(Self::metadata(payload, &payload.secure_notes[index]))
         })
     }
 
@@ -1016,11 +1245,8 @@ impl NoteService {
             vault_id,
             Some(&context),
             |payload, timestamp, _crypto| {
-                let index = Self::resolve_including_archived(payload, reference, true)?;
+                let index = Self::resolve_archived(payload, reference)?;
                 let note = &mut payload.secure_notes[index];
-                if note.archived_at.is_none() {
-                    return Err(invalid("secure note is not archived"));
-                }
                 if note.revision != expected_revision {
                     return Err(CredentialError::Conflict);
                 }
@@ -1037,41 +1263,6 @@ impl NoteService {
             note_id: id,
             note_revision: revision,
             vault_revision,
-        })
-    }
-
-    /// Lists archived notes (metadata only), newest archived first. Content
-    /// stays unreachable until an explicit restore.
-    pub(crate) fn list_archived(
-        &self,
-        vault_id: Option<&str>,
-        credential: Option<&CredentialReference>,
-        limit: usize,
-    ) -> Result<Vec<NoteMetadata>, CredentialError> {
-        if limit == 0 || limit > 100 {
-            return Err(invalid("note list limit must be 1-100"));
-        }
-        self.credentials.read_payload(vault_id, |payload| {
-            let credential_id = credential
-                .map(|credential| {
-                    let index = CredentialService::resolve_item(payload, credential)?;
-                    Ok::<String, CredentialError>(payload.items[index].id.clone())
-                })
-                .transpose()?;
-            let mut rows = payload
-                .secure_notes
-                .iter()
-                .filter(|note| {
-                    note.archived_at.is_some()
-                        && credential_id
-                            .as_ref()
-                            .is_none_or(|id| note.credential_id.as_ref() == Some(id))
-                })
-                .map(|note| Self::metadata(payload, note))
-                .collect::<Vec<_>>();
-            rows.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.title.cmp(&b.title)));
-            rows.truncate(limit);
-            Ok(rows)
         })
     }
 

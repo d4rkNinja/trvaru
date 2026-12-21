@@ -40,6 +40,8 @@ export interface NoteMutationReceipt {
   vaultRevision: number
 }
 
+export type NoteSort = "updated" | "title" | "created"
+
 export interface NoteListRequest {
   vaultId?: string
   credential?: { id: string } | { name: string }
@@ -48,7 +50,34 @@ export interface NoteListRequest {
   pinnedOnly?: boolean
   query?: string
   includeArchived?: boolean
+  sort?: NoteSort
+  cursor?: string
   limit?: number
+}
+
+export interface ArchivedNoteListRequest {
+  vaultId?: string
+  credential?: { id: string } | { name: string }
+  folder?: string
+  tags?: string[]
+  pinnedOnly?: boolean
+  query?: string
+  sort?: NoteSort
+  cursor?: string
+  limit?: number
+}
+
+/** One stable, secret-free page of note metadata. */
+export interface NoteListPage {
+  items: NoteMetadata[]
+  /** Notes matching every filter, independent of page length. */
+  total: number
+  /** Zero-based position of the first row in the stable sort order. */
+  offset: number
+  /** Page size requested by the caller. */
+  limit: number
+  /** Cursor to pass as `cursor` for the next page, when more rows remain. */
+  nextCursor?: string
 }
 
 export interface NoteEditorValue {
@@ -77,8 +106,13 @@ export interface NoteHistoryEntry {
 
 export interface NoteService {
   isBackendAvailable(): boolean
+  /** First page of matching notes. Cursor paging consumers use `listPage`. */
   list(request?: NoteListRequest): Promise<NoteMetadata[]>
-  listArchived(request?: { vaultId?: string; credential?: { id: string } | { name: string }; limit?: number }): Promise<NoteMetadata[]>
+  /** Follows every cursor; intended for locate-after-write flows. */
+  listAll(request?: NoteListRequest): Promise<NoteMetadata[]>
+  listPage(request?: NoteListRequest): Promise<NoteListPage>
+  listArchived(request?: ArchivedNoteListRequest): Promise<NoteMetadata[]>
+  listArchivedPage(request?: ArchivedNoteListRequest): Promise<NoteListPage>
   listForCredential(credential: { id: string } | { name: string }, vaultId?: string): Promise<NoteMetadata[]>
   create(input: NoteEditorValue & { vaultId?: string }): Promise<NoteMutationReceipt>
   update(input: {

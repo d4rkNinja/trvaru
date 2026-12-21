@@ -349,6 +349,42 @@ fn assert_stderr_empty(output: &Output) {
     assert_eq!(output.stderr, Vec::<u8>::new());
 }
 
+/// Whether one long option is advertised in clap's rendered help. Matching the
+/// option token boundary keeps `--database` from matching
+/// `--database-url-stdin`, and still recognizes short-prefixed lines such as
+/// `-v, --vault <id>`. Descriptive prose that mentions another option is not
+/// an advertisement.
+fn help_advertises(help: &str, option: &str) -> bool {
+    let with_value = format!("{option} ");
+    let with_comma = format!("{option},");
+    help.lines().any(|line| {
+        let line = line.trim_start();
+        if line.starts_with(&with_value) || line.starts_with(&with_comma) {
+            return true;
+        }
+        line.starts_with('-')
+            && line.find(',').is_some_and(|comma| {
+                let after_short = line[comma + 1..].trim_start();
+                after_short.starts_with(&with_value) || after_short.starts_with(&with_comma)
+            })
+    })
+}
+
+fn assert_help_options(help: &str, visible: &[&str], hidden: &[&str]) {
+    for option in visible {
+        assert!(
+            help_advertises(help, option),
+            "help must advertise {option}:\n{help}"
+        );
+    }
+    for option in hidden {
+        assert!(
+            !help_advertises(help, option),
+            "help must not advertise unsupported {option}:\n{help}"
+        );
+    }
+}
+
 fn error_envelope(output: &Output) -> serde_json::Value {
     let stdout = String::from_utf8(output.stdout.clone()).expect("stdout utf8");
     assert_eq!(
@@ -401,6 +437,320 @@ fn run_cli_bounded(args: &[&str], stdin: Option<&str>, limit: std::time::Duratio
             }
             None => std::thread::sleep(std::time::Duration::from_millis(10)),
         }
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered help and compatibility evidence for both entry points.
+fn credential_help_hides_always_rejected_routing_flags_but_keeps_diagnostics() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let synthetic_data = dir.path().join("synthetic.vault");
+    let synthetic_key = dir.path().join("synthetic.key");
+
+    let help = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+            .args(args)
+            .arg("--help")
+            .stdin(Stdio::null())
+            .output()
+            .expect("run trvaru help");
+        assert!(
+            output.status.success(),
+            "help failed for {args:?}\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_stderr_empty(&output);
+        String::from_utf8(output.stdout).expect("help stdout utf8")
+    };
+
+    let get_help = help(&["get"]);
+    assert_help_options(
+        &get_help,
+        &[
+            "--profile",
+            "--config-dir",
+            "--profile-config-dir",
+            "--vault",
+            "--passphrase-stdin",
+            "--database-url-stdin",
+            "--allow-insecure-transport",
+            "--datastore",
+        ],
+        &[
+            "--session",
+            "--data-file",
+            "--key-file",
+            "--database",
+            "--collection",
+        ],
+    );
+    assert!(
+        get_help.contains("remote routing comes from the selected profile"),
+        "--datastore help must explain the supported profile flow:\n{get_help}"
+    );
+
+    let project_help = help(&["project", "list"]);
+    assert_help_options(
+        &project_help,
+        &[
+            "--profile",
+            "--config-dir",
+            "--profile-config-dir",
+            "--vault",
+            "--passphrase-stdin",
+            "--database-url-stdin",
+            "--allow-insecure-transport",
+            "--datastore",
+        ],
+        &["--data-file", "--key-file", "--database", "--collection"],
+    );
+
+    // The same shared templates serve other credential-engine routes.
+    let run_help = help(&["run"]);
+    assert_help_options(
+        &run_help,
+        &["--profile", "--config-dir", "--vault"],
+        &["--data-file", "--key-file", "--database", "--collection"],
+    );
+    let generate_help = help(&["generate"]);
+    assert_help_options(
+        &generate_help,
+        &["--profile", "--config-dir", "--vault"],
+        &[
+            "--session",
+            "--data-file",
+            "--key-file",
+            "--database",
+            "--collection",
+        ],
+    );
+
+    // Direct-path workflows that still consume these options must keep them.
+    let init_help = help(&["init"]);
+    assert_help_options(
+        &init_help,
+        &["--data-file", "--key-file", "--datastore"],
+        &[],
+    );
+    let profile_add_help = help(&["db", "profile", "add"]);
+    assert_help_options(
+        &profile_add_help,
+        &[
+            "--data-file",
+            "--key-file",
+            "--database",
+            "--vault-collection",
+        ],
+        &["--collection"],
+    );
+    let vault_list_help = help(&["vault", "list"]);
+    assert_help_options(
+        &vault_list_help,
+        &["--profile", "--config-dir", "--datastore"],
+        &["--data-file", "--database", "--collection"],
+    );
+    let db_vault_help = help(&["db", "vault", "list"]);
+    assert_help_options(
+        &db_vault_help,
+        &[
+            "--profile",
+            "--config-dir",
+            "--datastore",
+            "--database-url-stdin",
+            "--passphrase-stdin",
+        ],
+        &[
+            "--data-file",
+            "--database",
+            "--database-collection",
+            "--vault-collection",
+            "--key-file",
+            "--secrets-stdin",
+        ],
+    );
+    let db_key_help = help(&["db", "key", "status"]);
+    assert_help_options(
+        &db_key_help,
+        &["--profile", "--config-dir", "--key-file", "--datastore"],
+        &[],
+    );
+
+    let text = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["get", "example", "--session"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("run get with legacy session flag");
+    assert_eq!(text.status.code(), Some(2));
+    assert_eq!(text.stdout, Vec::<u8>::new());
+    let text_error = String::from_utf8_lossy(&text.stderr);
+    assert!(
+        text_error.contains(
+            "--session is not supported by the credential engine; routing comes from the datastore profile"
+        ),
+        "legacy text diagnostic changed: {text_error}"
+    );
+
+    let get_cases: &[(&[&str], &str)] = &[
+        (&["--session"], "--session"),
+        (
+            &[
+                "--data-file",
+                synthetic_data.to_str().expect("utf8 data path"),
+            ],
+            "--data-file",
+        ),
+        (
+            &["--key-file", synthetic_key.to_str().expect("utf8 key path")],
+            "--key-file",
+        ),
+        (&["--database", "synthetic"], "--database"),
+        (&["--collection", "synthetic"], "--collection"),
+        (&["--datastore", "mongodb"], "--datastore"),
+    ];
+    for (extra, flag) in get_cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+            .args(["get", "example", "--json"])
+            .args(*extra)
+            .stdin(Stdio::null())
+            .output()
+            .expect("run get with legacy routing flag");
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{flag} must still fail closed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_stderr_empty(&output);
+        let envelope = error_envelope(&output);
+        assert_eq!(envelope["error"]["code"], "USAGE_ERROR");
+        assert_eq!(envelope["error"]["exitCode"], 2);
+        let message = envelope["error"]["message"]
+            .as_str()
+            .expect("usage message string");
+        assert!(
+            message.contains(flag) && message.contains("routing comes from the datastore profile"),
+            "{flag} diagnostic must name the profile flow: {message}"
+        );
+    }
+
+    let legacy_secrets = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args(["db", "vault", "list", "--secrets-stdin", "--json"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("run db vault list with key-service stdin alias");
+    assert_eq!(legacy_secrets.status.code(), Some(2));
+    assert_stderr_empty(&legacy_secrets);
+    let envelope = error_envelope(&legacy_secrets);
+    assert_eq!(envelope["error"]["code"], "USAGE_ERROR");
+    assert_eq!(envelope["error"]["exitCode"], 2);
+    let message = envelope["error"]["message"]
+        .as_str()
+        .expect("usage message string");
+    assert!(
+        message.contains("--secrets-stdin") && message.contains("--passphrase-stdin"),
+        "legacy stdin alias must name its supported replacement: {message}"
+    );
+
+    // Supplying the supported alias must not make the legacy alias silently
+    // ignored either; the unsupported key-service frame contract always
+    // rejects before either frame is consumed.
+    let both_stdin_flags = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+        .args([
+            "db",
+            "vault",
+            "list",
+            "--secrets-stdin",
+            "--passphrase-stdin",
+            "--json",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("run db vault list with both stdin spellings");
+    assert_eq!(both_stdin_flags.status.code(), Some(2));
+    assert_stderr_empty(&both_stdin_flags);
+    let envelope = error_envelope(&both_stdin_flags);
+    assert_eq!(envelope["error"]["code"], "USAGE_ERROR");
+    assert_eq!(envelope["error"]["exitCode"], 2);
+    let message = envelope["error"]["message"]
+        .as_str()
+        .expect("usage message string");
+    assert!(
+        message.contains("--secrets-stdin") && message.contains("--passphrase-stdin"),
+        "supplying the supported alias must not hide the legacy rejection: {message}"
+    );
+
+    for (flag, value) in [
+        (
+            "--data-file",
+            synthetic_data.to_str().expect("utf8 data path"),
+        ),
+        ("--key-file", synthetic_key.to_str().expect("utf8 key path")),
+        ("--database", "synthetic"),
+        ("--database-collection", "synthetic"),
+        ("--vault-collection", "synthetic"),
+        ("--datastore", "mongodb"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+            .args(["db", "vault", "list", "--json", flag, value])
+            .stdin(Stdio::null())
+            .output()
+            .expect("run db vault list with legacy routing flag");
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "db vault list {flag} must still fail closed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_stderr_empty(&output);
+        let envelope = error_envelope(&output);
+        assert_eq!(envelope["error"]["code"], "USAGE_ERROR");
+        assert_eq!(envelope["error"]["exitCode"], 2);
+        let message = envelope["error"]["message"]
+            .as_str()
+            .expect("usage message string");
+        assert!(
+            message.contains(flag) && message.contains("routing comes from the datastore profile"),
+            "db vault list {flag} diagnostic must name the profile flow: {message}"
+        );
+    }
+
+    for (flag, value) in [
+        (
+            "--data-file",
+            synthetic_data.to_str().expect("utf8 data path"),
+        ),
+        ("--key-file", synthetic_key.to_str().expect("utf8 key path")),
+        ("--database", "synthetic"),
+        ("--collection", "synthetic"),
+        ("--datastore", "mongodb"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+            .args(["project", "list", "--json", flag, value])
+            .stdin(Stdio::null())
+            .output()
+            .expect("run project list with legacy routing flag");
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{flag} must still fail closed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_stderr_empty(&output);
+        let envelope = error_envelope(&output);
+        assert_eq!(envelope["error"]["code"], "USAGE_ERROR");
+        assert_eq!(envelope["error"]["exitCode"], 2);
+        let message = envelope["error"]["message"]
+            .as_str()
+            .expect("usage message string");
+        assert!(
+            message.contains(flag) && message.contains("routing comes from the datastore profile"),
+            "{flag} diagnostic must name the profile flow: {message}"
+        );
     }
 }
 
@@ -4786,6 +5136,161 @@ fn legacy_nonpty_output_definition_frames_and_control_rendering_are_machine_safe
         &mut leaks,
     );
     assert!(leaks.is_empty(), "plaintext canary leaks: {leaks:?}");
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Ordered black-box setup and multi-route output-contract assertions.
+fn json_reveal_combinations_fail_before_plaintext_output() {
+    let _serial = blackbox_serial();
+    let dir = TestDir::new();
+    let master = "blackbox-json-reveal-master-passphrase";
+    let recovery = "blackbox-json-reveal-recovery-passphrase";
+    let secret = "json-reveal-primary-secret-canary";
+    let config_dir = init_blackbox_vault(&dir, master, recovery);
+
+    let create = run_protected_no_json(
+        &config_dir,
+        master,
+        &[secret],
+        &["add", "baseline", "--value-stdin"],
+    );
+    assert!(
+        create.status.success(),
+        "add failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&create.stdout),
+        String::from_utf8_lossy(&create.stderr)
+    );
+
+    // Masked JSON is the default machine contract and must not carry the
+    // stored value. Explicit plain-text reveal keeps its historical raw form.
+    let masked = run_protected(&config_dir, master, &[], &["get", "baseline"]);
+    let masked_json = json_success(&masked);
+    assert_eq!(masked_json["name"].as_str(), Some("baseline"));
+    assert_eq!(masked_json["value"].as_str(), Some("[REDACTED]"));
+    assert_output_has_no_canaries(&masked, &[secret]);
+
+    let revealed =
+        run_protected_no_json(&config_dir, master, &[], &["get", "baseline", "--reveal"]);
+    assert!(
+        revealed.status.success(),
+        "plain reveal failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&revealed.stdout),
+        String::from_utf8_lossy(&revealed.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(revealed.stdout).expect("reveal utf8"),
+        format!("{secret}\n")
+    );
+
+    // Accepted `--json` must never silently switch to raw text. Every reveal
+    // route sharing the redacted-only contract fails with one JSON envelope,
+    // exits 2, and emits no plaintext.
+    for (args, accepted) in [
+        (&["get", "baseline", "--reveal"][..], "--reveal"),
+        (
+            &["credential", "show", "baseline", "--reveal"][..],
+            "--reveal",
+        ),
+        (
+            &[
+                "credential",
+                "field",
+                "get",
+                "baseline",
+                "value",
+                "--reveal",
+            ][..],
+            "--reveal",
+        ),
+        (
+            &[
+                "field",
+                "get",
+                "value",
+                "--context",
+                "ctx",
+                "--service",
+                "generic-secret",
+                "--item",
+                "baseline",
+                "--reveal",
+            ][..],
+            "--reveal/--reveal-base64",
+        ),
+        (
+            &[
+                "field",
+                "get",
+                "value",
+                "--context",
+                "ctx",
+                "--service",
+                "generic-secret",
+                "--item",
+                "baseline",
+                "--reveal-base64",
+            ][..],
+            "--reveal/--reveal-base64",
+        ),
+    ] {
+        let rejected = run_protected(&config_dir, master, &[], args);
+        assert_eq!(
+            rejected.status.code(),
+            Some(2),
+            "{args:?} must be a usage error"
+        );
+        assert!(
+            rejected.stderr.is_empty(),
+            "JSON error belongs on stdout: {}",
+            String::from_utf8_lossy(&rejected.stderr)
+        );
+        let error = json_error(&rejected);
+        assert_eq!(error["error"]["code"].as_str(), Some("USAGE_ERROR"));
+        assert_eq!(error["error"]["exitCode"].as_u64(), Some(2));
+        assert!(
+            error["error"]["message"].as_str().is_some_and(|message| {
+                message.starts_with(&format!("--json cannot be combined with {accepted};"))
+                    && message.contains("omit the reveal flag")
+            }),
+            "{error}"
+        );
+        assert_output_has_no_canaries(&rejected, &[secret]);
+    }
+
+    // Clipboard copy is a separate operation, not a plaintext-output mode.
+    // With --json it must return a parseable redacted success envelope.
+    let copied = run_protected(
+        &config_dir,
+        master,
+        &[],
+        &[
+            "credential",
+            "field",
+            "get",
+            "baseline",
+            "value",
+            "--copy",
+            "--yes",
+        ],
+    );
+    assert!(
+        copied.stderr.is_empty(),
+        "JSON copy result belongs on stdout: {}",
+        String::from_utf8_lossy(&copied.stderr)
+    );
+    let copied_json = json_value(&copied);
+    if copied.status.success() {
+        assert_eq!(copied_json, serde_json::json!({"copied": true}));
+    } else {
+        // Headless Linux has no OS clipboard; the contract is still a
+        // machine-readable typed failure, never raw text.
+        assert_eq!(
+            copied_json["error"]["code"].as_str(),
+            Some("UNCLASSIFIED_FAILURE")
+        );
+        assert_eq!(copied_json["error"]["exitCode"].as_u64(), Some(1));
+    }
+    assert_output_has_no_canaries(&copied, &[secret]);
 }
 
 #[test]

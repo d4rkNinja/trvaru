@@ -56,13 +56,14 @@ Every implementation task must expand the row for its operation into a complete 
 | `OP-TAG-007` | Tag | `tag_merge` | `KAV-CRED-009` | CLI/TUI/Desktop | Rust implemented subset | atomic association rewiring across credentials and notes; self-merge rejected |
 | `OP-TAG-008` | Tag | `tag_remove` | `KAV-CRED-009` | CLI/TUI/Desktop | Rust implemented subset | in-use removal confirmation-gated; never deletes credentials/notes |
 | `OP-NOTE-001` | Note | `note_create` | `KAV-CRED-010` | CLI/TUI/Desktop | Rust implemented subset | standalone or credential-attached; attached inheritance enforced; 1 MiB content bound; macOS engine evidence only; see [secure-notes.md](secure-notes.md) |
-| `OP-NOTE-002` | Note | `note_list` | `KAV-CRED-010` | CLI/TUI/Desktop | Rust implemented subset | metadata-only; credential/folder/tag/pinned/query filters; pinned-first ordering with stable id tiebreak; cursor pagination with total and continuation |
+| `OP-NOTE-002` | Note | `note_list` | `KAV-CRED-010` | CLI/TUI/Desktop | Rust implemented subset | metadata-only; credential/folder/tag/pinned/query filters; full-set stable sort with id tiebreak; cursor pagination with filter-wide total and continuation; archived facet applies the same filters before paging without admitting live rows |
 | `OP-NOTE-003` | Note | `note_show` | `KAV-CRED-010` | CLI/TUI/Desktop | Rust implemented subset | metadata only; id-or-title resolution with ambiguity failure |
 | `OP-NOTE-004` | Note | `note_reveal_content` | `KAV-CRED-010` | CLI/TUI/Desktop | Rust implemented subset | sensitive notes require explicit confirmation before content projection |
 | `OP-NOTE-005` | Note | `note_copy_content` | `KAV-CRED-010` | TUI/Desktop | Rust implemented subset | clipboard port inside Rust after disclosure authorization; no CLI route yet; typed-unsupported without a clipboard adapter |
 | `OP-NOTE-006` | Note | `note_update` | `KAV-CRED-010` | CLI/TUI/Desktop | Rust implemented subset | masked revisioned patches; sensitivity-downgrade confirmation; attached notes reject folder/tag patches |
 | `OP-NOTE-007` | Note | `note_set_pinned` | `KAV-CRED-010` | CLI/TUI/Desktop | Rust implemented subset | presentation metadata only |
 | `OP-NOTE-008` | Note | `note_remove` | `KAV-CRED-010` | CLI/TUI/Desktop | Rust implemented subset | archival (`archived_at`) with confirmation; no hard delete |
+| `OP-NOTE-009` | Note | `note_restore_archived` | `KAV-CRED-010` | CLI/TUI history/Desktop | Rust implemented subset | archived-only id/exact-title resolution; live title twin ignored; multiple archived titles fail `Ambiguous`; expected-revision compare, confirmation, revision increment, snapshot history; CLI `note restore` and history fallback |
 | `OP-VAULT-001` | Vault | `vault_create` | `KAV-VAULT-001/002` | CLI/TUI/Desktop | Legacy shipped; Rust scaffolded | independently encrypted vault |
 | `OP-VAULT-002` | Vault | `vault_list` | `KAV-VAULT-002/005` | CLI/TUI/Desktop | Legacy shipped; Rust scaffolded | safe metadata summaries |
 | `OP-VAULT-003` | Vault | `vault_show` | `KAV-VAULT-005` | CLI/TUI/Desktop | Legacy subsets shipped | no key material |
