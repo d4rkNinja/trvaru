@@ -704,7 +704,6 @@ impl LocalProtectedFileSystem {
         // leaks staging artifacts.
         let _ = fs::remove_file(&temp);
         result?;
-        Self::sync_directory(&directory)?;
         // Post-publication validation: the object at the target must be the
         // exact owner-only regular-file inode this invocation staged, not
         // merely same-shaped content at the same path.
@@ -732,6 +731,16 @@ impl LocalProtectedFileSystem {
                 "published file failed post-publication validation",
             ));
         }
+        // The rename/link already committed and the published object passed
+        // exact validation: publication has succeeded and must not be
+        // retracted by a late durability-sync error (callers would report
+        // failure for a write that visibly landed, breaking exactly-once
+        // semantics). The staged file was synced before publication, so
+        // this directory sync only hardens directory-entry durability;
+        // where the platform cannot provide it (Windows always; POSIX
+        // fsync on a directory fd under load), entry durability rests on
+        // filesystem journaling, as documented on `sync_directory`.
+        let _ = Self::sync_directory(&directory);
         Ok(())
     }
 
