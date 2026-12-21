@@ -48,13 +48,25 @@ fn unsafe_err(message: &str) -> ProtectionError {
 /// misclassified as stable surfaces instantly as a spurious datastore
 /// failure under parallel load (the macOS/Windows contention flakes).
 fn io_failed(context: &str, error: &std::io::Error) -> ProtectionError {
+    // Raw unix errnos std does not always map to a named ErrorKind in every
+    // build (EAGAIN/EWOULDBLOCK 11/35, EBUSY 16, ENOLCK 39 on some paths)
+    // and file-descriptor exhaustion (EMFILE 24, ENFILE 23) under many
+    // parallel peers are transient contention, not hard failures: the
+    // bounded retry loops drain them as peers finish. Windows sharing
+    // violations are raw 32/33. Permission, read-only, no-space, loop, and
+    // name errors stay hard failures and fail closed immediately.
+    let transient_errno = match error.raw_os_error() {
+        Some(32 | 33) => true,
+        Some(raw) => cfg!(unix) && matches!(raw, 4 | 11 | 16 | 23 | 24 | 35 | 39),
+        None => false,
+    };
     let kind = if matches!(
         error.kind(),
         std::io::ErrorKind::Interrupted
             | std::io::ErrorKind::WouldBlock
             | std::io::ErrorKind::ResourceBusy
             | std::io::ErrorKind::OutOfMemory
-    ) || matches!(error.raw_os_error(), Some(32 | 33))
+    ) || transient_errno
     {
         ProtectionErrorKind::Busy
     } else {
@@ -1291,6 +1303,34 @@ mod tests {
                 ProtectionErrorKind::Busy,
                 "{kind:?} must be retryable contention"
             );
+        }
+        // Raw contention errnos (EAGAIN/EWOULDBLOCK, EBUSY, EMFILE, ENFILE,
+        // ENOLCK) must stay retryable even where std leaves them
+        // Uncategorized, and Windows sharing violations (32/33) likewise.
+        let raw_cases: &[i32] = if cfg!(windows) {
+            &[32, 33]
+        } else {
+            &[4, 11, 16, 23, 24, 35, 39]
+        };
+        for &raw in raw_cases {
+            let error = io_failed("test", &std::io::Error::from_raw_os_error(raw));
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::Busy,
+                "raw errno {raw} must be retryable contention"
+            );
+        }
+        // Stable unix errnos stay hard failures: EACCES 13, EROFS 30,
+        // ENAMETOOLONG 36.
+        if cfg!(unix) {
+            for raw in [13, 30, 36] {
+                let error = io_failed("test", &std::io::Error::from_raw_os_error(raw));
+                assert_eq!(
+                    error.kind(),
+                    ProtectionErrorKind::OperationFailed,
+                    "raw errno {raw} must stay a hard failure"
+                );
+            }
         }
         for kind in [
             std::io::ErrorKind::PermissionDenied,

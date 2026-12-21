@@ -14,6 +14,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         ],
         options: &[
             crate::commands::support::flag("json", "json", "Emit machine-readable output."),
+            // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
             crate::commands::support::flag(
                 "passphrase-stdin",
                 "passphrase-stdin",

@@ -48,13 +48,24 @@ fn err(kind: ProtectionErrorKind, message: impl Into<String>) -> ProtectionError
 /// surfaces instantly as a spurious datastore failure under parallel load.
 #[cfg(any(unix, windows))]
 fn io_failed(context: &str, error: &std::io::Error) -> ProtectionError {
+    // Raw unix errnos std does not always map to a named ErrorKind in every
+    // build (EAGAIN/EWOULDBLOCK 11/35, EBUSY 16) and file-descriptor
+    // exhaustion (EMFILE 24, ENFILE 23) under many parallel peers are
+    // transient contention, not hard failures: bounded retry loops drain
+    // them as peers finish. Windows sharing violations are raw 32/33.
+    // Permission and other stable errors stay hard failures.
+    let transient_errno = match error.raw_os_error() {
+        Some(32 | 33) => true,
+        Some(raw) => cfg!(unix) && matches!(raw, 4 | 11 | 16 | 23 | 24 | 35),
+        None => false,
+    };
     let kind = if matches!(
         error.kind(),
         std::io::ErrorKind::Interrupted
             | std::io::ErrorKind::WouldBlock
             | std::io::ErrorKind::ResourceBusy
             | std::io::ErrorKind::OutOfMemory
-    ) || matches!(error.raw_os_error(), Some(32 | 33))
+    ) || transient_errno
     {
         ProtectionErrorKind::Busy
     } else {
@@ -732,6 +743,19 @@ mod tests {
                 error.kind(),
                 ProtectionErrorKind::Busy,
                 "{kind:?} must be retryable contention"
+            );
+        }
+        // Raw contention errnos (EAGAIN/EWOULDBLOCK, EBUSY, EMFILE, ENFILE)
+        // must stay retryable even where std leaves them Uncategorized.
+        for raw in [11, 16, 23, 24, 35] {
+            let error = io_failed(
+                "test",
+                &std::io::Error::from_raw_os_error(if cfg!(windows) { 32 } else { raw }),
+            );
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::Busy,
+                "raw errno {raw} must be retryable contention"
             );
         }
         for kind in [
