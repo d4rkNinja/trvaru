@@ -885,7 +885,18 @@ impl CredentialService {
                 ProtectionErrorKind::Busy
                 | ProtectionErrorKind::Exists
                 | ProtectionErrorKind::OperationFailed => CredentialError::VaultContention,
-                _ => CredentialError::Storage,
+                _ => {
+                    // Temporary contention diagnosis; remove with the
+                    // TRVARU_CONTENTION_DEBUG hook in storage/mod.rs.
+                    if std::env::var_os("TRVARU_CONTENTION_DEBUG").is_some() {
+                        eprintln!(
+                            "[contention-debug] site=transition_lock kind={:?} message={}",
+                            error.kind(),
+                            error.message()
+                        );
+                    }
+                    CredentialError::Storage
+                }
             })
     }
 
@@ -917,7 +928,18 @@ impl CredentialService {
                 ProtectionErrorKind::Busy
                 | ProtectionErrorKind::Exists
                 | ProtectionErrorKind::OperationFailed => CredentialError::VaultContention,
-                _ => CredentialError::Storage,
+                _ => {
+                    // Temporary contention diagnosis; remove with the
+                    // TRVARU_CONTENTION_DEBUG hook in storage/mod.rs.
+                    if std::env::var_os("TRVARU_CONTENTION_DEBUG").is_some() {
+                        eprintln!(
+                            "[contention-debug] site=transition_lock kind={:?} message={}",
+                            error.kind(),
+                            error.message()
+                        );
+                    }
+                    CredentialError::Storage
+                }
             })
     }
 

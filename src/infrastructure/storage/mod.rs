@@ -48,7 +48,10 @@ impl<'a> FileDatabaseStore<'a> {
             Err(error) if error.kind() == ProtectionErrorKind::Busy => {
                 return Err(StoreError::Conflict);
             }
-            Err(_) => return Err(StoreError::Operation),
+            Err(error) => {
+                debug_stage("read_container", &error);
+                return Err(StoreError::Operation);
+            }
         };
         container_from_bytes(&bytes)
             .map(Some)
@@ -73,17 +76,25 @@ impl<'a> FileDatabaseStore<'a> {
         );
         LocalLocking::new()
             .try_acquire(&path, metadata.as_bytes())
-            .map_err(|error| match error.kind() {
-                // Lock rendezvous failures (held lock or transient OS
-                // contention under parallel load) are retryable for the
-                // caller's bounded contention loop; the budget still
-                // fails closed on exhaustion. Unsafe keeps its hard
-                // classification.
-                ProtectionErrorKind::Busy
-                | ProtectionErrorKind::Exists
-                | ProtectionErrorKind::OperationFailed => StoreError::Conflict,
-                ProtectionErrorKind::Unsafe => StoreError::Unsupported,
-                _ => StoreError::Operation,
+            .map_err(|error| {
+                match error.kind() {
+                    // Lock rendezvous failures (held lock or transient OS
+                    // contention under parallel load) are retryable for the
+                    // caller's bounded contention loop; the budget still
+                    // fails closed on exhaustion. Unsafe keeps its hard
+                    // classification.
+                    ProtectionErrorKind::Busy
+                    | ProtectionErrorKind::Exists
+                    | ProtectionErrorKind::OperationFailed => StoreError::Conflict,
+                    ProtectionErrorKind::Unsafe => {
+                        debug_stage("acquire_mutation_lock", &error);
+                        StoreError::Unsupported
+                    }
+                    _ => {
+                        debug_stage("acquire_mutation_lock", &error);
+                        StoreError::Operation
+                    }
+                }
             })
     }
 
@@ -110,8 +121,26 @@ impl<'a> FileDatabaseStore<'a> {
             // failure. Stable failures (unsafe target, non-transient OS
             // error) stay `Operation`.
             Err(error) if error.kind() == ProtectionErrorKind::Busy => Err(StoreError::Conflict),
-            Err(_) => Err(StoreError::Operation),
+            Err(error) => {
+                debug_stage("write_container", &error);
+                Err(StoreError::Operation)
+            }
         }
+    }
+}
+
+/// Temporary contention diagnosis: when `TRVARU_CONTENTION_DEBUG` is set,
+/// report the failing store stage and protection-error context (stage
+/// names and OS error kinds only, never secret material) to stderr so
+/// parallel-load CI failures identify their classification leak. Remove
+/// once the macOS exit-15 leak is pinned.
+fn debug_stage(site: &str, error: &crate::security::protection::ProtectionError) {
+    if std::env::var_os("TRVARU_CONTENTION_DEBUG").is_some() {
+        eprintln!(
+            "[contention-debug] site={site} kind={:?} message={}",
+            error.kind(),
+            error.message()
+        );
     }
 }
 

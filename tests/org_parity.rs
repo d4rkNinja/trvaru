@@ -57,6 +57,10 @@ fn frames(passphrase: &str, extra: &[&str]) -> Vec<u8> {
 fn spawn(args: &[String], input: &[u8]) -> Child {
     let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
         .args(args)
+        // Temporary contention diagnosis (remove with the store-side
+        // TRVARU_CONTENTION_DEBUG hook): surfaces the failing stage on
+        // child stderr so parallel-load failures are self-describing.
+        .env("TRVARU_CONTENTION_DEBUG", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -433,8 +437,9 @@ fn parallel_credential_creates_with_distinct_names_all_persist_exactly_once() {
         .filter(|(_, _, output)| !output.status.success())
         .map(|(name, code, output)| {
             format!(
-                "{name} code={code:?} stdout={}",
-                String::from_utf8_lossy(&output.stdout)
+                "{name} code={code:?} stdout={} stderr={}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
             )
         })
         .collect::<Vec<_>>();
