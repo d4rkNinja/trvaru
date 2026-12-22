@@ -204,7 +204,12 @@ pub trait ProtectedFileSystemPort: Send + Sync {
     /// Reads a protected file only after strict validation: regular file, not
     /// a symlink, owner-owned, owner-only permissions, size within
     /// `maximum_bytes`. Reads are bounded; oversized files fail before their
-    /// content is consumed.
+    /// content is consumed. When a same-directory atomic replacement unlinks
+    /// the opened object during the read window, the open descriptor remains
+    /// an owner-only snapshot of bytes already published before that
+    /// replacement; on POSIX its zero-link state is not hard-link exposure.
+    /// Additional live links, unsafe permissions, type changes, and oversized
+    /// objects still fail closed.
     ///
     /// # Errors
     /// Returns [`ProtectionError`] with kind `NotFound` when absent, `Unsafe`

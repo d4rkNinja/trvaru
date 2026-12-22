@@ -63,7 +63,7 @@ CredentialService::read_payload / CredentialService::mutate
         │  invocation-scoped unlock, authenticated payload re-read,
         │  full schema revalidation, revision check, re-encryption,
         ▼  expected-revision compare-and-write publication
-Store port (file store with cooperating-process flock on Unix; MongoDB adapter)
+Store port (file store with cooperating-process OS lock on Unix/Windows; MongoDB adapter)
 ```
 
 Key properties:

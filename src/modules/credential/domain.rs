@@ -702,13 +702,15 @@ pub(crate) enum CredentialError {
     /// A field key is duplicated within the credential.
     #[error("field key is duplicated within the credential")]
     DuplicateFieldKey,
-    /// Revision precondition or concurrent mutation conflict.
+    /// Durable caller/object revision precondition conflict. Transient
+    /// compare-and-swap or publication races are `VaultContention` instead.
     #[error("credential revision conflict")]
     Conflict,
-    /// Another writer held the vault mutation/transition lock, so this
-    /// operation could not start. This is vault-level contention, not a
-    /// change to the addressed credential; it is retryable once the other
-    /// writer commits.
+    /// Another writer held the vault mutation/transition lock or committed
+    /// while this operation was reading/publishing its vault revision. This
+    /// is vault-level contention, not a durable caller precondition failure;
+    /// it is retryable once the other writer commits and the operation is
+    /// re-applied to fresh state.
     #[error("vault is busy with a concurrent writer")]
     VaultContention,
     /// The same environment variable name is defined by more than one merged
@@ -757,7 +759,13 @@ impl CredentialError {
     pub(crate) fn from_store(error: crate::modules::database::store::StoreError) -> Self {
         use crate::modules::database::store::StoreError;
         match error {
-            StoreError::Conflict => Self::Conflict,
+            // Store conflicts are vault/database revision or publication
+            // contention at this boundary. Durable caller preconditions are
+            // checked by the credential/vault operation itself and remain
+            // `Conflict`; conflating those two cases would make a stale
+            // caller revision wait out the entire contention budget even
+            // though retrying can never satisfy it.
+            StoreError::Conflict => Self::VaultContention,
             StoreError::Invalid => Self::Malformed,
             StoreError::Authentication => Self::Authentication,
             StoreError::Ambiguous => Self::StorageAmbiguous,
@@ -770,7 +778,15 @@ impl CredentialError {
 
 #[cfg(test)]
 mod tests {
-    use super::{CredentialFieldType, FieldKey, validate_name};
+    use super::{CredentialError, CredentialFieldType, FieldKey, validate_name};
+
+    #[test]
+    fn store_conflicts_are_transient_vault_contention_not_caller_preconditions() {
+        assert!(matches!(
+            CredentialError::from_store(crate::modules::database::store::StoreError::Conflict),
+            CredentialError::VaultContention
+        ));
+    }
 
     #[test]
     fn all_twenty_field_types_have_legacy_wire_names() {

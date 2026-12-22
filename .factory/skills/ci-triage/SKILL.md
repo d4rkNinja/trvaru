@@ -17,9 +17,20 @@ causes, and each has a different response:
 1. A real code failure - reproduce locally with the narrowest gate, fix, push.
 2. A stale release prerequisite - README link, CHANGELOG section, or version
    mismatch - fix on main through a PR before tagging.
-3. Runner capacity - macOS arm64 jobs are often never acquired - rerun.
-4. A load-sensitive concurrency test - rerun with evidence; fix the retry
-   budget only if it repeats.
+3. Runner capacity - macOS arm64 jobs are often never acquired - rerun. This
+   is the only rerun-first class.
+4. A contention-family failure (a concurrency stress test failing with a
+   child `DATASTORE_FAILURE`, `REVISION_CONFLICT`, or an authentication
+   failure from a peer write) - treat repeated same-signature failures on
+   the same commit as a code defect until proven otherwise. The beta.9
+   release shipped only after reruns while two different macOS stress
+   tests failed with the same child signature; that was wrong. Root causes
+   were a `Busy` publication misclassified as `Operation` in the file
+   store, ~35 single-attempt `mutate` call sites that never entered the
+   contention loop, and POSIX read-time validation treating the zero-link
+   opened object left by a peer's atomic replacement as hard-link exposure.
+   Fix classification/retry coverage through a PR; never rerun a release to
+   green over this class.
 
 ## Activation conditions
 
@@ -136,13 +147,28 @@ README link bump) on main through a PR, then tag the main tip and push it.
   cancelled after ~25 minutes. Rerun the failed job; it is not a code failure.
 - Node.js 20 deprecation annotations and CodeQL database-cleanup notices are
   noise.
-- Windows Rust tests under extreme parallel load: the mixed-workload blackbox
-  test can exhaust the 60-second vault-contention retry and surface
-  `REVISION_CONFLICT` (exit 19) for a child run that should succeed. That is a
-  structured contention result, not corruption or a panic. Rerun first. If it
-  repeats, the retry budget (`MUTATION_CONTENTION_TIMEOUT` in
-  `src/modules/credential/service.rs`) or a non-retrying `mutate` call site is
-  the suspect.
+- Contention-family failures are **code until proven otherwise**, not load
+  flakes. Evidence (beta.9, 2026-12-20): the macOS Rust test job failed
+  attempts 1 and 2 of the same commit - attempt 1 in
+  `concurrent_readers_and_writers_never_report_authentication_failure`
+  (child `DATASTORE_FAILURE`, exit 15), attempt 2 in
+  `parallel_credential_creates_with_distinct_names_all_persist_exactly_once`
+  (child `DATASTORE_FAILURE`, exit 15) - then passed attempt 3. Two
+  different tests, one signature, one commit: systematic, not load. The
+  proven root causes were (a) `write_container` mapping a transient `Busy`
+  publication to `StoreError::Operation`, escaping every retry loop, (b)
+  most user-facing mutations running single-attempt outside the transient
+  `VaultContention` loop, and (c) POSIX read-time validation
+  requiring exactly one link for an already-opened file even though a peer's
+  atomic replacement can unlink that object between open and `fstat`; zero
+  links are an already-published snapshot with no directory alias, not
+  hard-link exposure. All are fixed in the beta.10 contention series (see
+  TODO section 1). Response: reproduce
+  locally with a stress loop, fix the classification or retry coverage,
+  land via PR. Do not rerun-to-green a release over this class. A single
+  isolated `REVISION_CONFLICT` (exit 19) after the full 180-second budget
+  with no other failures may be recorded as load evidence and rerun once;
+  a second same-family failure on the same commit stops the release.
 
 ## Step-by-step workflow
 
@@ -160,8 +186,13 @@ README link bump) on main through a PR, then tag the main tip and push it.
    then move the tag if it was already pushed and no release exists.
 5. For runner capacity, `gh run rerun <run-id> --failed` and watch:
    `gh run watch <run-id> --interval 60 --exit-status`.
-6. For a load flake, record the evidence (test name, error code, platform),
-   rerun, and only change retry behavior if it reproduces.
+6. For a contention-family failure, record the evidence (test name, child
+   exit code, platform, attempt count on this commit) and stop: reproduce
+   locally with a repeated stress loop of the failing test, trace the
+   classification/retry leak, fix, and land through a PR. At most one
+   rerun is allowed for a single isolated contention result with no other
+   failure on the same commit; a second same-family failure on the same
+   commit is a release stopper, not a rerun candidate.
 7. Never weaken a test, threshold, permission, or assertion to make a check
    pass. Fix the cause or rerun the infrastructure failure.
 
@@ -171,7 +202,11 @@ Never change workflow semantics to make a check pass: no `continue-on-error` on
 scanner steps, no lowered coverage thresholds, no path filters that leave a
 required check pending forever, and no test retries that hide flakes. A rerun is
 only for proven infrastructure failures (runner capacity, `hdiutil` busy,
-cancelled jobs). Code fixes land through a pull request to protected `main`;
+cancelled jobs). Repeated same-signature or same-family failures on the same
+commit are a code defect until proven otherwise: reproduce locally, fix, land
+through a PR - never rerun-to-green, and never publish a release on a later
+attempt of a commit whose earlier attempt failed in the contention family.
+Code fixes land through a pull request to protected `main`;
 a version tag may be moved only while no release exists for it.
 
 ## PowerShell notes on this host
@@ -213,18 +248,54 @@ mark items done only with evidence, and never weaken a gate to shorten it.
 
 ### 1. Harden the vault-contention path
 
+Status in the beta.10 contention series: `Busy` publication now classifies
+as retryable `Conflict` in `write_container` (regression test
+`busy_publication_failure_is_conflict_not_operation`), and every
+user-facing `mutate`/`mutate_with_snapshot_context` site plus the vault
+catalog operations (create, import, rename, remove) run under the bounded
+contention loop. Store revision/CAS conflicts map to transient
+`CredentialError::VaultContention`; operation-generated caller/item revision
+preconditions remain durable `CredentialError::Conflict` and fail on the
+first attempt rather than consuming the retry budget. Earlier classification
+work (#44): transient OS lock errors classify as `Busy`, mutation budget
+raised to 180 s. The remaining macOS exit-15 leak was proven by debug run
+50886881626: `read_container` received `Unsafe`/`protected file failed
+read-time validation` because a peer atomic replacement unlinked the
+already-opened POSIX object before `fstat`. Opened-file validation now
+treats that zero-link object as an already-published snapshot while path
+inspection and counts above one stay strict; first-attempt macOS CI on the
+carrying commit is the authoritative proof. Raw errno matching uses
+platform constants, so macOS/Linux errno-number differences do not
+misclassify stable errors. Remaining items below stay open until their own
+evidence lands.
+
 - [ ] Reproduce the `mixed_workload_at_twelve_workers_leaves_coherent_history`
-      `REVISION_CONFLICT` deterministically with a local stress loop before
-      changing retry behavior.
-- [ ] Audit every user-facing mutation for a plain `mutate` call site
-      (project, note, tags, environment, migration, workspace) and decide which
-      ones must use `mutate_retrying`/`mutate_retrying_reusable`.
-- [ ] Classify lock errors precisely: transient OS errors from lock
+      `REVISION_CONFLICT` deterministically with a local stress loop; until
+      reproduced, do not change the retry budget for it.
+- [x] Audit every user-facing mutation for a plain `mutate` call site
+      (credential field ops, notes, projects, run configurations,
+      environments, tags, folders, history, migration): all now run under
+      `retry_vault_contention` via `FnMut` closures re-applied to fresh
+      payloads; per-item revision preconditions fail closed immediately as
+      durable `Conflict` rather than consuming the contention budget.
+- [x] Classify lock errors precisely: transient OS errors from lock
       acquisition/adoption (interrupted, too many open files, lock-table
-      exhaustion) should be retryable contention, not an immediate
-      `StoreError::Operation`/`DATASTORE_FAILURE`.
-- [ ] Re-evaluate `MUTATION_CONTENTION_TIMEOUT` (60 s) and the 50 ms to 500 ms
-      jittered backoff against 12-worker contention on a 2-core runner.
+      exhaustion) are retryable contention, not an immediate
+      `StoreError::Operation`/`DATASTORE_FAILURE` (#44 plus publication
+      `Busy` -> `Conflict` in this fix).
+- [ ] Validate the POSIX opened-snapshot replacement fix on first-attempt
+      macOS CI. Regression pin:
+      `opened_snapshot_unlinked_by_atomic_replacement_is_not_hardlink_exposure`.
+- [ ] Audit every remaining profile-registry read caller: transient
+      `ProfileAccessError::Busy` is now distinct at the access boundary, and
+      database-status/vault-default paths map it to conflict-class errors, but
+      some credential/key/workspace/onboarding callers still collapse it into
+      their pre-existing storage/unsafe categories. Fix deliberately with
+      caller-appropriate bounded retry or typed conflict behavior; do not hide
+      the audit gap.
+- [x] Re-evaluate `MUTATION_CONTENTION_TIMEOUT` (was 60 s): raised to 180 s
+      with 50 ms to 500 ms jittered backoff in #44; revisit only with
+      reproduced exhaustion evidence.
 - [ ] Keep `REVISION_CONFLICT` as the honest structured result when the budget
       really is exhausted; never swallow it into a success.
 
@@ -260,7 +331,7 @@ mark items done only with evidence, and never weaken a gate to shorten it.
       failure.
 ## Required outputs
 
-A classified failure (code, prerequisite, capacity, or load) with the exact
+A classified failure (code, prerequisite, capacity, or contention) with the exact
 error line, the narrowest local gate that reproduces it, the fix or rerun
 result, and a background watcher for anything rerun. Update the TODO list in
 this skill when an item is proven.
@@ -268,11 +339,14 @@ this skill when an item is proven.
 ## Failure handling
 
 Report exactly which check failed, on which platform, with the error line, and
-whether it was code, prerequisite, capacity, or load. Never claim a rerun
+whether it was code, prerequisite, capacity, or contention. Never claim a rerun
 passed until the watcher reports it.
 
 ## Completion criteria
 
 The failing check is green (or proven infrastructure-only and rerun green),
 the root cause is stated, no gate was weakened, and any release prerequisite is
-fixed on main before the tag is pushed.
+fixed on main before the tag is pushed. A green later attempt of the same
+commit after a contention-family failure does not satisfy completion: the
+classification/retry defect must be fixed through a PR first, and the release
+must pass on the first attempt of the fixed commit.

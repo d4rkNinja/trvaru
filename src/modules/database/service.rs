@@ -27,6 +27,7 @@ pub(crate) enum DatabaseErrorCategory {
     Unsafe,
     Connection,
     Unsupported,
+    Conflict,
     Internal,
 }
 
@@ -110,11 +111,21 @@ impl DatabaseService {
     ) -> Result<ProfileEntry, DatabaseError> {
         let path = registry_path(config_dir)
             .map_err(|_| validation("profile configuration path is invalid"))?;
-        let registry = read_registry(self.fs.as_ref(), &path).map_err(|_| {
-            DatabaseError::new(
-                DatabaseErrorCategory::Unsafe,
-                "profile registry is malformed or unsafe",
-            )
+        let registry = read_registry(self.fs.as_ref(), &path).map_err(|error| {
+            if matches!(
+                error,
+                crate::modules::profile::access::ProfileAccessError::Busy
+            ) {
+                DatabaseError::new(
+                    DatabaseErrorCategory::Conflict,
+                    "profile registry is temporarily unavailable due to contention",
+                )
+            } else {
+                DatabaseError::new(
+                    DatabaseErrorCategory::Unsafe,
+                    "profile registry is malformed or unsafe",
+                )
+            }
         })?;
         resolve_profile(&registry, profile_id)
             .map_err(|error| match error {
