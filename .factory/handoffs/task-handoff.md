@@ -1,3 +1,73 @@
+# Addendum — Beta 10 publication completed and post-publish verified (2026-12-22)
+
+## State
+
+The authorized Beta 10 release sequence is complete. PR #60 squash-merged into
+`main` as `e456d0df5aa8030286a0d117085c9638ab739b77`; annotated tag
+`v0.1.0-beta.10` (`317944862bf6f839af575b145ac993e1fd738502`) dereferences to
+that same commit, and `origin/main` is the same commit. Release run
+`51009156874` was attempt 1 and completed `success` at 2026-12-22T09:10:30Z.
+The published prerelease is
+<https://github.com/d4rkNinja/trvaru/releases/tag/v0.1.0-beta.10>. This
+supersedes the prior addendum's "remaining release sequence".
+
+## Post-publish verification
+
+- Release gates on the exact tag commit are green through `Verify published
+  downloads`: Ubuntu 753/753, macOS 753/753, Windows 745/745 (each with 2
+  skipped); the POSIX zero-link pin passed on Ubuntu/macOS; concurrent
+  readers/writers, both mixed-workload stress tests, and parallel credential
+  creation passed on all three matrices. No contention/debug markers were
+  present in the three release-test logs.
+- The release is non-draft prerelease targeting `main` with exactly the
+  expected 26 assets. All 26 were downloaded locally; all 21 entries in the
+  merged `SHA256SUMS` verified. The Windows CLI archive extracted and
+  `trvaru.exe --version` printed `trvaru 0.1.0-beta.10`.
+- `downloads.json` has 15 Beta 10 distribution assets; local hash/size and
+  HEAD checks passed, and the pipeline's final job independently HEAD-checked
+  all 15 URLs.
+- Strict `gh attestation verify` on the Windows NSIS installer succeeded for
+  the release workflow identity. The attestation covers 26 subjects, includes
+  the installer digest, and records source digest `e456d0df…`.
+- The embedded Tauri updater public key is byte-identical between the Beta 9
+  and Beta 10 macOS aarch64 app bundles (minisign key id
+  `99E5F02A5A843204`). Using that key and `minisign-verify` 0.3.2, all five
+  updater artifacts cryptographically verified with trusted comment
+  `version:0.1.0-beta.10`; every `.sig` asset exactly matches the signature
+  embedded in `latest.json`.
+- The public rolling feed
+  `https://github.com/d4rkNinja/trvaru/releases/download/updater-beta/latest.json`
+  returns 200 and is byte-identical to the release `latest.json` (SHA-256
+  `28ad07c1219d3cb36ba1bd4f3f00a41bab0ca82073fdba9675198e814f309afc`), with
+  version `0.1.0-beta.10` and the five expected platform entries.
+- Evidence copies/logs are under
+  `target/trvaru-test-tmp/beta10-release-validation/`; the full detailed entry
+  is at the top of `docs/engineering/validation-evidence.md`.
+
+## Important constraints and follow-ups
+
+- The duplicate post-merge main CI run `51008926747` and desktop-build run
+  `51008926662` for the exact same commit were cancelled only to conserve
+  scarce hosted macOS runner capacity. They are not evidence; the full PR
+  matrix had already passed on the exact head and the release pipeline reran
+  the mandatory gates independently. No release gate was cancelled, weakened,
+  bypassed, or rerun-to-green.
+- No manual package installation and no real Beta 9 → Beta 10 client update
+  installation were performed. The updater matrix must not be marked as signed
+  A→B install evidence from this pass. OS code-signing/notarization trust was
+  not assessed; minisign verification is updater-authenticity evidence only.
+- Newly observed distribution-metadata limitation: published `downloads.json`
+  contains only the Beta 10 release entry rather than cumulative release
+  history, as did Beta 9. The cause is the workflow's previous-manifest lookup
+  through GitHub `/releases/latest`, which ignores prereleases while every
+  versioned Trvaru release is currently a prerelease. Do not edit published
+  Beta 10 assets in place; fix the lookup in a future workflow change.
+- The release remains a beta/prerelease. Existing validation-evidence limits
+  still apply, including the absence of production-readiness claims and the
+  platform/interface limits recorded in the prior entries.
+
+---
+
 # Addendum — Beta 10 contention finalization and fresh-PR handoff (2026-12-22)
 
 ## State
