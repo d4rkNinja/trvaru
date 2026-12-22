@@ -1975,6 +1975,8 @@ mod tests {
 
         #[test]
         fn opened_snapshot_unlinked_by_atomic_replacement_is_not_hardlink_exposure() {
+            use std::os::unix::fs::MetadataExt as _;
+
             let dir = test_dir("exact-open-replaced");
             let target = create_protected(&dir, "anchor", b"revision-zero");
             let mut opened = std::fs::File::open(&target).expect("open before replacement");
@@ -1983,7 +1985,6 @@ mod tests {
             fs.replace_owner_only_file(&protected, b"revision-one")
                 .expect("replace opened object");
 
-            use std::os::unix::fs::MetadataExt as _;
             let metadata = opened.metadata().expect("opened object metadata");
             assert_eq!(
                 metadata.nlink(),
