@@ -74,6 +74,12 @@ impl<'a> FileDatabaseStore<'a> {
         LocalLocking::new()
             .try_acquire(&path, metadata.as_bytes())
             .map_err(|error| match error.kind() {
+                // Lock rendezvous failures (held lock or transient OS
+                // contention under parallel load) are retryable for the
+                // caller's bounded contention loop; the budget still
+                // fails closed on exhaustion. Unsafe and stable operation
+                // failures keep their hard classifications instead of
+                // consuming that budget.
                 ProtectionErrorKind::Busy | ProtectionErrorKind::Exists => StoreError::Conflict,
                 ProtectionErrorKind::Unsafe => StoreError::Unsupported,
                 _ => StoreError::Operation,
@@ -95,6 +101,14 @@ impl<'a> FileDatabaseStore<'a> {
         match result {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ProtectionErrorKind::Exists => Err(StoreError::Conflict),
+            // A peer mid-publication holds the target open (Windows sharing
+            // violation) or the staged rename races a peer's replace; the
+            // filesystem adapter classifies both `Busy`. That is transient
+            // contention for the caller's bounded retry loop, exactly like
+            // the `Busy` container reads above, not a hard datastore
+            // failure. Stable failures (unsafe target, non-transient OS
+            // error) stay `Operation`.
+            Err(error) if error.kind() == ProtectionErrorKind::Busy => Err(StoreError::Conflict),
             Err(_) => Err(StoreError::Operation),
         }
     }
@@ -1425,6 +1439,189 @@ mod tests {
             )
             .expect_err("foreign database identity must be rejected");
         assert_eq!(error, StoreError::Conflict);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// Delegates every operation to the real local filesystem except
+    /// `replace_owner_only_file`, which always fails with the configured kind.
+    struct FlakyReplaceFs {
+        inner: crate::infrastructure::filesystem::LocalProtectedFileSystem,
+        replace_kind: crate::security::protection::ProtectionErrorKind,
+        replace_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl crate::security::protection::ProtectedFileSystemPort for FlakyReplaceFs {
+        fn validate_new_file_destination(
+            &self,
+            path: &crate::shared::paths::ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.validate_new_file_destination(path)
+        }
+
+        fn validate_file_path_shape(
+            &self,
+            path: &crate::shared::paths::ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.validate_file_path_shape(path)
+        }
+
+        fn validate_new_file_destination_with_creatable_parent(
+            &self,
+            path: &crate::shared::paths::ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner
+                .validate_new_file_destination_with_creatable_parent(path)
+        }
+
+        fn validate_creatable_directory_chain(
+            &self,
+            directory: &crate::shared::paths::ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.validate_creatable_directory_chain(directory)
+        }
+
+        fn inspect_path(
+            &self,
+            path: &crate::shared::paths::ProtectedPathBuf,
+        ) -> Result<
+            crate::security::protection::PathOccupant,
+            crate::security::protection::ProtectionError,
+        > {
+            self.inner.inspect_path(path)
+        }
+
+        fn create_owner_only_file(
+            &self,
+            path: &crate::shared::paths::ProtectedPathBuf,
+            bytes: &[u8],
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.create_owner_only_file(path, bytes)
+        }
+
+        fn replace_owner_only_file(
+            &self,
+            _path: &crate::shared::paths::ProtectedPathBuf,
+            _bytes: &[u8],
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.replace_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Err(crate::security::protection::ProtectionError::new(
+                self.replace_kind,
+                "injected publication failure",
+            ))
+        }
+
+        fn read_owner_only_file(
+            &self,
+            path: &crate::shared::paths::ProtectedPathBuf,
+            maximum_bytes: u64,
+        ) -> Result<Vec<u8>, crate::security::protection::ProtectionError> {
+            self.inner.read_owner_only_file(path, maximum_bytes)
+        }
+
+        fn ensure_owner_only_directory(
+            &self,
+            path: &crate::shared::paths::ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.ensure_owner_only_directory(path)
+        }
+
+        fn delete_regular_file(
+            &self,
+            path: &crate::shared::paths::ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.delete_regular_file(path)
+        }
+
+        fn remove_empty_directory(
+            &self,
+            path: &crate::shared::paths::ProtectedPathBuf,
+        ) -> Result<(), crate::security::protection::ProtectionError> {
+            self.inner.remove_empty_directory(path)
+        }
+
+        fn canonicalize_for_comparison(
+            &self,
+            path: &std::path::Path,
+        ) -> Result<std::path::PathBuf, crate::security::protection::ProtectionError> {
+            self.inner.canonicalize_for_comparison(path)
+        }
+
+        fn canonicalize_operational(
+            &self,
+            path: &std::path::Path,
+        ) -> Result<std::path::PathBuf, crate::security::protection::ProtectionError> {
+            self.inner.canonicalize_operational(path)
+        }
+    }
+
+    /// Regression pin for the beta.9 macOS release-gate failures: a `Busy`
+    /// publication failure (peer mid-publication, sharing violation) must
+    /// surface as retryable `Conflict`, never `Operation` — the latter
+    /// escapes every bounded contention loop and reaches users as
+    /// `DATASTORE_FAILURE`. Stable failures stay `Operation`.
+    #[test]
+    fn busy_publication_failure_is_conflict_not_operation() {
+        use super::{DatabaseStorePort, FileDatabaseStore, StoreError};
+        use crate::infrastructure::filesystem::LocalProtectedFileSystem;
+        use crate::security::protection::ProtectionErrorKind;
+        use crate::shared::paths::ProtectedPathBuf;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let directory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("trvaru-test-tmp")
+            .join(format!(
+                "storage-busy-write-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |duration| duration.as_nanos())
+            ));
+        std::fs::create_dir_all(&directory).expect("create test directory");
+        let path = ProtectedPathBuf::new(directory.join("trvaru.vault")).expect("protected path");
+        let real_fs = LocalProtectedFileSystem;
+        {
+            let mut store = FileDatabaseStore::new(&real_fs, path.clone());
+            store
+                .create_database(&sample_database("db_busy", 0))
+                .expect("seed container");
+        }
+
+        // `Busy` on replace: retryable contention, not a datastore failure.
+        let busy_fs = FlakyReplaceFs {
+            inner: LocalProtectedFileSystem,
+            replace_kind: ProtectionErrorKind::Busy,
+            replace_calls: AtomicUsize::new(0),
+        };
+        let mut busy_store = FileDatabaseStore::new(&busy_fs, path.clone());
+        let probed = busy_store.read_database_with_vaults("db_busy");
+        assert!(
+            matches!(&probed, Ok(Some(_))),
+            "seeded container must read through the wrapper FS: {probed:?}"
+        );
+        let busy_error = busy_store
+            .update_database(&sample_database("db_busy", 1), 0)
+            .expect_err("busy publication must fail");
+        assert_eq!(
+            busy_error,
+            StoreError::Conflict,
+            "Busy publication is transient contention and must stay retryable"
+        );
+        assert_eq!(busy_fs.replace_calls.load(Ordering::Relaxed), 1);
+
+        // Stable `Unsafe` on replace: still a hard operation failure.
+        let unsafe_fs = FlakyReplaceFs {
+            inner: LocalProtectedFileSystem,
+            replace_kind: ProtectionErrorKind::Unsafe,
+            replace_calls: AtomicUsize::new(0),
+        };
+        let mut unsafe_store = FileDatabaseStore::new(&unsafe_fs, path);
+        let unsafe_error = unsafe_store
+            .update_database(&sample_database("db_busy", 1), 0)
+            .expect_err("unsafe publication must fail");
+        assert_eq!(unsafe_error, StoreError::Operation);
+
         let _ = std::fs::remove_dir_all(&directory);
     }
 

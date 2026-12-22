@@ -67,6 +67,7 @@ type SortDirection = "asc" | "desc"
  * whose paint cost made search typing stall in the native WebView.
  */
 const ROW_PAGE_SIZE = 100
+const EMPTY_ISSUES: ValidationIssue[] = []
 
 /** Lower-cased searchable haystack per variable id, memoized by reference. */
 function useSearchIndex(variables: EnvironmentVariable[]) {
@@ -557,6 +558,15 @@ export function VariableTable({
     [clipboardAvailable],
   )
 
+  const duplicateVariable = useCallback(
+    (variable: EnvironmentVariable) => (onDuplicate ?? onEdit)(variable),
+    [onDuplicate, onEdit],
+  )
+  const openReferencedCredential = useCallback(
+    (credentialId: string) => onOpenCredential?.(credentialId),
+    [onOpenCredential],
+  )
+
   function exitSelection() {
     onSelectedChange(new Set())
     setSelectionMode(false)
@@ -746,7 +756,7 @@ export function VariableTable({
                   <VariableRow
                     key={variable.id}
                     variable={variable}
-                    issues={issues.get(variable.name) ?? []}
+                    issues={issues.get(variable.name) ?? EMPTY_ISSUES}
                     credentialName={credentialLabel.text}
                     credentialResolved={credentialLabel.resolved}
                     selectionMode={selectionMode}
@@ -757,9 +767,9 @@ export function VariableTable({
                     copied={copiedId === variable.id}
                     onToggle={toggleOne}
                     onEdit={onEdit}
-                    onDuplicate={(item) => (onDuplicate ?? onEdit)(item)}
+                    onDuplicate={duplicateVariable}
                     onRemove={onRemove}
-                    onOpenCredential={(credentialId) => onOpenCredential?.(credentialId)}
+                    onOpenCredential={openReferencedCredential}
                     onCopyName={copyName}
                   />
                 )

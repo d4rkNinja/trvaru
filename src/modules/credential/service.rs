@@ -58,9 +58,11 @@ const UNLOCK_SNAPSHOT_MAX_DELAY: std::time::Duration = std::time::Duration::from
 /// locks are intentionally non-blocking (`LockPort` has no wait primitive),
 /// so independent parallel writers serialize by retrying the whole
 /// lock → read → apply → seal → compare-and-swap → anchor sequence against
-/// the latest committed revision. Only `Conflict` (revision precondition /
-/// CAS) and `VaultContention` (lock busy) retry; every other error fails
-/// immediately and is never retried into a duplicate write.
+/// the latest committed revision. Only `VaultContention` (lock busy,
+/// transient publication, or store revision CAS) retries. `Conflict` is a
+/// durable caller/item revision precondition and fails immediately; waiting
+/// cannot make a stale expected revision correct. Every other error also
+/// fails immediately and is never retried into a duplicate write.
 const MUTATION_CONTENTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 const MUTATION_CONTENTION_INITIAL_CAP: std::time::Duration = std::time::Duration::from_millis(50);
 const MUTATION_CONTENTION_MAX_CAP: std::time::Duration = std::time::Duration::from_millis(500);
@@ -875,9 +877,14 @@ impl CredentialService {
         self.locking
             .try_acquire(&path, metadata.as_bytes())
             .map_err(|error| match error.kind() {
-                // Another writer is inside its mutation section. This is
-                // vault-level contention (retryable by the mutation loop),
-                // not a revision conflict on the addressed credential.
+                // Another writer is inside its mutation section, or the
+                // lock rendezvous itself hit transient OS contention under
+                // parallel load. Those are vault-level contention (retryable
+                // by the bounded mutation loop, which fails closed when the
+                // budget is exhausted), not a hard datastore failure on the
+                // addressed credential. Unsafe/InvalidPath and stable OS
+                // operation failures keep their hard classifications instead
+                // of consuming the retry budget.
                 ProtectionErrorKind::Busy | ProtectionErrorKind::Exists => {
                     CredentialError::VaultContention
                 }
@@ -903,9 +910,14 @@ impl CredentialService {
         self.locking
             .try_acquire(&path, metadata.as_bytes())
             .map_err(|error| match error.kind() {
-                // Another writer is inside its mutation section. This is
-                // vault-level contention (retryable by the mutation loop),
-                // not a revision conflict on the addressed credential.
+                // Another writer is inside its mutation section, or the
+                // lock rendezvous itself hit transient OS contention under
+                // parallel load. Those are vault-level contention (retryable
+                // by the bounded mutation loop, which fails closed when the
+                // budget is exhausted), not a hard datastore failure on the
+                // addressed credential. Unsafe/InvalidPath and stable OS
+                // operation failures keep their hard classifications instead
+                // of consuming the retry budget.
                 ProtectionErrorKind::Busy | ProtectionErrorKind::Exists => {
                     CredentialError::VaultContention
                 }
@@ -1490,9 +1502,10 @@ impl CredentialService {
         // attempt. Advancing a trailing anchor also takes the transition
         // lock, so a busy lock surfaces as `VaultContention` here and must
         // retry the same way instead of escaping as a spurious conflict.
-        // A transient mid-publication container read surfaces as `Conflict`
-        // from the store layer and retries on the same budget — it is a
-        // racing peer commit, not a revision precondition on this unlock.
+        // A transient mid-publication container read surfaces as
+        // `VaultContention` from the store layer and retries on the same
+        // budget — it is a racing peer commit, not a revision precondition
+        // on this unlock.
         let snapshot_started = std::time::Instant::now();
         let mut snapshot_jitter = mutation_contention_seed();
         let snapshot = loop {
@@ -1507,7 +1520,6 @@ impl CredentialService {
                 Err(
                     CredentialError::Authentication
                     | CredentialError::AnchorMismatch
-                    | CredentialError::Conflict
                     | CredentialError::VaultContention,
                 ) if snapshot_started.elapsed() < UNLOCK_SNAPSHOT_TIMEOUT => {
                     // The writer holds the transition lock across container and
@@ -2030,7 +2042,7 @@ impl CredentialService {
     pub(crate) fn mutate<T>(
         &self,
         requested_vault: Option<&str>,
-        operation: impl FnOnce(
+        operation: impl FnMut(
             &mut StructuredVaultPayload,
             &str,
             &dyn CryptoPrimitives,
@@ -2039,21 +2051,22 @@ impl CredentialService {
         self.mutate_with_snapshot_context(requested_vault, None, operation)
     }
 
-    /// Retries `attempt` on vault-level contention (`Conflict` /
-    /// `VaultContention`) with capped jittered backoff. Each attempt
-    /// re-acquires the transition lock, re-reads and re-authenticates the
-    /// vault, and re-applies its operation to the fresh payload. All other
-    /// errors fail immediately.
-    fn retry_vault_contention<T>(
-        mut attempt: impl FnMut() -> Result<(T, u64), CredentialError>,
-    ) -> Result<(T, u64), CredentialError> {
+    /// Retries `attempt` on transient vault-level contention
+    /// (`VaultContention`) with capped jittered backoff. Each attempt must
+    /// re-acquire the transition lock, re-read fresh state, and re-apply
+    /// its operation; a failed attempt must commit nothing. Durable caller
+    /// revision preconditions (`Conflict`) and all other errors fail
+    /// immediately because another attempt cannot make them correct.
+    pub(crate) fn retry_contention<T>(
+        mut attempt: impl FnMut() -> Result<T, CredentialError>,
+    ) -> Result<T, CredentialError> {
         let contention_started = std::time::Instant::now();
         let mut contention_cap = MUTATION_CONTENTION_INITIAL_CAP;
         let mut contention_jitter = mutation_contention_seed();
         loop {
             match attempt() {
                 Ok(outcome) => return Ok(outcome),
-                Err(error @ (CredentialError::Conflict | CredentialError::VaultContention)) => {
+                Err(error @ CredentialError::VaultContention) => {
                     let elapsed = contention_started.elapsed();
                     if elapsed >= MUTATION_CONTENTION_TIMEOUT {
                         return Err(error);
@@ -2072,6 +2085,38 @@ impl CredentialService {
         }
     }
 
+    /// Mutation-shaped wrapper over `retry_contention`: each attempt
+    /// re-acquires the transition lock, re-reads and re-authenticates the
+    /// vault, and re-applies its operation to the fresh payload.
+    fn retry_vault_contention<T>(
+        attempt: impl FnMut() -> Result<(T, u64), CredentialError>,
+    ) -> Result<(T, u64), CredentialError> {
+        Self::retry_contention(attempt)
+    }
+
+    /// Runs a vault-catalog mutation body under the state lock and the
+    /// revision-transition lock, retrying the whole attempt on vault
+    /// contention. The body receives the locked state guard so it can
+    /// invalidate the session on ambiguous commits exactly as a
+    /// single-attempt caller would. Bodies must re-read store state per
+    /// attempt and commit nothing before their final store write.
+    pub(crate) fn retry_with_transition_lock<T>(
+        &self,
+        mut attempt: impl FnMut(
+            &mut std::sync::MutexGuard<'_, Option<UnlockedState>>,
+        ) -> Result<T, CredentialError>,
+    ) -> Result<T, CredentialError> {
+        Self::retry_contention(|| {
+            let mut guard = self.state.lock().map_err(|_| CredentialError::Internal)?;
+            let Some(state) = guard.as_mut() else {
+                return Err(CredentialError::Locked);
+            };
+            let _transition_lock =
+                self.acquire_revision_transition_lock(&state.routing, &state.key_file)?;
+            attempt(&mut guard)
+        })
+    }
+
     /// Runs a factory-built mutation under contention retries. The factory
     /// must produce a fresh operation per attempt; use this when an attempt
     /// consumes one-shot inputs (secrets, owned evidence) that must be
@@ -2085,20 +2130,22 @@ impl CredentialService {
     ) -> Result<(T, u64), CredentialError>
     where
         F: FnMut() -> Op,
-        Op: FnOnce(
+        Op: FnMut(
             &mut StructuredVaultPayload,
             &str,
             &dyn CryptoPrimitives,
         ) -> Result<T, CredentialError>,
     {
         Self::retry_vault_contention(|| {
-            self.mutate_with_snapshot_context(requested_vault, snapshot_context, factory())
+            let mut operation = factory();
+            self.mutate_once(requested_vault, snapshot_context, &mut operation)
         })
     }
 
     /// Runs a reusable mutation under contention retries. The operation is
-    /// re-applied to fresh vault state after every conflict, so it must be
-    /// safe to repeat and must not re-run external side effects.
+    /// re-applied to fresh vault state after every transient contention
+    /// failure, so it must be safe to repeat and must not re-run external
+    /// side effects.
     pub(crate) fn mutate_retrying_reusable<T, Op>(
         &self,
         requested_vault: Option<&str>,
@@ -2111,20 +2158,38 @@ impl CredentialService {
             &dyn CryptoPrimitives,
         ) -> Result<T, CredentialError>,
     {
-        Self::retry_vault_contention(|| {
-            self.mutate_with_snapshot_context(
-                requested_vault,
-                None,
-                |payload, timestamp, crypto| operation(payload, timestamp, crypto),
-            )
-        })
+        Self::retry_vault_contention(|| self.mutate_once(requested_vault, None, &mut operation))
     }
 
     pub(crate) fn mutate_with_snapshot_context<T>(
         &self,
         requested_vault: Option<&str>,
         snapshot_context: Option<&SnapshotMutationContext>,
-        operation: impl FnOnce(
+        mut operation: impl FnMut(
+            &mut StructuredVaultPayload,
+            &str,
+            &dyn CryptoPrimitives,
+        ) -> Result<T, CredentialError>,
+    ) -> Result<(T, u64), CredentialError> {
+        // Every mutation runs under the bounded contention loop: each
+        // attempt re-acquires the transition lock, re-reads and
+        // re-authenticates the vault, and re-applies the operation to the
+        // fresh payload. A failed attempt commits nothing, so re-applying
+        // is safe; per-item revision preconditions still fail closed on
+        // the fresh state. Only transient `VaultContention` retries —
+        // durable `Conflict` preconditions, validation, authentication, and
+        // ambiguous-storage errors fail immediately and are never retried
+        // into a duplicate write.
+        Self::retry_vault_contention(|| {
+            self.mutate_once(requested_vault, snapshot_context, &mut operation)
+        })
+    }
+
+    fn mutate_once<T>(
+        &self,
+        requested_vault: Option<&str>,
+        snapshot_context: Option<&SnapshotMutationContext>,
+        operation: &mut impl FnMut(
             &mut StructuredVaultPayload,
             &str,
             &dyn CryptoPrimitives,
@@ -2239,23 +2304,22 @@ impl CredentialService {
         };
         Self::assert_vault_scope(state, requested_vault)?;
         // Reads are idempotent, so a transient mid-publication store read
-        // (classified as Conflict/VaultContention by the store layer) is
-        // safe to re-read under a bounded budget instead of failing the
-        // whole invocation as a datastore failure. Stable errors
-        // (authentication, malformed, anchor divergence) never retry.
+        // (classified as VaultContention by the store layer) is safe to
+        // re-read under a bounded budget instead of failing the whole
+        // invocation as a datastore failure. Stable errors (authentication,
+        // malformed, anchor divergence) never retry.
         let read_started = std::time::Instant::now();
         let mut read_jitter = mutation_contention_seed();
         let (_store, _database, vault, payload, _root) = loop {
             match self.authenticated_payload(state) {
                 Ok(parts) => break parts,
-                Err(error @ (CredentialError::Conflict | CredentialError::VaultContention))
+                Err(CredentialError::VaultContention)
                     if read_started.elapsed() < READ_CONTENTION_TIMEOUT =>
                 {
                     std::thread::sleep(mutation_contention_delay(
                         &mut read_jitter,
                         UNLOCK_SNAPSHOT_MAX_DELAY,
                     ));
-                    let _ = &error;
                 }
                 Err(error) => return Err(error),
             }
@@ -2570,17 +2634,18 @@ impl CredentialService {
                     let mut custom_definitions = Vec::new();
                     let mut custom_values = Vec::new();
                     let mut custom_keys = std::collections::BTreeSet::new();
-                    let mut custom_inputs = custom_fields;
-                    for (index, input) in custom_inputs.drain(..).enumerate() {
+                    for (index, input) in custom_fields.iter().enumerate() {
                         let stable_key =
                             resolve_field_key(&input.key, &input.label, crypto, &custom_keys)?;
                         custom_keys.insert(stable_key.clone());
                         let mut definition =
-                            Self::custom_definition(&input, crypto, timestamp, &stable_key)?;
+                            Self::custom_definition(input, crypto, timestamp, &stable_key)?;
                         definition.sort_order = u32::try_from(index).map_err(|_| {
                             CredentialError::Validation("too many custom fields".into())
                         })?;
-                        let value = if let Some(value_input) = input.value {
+                        let value = if let Some(value_input) =
+                            input.value.as_ref().map(FieldValueInput::clone_for_attempt)
+                        {
                             present_value_from_input(&definition, value_input, crypto)?
                         } else if input.required {
                             return Err(invalid("required custom field is missing"));
@@ -2808,6 +2873,7 @@ impl CredentialService {
 
     /// Broad masked update with item-revision precondition.
     #[allow(clippy::too_many_lines)] // Masked update semantics are intentionally applied as one atomic item transition.
+    #[allow(clippy::needless_pass_by_value)] // Owned request is the caller contract; retry attempts borrow it per attempt.
     pub(crate) fn update_credential(
         &self,
         request: UpdateCredentialRequest,
@@ -2820,27 +2886,27 @@ impl CredentialService {
                 }
                 let mut item = payload.items[index].clone();
                 let mut changed = false;
-                match request.name {
+                match &request.name {
                     MaskedUpdate::Keep => {}
                     MaskedUpdate::Replace(name) => {
-                        validate_name(&name)?;
-                        if Self::duplicate_name_exists(payload, &name, Some(&item.id)) {
+                        validate_name(name)?;
+                        if Self::duplicate_name_exists(payload, name, Some(&item.id)) {
                             return Err(CredentialError::DuplicateName);
                         }
-                        item.title = name;
+                        item.title.clone_from(name);
                         changed = true;
                     }
                     MaskedUpdate::Clear => {
                         return Err(invalid("credential name cannot be cleared"));
                     }
                 }
-                match request.description {
+                match &request.description {
                     MaskedUpdate::Keep => {}
                     MaskedUpdate::Replace(value) => {
                         if value.len() > 512 {
                             return Err(invalid("description exceeds bounds"));
                         }
-                        item.subtitle = Some(value);
+                        item.subtitle = Some(value.clone());
                         changed = true;
                     }
                     MaskedUpdate::Clear => {
@@ -2848,16 +2914,16 @@ impl CredentialService {
                         changed = true;
                     }
                 }
-                match request.tags {
+                match &request.tags {
                     MaskedUpdate::Keep => {}
                     MaskedUpdate::Replace(tags) => {
                         if tags.len() > MAX_CREDENTIAL_TAGS {
                             return Err(invalid("too many credential tags"));
                         }
-                        for tag in &tags {
+                        for tag in tags {
                             validate_tag(tag)?;
                         }
-                        item.tag_ids = ensure_tag_ids(payload, &tags, timestamp, crypto)?;
+                        item.tag_ids = ensure_tag_ids(payload, tags, timestamp, crypto)?;
                         changed = true;
                     }
                     MaskedUpdate::Clear => {
@@ -2865,11 +2931,11 @@ impl CredentialService {
                         changed = true;
                     }
                 }
-                match request.expires_at {
+                match &request.expires_at {
                     MaskedUpdate::Keep => {}
                     MaskedUpdate::Replace(value) => {
-                        validate_optional_timestamp(Some(&value), "expiration timestamp")?;
-                        item.expires_at = Some(value);
+                        validate_optional_timestamp(Some(value), "expiration timestamp")?;
+                        item.expires_at = Some(value.clone());
                         changed = true;
                     }
                     MaskedUpdate::Clear => {
@@ -2877,13 +2943,13 @@ impl CredentialService {
                         changed = true;
                     }
                 }
-                match request.rotation_interval_days {
+                match &request.rotation_interval_days {
                     MaskedUpdate::Keep => {}
                     MaskedUpdate::Replace(value) => {
-                        if value == 0 || value > 36_500 {
+                        if *value == 0 || *value > 36_500 {
                             return Err(invalid("rotation interval is outside bounds"));
                         }
-                        item.rotation_interval_days = Some(value);
+                        item.rotation_interval_days = Some(*value);
                         changed = true;
                     }
                     MaskedUpdate::Clear => {
@@ -2898,7 +2964,7 @@ impl CredentialService {
                     .ok_or(CredentialError::Malformed)?;
                 let group = payload.groups[group_index].clone();
                 let mut seen = std::collections::BTreeSet::new();
-                for update in request.field_updates {
+                for update in &request.field_updates {
                     validate_field_key(&update.key)?;
                     if !seen.insert(update.key.clone()) {
                         return Err(CredentialError::DuplicateFieldKey);
@@ -2907,7 +2973,13 @@ impl CredentialService {
                         &mut item,
                         &group,
                         &update.key,
-                        update.value,
+                        match &update.value {
+                            MaskedUpdate::Keep => MaskedUpdate::Keep,
+                            MaskedUpdate::Replace(value) => {
+                                MaskedUpdate::Replace(value.clone_for_attempt())
+                            }
+                            MaskedUpdate::Clear => MaskedUpdate::Clear,
+                        },
                         timestamp,
                         crypto,
                     )?;
@@ -3084,6 +3156,7 @@ impl CredentialService {
     }
 
     /// Adds one inline custom field. Template schemas are immutable.
+    #[allow(clippy::needless_pass_by_value)] // Owned request is the caller contract; retry attempts borrow it per attempt.
     pub(crate) fn add_field(
         &self,
         request: AddFieldRequest,
@@ -3120,8 +3193,8 @@ impl CredentialService {
                     Self::custom_definition(&request.field, crypto, timestamp, &stable_key)?;
                 definition.sort_order = u32::try_from(item.item_fields.len())
                     .map_err(|_| CredentialError::Validation("too many fields".into()))?;
-                let value = if let Some(input) = request.field.value {
-                    present_value_from_input(&definition, input, crypto)?
+                let value = if let Some(input) = &request.field.value {
+                    present_value_from_input(&definition, input.clone_for_attempt(), crypto)?
                 } else if definition.required {
                     return Err(invalid("required custom field is missing"));
                 } else {
@@ -3876,13 +3949,27 @@ mod retry_tests {
         let outcome = CredentialService::retry_vault_contention(|| {
             attempts += 1;
             if attempts < 3 {
-                Err(CredentialError::Conflict)
+                Err(CredentialError::VaultContention)
             } else {
                 Ok((attempts, 1u64))
             }
         });
         assert_eq!(outcome.expect("third attempt commits"), (3, 1));
         assert_eq!(attempts, 3, "every attempt must run the operation again");
+    }
+
+    #[test]
+    fn durable_revision_conflicts_are_not_retried() {
+        let mut attempts = 0u32;
+        let outcome = CredentialService::retry_vault_contention(|| {
+            attempts += 1;
+            Err::<(u32, u64), _>(CredentialError::Conflict)
+        });
+        assert!(matches!(outcome, Err(CredentialError::Conflict)));
+        assert_eq!(
+            attempts, 1,
+            "a stale caller/item revision precondition can never become correct by waiting"
+        );
     }
 
     #[test]

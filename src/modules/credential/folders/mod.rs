@@ -276,6 +276,7 @@ impl FolderService {
             .read_payload(vault_id, |payload| Ok(build(payload, None)))
     }
 
+    #[allow(clippy::needless_pass_by_value)] // Owned request is the caller contract; retry attempts borrow it per attempt.
     pub(crate) fn update(
         &self,
         request: UpdateFolderRequest,
@@ -289,30 +290,30 @@ impl FolderService {
                     return Err(CredentialError::Conflict);
                 }
                 let mut changed = false;
-                if let MaskedUpdate::Replace(name) = request.name {
-                    validate_folder_name(&name)?;
+                if let MaskedUpdate::Replace(name) = &request.name {
+                    validate_folder_name(name)?;
                     if duplicate_sibling(
                         &payload.folders,
                         folder.parent_id.as_deref(),
-                        &name,
+                        name,
                         Some(&folder.id),
                     ) {
                         return Err(invalid(
                             "a sibling folder with this normalized name already exists",
                         ));
                     }
-                    folder.name = name;
+                    folder.name.clone_from(name);
                     changed = true;
                 } else if matches!(request.name, MaskedUpdate::Clear) {
                     return Err(invalid("folder name cannot be cleared"));
                 }
                 macro_rules! patch_text {
                     ($patch:expr, $field:ident, $max:expr, $label:literal) => {
-                        match $patch {
+                        match &$patch {
                             MaskedUpdate::Keep => {}
                             MaskedUpdate::Replace(value) => {
-                                validate_optional_text(Some(&value), $max, $label)?;
-                                folder.$field = Some(value);
+                                validate_optional_text(Some(value), $max, $label)?;
+                                folder.$field = Some(value.clone());
                                 changed = true;
                             }
                             MaskedUpdate::Clear => {

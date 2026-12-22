@@ -2910,10 +2910,10 @@ mod tests {
         let held_lock = crate::infrastructure::locking::LocalLocking::new()
             .try_acquire(&lock_path, b"{\"ownerPid\":1,\"purpose\":\"test\"}")
             .expect("test registry lock acquisition");
-        let conflict = vaults
+        let contention = vaults
             .set_default("Work")
             .expect_err("registry update must not bypass a held registry lock");
-        assert!(matches!(conflict, CredentialError::Conflict));
+        assert!(matches!(contention, CredentialError::VaultContention));
         drop(held_lock);
         vaults
             .set_default("Work")

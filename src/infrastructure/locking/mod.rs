@@ -48,13 +48,38 @@ fn err(kind: ProtectionErrorKind, message: impl Into<String>) -> ProtectionError
 /// surfaces instantly as a spurious datastore failure under parallel load.
 #[cfg(any(unix, windows))]
 fn io_failed(context: &str, error: &std::io::Error) -> ProtectionError {
+    // Raw unix errnos std does not always map to a named ErrorKind in every
+    // build (EAGAIN/EWOULDBLOCK, EBUSY, ENOLCK) and file-descriptor
+    // exhaustion (EMFILE/ENFILE) under many parallel peers are transient
+    // contention, not hard failures: bounded retry loops drain them as peers
+    // finish. Windows sharing violations are raw 32/33. Compare platform
+    // constants rather than integers: Linux and macOS assign different
+    // numbers to EAGAIN/EDEADLK, and unix 32/33 are EPIPE/EDOM rather than
+    // sharing violations. Permission and other stable errors stay hard
+    // failures.
+    let transient_errno = match error.raw_os_error() {
+        #[cfg(windows)]
+        Some(32 | 33) => true,
+        #[cfg(unix)]
+        Some(raw) => [
+            libc::EINTR,
+            libc::EAGAIN,
+            libc::EWOULDBLOCK,
+            libc::EBUSY,
+            libc::EMFILE,
+            libc::ENFILE,
+            libc::ENOLCK,
+        ]
+        .contains(&raw),
+        _ => false,
+    };
     let kind = if matches!(
         error.kind(),
         std::io::ErrorKind::Interrupted
             | std::io::ErrorKind::WouldBlock
             | std::io::ErrorKind::ResourceBusy
             | std::io::ErrorKind::OutOfMemory
-    ) || matches!(error.raw_os_error(), Some(32 | 33))
+    ) || transient_errno
     {
         ProtectionErrorKind::Busy
     } else {
@@ -144,13 +169,30 @@ impl LockGuard for LocalLockGuard {
 #[cfg(unix)]
 fn flock_exclusive(file: &fs::File) -> Result<(), ProtectionError> {
     rustix::fs::flock(file, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(|e| {
-        // EWOULDBLOCK (held), EINTR (interrupted), and ENOLCK (lock table
-        // exhausted under many-process load) are transient contention for
-        // the bounded retry loops: a peer drain clears all three. Every
-        // other errno stays a hard operation failure.
+        // Advisory-lock rendezvous errors under many-process load are
+        // transient contention for the bounded retry loops: held lock
+        // (EWOULDBLOCK; EAGAIN is the same value on Linux and macOS, so
+        // listing AGAIN too would be an unreachable duplicate pattern),
+        // interrupted call (EINTR), lock-table exhaustion (ENOLCK), fd
+        // exhaustion (EMFILE/ENFILE), and resource busy (EBUSY) all clear
+        // when peers drain. Classifying by std ErrorKind plus the named
+        // rustix consts covers hosts where std leaves these errnos
+        // Uncategorized. Other errnos stay hard failures; retry callers
+        // are budget-bounded either way.
+        let kind = e.kind();
         if matches!(
             e,
-            rustix::io::Errno::WOULDBLOCK | rustix::io::Errno::INTR | rustix::io::Errno::NOLCK
+            rustix::io::Errno::WOULDBLOCK
+                | rustix::io::Errno::INTR
+                | rustix::io::Errno::NOLCK
+                | rustix::io::Errno::MFILE
+                | rustix::io::Errno::NFILE
+                | rustix::io::Errno::BUSY
+        ) || matches!(
+            kind,
+            std::io::ErrorKind::WouldBlock
+                | std::io::ErrorKind::Interrupted
+                | std::io::ErrorKind::ResourceBusy
         ) {
             busy()
         } else {
@@ -732,6 +774,41 @@ mod tests {
                 error.kind(),
                 ProtectionErrorKind::Busy,
                 "{kind:?} must be retryable contention"
+            );
+        }
+        // Raw contention errnos (EAGAIN/EWOULDBLOCK, EBUSY, EMFILE, ENFILE,
+        // ENOLCK) must stay retryable even where std leaves them
+        // Uncategorized. Compare platform constants rather than integers
+        // whose meanings differ across unix platforms.
+        #[cfg(windows)]
+        let raw_cases: &[i32] = &[32, 33];
+        #[cfg(unix)]
+        let raw_cases: &[i32] = &[
+            libc::EINTR,
+            libc::EAGAIN,
+            libc::EWOULDBLOCK,
+            libc::EBUSY,
+            libc::EMFILE,
+            libc::ENFILE,
+            libc::ENOLCK,
+        ];
+        #[cfg(not(any(unix, windows)))]
+        let raw_cases: &[i32] = &[];
+        for &raw in raw_cases {
+            let error = io_failed("test", &std::io::Error::from_raw_os_error(raw));
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::Busy,
+                "raw errno {raw} must be retryable contention"
+            );
+        }
+        #[cfg(unix)]
+        for raw in [libc::EACCES, libc::EPIPE, libc::EDOM, libc::EDEADLK] {
+            let error = io_failed("test", &std::io::Error::from_raw_os_error(raw));
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::OperationFailed,
+                "raw errno {raw} must stay a hard failure"
             );
         }
         for kind in [

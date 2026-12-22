@@ -480,11 +480,13 @@ fn legacy_database_only_args(command: Command) -> Command {
 
 fn legacy_database_args(command: Command) -> Command {
     profile_selection_args(legacy_database_only_args(command))
+        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
             "Read the key-file passphrase from standard input (never from an argument).",
         ))
+        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
         .arg(flg(
             "session",
             "session",
@@ -579,6 +581,7 @@ fn structured_database_args(command: Command) -> Command {
             "database-url-stdin",
             "Read the MongoDB URL from protected stdin.",
         ))
+        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -616,6 +619,7 @@ fn execution_routing_args(command: Command) -> Command {
             "database-url-stdin",
             "Read the MongoDB URI from standard input.",
         ))
+        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -640,6 +644,7 @@ fn execution_routing_args(command: Command) -> Command {
 
 fn transfer_routing_args(command: Command) -> Command {
     execution_routing_args(command)
+        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
         .arg(flg(
             "session",
             "session",
@@ -708,6 +713,7 @@ fn database_secret_args(command: Command) -> Command {
             "secrets-stdin",
             "Read the exact documented secret frames from stdin.",
         ))
+        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -744,6 +750,7 @@ fn auth_key_args(command: Command) -> Command {
             "path",
             "Protected owner-key file path override.",
         ))
+        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -783,6 +790,7 @@ fn key_only_args(command: Command) -> Command {
             "path",
             "Source protected key-file path.",
         ))
+        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -857,6 +865,7 @@ pub(crate) fn build_command(spec: &CommandSpec) -> Command {
     {
         command = command
             .mut_arg("secrets-stdin", |arg| arg.hide(true))
+            // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
             .mut_arg("passphrase-stdin", |arg| {
                 arg.help("Read the passphrase as the first protected stdin frame.")
             });

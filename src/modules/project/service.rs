@@ -145,6 +145,7 @@ impl ProjectService {
         self.credential.clone()
     }
 
+    #[allow(clippy::needless_pass_by_value)] // Owned values are the caller contract; retry attempts borrow them per attempt.
     pub(crate) fn create(
         &self,
         vault_id: Option<&str>,
@@ -185,9 +186,9 @@ impl ProjectService {
                         vault_id: payload.vault_id.clone(),
                         name: name.to_owned(),
                         normalized_name: normalized.clone(),
-                        description,
-                        icon,
-                        color,
+                        description: description.clone(),
+                        icon: icon.clone(),
+                        color: color.clone(),
                         working_directory: None,
                         default_environment_id: None,
                         environments: Vec::new(),
@@ -261,6 +262,7 @@ impl ProjectService {
 
     #[allow(clippy::too_many_arguments)] // Metadata patch keeps one explicit parameter per field.
     #[allow(clippy::option_option)] // Some(None) clears a field; None leaves it unchanged.
+    #[allow(clippy::needless_pass_by_value)] // Owned values are the caller contract; retry attempts borrow them per attempt.
     pub(crate) fn update(
         &self,
         vault_id: Option<&str>,
@@ -293,28 +295,28 @@ impl ProjectService {
                         project.normalized_name = normalized;
                         changed = true;
                     }
-                    if let Some(description) = description {
+                    if let Some(description) = &description {
                         if !valid_optional_text(description.as_deref(), 1_024) {
                             return Err(invalid("project description is invalid"));
                         }
-                        project.description = description;
+                        project.description.clone_from(description);
                         changed = true;
                     }
-                    if let Some(icon) = icon {
+                    if let Some(icon) = &icon {
                         if !valid_optional_text(icon.as_deref(), 64) {
                             return Err(invalid("project icon is invalid"));
                         }
-                        project.icon = icon;
+                        project.icon.clone_from(icon);
                         changed = true;
                     }
-                    if let Some(color) = color {
+                    if let Some(color) = &color {
                         if !valid_optional_text(color.as_deref(), 64) {
                             return Err(invalid("project color is invalid"));
                         }
-                        project.color = color;
+                        project.color.clone_from(color);
                         changed = true;
                     }
-                    if let Some(working_directory) = working_directory {
+                    if let Some(working_directory) = &working_directory {
                         let normalized = match working_directory.as_deref() {
                             None => None,
                             Some(segment) => Some(

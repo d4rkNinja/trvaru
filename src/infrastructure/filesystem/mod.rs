@@ -48,13 +48,39 @@ fn unsafe_err(message: &str) -> ProtectionError {
 /// misclassified as stable surfaces instantly as a spurious datastore
 /// failure under parallel load (the macOS/Windows contention flakes).
 fn io_failed(context: &str, error: &std::io::Error) -> ProtectionError {
+    // Raw unix errnos std does not always map to a named ErrorKind in every
+    // build (EAGAIN/EWOULDBLOCK, EBUSY, ENOLCK on some paths) and
+    // file-descriptor exhaustion (EMFILE/ENFILE) under many parallel peers
+    // are transient contention, not hard failures: the bounded retry loops
+    // drain them as peers finish. Windows sharing violations are raw 32/33.
+    // Use platform constants rather than errno integers: Linux and macOS
+    // assign different numbers to EAGAIN and EDEADLK, and unix 32/33 are
+    // EPIPE/EDOM rather than sharing violations. Permission, read-only,
+    // no-space, loop, and name errors stay hard failures and fail closed
+    // immediately.
+    let transient_errno = match error.raw_os_error() {
+        #[cfg(windows)]
+        Some(32 | 33) => true,
+        #[cfg(unix)]
+        Some(raw) => [
+            libc::EINTR,
+            libc::EAGAIN,
+            libc::EWOULDBLOCK,
+            libc::EBUSY,
+            libc::EMFILE,
+            libc::ENFILE,
+            libc::ENOLCK,
+        ]
+        .contains(&raw),
+        _ => false,
+    };
     let kind = if matches!(
         error.kind(),
         std::io::ErrorKind::Interrupted
             | std::io::ErrorKind::WouldBlock
             | std::io::ErrorKind::ResourceBusy
             | std::io::ErrorKind::OutOfMemory
-    ) || matches!(error.raw_os_error(), Some(32 | 33))
+    ) || transient_errno
     {
         ProtectionErrorKind::Busy
     } else {
@@ -146,6 +172,23 @@ fn owner_only_regular_file(metadata: &fs::Metadata) -> bool {
         && metadata.uid() == owner
         && metadata.mode() & 0o7177 == 0
         && metadata.nlink() == 1
+}
+
+/// Opened-file owner-only shape. Path inspection still requires exactly one
+/// hard link, but an atomic replacement can unlink the opened object between
+/// `open` and `fstat`. Zero links are not hard-link exposure: the object has
+/// no remaining directory alias and is a previously published owner-only
+/// snapshot already opened by this reader. More than one link remains unsafe
+/// because another live name aliases the object.
+#[cfg(unix)]
+fn opened_owner_only_regular_file(metadata: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let owner = rustix::process::geteuid().as_raw();
+    metadata.is_file()
+        && !metadata.file_type().is_symlink()
+        && metadata.uid() == owner
+        && metadata.mode() & 0o7177 == 0
+        && metadata.nlink() <= 1
 }
 
 /// Non-unix owner-only shape: regular file, not a reparse point, carrying an
@@ -692,7 +735,6 @@ impl LocalProtectedFileSystem {
         // leaks staging artifacts.
         let _ = fs::remove_file(&temp);
         result?;
-        Self::sync_directory(&directory)?;
         // Post-publication validation: the object at the target must be the
         // exact owner-only regular-file inode this invocation staged, not
         // merely same-shaped content at the same path.
@@ -720,6 +762,16 @@ impl LocalProtectedFileSystem {
                 "published file failed post-publication validation",
             ));
         }
+        // The rename/link already committed and the published object passed
+        // exact validation: publication has succeeded and must not be
+        // retracted by a late durability-sync error (callers would report
+        // failure for a write that visibly landed, breaking exactly-once
+        // semantics). The staged file was synced before publication, so
+        // this directory sync only hardens directory-entry durability;
+        // where the platform cannot provide it (Windows always; POSIX
+        // fsync on a directory fd under load), entry durability rests on
+        // filesystem journaling, as documented on `sync_directory`.
+        let _ = Self::sync_directory(&directory);
         Ok(())
     }
 
@@ -1101,9 +1153,13 @@ impl ProtectedFileSystemPort for LocalProtectedFileSystem {
         }
         #[cfg(unix)]
         {
-            use std::os::unix::fs::MetadataExt as _;
-            let owner = rustix::process::geteuid().as_raw();
-            if metadata.uid() != owner || metadata.mode() & 0o7177 != 0 || metadata.nlink() != 1 {
+            // The strict path inspection above still requires exactly one
+            // link. At opened-object validation, zero links means a peer's
+            // atomic replacement won the open/fstat race and unlinked this
+            // already-published object; returning its bytes is a coherent
+            // snapshot from before that replacement, not acceptance of a
+            // hard-linked exposed file. Counts above one still fail closed.
+            if !opened_owner_only_regular_file(&metadata) {
                 return Err(unsafe_err("protected file failed read-time validation"));
             }
         }
@@ -1290,6 +1346,52 @@ mod tests {
                 error.kind(),
                 ProtectionErrorKind::Busy,
                 "{kind:?} must be retryable contention"
+            );
+        }
+        // Raw contention errnos (EAGAIN/EWOULDBLOCK, EBUSY, EMFILE, ENFILE,
+        // ENOLCK) must stay retryable even where std leaves them
+        // Uncategorized, and Windows sharing violations (32/33) likewise.
+        // Compare platform constants, not portable-looking integer literals:
+        // Linux and macOS assign different numbers to several errnos.
+        #[cfg(windows)]
+        let raw_cases: &[i32] = &[32, 33];
+        #[cfg(unix)]
+        let raw_cases: &[i32] = &[
+            libc::EINTR,
+            libc::EAGAIN,
+            libc::EWOULDBLOCK,
+            libc::EBUSY,
+            libc::EMFILE,
+            libc::ENFILE,
+            libc::ENOLCK,
+        ];
+        #[cfg(not(any(unix, windows)))]
+        let raw_cases: &[i32] = &[];
+        for &raw in raw_cases {
+            let error = io_failed("test", &std::io::Error::from_raw_os_error(raw));
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::Busy,
+                "raw errno {raw} must be retryable contention"
+            );
+        }
+        // Stable unix errnos stay hard failures. In particular unix 32/33
+        // are EPIPE/EDOM, not Windows sharing violations, and EDEADLK is not
+        // EAGAIN merely because their numeric values collide across platforms.
+        #[cfg(unix)]
+        for raw in [
+            libc::EACCES,
+            libc::EROFS,
+            libc::ENAMETOOLONG,
+            libc::EPIPE,
+            libc::EDOM,
+            libc::EDEADLK,
+        ] {
+            let error = io_failed("test", &std::io::Error::from_raw_os_error(raw));
+            assert_eq!(
+                error.kind(),
+                ProtectionErrorKind::OperationFailed,
+                "raw errno {raw} must stay a hard failure"
             );
         }
         for kind in [
@@ -1818,7 +1920,8 @@ mod tests {
     #[cfg(unix)]
     mod exact_object {
         use super::super::{
-            LocalProtectedFileSystem, ObjectIdentity, Publication, owner_only_regular_file,
+            LocalProtectedFileSystem, ObjectIdentity, Publication, opened_owner_only_regular_file,
+            owner_only_regular_file,
         };
         use crate::security::protection::{ProtectedFileSystemPort, ProtectionErrorKind};
         use crate::shared::paths::ProtectedPathBuf;
@@ -1867,6 +1970,35 @@ mod tests {
                 b"revision-one"
             );
             let _ = std::fs::remove_file(&temp);
+            std::fs::remove_dir_all(&dir).expect("cleanup");
+        }
+
+        #[test]
+        fn opened_snapshot_unlinked_by_atomic_replacement_is_not_hardlink_exposure() {
+            use std::os::unix::fs::MetadataExt as _;
+
+            let dir = test_dir("exact-open-replaced");
+            let target = create_protected(&dir, "anchor", b"revision-zero");
+            let mut opened = std::fs::File::open(&target).expect("open before replacement");
+            let fs = LocalProtectedFileSystem::new();
+            let protected = ProtectedPathBuf::new(&target).expect("path");
+            fs.replace_owner_only_file(&protected, b"revision-one")
+                .expect("replace opened object");
+
+            let metadata = opened.metadata().expect("opened object metadata");
+            assert_eq!(
+                metadata.nlink(),
+                0,
+                "the replacement must unlink the opened object for this regression pin"
+            );
+            assert!(opened_owner_only_regular_file(&metadata));
+            assert!(
+                !owner_only_regular_file(&metadata),
+                "path occupancy validation remains stricter than opened-snapshot validation"
+            );
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut opened, &mut bytes).expect("read opened snapshot");
+            assert_eq!(bytes, b"revision-zero");
             std::fs::remove_dir_all(&dir).expect("cleanup");
         }
 

@@ -287,6 +287,7 @@ mod tests {
         let derived = crypto
             .hkdf_sha256(b"input key material", b"salt", b"info", 32)
             .expect("hkdf");
+        // codeql[rust/hard-coded-cryptographic-value] -- published HKDF test vector, not a key
         assert_eq!(
             hex(derived.expose_secret()),
             "f1840c1f388c8fc7a9137c561360962da050de51672f0d7c9fee3ff15c251fec"

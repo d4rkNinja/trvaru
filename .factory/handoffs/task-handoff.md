@@ -1,3 +1,65 @@
+# Addendum — Beta 10 contention finalization and fresh-PR handoff (2026-12-22)
+
+## State
+
+The beta.10 contention work is being finalized from the green-but-unmergeable
+PR #59 line. PR #59 proved the contention-series CI shape but its tip includes
+temporary `TRVARU_CONTENTION_DEBUG` instrumentation; do not merge that branch
+as-is. The fresh replacement branch must carry the final working-tree content:
+the same contention fixes without that debug instrumentation, plus the POSIX
+zero-link opened-snapshot correction, platform-constant errno classification,
+durable-`Conflict` versus transient-`VaultContention` separation, stable
+VariableTable row-props memoization, and the accompanying security/contract
+documentation updates.
+
+The maintainer authorization remains: open a fresh clean PR, merge it into
+`main` after required checks pass, then move/recreate `v0.1.0-beta.10` at the
+merged main commit and run the signed release pipeline. The existing tag has
+no GitHub release, so moving it is permitted by the release process. Do not
+rerun contention-family CI failures to green; first-attempt macOS evidence on
+the fixed commit is the authoritative proof. Branch protection requires the
+strict checks and linear history, so merge first and only then tag the main
+commit.
+
+## Verification already completed locally on Windows
+
+- Exact-tree `cargo test --locked`: library 685 passed / 0 failed / 2
+  ignored in 540.89 s; CLI blackbox 53/53 in 1357.30 s, including the
+  concurrent reader/writer test and both mixed-workload stress tests; org
+  parity 7/7 in 75.27 s, including parallel credential creation; binary/doc
+  targets 0 failures. This was the first completion of that exact run, not a
+  rerun-to-green after a failure.
+- Rust quality gates passed: fmt, locked check, clippy `-D warnings`, and
+  rustdoc `-D warnings`. Exact release build passed in 5m41s and the CLI
+  smoke test passed against `target/release/trvaru.exe`.
+- Frontend exact gates passed after the stable-props fix: 98 files / 861
+  tests, typecheck, lint with 0 errors and the same 21 pre-existing warnings,
+  and production build. The pre-fix full run failed the existing 1,000-row
+  performance regression at 8,981 ms; after the fix the verbose targeted run
+  typed in 443 ms and settled in 459 ms.
+- `cargo audit` and `cargo deny --locked check all` exit 0; audit retains the
+  repository's three allowed unmaintained zbus/zvariant warnings.
+- Policy gates pass: module boundaries, docs, anti-slop, versions, README beta
+  link, release-note extraction, branding, workflow policy, and desktop IPC
+  parity (150 commands / 4 layers). Release preflight surfaces pass with
+  ancestry intentionally skipped until the merge commit exists.
+
+## Remaining release sequence
+
+1. Commit the final tree on a fresh replacement branch after the final
+   staged-diff/whitespace/debug-instrumentation inspection.
+2. Push the branch, open the replacement PR, and close/supersede #59 with a
+   short explanation.
+3. Wait for all required checks, inspect first-attempt macOS contention tests,
+   and squash-merge only when green.
+4. Fetch main, run `scripts/ci/check-release-ready.py --tag v0.1.0-beta.10`,
+   delete/recreate the tag at the merged main commit, push the tag, monitor
+   `release.yml` through publish and updater-feed verification.
+5. Record publish evidence and limits in validation evidence/handoff according
+   to the release-process rules.
+
+---
+
 # Addendum — Beta 10 release preparation (2026-12-21)
 
 ## State

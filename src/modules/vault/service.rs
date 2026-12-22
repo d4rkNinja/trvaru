@@ -32,7 +32,7 @@ use crate::modules::profile::registry::registry_to_bytes;
 use crate::modules::recovery::kit::{RECOVERY_KIT_MAX_BYTES, parse_recovery_kit_metadata};
 use crate::modules::vault::payload::{VaultAad, empty_vault_payload, vault_seal};
 use crate::security::crypto::KEY_BYTES;
-use crate::security::protection::PathOccupant;
+use crate::security::protection::{PathOccupant, ProtectionErrorKind};
 use crate::shared::identifiers::prefixed_uuid4_from_bytes;
 use crate::shared::paths::ProtectedPathBuf;
 use crate::shared::serialization::canonical_json;
@@ -42,6 +42,17 @@ const MAX_VAULTS: usize = 10_000;
 
 fn invalid(message: impl Into<String>) -> CredentialError {
     CredentialError::Validation(message.into())
+}
+
+fn lock_acquire_error(error: &crate::security::protection::ProtectionError) -> CredentialError {
+    if matches!(
+        error.kind(),
+        ProtectionErrorKind::Busy | ProtectionErrorKind::Exists
+    ) {
+        CredentialError::VaultContention
+    } else {
+        CredentialError::Storage
+    }
 }
 
 fn validate_vault_name(name: &str) -> Result<(), CredentialError> {
@@ -638,7 +649,6 @@ impl VaultService {
 
     /// Creates a new independently encrypted vault and publishes the catalog
     /// plus vault document atomically through the storage port.
-    #[allow(unused_assignments)]
     pub(crate) fn create(
         &self,
         name: &str,
@@ -646,18 +656,9 @@ impl VaultService {
         set_default: bool,
     ) -> Result<VaultMutationReceipt, CredentialError> {
         validate_vault_name(name)?;
-        let timestamp = now_string(self.credentials.clock.as_ref());
-        let mut receipt = None;
-        {
-            let mut guard = self
-                .credentials
-                .state
-                .lock()
-                .map_err(|_| CredentialError::Internal)?;
+        let receipt = self.credentials.retry_with_transition_lock(|guard| {
+            let timestamp = now_string(self.credentials.clock.as_ref());
             let state = guard.as_mut().ok_or(CredentialError::Locked)?;
-            let _transition_lock = self
-                .credentials
-                .acquire_revision_transition_lock(&state.routing, &state.key_file)?;
             // Independent store: `switch_active_vault` below needs `&mut
             // state` while this store is still alive.
             let mut store = self.credentials.open_store_independent(&state.routing)?;
@@ -702,7 +703,7 @@ impl VaultService {
             if let Err(commit_error) = commit {
                 drop(store);
                 if matches!(commit_error, CredentialError::StorageAmbiguous) {
-                    *guard = None;
+                    **guard = None;
                 }
                 return Err(commit_error);
             }
@@ -711,7 +712,7 @@ impl VaultService {
                 .publish_anchor_after_commit(state, &mut store);
             if anchor_result.is_err() {
                 drop(store);
-                *guard = None;
+                **guard = None;
                 return Err(CredentialError::StorageAmbiguous);
             }
             if select {
@@ -727,16 +728,16 @@ impl VaultService {
                 parse_structured_payload(&value)?;
                 state.switch_active_vault(&vault, vault_root);
             }
-            receipt = Some(VaultMutationReceipt {
+            Ok(VaultMutationReceipt {
                 vault_id: vault.id.clone(),
                 database_revision: next_database.revision,
                 vault_revision: Some(vault.revision),
-            });
-        }
+            })
+        })?;
         if set_default {
-            self.set_default(&receipt.as_ref().ok_or(CredentialError::Internal)?.vault_id)?;
+            self.set_default(&receipt.vault_id)?;
         }
-        receipt.ok_or(CredentialError::Internal)
+        Ok(receipt)
     }
 
     /// Changes the active invocation-scoped vault after full catalog/key/payload authentication.
@@ -945,90 +946,84 @@ impl VaultService {
         let package = super::transfer::parse_package(&plaintext, validate_vault_name)?;
         let label = name_override.unwrap_or(&package.label).to_owned();
         validate_vault_name(&label)?;
-        let timestamp = now_string(self.credentials.clock.as_ref());
-        let mut guard = self
-            .credentials
-            .state
-            .lock()
-            .map_err(|_| CredentialError::Internal)?;
-        let state = guard.as_mut().ok_or(CredentialError::Locked)?;
-        let _transition_lock = self
-            .credentials
-            .acquire_revision_transition_lock(&state.routing, &state.key_file)?;
-        // Independent store: `switch_active_vault` below needs `&mut state`
-        // while this store is still alive.
-        let mut store = self.credentials.open_store_independent(&state.routing)?;
-        let database = store
-            .read_database(&state.database_id)
-            .map_err(CredentialError::from_store)?
-            .ok_or(CredentialError::Authentication)?;
-        let mut catalog = open_catalog(&self.credentials, &database, &state.database_root)?;
-        if catalog
-            .entries
-            .iter()
-            .any(|entry| entry.id == package.vault_id)
-        {
-            return Err(CredentialError::Conflict);
-        }
-        if catalog.entries.iter().any(|entry| entry.label == label) {
-            return Err(CredentialError::DuplicateName);
-        }
-        catalog.entries.push(VaultCatalogEntry {
-            id: package.vault_id.clone(),
-            label: label.clone(),
-            created_at: package.created_at.clone(),
-        });
-        let next_database = reencrypt_catalog(
-            &self.credentials,
-            &database,
-            &state.database_root,
-            &catalog,
-            &timestamp,
-        )?;
-        let vault = build_vault_document(
-            &self.credentials,
-            &next_database,
-            &package.vault_id,
-            &state.database_root,
-            &package.created_at,
-            &timestamp,
-            &package.payload,
-        )?;
-        let commit = store
-            .create_vault_transactional(&next_database, database.revision, &vault)
-            .map_err(CredentialError::from_store);
-        if let Err(commit_error) = commit {
-            drop(store);
-            if matches!(commit_error, CredentialError::StorageAmbiguous) {
-                *guard = None;
+        self.credentials.retry_with_transition_lock(|guard| {
+            let timestamp = now_string(self.credentials.clock.as_ref());
+            let state = guard.as_mut().ok_or(CredentialError::Locked)?;
+            // Independent store: `switch_active_vault` below needs `&mut state`
+            // while this store is still alive.
+            let mut store = self.credentials.open_store_independent(&state.routing)?;
+            let database = store
+                .read_database(&state.database_id)
+                .map_err(CredentialError::from_store)?
+                .ok_or(CredentialError::Authentication)?;
+            let mut catalog = open_catalog(&self.credentials, &database, &state.database_root)?;
+            if catalog
+                .entries
+                .iter()
+                .any(|entry| entry.id == package.vault_id)
+            {
+                return Err(CredentialError::Conflict);
             }
-            return Err(commit_error);
-        }
-        let anchor_result = self
-            .credentials
-            .publish_anchor_after_commit(state, &mut store);
-        if anchor_result.is_err() {
-            drop(store);
-            *guard = None;
-            return Err(CredentialError::StorageAmbiguous);
-        }
-        if select {
-            let (vault_root, opened) = verify_and_open_vault(
-                self.credentials.crypto.as_ref(),
-                &next_database,
-                &vault,
+            if catalog.entries.iter().any(|entry| entry.label == label) {
+                return Err(CredentialError::DuplicateName);
+            }
+            catalog.entries.push(VaultCatalogEntry {
+                id: package.vault_id.clone(),
+                label: label.clone(),
+                created_at: package.created_at.clone(),
+            });
+            let next_database = reencrypt_catalog(
+                &self.credentials,
+                &database,
                 &state.database_root,
-            )
-            .map_err(|_| CredentialError::Authentication)?;
-            let value: Value = serde_json::from_slice(opened.expose_secret())
-                .map_err(|_| CredentialError::Malformed)?;
-            parse_structured_payload(&value)?;
-            state.switch_active_vault(&vault, vault_root);
-        }
-        Ok(VaultMutationReceipt {
-            vault_id: vault.id.clone(),
-            database_revision: next_database.revision,
-            vault_revision: Some(vault.revision),
+                &catalog,
+                &timestamp,
+            )?;
+            let vault = build_vault_document(
+                &self.credentials,
+                &next_database,
+                &package.vault_id,
+                &state.database_root,
+                &package.created_at,
+                &timestamp,
+                &package.payload,
+            )?;
+            let commit = store
+                .create_vault_transactional(&next_database, database.revision, &vault)
+                .map_err(CredentialError::from_store);
+            if let Err(commit_error) = commit {
+                drop(store);
+                if matches!(commit_error, CredentialError::StorageAmbiguous) {
+                    **guard = None;
+                }
+                return Err(commit_error);
+            }
+            let anchor_result = self
+                .credentials
+                .publish_anchor_after_commit(state, &mut store);
+            if anchor_result.is_err() {
+                drop(store);
+                **guard = None;
+                return Err(CredentialError::StorageAmbiguous);
+            }
+            if select {
+                let (vault_root, opened) = verify_and_open_vault(
+                    self.credentials.crypto.as_ref(),
+                    &next_database,
+                    &vault,
+                    &state.database_root,
+                )
+                .map_err(|_| CredentialError::Authentication)?;
+                let value: Value = serde_json::from_slice(opened.expose_secret())
+                    .map_err(|_| CredentialError::Malformed)?;
+                parse_structured_payload(&value)?;
+                state.switch_active_vault(&vault, vault_root);
+            }
+            Ok(VaultMutationReceipt {
+                vault_id: vault.id.clone(),
+                database_revision: next_database.revision,
+                vault_revision: Some(vault.revision),
+            })
         })
     }
     fn resolve_catalog_entry(
@@ -1057,66 +1052,60 @@ impl VaultService {
         new_name: &str,
     ) -> Result<VaultMutationReceipt, CredentialError> {
         validate_vault_name(new_name)?;
-        let mut guard = self
-            .credentials
-            .state
-            .lock()
-            .map_err(|_| CredentialError::Internal)?;
-        let state = guard.as_mut().ok_or(CredentialError::Locked)?;
-        let _transition_lock = self
-            .credentials
-            .acquire_revision_transition_lock(&state.routing, &state.key_file)?;
-        // Independent store: `switch_active_vault` below needs `&mut state`
-        // while this store is still alive.
-        let mut store = self.credentials.open_store_independent(&state.routing)?;
-        let database = store
-            .read_database(&state.database_id)
-            .map_err(CredentialError::from_store)?
-            .ok_or(CredentialError::Authentication)?;
-        let mut catalog = open_catalog(&self.credentials, &database, &state.database_root)?;
-        let entry = Self::resolve_catalog_entry(&catalog.entries, vault_id_or_name)?;
-        if catalog
-            .entries
-            .iter()
-            .any(|candidate| candidate.id != entry.id && candidate.label == new_name)
-        {
-            return Err(CredentialError::DuplicateName);
-        }
-        for candidate in &mut catalog.entries {
-            if candidate.id == entry.id {
-                new_name.clone_into(&mut candidate.label);
+        self.credentials.retry_with_transition_lock(|guard| {
+            let state = guard.as_mut().ok_or(CredentialError::Locked)?;
+            // Independent store: `switch_active_vault` below needs `&mut state`
+            // while this store is still alive.
+            let mut store = self.credentials.open_store_independent(&state.routing)?;
+            let database = store
+                .read_database(&state.database_id)
+                .map_err(CredentialError::from_store)?
+                .ok_or(CredentialError::Authentication)?;
+            let mut catalog = open_catalog(&self.credentials, &database, &state.database_root)?;
+            let entry = Self::resolve_catalog_entry(&catalog.entries, vault_id_or_name)?;
+            if catalog
+                .entries
+                .iter()
+                .any(|candidate| candidate.id != entry.id && candidate.label == new_name)
+            {
+                return Err(CredentialError::DuplicateName);
             }
-        }
-        let timestamp = now_string(self.credentials.clock.as_ref());
-        let next = reencrypt_catalog(
-            &self.credentials,
-            &database,
-            &state.database_root,
-            &catalog,
-            &timestamp,
-        )?;
-        let commit = store
-            .update_database(&next, database.revision)
-            .map_err(CredentialError::from_store);
-        if let Err(commit_error) = commit {
-            drop(store);
-            if matches!(commit_error, CredentialError::StorageAmbiguous) {
-                *guard = None;
+            for candidate in &mut catalog.entries {
+                if candidate.id == entry.id {
+                    new_name.clone_into(&mut candidate.label);
+                }
             }
-            return Err(commit_error);
-        }
-        let anchor_result = self
-            .credentials
-            .publish_anchor_after_commit(state, &mut store);
-        if anchor_result.is_err() {
-            drop(store);
-            *guard = None;
-            return Err(CredentialError::StorageAmbiguous);
-        }
-        Ok(VaultMutationReceipt {
-            vault_id: entry.id,
-            database_revision: next.revision,
-            vault_revision: None,
+            let timestamp = now_string(self.credentials.clock.as_ref());
+            let next = reencrypt_catalog(
+                &self.credentials,
+                &database,
+                &state.database_root,
+                &catalog,
+                &timestamp,
+            )?;
+            let commit = store
+                .update_database(&next, database.revision)
+                .map_err(CredentialError::from_store);
+            if let Err(commit_error) = commit {
+                drop(store);
+                if matches!(commit_error, CredentialError::StorageAmbiguous) {
+                    **guard = None;
+                }
+                return Err(commit_error);
+            }
+            let anchor_result = self
+                .credentials
+                .publish_anchor_after_commit(state, &mut store);
+            if anchor_result.is_err() {
+                drop(store);
+                **guard = None;
+                return Err(CredentialError::StorageAmbiguous);
+            }
+            Ok(VaultMutationReceipt {
+                vault_id: entry.id,
+                database_revision: next.revision,
+                vault_revision: None,
+            })
         })
     }
 
@@ -1142,9 +1131,18 @@ impl VaultService {
             .credentials
             .locking
             .try_acquire(&registry_lock_file, registry_lock_metadata.as_bytes())
-            .map_err(|_| CredentialError::Conflict)?;
-        let mut registry = read_registry(self.credentials.fs.as_ref(), &registry_file)
-            .map_err(|_| CredentialError::Storage)?;
+            .map_err(|error| lock_acquire_error(&error))?;
+        let mut registry =
+            read_registry(self.credentials.fs.as_ref(), &registry_file).map_err(|error| {
+                if matches!(
+                    error,
+                    crate::modules::profile::access::ProfileAccessError::Busy
+                ) {
+                    CredentialError::VaultContention
+                } else {
+                    CredentialError::Storage
+                }
+            })?;
         let Some(profile) = registry
             .profiles
             .iter_mut()
@@ -1156,7 +1154,13 @@ impl VaultService {
         self.credentials
             .fs
             .replace_owner_only_file(&registry_file, &registry_to_bytes(&registry))
-            .map_err(|_| CredentialError::Storage)?;
+            .map_err(|error| {
+                if error.kind() == ProtectionErrorKind::Busy {
+                    CredentialError::VaultContention
+                } else {
+                    CredentialError::Storage
+                }
+            })?;
         Ok(VaultMutationReceipt {
             vault_id: entry.id,
             database_revision: database.revision,
@@ -1242,105 +1246,99 @@ impl VaultService {
         if preview.expected_vault_revision != expected_vault_revision {
             return Err(CredentialError::Conflict);
         }
-        let mut guard = self
-            .credentials
-            .state
-            .lock()
-            .map_err(|_| CredentialError::Internal)?;
-        let state = guard.as_mut().ok_or(CredentialError::Locked)?;
-        let _transition_lock = self
-            .credentials
-            .acquire_revision_transition_lock(&state.routing, &state.key_file)?;
-        let mut store = self.credentials.open_store_independent(&state.routing)?;
-        let database = store
-            .read_database(&state.database_id)
-            .map_err(CredentialError::from_store)?
-            .ok_or(CredentialError::Authentication)?;
-        let mut catalog = open_catalog(&self.credentials, &database, &state.database_root)?;
-        let entry = Self::resolve_catalog_entry(&catalog.entries, vault_id_or_name)?;
-        // The preview is only UX preflight. Revalidate every safety predicate
-        // inside the serialized mutation section because another process may
-        // have changed vault count, active/default selection, label, or revision
-        // after that preview was computed.
-        if catalog.entries.len() == 1 {
-            return Err(invalid(
-                "removing the final vault is rejected; destroy the database through the explicit database lifecycle instead",
-            ));
-        }
-        if state.vault_id.as_deref() == Some(entry.id.as_str()) {
-            return Err(invalid(
-                "select and configure another active/default vault before removing this vault",
-            ));
-        }
-        let registry_file =
-            registry_path(state.config_dir.as_deref()).map_err(|_| CredentialError::Storage)?;
-        let registry_lock_file =
-            ProtectedPathBuf::new(format!("{}.lock", registry_file.as_path().display()))
-                .map_err(|_| CredentialError::Storage)?;
-        let registry_lock_metadata = format!(
-            "{{\"ownerPid\":{},\"purpose\":\"profile-registry-vault-removal\"}}\n",
-            std::process::id()
-        );
-        let _registry_lock = self
-            .credentials
-            .locking
-            .try_acquire(&registry_lock_file, registry_lock_metadata.as_bytes())
-            .map_err(|_| CredentialError::Conflict)?;
-        if self
-            .default_vault_id(state.config_dir.as_deref(), &state.profile_id)
-            .as_deref()
-            == Some(entry.id.as_str())
-        {
-            return Err(invalid(
-                "select and configure another active/default vault before removing this vault",
-            ));
-        }
-        if entry.label != confirmation_name {
-            return Err(CredentialError::ConfirmationRequired);
-        }
-        let current_vault = store
-            .read_vault(&database.id, &entry.id)
-            .map_err(CredentialError::from_store)?
-            .ok_or(CredentialError::NotFound)?;
-        if current_vault.revision != expected_vault_revision {
-            return Err(CredentialError::Conflict);
-        }
-        catalog.entries.retain(|candidate| candidate.id != entry.id);
-        let timestamp = now_string(self.credentials.clock.as_ref());
-        let next = reencrypt_catalog(
-            &self.credentials,
-            &database,
-            &state.database_root,
-            &catalog,
-            &timestamp,
-        )?;
-        let commit = store
-            .delete_vault_transactional(
-                &next,
-                database.revision,
-                &entry.id,
-                expected_vault_revision,
-            )
-            .map_err(CredentialError::from_store);
-        if let Err(commit_error) = commit {
-            drop(store);
-            if matches!(commit_error, CredentialError::StorageAmbiguous) {
-                *guard = None;
+        self.credentials.retry_with_transition_lock(|guard| {
+            let state = guard.as_mut().ok_or(CredentialError::Locked)?;
+            let mut store = self.credentials.open_store_independent(&state.routing)?;
+            let database = store
+                .read_database(&state.database_id)
+                .map_err(CredentialError::from_store)?
+                .ok_or(CredentialError::Authentication)?;
+            let mut catalog = open_catalog(&self.credentials, &database, &state.database_root)?;
+            let entry = Self::resolve_catalog_entry(&catalog.entries, vault_id_or_name)?;
+            // The preview is only UX preflight. Revalidate every safety predicate
+            // inside the serialized mutation section because another process may
+            // have changed vault count, active/default selection, label, or revision
+            // after that preview was computed.
+            if catalog.entries.len() == 1 {
+                return Err(invalid(
+                    "removing the final vault is rejected; destroy the database through the explicit database lifecycle instead",
+                ));
             }
-            return Err(commit_error);
-        }
-        let anchor_result = self
-            .credentials
-            .publish_anchor_after_commit(state, &mut store);
-        if anchor_result.is_err() {
-            drop(store);
-            *guard = None;
-            return Err(CredentialError::StorageAmbiguous);
-        }
-        Ok(VaultMutationReceipt {
-            vault_id: entry.id,
-            database_revision: next.revision,
-            vault_revision: None,
+            if state.vault_id.as_deref() == Some(entry.id.as_str()) {
+                return Err(invalid(
+                    "select and configure another active/default vault before removing this vault",
+                ));
+            }
+            let registry_file =
+                registry_path(state.config_dir.as_deref()).map_err(|_| CredentialError::Storage)?;
+            let registry_lock_file =
+                ProtectedPathBuf::new(format!("{}.lock", registry_file.as_path().display()))
+                    .map_err(|_| CredentialError::Storage)?;
+            let registry_lock_metadata = format!(
+                "{{\"ownerPid\":{},\"purpose\":\"profile-registry-vault-removal\"}}\n",
+                std::process::id()
+            );
+            let _registry_lock = self
+                .credentials
+                .locking
+                .try_acquire(&registry_lock_file, registry_lock_metadata.as_bytes())
+                .map_err(|error| lock_acquire_error(&error))?;
+            if self
+                .default_vault_id(state.config_dir.as_deref(), &state.profile_id)
+                .as_deref()
+                == Some(entry.id.as_str())
+            {
+                return Err(invalid(
+                    "select and configure another active/default vault before removing this vault",
+                ));
+            }
+            if entry.label != confirmation_name {
+                return Err(CredentialError::ConfirmationRequired);
+            }
+            let current_vault = store
+                .read_vault(&database.id, &entry.id)
+                .map_err(CredentialError::from_store)?
+                .ok_or(CredentialError::NotFound)?;
+            if current_vault.revision != expected_vault_revision {
+                return Err(CredentialError::Conflict);
+            }
+            catalog.entries.retain(|candidate| candidate.id != entry.id);
+            let timestamp = now_string(self.credentials.clock.as_ref());
+            let next = reencrypt_catalog(
+                &self.credentials,
+                &database,
+                &state.database_root,
+                &catalog,
+                &timestamp,
+            )?;
+            let commit = store
+                .delete_vault_transactional(
+                    &next,
+                    database.revision,
+                    &entry.id,
+                    expected_vault_revision,
+                )
+                .map_err(CredentialError::from_store);
+            if let Err(commit_error) = commit {
+                drop(store);
+                if matches!(commit_error, CredentialError::StorageAmbiguous) {
+                    **guard = None;
+                }
+                return Err(commit_error);
+            }
+            let anchor_result = self
+                .credentials
+                .publish_anchor_after_commit(state, &mut store);
+            if anchor_result.is_err() {
+                drop(store);
+                **guard = None;
+                return Err(CredentialError::StorageAmbiguous);
+            }
+            Ok(VaultMutationReceipt {
+                vault_id: entry.id,
+                database_revision: next.revision,
+                vault_revision: None,
+            })
         })
     }
 
@@ -1684,7 +1682,7 @@ impl VaultService {
             .credentials
             .locking
             .try_acquire(&registry_lock_file, metadata.as_bytes())
-            .map_err(|_| CredentialError::Conflict)?;
+            .map_err(|error| lock_acquire_error(&error))?;
         let mut registry = read_registry(self.credentials.fs.as_ref(), &registry_file)
             .map_err(|_| CredentialError::Storage)?;
         let before = registry.profiles.len();
@@ -1765,7 +1763,7 @@ impl VaultService {
             .credentials
             .locking
             .try_acquire(&mutation_lock_path, mutation_metadata.as_bytes())
-            .map_err(|_| CredentialError::Conflict)?;
+            .map_err(|error| lock_acquire_error(&error))?;
 
         let plan = self.preview_destroy_database(&request.artifacts)?;
         if request.database_confirmation != plan.required_database_confirmation
