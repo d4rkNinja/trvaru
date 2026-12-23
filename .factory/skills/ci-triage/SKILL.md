@@ -75,7 +75,7 @@ Reusable workflows: Test gate, Security gate, Fuzz (short).
 | Headless CLI (no GTK/WebKit) | release build `--no-default-features` + `scripts/ci/headless-cli-smoke.sh` | `cargo build --locked --release --bin trvaru --no-default-features` |
 | Rust tests (ubuntu-24.04, macos-15, windows-2025) | `cargo nextest run --locked --all-targets --no-fail-fast`, then `cargo test --locked --doc` | same (build the frontend dist first: tauri-codegen needs `desktop/frontend/dist`) |
 | Frontend | `npm ci`, typecheck, lint, test, build (Node 22) | `npm --prefix desktop/frontend run typecheck; ... run lint; ... run test; ... run build` |
-| Repository policy checks | `check-module-boundaries.py`, `check-docs.py`, `check-ui-anti-slop.py`, `check-versions.py`, `check-branding.py`, `check-workflows.py`, `check-desktop-ipc-parity.py` | the same `python -B scripts/...` commands |
+| Repository policy checks | `check-module-boundaries.py`, `check-docs.py`, `check-ui-anti-slop.py`, `check-versions.py`, `check-branding.py`, `check-workflows.py`, `check-desktop-ipc-parity.py`, `scripts/ci/test_*.py` | the same `python -B scripts/...` commands |
 | Coverage gate | `cargo llvm-cov --locked --all-targets --lcov`, then `scripts/check-coverage.py` (overall 60%, critical 80%, desktop IPC 40%) | same with `cargo llvm-cov` installed |
 
 Rust tests are the long pole (about 18 to 32 minutes per OS). `nextest` is
@@ -134,8 +134,11 @@ attestation -> draft release -> publish -> verify downloads. Signed builds wait
 for the gates so the macOS Rust test leg and the aarch64 build never compete
 for the same scarce hosted arm64 runner pool. Downloads-manifest history lookup
 uses the unfiltered releases API with a version-tag filter because
-`/releases/latest` ignores prereleases and would lose beta history;
-enumeration or prior-manifest download failure fails closed.
+`/releases/latest` ignores prereleases and would lose beta history. Every
+prior version release's manifest is downloaded newest-to-oldest and merged
+with first-version-wins deduplication so a broken generation is repaired
+from that release's own manifest; enumeration, download, or missing-history
+validation failure fails closed.
 
 ## Release prerequisites (checked by the validate job)
 
@@ -383,9 +386,9 @@ lands.
 - [ ] Validate the serialized release ordering on the first tag-triggered
       release after it merges: the complete test/security gates must finish
       before any signed build is created, no duplicate unsigned tag-triggered
-      `build.yml` run may appear, `downloads.json` must carry the prior beta
-      release history forward, and no two long macOS arm64 release jobs may
-      queue concurrently.
+      `build.yml` run may appear, `downloads.json` must carry the complete
+      prior beta release history forward, and no two long macOS arm64 release
+      jobs may queue concurrently.
 - [ ] Record whether the longer serialized release wall-clock is acceptable or
       whether a follow-up should isolate only the aarch64 build behind gates
       while keeping non-macOS builds parallel without duplicating workflow

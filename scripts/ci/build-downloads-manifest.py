@@ -10,7 +10,7 @@ that every download URL resolves.
 
 Modes:
   build   --artifacts-dir DIR --version V --channel stable|beta --tag vV
-            [--repository d4rkNinja/trvaru] [--previous FILE] --output FILE
+            [--repository d4rkNinja/trvaru] [--previous FILE]... --output FILE
   verify  --verify FILE [--repository d4rkNinja/trvaru]
 
 Exit code is non-zero on any inconsistency. Fail closed.
@@ -271,9 +271,19 @@ def build(args: argparse.Namespace) -> int:
     assets.sort(key=lambda a: (KIND_ORDER.index(str(a["kind"])), str(a["name"])))
 
     releases: list[dict[str, object]] = []
-    if args.previous and Path(args.previous).is_file():
-        previous = json.loads(Path(args.previous).read_text(encoding="utf-8"))
-        releases = [r for r in previous.get("releases", []) if r.get("version") != args.version]
+    seen_versions: set[str] = set()
+    for previous_path in args.previous or []:
+        path = Path(previous_path)
+        if not path.is_file():
+            print(f"error: previous downloads manifest not found: {path}", file=sys.stderr)
+            return 1
+        previous = json.loads(path.read_text(encoding="utf-8"))
+        for prior_release in previous.get("releases", []):
+            version = str(prior_release.get("version", ""))
+            if not version or version == args.version or version in seen_versions:
+                continue
+            seen_versions.add(version)
+            releases.append(prior_release)
 
     release = {
         "version": args.version,
@@ -363,7 +373,12 @@ def main() -> int:
     parser.add_argument("--version")
     parser.add_argument("--tag")
     parser.add_argument("--channel", choices=("stable", "beta"))
-    parser.add_argument("--previous", help="previous downloads.json to carry release history forward")
+    parser.add_argument(
+        "--previous",
+        action="append",
+        default=[],
+        help="previous downloads.json to carry release history forward (repeat newest-to-oldest)",
+    )
     parser.add_argument("--repository", default="d4rkNinja/trvaru")
     parser.add_argument("--output", help="where to write downloads.json (build mode)")
     parser.add_argument("--verify", help="downloads.json to verify against GitHub Releases (verify mode)")

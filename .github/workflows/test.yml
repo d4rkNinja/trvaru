@@ -410,6 +410,13 @@ jobs:
       - name: Check desktop IPC parity
         run: python -B scripts/check-desktop-ipc-parity.py
 
+      - name: Run CI script regression tests
+        run: |
+          for test_file in scripts/ci/test_*.py; do
+            echo "== $test_file =="
+            python -B "$test_file"
+          done
+
       - name: Write job summary
         if: always()
         run: |
@@ -425,6 +432,7 @@ jobs:
             echo "| check-branding.py | ${{ job.status }} |"
             echo "| check-workflows.py | ${{ job.status }} |"
             echo "| check-desktop-ipc-parity.py | ${{ job.status }} |"
+            echo "| scripts/ci/test_*.py regression tests | ${{ job.status }} |"
             echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
           } >> "$GITHUB_STEP_SUMMARY"
 

@@ -445,43 +445,66 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Carry release history forward from the most recent published
-          # version release's downloads.json, explicitly skipping the current
-          # tag so resume-mode retries behave the same as first-time runs.
-          # Do not use /releases/latest here: GitHub intentionally excludes
-          # prereleases from that endpoint, so a beta-only repository would
-          # silently lose beta history. The unfiltered releases API includes
-          # prereleases; the version-tag regex also excludes the rolling
-          # updater-beta and updater-stable manifest container releases.
-          previous=""
-          latest_tag=""
-          if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '.[] | select(.draft == false) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"))' >version-tags.txt; then
+          # Carry release history forward from every published version
+          # release's downloads.json, explicitly skipping the current tag so
+          # resume-mode retries behave the same as first-time runs. Do not use
+          # /releases/latest here: GitHub intentionally excludes prereleases
+          # from that endpoint, so a beta-only repository would silently lose
+          # beta history. The unfiltered releases API includes prereleases;
+          # the version-tag regex excludes the rolling updater-beta and
+          # updater-stable manifest container releases. Every prior manifest
+          # is passed newest-to-oldest so a missing entry in one generation is
+          # repaired from that release's own manifest instead of permanently
+          # truncating history.
+          current_tag="${{ inputs.release_tag || github.ref_name }}"
+          previous_args=()
+          : > expected-previous-tags.txt
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.draft == false) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"))' >version-tags.txt; then
             echo "error: unable to enumerate published releases for downloads-history carry-forward" >&2
             exit 1
           fi
           while IFS= read -r candidate; do
-            if [ "$candidate" != "${{ inputs.release_tag || github.ref_name }}" ]; then
-              latest_tag="$candidate"
-              break
+            if [ "$candidate" != "$current_tag" ]; then
+              echo "$candidate" >> expected-previous-tags.txt
+              mkdir -p "previous-manifests/$candidate"
+              if ! gh release download "$candidate" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir "previous-manifests/$candidate"; then
+                echo "error: unable to download previous downloads.json from $candidate" >&2
+                exit 1
+              fi
+              previous_args+=(--previous "previous-manifests/$candidate/downloads.json")
             fi
           done < version-tags.txt
-          if [ -n "$latest_tag" ]; then
-            if ! gh release download "$latest_tag" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir .; then
-              echo "error: unable to download previous downloads.json from $latest_tag" >&2
-              exit 1
-            fi
-            mv downloads.json previous-downloads.json
-            previous="previous-downloads.json"
-          else
+          if [ "${#previous_args[@]}" -eq 0 ]; then
             echo "no previous published version release found; starting downloads history"
           fi
-          python -B scripts/ci/build-downloads-manifest.py \
-            --artifacts-dir artifacts \
-            --version "${{ steps.meta.outputs.version }}" \
-            --tag "${{ inputs.release_tag || github.ref_name }}" \
-            --channel "${{ steps.meta.outputs.channel }}" \
-            --output downloads.json \
-            ${previous:+--previous "$previous"}
+          manifest_args=(
+            --artifacts-dir artifacts
+            --version "${{ steps.meta.outputs.version }}"
+            --tag "$current_tag"
+            --channel "${{ steps.meta.outputs.channel }}"
+            --output downloads.json
+          )
+          python -B scripts/ci/build-downloads-manifest.py "${manifest_args[@]}" "${previous_args[@]}"
+          python -B - <<'PY'
+          import json
+          from pathlib import Path
+
+          expected = [
+              line.strip()
+              for line in Path("expected-previous-tags.txt").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+          manifest = json.loads(Path("downloads.json").read_text(encoding="utf-8"))
+          actual = {
+              str(release.get("tag", ""))
+              for release in manifest.get("releases", [])[1:]
+          }
+          missing = [tag for tag in expected if tag not in actual]
+          if missing:
+              print(f"error: downloads history is missing prior releases: {', '.join(missing)}")
+              raise SystemExit(1)
+          print(f"downloads history verified: {len(expected)} prior releases carried forward")
+          PY
 
       - name: Stage verified release files
         run: |
