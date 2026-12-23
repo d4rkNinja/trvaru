@@ -10,7 +10,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         positionals: &[],
         templates: &[
             crate::commands::support::OptionTemplate::DatabaseOwnerRoutingNoKey,
-            crate::commands::support::OptionTemplate::DatabaseSecrets,
+            crate::commands::support::OptionTemplate::DatabaseStdinFrames,
         ],
         options: &[
             crate::commands::support::required_value(

@@ -37,8 +37,8 @@ use crate::modules::environment::EnvironmentService;
 use crate::modules::execution::ExecutionService;
 use crate::modules::key::{KeyContextRequest, KeyService};
 use crate::modules::note::{
-    CreateNoteRequest, ListNotesRequest, NoteFormat, NoteReference, NoteSensitivity, NoteService,
-    NoteSort, UpdateNoteRequest,
+    CreateNoteRequest, ListNotesRequest, NoteFormat, NoteListPage, NoteReference, NoteSensitivity,
+    NoteService, NoteSort, UpdateNoteRequest,
 };
 use crate::modules::project::ProjectService;
 use crate::modules::security::SecurityService;
@@ -54,10 +54,10 @@ use super::note_editor::{EditResult, NoteTextEditor};
 use super::state::{
     AppState, ConfirmAction, ConfirmDialog, CreateFlow, Dialog, KeyFlow, KeyFlowKind, KeyFlowStep,
     ListPicker, MAX_DESCRIPTION_CHARS, MAX_KEY_PATH_CHARS, MAX_NAME_CHARS, MAX_PALETTE_QUERY_CHARS,
-    MAX_VALUE_CHARS, Mode, MultilineAction, NoteEditor, PAGE_SIZE, PaletteState, Pane,
-    PickerPurpose, RevealState, TextAction, TextDialog, TuiAction, TypePicker, View, clamp_offset,
-    filter_palette, move_to_edge, next_page_offset, palette_entries, prev_page_offset,
-    push_bounded, push_bounded_str, relabel_supported,
+    MAX_VALUE_CHARS, Mode, MultilineAction, NoteEditor, NotePageRejection, NotePageSnapshot,
+    OrgState, PAGE_SIZE, PaletteState, Pane, PickerPurpose, RevealState, TextAction, TextDialog,
+    TuiAction, TypePicker, View, clamp_offset, filter_palette, move_to_edge, next_page_offset,
+    palette_entries, prev_page_offset, push_bounded, push_bounded_str, relabel_supported,
 };
 use super::theme::Theme;
 use super::{TuiOptions, screens};
@@ -444,69 +444,200 @@ fn refresh_org(org: &OrgServices, state: &mut AppState) {
     refresh_notes(org, state);
 }
 
+fn note_list_request(state: &AppState) -> ListNotesRequest {
+    ListNotesRequest {
+        vault_id: None,
+        credential: state
+            .org
+            .note_credential_filter
+            .as_ref()
+            .map(|(id, _)| CredentialReference::Id(id.clone())),
+        folder: None,
+        tags: vec![],
+        pinned_only: false,
+        query: None,
+        include_archived: false,
+        sort: NoteSort::Updated,
+        limit: 100,
+    }
+}
+
 /// Reloads the notes projection from the first page, applying the
 /// attached-credential filter. Filters and sort changes reset the cursor so
 /// continuation always walks the current result set.
 fn refresh_notes(org: &OrgServices, state: &mut AppState) {
-    let credential = state
-        .org
-        .note_credential_filter
-        .as_ref()
-        .map(|(id, _)| CredentialReference::Id(id.clone()));
-    let result = org.notes.list_page(
-        &ListNotesRequest {
-            vault_id: None,
-            credential,
-            folder: None,
-            tags: vec![],
-            pinned_only: false,
-            query: None,
-            include_archived: false,
-            sort: NoteSort::Updated,
-            limit: 100,
-        },
-        None,
-    );
+    let result = org.notes.list_page(&note_list_request(state), None);
     match result {
-        Ok(page) => state.org.set_note_page(&page),
+        Ok(page) => {
+            if let Err(rejection) = state.org.set_note_page(&page) {
+                state.set_status(note_page_rejection_message(rejection), true);
+            }
+        }
         Err(error) => state.set_status(error.to_string(), true),
     }
 }
 
-/// Loads the next page after the last loaded note and appends it. Returns
-/// false when no continuation remains, so `G` and bottom navigation can
-/// advance through the full matching set without loading it eagerly.
-fn load_more_notes(org: &OrgServices, state: &mut AppState) -> bool {
-    let Some(cursor) = state.org.notes_next_cursor.clone() else {
-        return false;
-    };
-    let credential = state
-        .org
-        .note_credential_filter
-        .as_ref()
-        .map(|(id, _)| CredentialReference::Id(id.clone()));
-    let result = org.notes.list_page(
-        &ListNotesRequest {
-            vault_id: None,
-            credential,
-            folder: None,
-            tags: vec![],
-            pinned_only: false,
-            query: None,
-            include_archived: false,
-            sort: NoteSort::Updated,
-            limit: 100,
-        },
-        Some(&cursor),
-    );
+fn note_page_rejection_message(rejection: NotePageRejection) -> String {
+    match rejection {
+        NotePageRejection::MixedGeneration => {
+            "Secure notes changed while pages were loading; refresh is required.".to_owned()
+        }
+        NotePageRejection::TotalChanged => {
+            "Secure-note page counts were inconsistent; refresh is required.".to_owned()
+        }
+        NotePageRejection::OffsetMismatch => {
+            "Secure-note pages were not contiguous; refresh is required.".to_owned()
+        }
+        NotePageRejection::CountExceedsTotal => {
+            "Secure-note page rows exceeded the reported total; refresh is required.".to_owned()
+        }
+        NotePageRejection::MissingFirstPage => {
+            "Secure-note continuation arrived before a first page; refresh is required.".to_owned()
+        }
+        NotePageRejection::NoProgress => {
+            "Secure-note pagination did not advance; refresh is required.".to_owned()
+        }
+    }
+}
+
+#[derive(Debug)]
+enum NotePageRebuildError {
+    Service(CredentialError),
+    Inconsistent(NotePageRejection),
+    StaleGeneration,
+}
+
+/// Rebuilds up to `target_rows` row positions from page one. Every accepted
+/// page must belong to one authenticated generation; a stale cursor or a
+/// mixed/inconsistent response discards the entire partial rebuild, never a
+/// subset of it. Three bounded attempts prevent a continuously changing vault
+/// from spinning the synchronous UI loop.
+fn rebuild_note_pages(
+    target_rows: usize,
+    mut fetch_page: impl FnMut(Option<&str>) -> Result<NoteListPage, CredentialError>,
+) -> Result<NotePageSnapshot, NotePageRebuildError> {
+    const MAX_REBUILD_ATTEMPTS: usize = 3;
+    let mut last_rejection = None;
+    let mut saw_stale = false;
+    'attempts: for _ in 0..MAX_REBUILD_ATTEMPTS {
+        let mut rebuilt = OrgState::default();
+        let first = match fetch_page(None) {
+            Ok(page) => page,
+            Err(CredentialError::StaleCursor { .. }) => {
+                saw_stale = true;
+                continue;
+            }
+            Err(error) => return Err(NotePageRebuildError::Service(error)),
+        };
+        if let Err(rejection) = rebuilt.set_note_page(&first) {
+            last_rejection = Some(rejection);
+            continue;
+        }
+        while rebuilt.notes_loaded_rows < target_rows
+            && let Some(cursor) = rebuilt.notes_next_cursor.clone()
+        {
+            let page = match fetch_page(Some(&cursor)) {
+                Ok(page) => page,
+                Err(CredentialError::StaleCursor { .. }) => {
+                    saw_stale = true;
+                    continue 'attempts;
+                }
+                Err(error) => return Err(NotePageRebuildError::Service(error)),
+            };
+            if let Err(rejection) = rebuilt.append_note_page(&page) {
+                last_rejection = Some(rejection);
+                continue 'attempts;
+            }
+        }
+        return Ok(rebuilt.note_snapshot());
+    }
+    Err(if saw_stale {
+        NotePageRebuildError::StaleGeneration
+    } else {
+        NotePageRebuildError::Inconsistent(last_rejection.unwrap_or(NotePageRejection::NoProgress))
+    })
+}
+
+/// Rebuilds the currently visible coverage after the engine rejects a cursor
+/// as generation-stale. The old consistent snapshot stays on screen if the
+/// vault keeps changing; the status line names the explicit recovery key.
+fn rebuild_notes(org: &OrgServices, state: &mut AppState) -> bool {
+    let target_rows = state.org.notes_loaded_rows.max(1);
+    let preferred_selection = state.org.selected_note().map(|note| note.id.clone());
+    let result = rebuild_note_pages(target_rows, |cursor| {
+        org.notes.list_page(&note_list_request(state), cursor)
+    });
     match result {
-        Ok(page) => {
-            state.org.append_note_page(&page);
+        Ok(snapshot) => {
+            state
+                .org
+                .install_note_snapshot(snapshot, preferred_selection.as_deref());
+            state.set_status(
+                "Secure notes changed in another client; refreshed consistently. Press R to refresh again.".to_owned(),
+                false,
+            );
             true
         }
-        Err(error) => {
+        Err(NotePageRebuildError::StaleGeneration) => {
+            state.set_status(
+                "Secure notes are changing concurrently; the stale list was not extended. Press R to retry a consistent refresh.".to_owned(),
+                true,
+            );
+            false
+        }
+        Err(NotePageRebuildError::Inconsistent(rejection)) => {
+            state.set_status(
+                format!(
+                    "{} Press R to retry a consistent refresh.",
+                    note_page_rejection_message(rejection)
+                ),
+                true,
+            );
+            false
+        }
+        Err(NotePageRebuildError::Service(error)) => {
             state.set_status(error.to_string(), true);
             false
+        }
+    }
+}
+
+/// Loads the next page after the last loaded note and appends it. Returns
+/// false when no continuation remains or recovery cannot complete, so `G` and
+/// bottom navigation can advance through the full matching set without
+/// mixing generations.
+fn load_more_notes(org: &OrgServices, state: &mut AppState) -> bool {
+    const MAX_RECOVERIES_PER_NAVIGATION: usize = 2;
+    let mut recoveries = 0usize;
+    loop {
+        let Some(cursor) = state.org.notes_next_cursor.clone() else {
+            return false;
+        };
+        let result = org
+            .notes
+            .list_page(&note_list_request(state), Some(&cursor));
+        let recover = match result {
+            Ok(page) => match state.org.append_note_page(&page) {
+                Ok(()) => return true,
+                Err(_) => true,
+            },
+            Err(CredentialError::StaleCursor { .. }) => true,
+            Err(error) => {
+                state.set_status(error.to_string(), true);
+                return false;
+            }
+        };
+        if !recover || recoveries >= MAX_RECOVERIES_PER_NAVIGATION {
+            state.set_status(
+                "Secure-note pages could not be reconciled; press R to rebuild the list."
+                    .to_owned(),
+                true,
+            );
+            return false;
+        }
+        recoveries += 1;
+        if !rebuild_notes(org, state) {
+            return false;
         }
     }
 }
@@ -1402,6 +1533,11 @@ fn dispatch(
         TuiAction::RefreshList => {
             refresh_list_and_details(service, state);
             state.set_status("Refreshed.", false);
+        }
+        TuiAction::RefreshNotes => {
+            if rebuild_notes(org, state) {
+                state.set_status("Secure notes refreshed consistently.".to_owned(), false);
+            }
         }
         TuiAction::CreateCredential => start_create(state),
         TuiAction::RenameCredential => start_rename(state),
@@ -4377,11 +4513,127 @@ mod tests {
         CredentialSummary, ExportPolicy, FieldKey, FieldOrigin, FieldValueState,
         ReauthenticationPolicy, RevealPolicy, TemplateId, ValidationConstraints, VaultId,
     };
-    use crate::modules::note::NoteFormat;
+    use crate::modules::note::{NoteFormat, NoteListPage, NoteMetadata};
     use crate::security::secrets::SecretString;
 
     fn theme() -> Theme {
         Theme::resolve(ThemeId::Gold, true, false)
+    }
+
+    fn recovery_note(index: usize, generation: u64) -> NoteMetadata {
+        NoteMetadata {
+            id: format!("note_{index:03}"),
+            credential_id: None,
+            folder_id: None,
+            title: format!("generation {generation} note {index:03}"),
+            format: "plain".to_owned(),
+            sensitivity: "standard".to_owned(),
+            tags: vec![],
+            tag_ids: vec![],
+            pinned: false,
+            archived_at: None,
+            revision: 0,
+            created_at: "2024-01-01T00:00:00Z".to_owned(),
+            updated_at: "2024-01-01T00:00:00Z".to_owned(),
+        }
+    }
+
+    fn recovery_page(
+        offset: usize,
+        count: usize,
+        generation: u64,
+        next_cursor: Option<&str>,
+    ) -> NoteListPage {
+        NoteListPage {
+            items: (offset..offset.saturating_add(count))
+                .map(|index| recovery_note(index.saturating_add(1), generation))
+                .collect(),
+            total: 113,
+            offset,
+            limit: 100,
+            vault_revision: generation,
+            next_cursor: next_cursor.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn note_rebuild_discards_stale_generation_and_preserves_valid_selection() {
+        let mut calls = 0usize;
+        let snapshot = super::rebuild_note_pages(113, |cursor| {
+            calls += 1;
+            match (calls, cursor) {
+                (1, None) => Ok(recovery_page(0, 100, 7, Some("n1:7:note_100"))),
+                (2, Some("n1:7:note_100")) => Err(
+                    crate::modules::credential::domain::CredentialError::StaleCursor {
+                        cursor_revision: 7,
+                        current_revision: 8,
+                    },
+                ),
+                (_, None) => Ok(recovery_page(0, 100, 8, Some("n1:8:note_100"))),
+                (_, Some("n1:8:note_100")) => Ok(recovery_page(100, 13, 8, None)),
+                (_, unexpected) => panic!("unexpected recovery cursor {unexpected:?}"),
+            }
+        })
+        .expect("stale page set must rebuild from page one");
+
+        assert_eq!(snapshot.generation, 8);
+        assert_eq!(snapshot.loaded_rows, 113);
+        assert_eq!(snapshot.rows.len(), 113);
+        assert!(snapshot.rows.len() <= snapshot.total);
+        let ids = snapshot
+            .rows
+            .iter()
+            .map(|note| note.id.as_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ids.len(), 113, "rebuild must not duplicate stable ids");
+        assert!(ids.contains("note_001"));
+        assert!(ids.contains("note_113"));
+        assert!(
+            snapshot
+                .rows
+                .iter()
+                .all(|note| note.title.contains("generation 8")),
+            "no generation-seven row may survive the rebuild"
+        );
+
+        let mut state = AppState::new(None);
+        state.org.note_selected = 56;
+        state
+            .org
+            .install_note_snapshot(snapshot.clone(), Some("note_057"));
+        assert_eq!(
+            state.org.selected_note().map(|note| note.id.as_str()),
+            Some("note_057"),
+            "the same stable id remains selected when it survives"
+        );
+        state.org.note_selected = 112;
+        state
+            .org
+            .install_note_snapshot(snapshot, Some("note_missing"));
+        assert_eq!(
+            state.org.note_selected, 112,
+            "a removed selection falls back to the clamped final valid row"
+        );
+        assert!(state.org.selected_note().is_some());
+    }
+
+    #[test]
+    fn note_refresh_action_is_keyboard_and_palette_reachable() {
+        let mut state = AppState::new(None);
+        state.org.view = View::Notes;
+        assert!(super::super::state::action_available(
+            &state,
+            TuiAction::RefreshNotes
+        ));
+        assert!(
+            PALETTE_ENTRIES
+                .iter()
+                .any(|entry| { entry.action == TuiAction::RefreshNotes && entry.key_hint == "R" })
+        );
+        assert_eq!(
+            super::super::keymap::notes_action(KeyCode::Char('R')),
+            Some(TuiAction::RefreshNotes)
+        );
     }
 
     #[test]

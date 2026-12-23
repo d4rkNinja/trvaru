@@ -463,12 +463,7 @@ fn parallel_credential_creates_with_distinct_names_all_persist_exactly_once() {
     assert!(!contains_key_recursive(&list, value));
 }
 
-#[test]
-fn note_list_pagination_reports_total_and_continuation_without_duplicates() {
-    let dir = TestDir::new("note-pages");
-    let config = init_vault(&dir);
-    let pass_frames = frames(MASTER, &[]);
-
+fn create_notes_for_pagination(config: &str) -> Vec<String> {
     let mut created = Vec::new();
     for index in 0..6 {
         // Alternate a repeated title with unique titles so page boundaries
@@ -479,7 +474,7 @@ fn note_list_pagination_reports_total_and_continuation_without_duplicates() {
             format!("note-{index}")
         };
         let content = format!("note-content-canary-{index}");
-        let mut args = org_args(&config, &["note", "create", title.as_str()]);
+        let mut args = org_args(config, &["note", "create", title.as_str()]);
         args.push("--content-stdin".to_owned());
         if index % 2 == 0 {
             args.push("--pin".to_owned());
@@ -489,44 +484,53 @@ fn note_list_pagination_reports_total_and_continuation_without_duplicates() {
         let receipt = json_stdout(&output, "create paged note");
         created.push(receipt["noteId"].as_str().expect("note id").to_owned());
     }
+    created
+}
 
-    for limit in [1usize, 2, 6] {
-        let limit_text = limit.to_string();
-        let mut cursor: Option<String> = None;
-        let mut seen = Vec::new();
-        loop {
-            let mut args = org_args(&config, &["note", "list", "--limit", limit_text.as_str()]);
-            if let Some(cursor) = cursor.as_deref() {
-                args.push("--cursor".to_owned());
-                args.push(cursor.to_owned());
-            }
-            let output = run(&args, &pass_frames);
-            assert_no_canaries(&output, &[MASTER, RECOVERY]);
-            let page = json_stdout(&output, "note page");
-            assert_eq!(page["total"].as_u64(), Some(6));
-            assert_eq!(page["limit"].as_u64(), Some(u64::try_from(limit).unwrap()));
-            for item in page["items"].as_array().expect("note page items") {
-                assert!(!contains_key_recursive(item, "content"));
-                let id = item["id"].as_str().expect("note id").to_owned();
-                assert!(
-                    !seen.contains(&id),
-                    "note {id} appeared twice at limit {limit}"
-                );
-                seen.push(id);
-            }
-            match page["nextCursor"].as_str() {
-                Some(next) => cursor = Some(next.to_owned()),
-                None => break,
-            }
-            assert!(seen.len() <= 6, "pagination must terminate");
+fn assert_note_page_walk(config: &str, created: &[String], limit: usize) {
+    let pass_frames = frames(MASTER, &[]);
+    let limit_text = limit.to_string();
+    let mut cursor: Option<String> = None;
+    let mut generation = None;
+    let mut seen = Vec::new();
+    loop {
+        let mut args = org_args(config, &["note", "list", "--limit", limit_text.as_str()]);
+        if let Some(cursor) = cursor.as_deref() {
+            args.push("--cursor".to_owned());
+            args.push(cursor.to_owned());
         }
-        assert_eq!(seen.len(), 6, "every note enumerated at limit {limit}");
-        seen.sort();
-        let mut expected = created.clone();
-        expected.sort();
-        assert_eq!(seen, expected);
+        let output = run(&args, &pass_frames);
+        assert_no_canaries(&output, &[MASTER, RECOVERY]);
+        let page = json_stdout(&output, "note page");
+        assert_eq!(page["total"].as_u64(), Some(6));
+        assert_eq!(page["limit"].as_u64(), Some(u64::try_from(limit).unwrap()));
+        match generation {
+            Some(established) => assert_eq!(page["vaultRevision"].as_u64(), Some(established)),
+            None => generation = page["vaultRevision"].as_u64(),
+        }
+        for item in page["items"].as_array().expect("note page items") {
+            assert!(!contains_key_recursive(item, "content"));
+            let id = item["id"].as_str().expect("note id").to_owned();
+            assert!(
+                !seen.contains(&id),
+                "note {id} appeared twice at limit {limit}"
+            );
+            seen.push(id);
+        }
+        match page["nextCursor"].as_str() {
+            Some(next) => cursor = Some(next.to_owned()),
+            None => break,
+        }
+        assert!(seen.len() <= 6, "pagination must terminate");
     }
+    assert_eq!(seen.len(), 6, "every note enumerated at limit {limit}");
+    seen.sort();
+    let mut expected = created.to_vec();
+    expected.sort();
+    assert_eq!(seen, expected);
+}
 
+fn assert_text_note_pagination(config: &str) {
     // Human text names the readable range and the continuation.
     let text_args = [
         "note".to_owned(),
@@ -535,9 +539,9 @@ fn note_list_pagination_reports_total_and_continuation_without_duplicates() {
         "2".to_owned(),
         "--passphrase-stdin".to_owned(),
         "--config-dir".to_owned(),
-        config.clone(),
+        config.to_owned(),
     ];
-    let text_output = run(&text_args, &pass_frames);
+    let text_output = run(&text_args, &frames(MASTER, &[]));
     assert!(
         text_output.status.success(),
         "text list failed: {}",
@@ -546,14 +550,98 @@ fn note_list_pagination_reports_total_and_continuation_without_duplicates() {
     let text = String::from_utf8_lossy(&text_output.stdout);
     assert!(text.contains("showing 1-2 of 6 notes"), "got: {text}");
     assert!(text.contains("run again with --cursor"), "got: {text}");
+}
 
+fn assert_unknown_note_cursor_is_usage_error(config: &str) {
     // An unknown cursor is a typed usage failure, not a shifted window.
-    let stale_args = org_args(&config, &["note", "list", "--cursor", "note_missing"]);
-    let stale_output = run(&stale_args, &pass_frames);
+    let stale_args = org_args(config, &["note", "list", "--cursor", "note_missing"]);
+    let stale_output = run(&stale_args, &frames(MASTER, &[]));
     assert_eq!(stale_output.status.code(), Some(2));
     let error: serde_json::Value =
         serde_json::from_slice(&stale_output.stdout).expect("error envelope");
     assert_eq!(error["error"]["code"].as_str(), Some("USAGE_ERROR"));
+}
+
+fn assert_stale_note_cursor_contract(config: &str) {
+    let pass_frames = frames(MASTER, &[]);
+    // A mutation committed by a second CLI invocation is a typed stale-cursor
+    // failure. The machine contract tells automation to discard the partial
+    // enumeration and restart without --cursor rather than patching rows.
+    let first_page = json_stdout(
+        &run(
+            &org_args(config, &["note", "list", "--limit", "2"]),
+            &pass_frames,
+        ),
+        "first generation-bound CLI page",
+    );
+    let cursor = first_page["nextCursor"]
+        .as_str()
+        .expect("generation-bound continuation");
+    let first_generation = first_page["vaultRevision"]
+        .as_u64()
+        .expect("first CLI generation");
+    let boundary_id = first_page["items"][1]["id"]
+        .as_str()
+        .expect("page boundary id");
+    let pin_output = run(
+        &org_args(config, &["note", "unpin", boundary_id]),
+        &pass_frames,
+    );
+    assert_no_canaries(&pin_output, &[MASTER, RECOVERY]);
+    assert!(
+        pin_output.status.success(),
+        "second-client unpin failed: {}",
+        String::from_utf8_lossy(&pin_output.stderr)
+    );
+    let stale_continuation = run(
+        &org_args(
+            config,
+            &["note", "list", "--limit", "2", "--cursor", cursor],
+        ),
+        &pass_frames,
+    );
+    assert_eq!(stale_continuation.status.code(), Some(19));
+    assert_no_canaries(&stale_continuation, &[MASTER, RECOVERY]);
+    let stale_error: serde_json::Value =
+        serde_json::from_slice(&stale_continuation.stdout).expect("stale error envelope");
+    assert_eq!(stale_error["error"]["code"].as_str(), Some("STALE_CURSOR"));
+    assert!(
+        stale_error["error"]["message"]
+            .as_str()
+            .expect("stale message")
+            .contains("retry from the first page"),
+        "stale CLI error must document recovery: {stale_error}"
+    );
+
+    let rebuilt = json_stdout(
+        &run(
+            &org_args(config, &["note", "list", "--limit", "2"]),
+            &pass_frames,
+        ),
+        "rebuilt first CLI page",
+    );
+    assert!(
+        rebuilt["vaultRevision"]
+            .as_u64()
+            .expect("rebuilt generation")
+            > first_generation,
+        "rebuild must observe the committed mutation generation"
+    );
+    assert_eq!(rebuilt["total"].as_u64(), Some(6));
+}
+
+#[test]
+fn note_list_pagination_reports_total_and_continuation_without_duplicates() {
+    let dir = TestDir::new("note-pages");
+    let config = init_vault(&dir);
+    let created = create_notes_for_pagination(&config);
+
+    for limit in [1usize, 2, 6] {
+        assert_note_page_walk(&config, &created, limit);
+    }
+    assert_text_note_pagination(&config);
+    assert_unknown_note_cursor_is_usage_error(&config);
+    assert_stale_note_cursor_contract(&config);
 }
 
 fn create_note_for_label(config: &str, title: &str, content: &str) -> serde_json::Value {

@@ -94,6 +94,10 @@ pub(crate) fn credential_error(error: CredentialError) -> IpcError {
         CredentialError::Conflict | CredentialError::DuplicateName => {
             ipc_error_named("conflict", "credential revision or name conflict")
         }
+        CredentialError::StaleCursor { .. } => ipc_error_named(
+            "stale-cursor",
+            "the secure-note pagination cursor belongs to a different vault generation; discard the partial list and retry from the first page",
+        ),
         CredentialError::VaultContention => ipc_error_named(
             "conflict",
             "vault-level contention with a concurrent writer; retry the operation",

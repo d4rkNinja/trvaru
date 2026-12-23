@@ -706,6 +706,19 @@ pub(crate) enum CredentialError {
     /// compare-and-swap or publication races are `VaultContention` instead.
     #[error("credential revision conflict")]
     Conflict,
+    /// A well-formed pagination cursor was bound to a different authenticated
+    /// vault generation. This is not malformed input and not a durable item
+    /// revision precondition: the caller must discard the partial page set and
+    /// restart enumeration from the first page at the current generation.
+    #[error(
+        "pagination cursor belongs to vault revision {cursor_revision}, but the current vault revision is {current_revision}"
+    )]
+    StaleCursor {
+        /// Generation captured when the cursor was issued.
+        cursor_revision: u64,
+        /// Authenticated generation observed while validating the cursor.
+        current_revision: u64,
+    },
     /// Another writer held the vault mutation/transition lock or committed
     /// while this operation was reading/publishing its vault revision. This
     /// is vault-level contention, not a durable caller precondition failure;

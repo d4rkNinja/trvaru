@@ -273,6 +273,7 @@ pub(crate) const NOTES_BINDINGS: &[ActionBinding] = &[
     bind!('o', TuiAction::AssignNoteFolder, "assign folder"),
     bind!('t', TuiAction::EditNoteTags, "edit tags"),
     bind!('u', TuiAction::ClearNoteFilter, "clear note filter"),
+    bind!('R', TuiAction::RefreshNotes, "refresh"),
     bind!('q', TuiAction::Quit),
     bind!('L', TuiAction::LockAndExit),
     bind!('?', TuiAction::ShowHelp),

@@ -2,6 +2,7 @@ import { invoke as tauriInvoke, isTauri as detectTauri } from "@tauri-apps/api/c
 
 import { CredentialServiceError } from "@/features/credentials/service"
 import { NOTE_OPERATIONS, type NoteHistoryEntry, type NoteListPage, type NoteMetadata, type NoteMutationReceipt, type NoteService } from "./contracts"
+import { NotePageConsistencyError, rebuildConsistentPageSet } from "./pagination"
 
 type RecordValue = Record<string, unknown>
 
@@ -72,6 +73,7 @@ function parsePage(value: unknown, operation: string): NoteListPage {
   const total = count(root.total, operation)
   const offset = count(root.offset, operation)
   const limit = count(root.limit, operation)
+  const vaultRevision = count(root.vaultRevision, operation)
   if (limit < 1 || limit > 100 || offset > total) throw malformed(operation)
   const nextCursor = optionalText(root.nextCursor, operation, 128)
   if (root.nextCursor !== undefined && root.nextCursor !== null && nextCursor === undefined) throw malformed(operation)
@@ -80,6 +82,7 @@ function parsePage(value: unknown, operation: string): NoteListPage {
     total,
     offset,
     limit,
+    vaultRevision,
     nextCursor,
   }
 }
@@ -88,26 +91,26 @@ function parseList(value: unknown, operation: string): NoteMetadata[] {
 }
 
 /**
- * Follows the service cursor until the matching set is exhausted. The
- * engine caps a page at 100 and a vault at 10,000 notes; the guard stops a
- * malformed response from looping forever.
+ * Follows the service cursor until the matching set is exhausted inside one
+ * authenticated generation. A mutation under the walk is never papered over
+ * by row deduplication: the whole walk restarts from page one, and an
+ * exhausted typed stale-cursor failure remains visible to the caller.
  */
 async function listAllPages(
   invokePage: (cursor: string | undefined) => Promise<NoteListPage>,
 ): Promise<NoteMetadata[]> {
-  const rows: NoteMetadata[] = []
-  let cursor: string | undefined
-  for (let page = 0; page < 100; page += 1) {
-    const result = await invokePage(cursor)
-    rows.push(...result.items)
-    if (!result.nextCursor) return rows
-    cursor = result.nextCursor
+  try {
+    return (await rebuildConsistentPageSet(invokePage, 10_000)).items
+  } catch (error) {
+    if (error instanceof NotePageConsistencyError) {
+      throw new CredentialServiceError({
+        category: "internal",
+        code: "MALFORMED_RESPONSE",
+        message: "The secure-note listing was internally inconsistent.",
+      })
+    }
+    throw error
   }
-  throw new CredentialServiceError({
-    category: "internal",
-    code: "MALFORMED_RESPONSE",
-    message: "The secure-note listing did not terminate.",
-  })
 }
 function parseHistoryEntry(value: unknown, operation: string): NoteHistoryEntry {
   const item = record(value, operation)

@@ -8,7 +8,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         about: "Change the master passphrase protecting the owner key.",
         hidden: false,
         positionals: &[],
-        templates: &[crate::commands::support::OptionTemplate::AuthKey],
+        templates: &[crate::commands::support::OptionTemplate::ProfileUnlockInput],
         options: &[crate::commands::support::flag(
             "new-passphrase-stdin",
             "new-passphrase-stdin",

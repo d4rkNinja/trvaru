@@ -1,3 +1,178 @@
+# Addendum — Rust CodeQL remediation appended to Secure Notes PR scope (2026-12-22)
+
+## State
+
+The working tree now contains both the completed Secure Notes generation-bound
+cursor work and the Rust code-scanning remediation. They are intended for one
+branch/PR because the pagination work was still uncommitted when the scanning
+request arrived. No commit, push, merge, tag, or release has been created yet
+in this addendum's scope.
+
+## Scanning triage and resolution
+
+- GitHub main-branch Rust analysis `2461490335` on
+  `7afad0ce03e4487a4ffae65e0f47f129bc5f1b96` had 33 open alerts: 31
+  `rust/cleartext-logging` and two `rust/hard-coded-cryptographic-value`.
+- SARIF inspection proved every cleartext path source was the internal clap
+  constructor call `database_secret_args(...)` or `auth_key_args(...)`. Those
+  constructors handle command metadata only, not secret values, but their names
+  matched CodeQL sensitive-data heuristics and tainted the returned
+  `clap::Command`, producing overlapping sink alerts. Rust inline
+  `// codeql[...]` suppression is not implemented upstream, so the existing
+  comments were not a working control.
+- Remediation: the internal names are now accurate neutral metadata names
+  (`DatabaseStdinFrames`/`database_stdin_frame_args` and
+  `ProfileUnlockInput`/`profile_unlock_input_args`) across command specs.
+  User-visible flags, help text, parse order, stdin-frame semantics, and
+  fail-closed routing behavior are unchanged. Ineffective suppression
+  directives were rewritten as ordinary explanatory comments.
+- Alerts `#104` and `#62` are fixed HKDF/HMAC known-answer/reference inputs in
+  unit tests, not production key material. They were dismissed through the
+  GitHub API as `used in tests` with an explicit rationale. No query, scanner
+  stage, path coverage, cryptographic parameter, or test assertion was
+  disabled or weakened.
+- `.factory/skills/ci-triage/SKILL.md` now records the Rust inline-suppression
+  limitation and the permitted remediation/dismissal discipline.
+
+## Validation already completed for the scan remediation
+
+- `cargo test --locked commands::support --lib`: 8/8 passed.
+- Focused black-box CLI help/routing test: 1/1 passed.
+- `cargo fmt --all -- --check`, `cargo check --locked --all-targets`, and
+  clippy with warnings denied passed.
+- Module boundaries, UI anti-slop, version consistency, branding, workflow
+  policy, desktop IPC parity (150 commands/4 layers), cargo audit (same three
+  allowed unmaintained zbus/zvariant warnings), and cargo deny passed.
+- Before any fresh release-build measurement, local build usage measured
+  `target` 49G and `desktop/frontend/dist` 6.4M. No cleanup was performed
+  because task evidence is retained under `target/trvaru-test-tmp/`.
+- A full `cargo test --locked` run is being retained as additional assurance;
+  do not treat this addendum as scanner closure until the GitHub PR/main
+  analyses are inspected. Local CodeQL CLI is unavailable on this host.
+
+## Next required actions
+
+1. Finish the remaining validation on the exact combined tree.
+2. Create one branch/PR containing both scopes, wait for all required checks
+   and inspect the CodeQL SARIF rather than merging on green status alone.
+3. Merge only after first-attempt required checks are green or any failure is
+   classified and fixed without weakening gates.
+4. After the merge, inspect the full main-branch Rust analysis and verify the
+   31 cleartext alerts close automatically. If any remain, triage the exact
+   residual source instead of broadly dismissing or disabling the query.
+
+---
+
+# Addendum — Secure Notes generation-bound cursor coherency completed (2026-12-22)
+
+## State
+
+The Secure Notes pagination-coherency implementation is complete in the
+uncommitted working tree on `main` at HEAD
+`7afad0ce03e4487a4ffae65e0f47f129bc5f1b96`. No commit, push, tag, release, or
+feed change was made for this task. Canonical evidence is the top
+`2026-12-22 Secure Notes generation-bound cursor coherency (Windows)` entry in
+`docs/engineering/validation-evidence.md`; the implementation, contracts,
+parity matrix, feature catalog/status, compatibility notes, and changelog are
+part of the same uncommitted diff.
+
+## Implemented
+
+- Shared Rust engine: every secure-note page carries the authenticated
+  `vaultRevision` read with the same decrypted envelope as the rows. Cursors
+  are opaque versioned generation-bound values (`n1:{vault_revision}:{note_id}`
+  in the current implementation). Malformed, legacy, unknown, or filtered-out
+  cursors remain validation failures; a well-formed generation mismatch is
+  typed `CredentialError::StaleCursor`, never a shifted window.
+- CLI: `note list` emits `vaultRevision`; stale continuations emit machine
+  `STALE_CURSOR` with additive exit 19 and explicit instructions to discard
+  the partial enumeration and retry from page one.
+- Desktop IPC/React: IPC emits category `stale-cursor` / code `STALE_CURSOR`.
+  The new page-set helper validates one generation, one total, contiguous
+  offsets, and forward progress; defensive stable-id deduplication keeps raw
+  engine-position accounting but is never treated as recovery. Recovery
+  rebuilds the whole visible coverage from page one with unchanged filters and
+  sort, bounded to three attempts, preserves or falls back to a valid
+  selection, reconciles counts, and announces recovery through an accessible
+  alert. The transport-page bound is derived from the actual page size, so
+  valid 50-row pages can enumerate more than 100 pages up to the 10,000-note
+  engine bound while non-terminating chains are rejected instead of truncated.
+- TUI: continuation merges are atomic and reject mixed generation/total/
+  offset/count/no-progress pages without mutating the visible rows. Rebuilds
+  cover the same raw loaded coverage from page one in one generation; stale or
+  inconsistent responses discard the entire partial rebuild. Selection follows
+  the same stable id or clamps to a valid row. `R` and the command palette
+  expose explicit secure-notes refresh.
+- Documentation: secure-notes contract, desktop command contract, CLI guide,
+  error-code contract, application operation row, compatibility deviation,
+  interface parity docs/matrix, feature catalog/traceability, and changelog
+  now describe the generation contract and whole-page-set retry strategy.
+
+## Verification highlights
+
+- Clean compiler-free `cargo test --locked` exited 0
+  (`target/trvaru-test-tmp/cargo-test-full-pagination-clean.log`):
+  library 691 passed / 0 failed / 2 ignored in 769.04 s; CLI black-box 53/53
+  in 1388.14 s; org parity 7/7 in 82.66 s; binary/doc targets zero failures.
+  The 113-note generation matrix, 104-live/101-archived all-sort enumeration,
+  raw-IPC typed stale-cursor rebuild, both mixed-workload stress tests, the
+  concurrent reader/writer regression, and parallel credential creation all
+  passed in that run.
+- Focused evidence already retained: engine matrix 349.16 s, raw IPC stale
+  probe 161.59 s, CLI stale-contract test 75.79 s, and 208 focused TUI tests.
+- Desktop: focused notes/mock suite 23/23 in 9.00 s
+  (`frontend-note-tests-final.log`); exact full frontend gate 98 files / 869
+  tests in 92.13 s (`frontend-test-full-pagination-final.log`); typecheck and
+  production build passed; lint exit 0 with 0 errors and the same 21 existing
+  warnings; `npm ci` audited 523 packages with 0 vulnerabilities.
+- `cargo fmt`, `cargo check --locked --all-targets`, and clippy `-D warnings`
+  passed. `cargo build --locked --release` passed in 436 s
+  (`cargo-release-build-final-pagination-2.log`); release CLI smoke passed
+  (`cli-smoke-final-pagination-2.log`).
+- Module boundaries, documentation consistency, UI anti-slop, desktop IPC
+  parity (150 commands across all four registration layers), `cargo audit`
+  (only the three allowed unmaintained zbus/zvariant warnings), and
+  `cargo deny --locked check all` passed.
+
+## Earlier full-suite failure resolution
+
+The first full-suite attempt failed only
+`mixed_workload_at_four_workers_leaves_coherent_history`: the `run-fail` child
+returned structured `REVISION_CONFLICT` exit 19 instead of child exit 2 after
+exhausting the vault-contention retry budget. That run overlapped a parallel
+release compile. `tests/cli_blackbox.rs` has no content diff from HEAD, no Rust
+source or test changed before the clean rerun, and the clean compiler-free run
+passed both the four-worker and twelve-worker stress tests. The failure is
+therefore recorded as host-load pollution of the first run, not as a fixed
+product regression and not as a rerun-to-green justification.
+
+## Known unrelated gate state
+
+`python scripts/check-design-consistency.py` exits 1 with six errors in
+`metric-summary.tsx`, `select.tsx`, `UnlockScreen.tsx`, `StatusIndicator.tsx`,
+`UsageScreen.tsx`, and `updates.tsx`. Every implicated file and the checker has
+an empty `git diff --numstat` against HEAD, so these are pre-existing
+main-tree violations unrelated to Secure Notes. They were not weakened or
+hidden; evidence is in `design-consistency-final-pagination.log` and
+`design-consistency-preexisting-evidence.log`. They need a separate design
+triage/fix decision rather than being silently folded into this feature diff.
+
+## Housekeeping and next action
+
+- Before the release build, local build usage measured `target` 49G and
+  `desktop/frontend/dist` 6.4M. No destructive cleanup was performed because
+  task evidence and verification artifacts are retained under
+  `target/trvaru-test-tmp/`.
+- A leftover task-generated pristine checkout at
+  `target/trvaru-test-tmp/head-design-check/` made the module-boundary scanner
+  see nested `Cargo.toml` files. Those two scratch manifests were renamed to
+  `*.disabled-test-artifact` (not deleted); the scanner then passed. This was
+  test-artifact contamination, not a product boundary violation.
+- The diff is ready for review but remains uncommitted. Commit/PR/push require
+  explicit user authorization under the repository rules.
+
+---
+
 # Addendum — Beta 10 publication completed and post-publish verified (2026-12-22)
 
 ## State

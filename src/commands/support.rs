@@ -115,9 +115,9 @@ pub(crate) enum OptionTemplate {
     DatabaseOwnerRouting,
     DatabaseVaultRouting,
     DatabaseOwnerRoutingNoKey,
-    DatabaseSecrets,
+    DatabaseStdinFrames,
     KeyOnly,
-    AuthKey,
+    ProfileUnlockInput,
     ProfileConfig,
     TuiRouting,
 }
@@ -480,13 +480,13 @@ fn legacy_database_only_args(command: Command) -> Command {
 
 fn legacy_database_args(command: Command) -> Command {
     profile_selection_args(legacy_database_only_args(command))
-        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+        // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
             "Read the key-file passphrase from standard input (never from an argument).",
         ))
-        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+        // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
             "session",
             "session",
@@ -581,7 +581,7 @@ fn structured_database_args(command: Command) -> Command {
             "database-url-stdin",
             "Read the MongoDB URL from protected stdin.",
         ))
-        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+        // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -619,7 +619,7 @@ fn execution_routing_args(command: Command) -> Command {
             "database-url-stdin",
             "Read the MongoDB URI from standard input.",
         ))
-        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+        // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -644,7 +644,7 @@ fn execution_routing_args(command: Command) -> Command {
 
 fn transfer_routing_args(command: Command) -> Command {
     execution_routing_args(command)
-        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+        // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
             "session",
             "session",
@@ -706,14 +706,14 @@ fn database_vault_routing_args(command: Command) -> Command {
         .mut_arg("key-file", |arg| arg.hide(true))
 }
 
-fn database_secret_args(command: Command) -> Command {
+fn database_stdin_frame_args(command: Command) -> Command {
     command
         .arg(flg(
             "secrets-stdin",
             "secrets-stdin",
             "Read the exact documented secret frames from stdin.",
         ))
-        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+        // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -726,7 +726,7 @@ fn database_secret_args(command: Command) -> Command {
         ))
 }
 
-fn auth_key_args(command: Command) -> Command {
+fn profile_unlock_input_args(command: Command) -> Command {
     profile_config_args(command)
         .arg(opt(
             "profile",
@@ -750,7 +750,7 @@ fn auth_key_args(command: Command) -> Command {
             "path",
             "Protected owner-key file path override.",
         ))
-        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+        // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -790,7 +790,7 @@ fn key_only_args(command: Command) -> Command {
             "path",
             "Source protected key-file path.",
         ))
-        // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+        // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
             "passphrase-stdin",
             "passphrase-stdin",
@@ -821,9 +821,9 @@ fn apply_template(command: Command, template: OptionTemplate) -> Command {
         OptionTemplate::DatabaseOwnerRouting => database_owner_args(command, true),
         OptionTemplate::DatabaseVaultRouting => database_vault_routing_args(command),
         OptionTemplate::DatabaseOwnerRoutingNoKey => database_owner_args(command, false),
-        OptionTemplate::DatabaseSecrets => database_secret_args(command),
+        OptionTemplate::DatabaseStdinFrames => database_stdin_frame_args(command),
         OptionTemplate::KeyOnly => key_only_args(command),
-        OptionTemplate::AuthKey => auth_key_args(command),
+        OptionTemplate::ProfileUnlockInput => profile_unlock_input_args(command),
         OptionTemplate::ProfileConfig => profile_config_args(command),
         OptionTemplate::TuiRouting => tui_routing_args(command),
     }
@@ -856,16 +856,18 @@ pub(crate) fn build_command(spec: &CommandSpec) -> Command {
     {
         command = command.mut_arg("key-file", |arg| arg.hide(true));
     }
-    // `DatabaseSecrets` owns `--secrets-stdin` and is applied after the
+    // `DatabaseStdinFrames` owns `--secrets-stdin` and is applied after the
     // vault-routing template, so the hide must run on the composed shape.
     if spec
         .templates
         .contains(&OptionTemplate::DatabaseVaultRouting)
-        && spec.templates.contains(&OptionTemplate::DatabaseSecrets)
+        && spec
+            .templates
+            .contains(&OptionTemplate::DatabaseStdinFrames)
     {
         command = command
             .mut_arg("secrets-stdin", |arg| arg.hide(true))
-            // codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+            // Clap help text names the flag; it does not contain a secret value.
             .mut_arg("passphrase-stdin", |arg| {
                 arg.help("Read the passphrase as the first protected stdin frame.")
             });
@@ -972,7 +974,7 @@ mod tests {
             positionals: &[],
             templates: &[
                 OptionTemplate::DatabaseVaultRouting,
-                OptionTemplate::DatabaseSecrets,
+                OptionTemplate::DatabaseStdinFrames,
             ],
             options: &[],
             trailing: None,

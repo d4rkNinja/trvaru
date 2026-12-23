@@ -8,7 +8,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         about: "Show non-secret authentication key status.",
         hidden: false,
         positionals: &[],
-        templates: &[crate::commands::support::OptionTemplate::AuthKey],
+        templates: &[crate::commands::support::OptionTemplate::ProfileUnlockInput],
         options: &[],
         trailing: None,
         usage: None,

@@ -18,8 +18,9 @@ The pinned legacy stable process codes are defined by `packages/schemas/src/cli-
 | 16 | authenticity, rollback, or integrity verification failed |
 | 17 | explicit operator confirmation is required or declined |
 | 18 | supervised executable failed or could not start |
+| 19 | retryable optimistic-concurrency conflict on the additive modern organization/notes surface; includes typed stale pagination cursors, whose retry is a fresh first page rather than cursor reuse |
 
-Exact command-specific usage must be tested against the legacy binary before the Rust implementation is frozen. Do not invent narrower meanings merely because they seem convenient.
+Exact command-specific usage must be tested against the legacy binary before the Rust implementation is frozen. Do not invent narrower meanings merely because they seem convenient. Exit 19 is additive Rust-surface vocabulary and is never emitted by frozen legacy-compatible routes.
 
 `trvaru run` and `trvaru agent run` propagate the child's own exit code. Child signal death maps to conventional `128+n`. Output-limit termination uses 143 with `termination: "output-limit"` in the documented execution output contract.
 

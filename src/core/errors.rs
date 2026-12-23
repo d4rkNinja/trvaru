@@ -95,6 +95,10 @@ pub enum ErrorCode {
     /// shared engine rejects a mutation because the object changed
     /// concurrently. Automation may retry after re-reading.
     RevisionConflict,
+    /// Retryable pagination-cursor generation mismatch. Automation must
+    /// discard the partial enumeration and restart from the first page rather
+    /// than reusing or merging the stale cursor.
+    StaleCursor,
 }
 
 impl ErrorCode {
@@ -113,7 +117,7 @@ impl ErrorCode {
             Self::SecurityIntegrityFailure => EXIT_SECURITY_INTEGRITY_FAILURE,
             Self::ConfirmationRequired => EXIT_CONFIRMATION_REQUIRED,
             Self::ExecutionFailed => EXIT_EXECUTION_FAILED,
-            Self::RevisionConflict => EXIT_REVISION_CONFLICT,
+            Self::RevisionConflict | Self::StaleCursor => EXIT_REVISION_CONFLICT,
         }
     }
 }

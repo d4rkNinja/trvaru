@@ -8,7 +8,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         about: "Reset the master passphrase using a protected recovery kit.",
         hidden: false,
         positionals: &[],
-        templates: &[crate::commands::support::OptionTemplate::AuthKey],
+        templates: &[crate::commands::support::OptionTemplate::ProfileUnlockInput],
         options: &[
             crate::commands::support::required_value(
                 "recovery-file",

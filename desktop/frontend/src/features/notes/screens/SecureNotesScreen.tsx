@@ -70,6 +70,13 @@ import { FolderPicker } from "@/features/organization/components/FolderPicker"
 import { TagPicker } from "@/features/organization/components/TagPicker"
 import { useClearOnWindowChange } from "@/hooks/use-clear-on-window-change"
 import type { NoteHistoryEntry, NoteMetadata, NoteService } from "../contracts"
+import {
+  isStaleCursorError,
+  mergeConsistentPage,
+  NotePageConsistencyError,
+  rebuildConsistentPageSet,
+  type ConsistentNotePageSet,
+} from "../pagination"
 import { MarkdownPreview } from "../components/MarkdownPreview"
 import { NoteEditorPane, type NoteEditorPaneHandle } from "../components/NoteEditorPane"
 import { NoteHistorySheet } from "../components/NoteHistorySheet"
@@ -103,6 +110,7 @@ type PendingTransition =
 type SortKey = "updated" | "title" | "created"
 
 const PANE_STORAGE_KEY = "Trvaru.notes-pane.v1"
+const PAGINATION_RECOVERY_MESSAGE = "Secure notes changed while pages were being read. The list was rebuilt consistently."
 const LIST_PANEL_ID = "notes-list"
 const EDITOR_PANEL_ID = "notes-editor"
 const PANE_DEFAULTS: Record<string, number> = { [LIST_PANEL_ID]: 30, [EDITOR_PANEL_ID]: 70 }
@@ -169,6 +177,9 @@ export function SecureNotesScreen({
   const [notes, setNotes] = useState<NoteMetadata[] | null>(null)
   const [nextCursor, setNextCursor] = useState<string | undefined>(undefined)
   const [total, setTotal] = useState(0)
+  const [vaultRevision, setVaultRevision] = useState<number | undefined>(undefined)
+  const [loadedRows, setLoadedRows] = useState(0)
+  const [pageNotice, setPageNotice] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [selected, setSelected] = useState<NoteMetadata | null>(null)
   const [query, setQuery] = useState("")
@@ -196,6 +207,8 @@ export function SecureNotesScreen({
   const isSplit = useSplitLayout(splitRef)
   const request = useRef(0)
   const continuationInFlight = useRef(false)
+  /** Coverage target measured in raw engine row positions, not deduplicated display rows. */
+  const coverageRows = useRef(100)
   const paneRef = useRef<NoteEditorPaneHandle | null>(null)
   const pendingBusyRef = useRef(false)
   const revealButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -268,6 +281,56 @@ export function SecureNotesScreen({
     [service, submittedQuery, folderFilter, tagFilter, pinnedOnly, archivedOnly, sortKey],
   )
 
+  const applyPageSet = useCallback((pageSet: ConsistentNotePageSet, preferredSelectionId?: string) => {
+    coverageRows.current = Math.max(pageSet.loadedRows, 100)
+    setNotes(pageSet.items)
+    setNextCursor(pageSet.nextCursor)
+    setTotal(pageSet.total)
+    setVaultRevision(pageSet.vaultRevision)
+    setLoadedRows(pageSet.loadedRows)
+    setError(null)
+    setSelected((previous) => {
+      const wantedId = preferredSelectionId ?? previous?.id
+      if (!wantedId) return null
+      const current = pageSet.items.find((note) => note.id === wantedId)
+      if (current) {
+        return previous?.id === wantedId && previous.revision === current.revision ? previous : current
+      }
+      // A moved/removed row must never leave selection pointing outside the
+      // installed generation. Falling back to the first visible row keeps a
+      // valid target; an empty result legitimately has no selection.
+      return pageSet.items[0] ?? null
+    })
+    setRevealed((current) =>
+      current && pageSet.items.some((note) => note.id === current.noteId) ? current : null,
+    )
+  }, [])
+
+  const recoverPageSet = useCallback(
+    async (id: number): Promise<boolean> => {
+      const preferredSelectionId = selected?.id
+      try {
+        // The retry unit is the entire visible coverage, never only the
+        // failed cursor. This captures the current filter/sort because
+        // pageRequest is the same closure that issued the stale continuation.
+        const rebuilt = await rebuildConsistentPageSet(pageRequest, Math.max(1, coverageRows.current))
+        if (id !== request.current) return false
+        applyPageSet(rebuilt, preferredSelectionId)
+        setPageNotice(PAGINATION_RECOVERY_MESSAGE)
+        return true
+      } catch (cause) {
+        if (id !== request.current) return false
+        if (isStaleCursorError(cause) || cause instanceof NotePageConsistencyError) {
+          setError("Secure notes are still changing. Use Refresh to retry a consistent list.")
+        } else {
+          setError(cause instanceof Error ? cause.message : "Secure notes could not be rebuilt.")
+        }
+        return false
+      }
+    },
+    [applyPageSet, pageRequest, selected?.id],
+  )
+
   const refresh = useCallback(async () => {
     const id = ++request.current
     // Invalidate any in-flight continuation: its cursor belongs to the old
@@ -275,54 +338,85 @@ export function SecureNotesScreen({
     continuationInFlight.current = false
     setLoadingMore(false)
     setNextCursor(undefined)
+    setPageNotice(null)
     setLoading(true)
     try {
-      // The service filters and sorts the full matching set before paging,
-      // so a continuation is the only way to see rows beyond the first 100.
-      const page = await pageRequest()
+      // Preserve the operator's loaded coverage rather than silently
+      // collapsing a fully enumerated list back to its first page.
+      const pageSet = await rebuildConsistentPageSet(pageRequest, Math.max(1, coverageRows.current))
       if (id !== request.current) return
-      setNotes(page.items)
-      setNextCursor(page.nextCursor)
-      setTotal(page.total)
-      setError(null)
-      setSelected((previous) => {
-        if (!previous) return null
-        const current = page.items.find((note) => note.id === previous.id) ?? null
-        return current && previous.revision === current.revision ? previous : current
-      })
-      setRevealed((current) =>
-        current && page.items.some((note) => note.id === current.noteId) ? current : null,
-      )
+      applyPageSet(pageSet)
     } catch (cause) {
-      if (id === request.current) setError(cause instanceof Error ? cause.message : "Secure notes could not be loaded.")
+      if (id === request.current) {
+        if (isStaleCursorError(cause) || cause instanceof NotePageConsistencyError) {
+          setError("Secure notes changed repeatedly while loading. Use Refresh to retry a consistent list.")
+        } else {
+          setError(cause instanceof Error ? cause.message : "Secure notes could not be loaded.")
+        }
+      }
     } finally {
       if (id === request.current) setLoading(false)
     }
-  }, [pageRequest])
+  }, [applyPageSet, pageRequest])
 
   const loadMore = useCallback(async () => {
-    if (!nextCursor || continuationInFlight.current) return
+    if (!nextCursor || continuationInFlight.current || vaultRevision === undefined) return
+    // The intended page set includes this continuation. Remember that target
+    // before issuing it so a stale-cursor rebuild recovers the same coverage
+    // automatically instead of collapsing back to page one only.
+    coverageRows.current = Math.max(coverageRows.current, Math.min(total, loadedRows + 100))
     const id = request.current
     continuationInFlight.current = true
     setLoadingMore(true)
     try {
       const page = await pageRequest(nextCursor)
       if (id !== request.current) return
-      setNotes((current) => [...(current ?? []), ...page.items])
-      setNextCursor(page.nextCursor)
-      setTotal(page.total)
-      setError(null)
+      const merged = mergeConsistentPage(
+        {
+          items: notes ?? [],
+          total,
+          nextCursor,
+          vaultRevision,
+          loadedRows,
+        },
+        page,
+      )
+      applyPageSet(merged)
     } catch (cause) {
-      if (id === request.current) setError(cause instanceof Error ? cause.message : "More secure notes could not be loaded.")
+      if (id !== request.current) return
+      if (isStaleCursorError(cause) || cause instanceof NotePageConsistencyError) {
+        await recoverPageSet(id)
+      } else {
+        setError(cause instanceof Error ? cause.message : "More secure notes could not be loaded.")
+      }
     } finally {
       continuationInFlight.current = false
       if (id === request.current) setLoadingMore(false)
     }
-  }, [nextCursor, pageRequest])
+  }, [applyPageSet, loadedRows, nextCursor, notes, pageRequest, recoverPageSet, total, vaultRevision])
 
+  const filterKey = useMemo(
+    () =>
+      JSON.stringify([
+        submittedQuery,
+        folderFilter,
+        tagFilter,
+        pinnedOnly,
+        archivedOnly,
+        sortKey,
+      ]),
+    [submittedQuery, folderFilter, tagFilter, pinnedOnly, archivedOnly, sortKey],
+  )
+  const previousFilterKey = useRef(filterKey)
   useEffect(() => {
+    if (previousFilterKey.current !== filterKey) {
+      // A different filter/sort is a different result ordering. Start that
+      // ordering at page one; only same-filter refreshes preserve coverage.
+      coverageRows.current = 100
+      previousFilterKey.current = filterKey
+    }
     void refresh()
-  }, [refresh])
+  }, [filterKey, refresh])
 
   useEffect(() => {
     if (!revealed) return
@@ -1030,7 +1124,19 @@ export function SecureNotesScreen({
             <AlertDescription row className="flex flex-wrap items-center justify-between">
               <span>{error}</span>
               <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
-                Retry
+                Refresh
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </PageBody>
+      ) : null}
+      {pageNotice && !error ? (
+        <PageBody className="flex-none">
+          <Alert>
+            <AlertDescription row className="flex flex-wrap items-center justify-between">
+              <span>{pageNotice}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => setPageNotice(null)}>
+                Dismiss
               </Button>
             </AlertDescription>
           </Alert>
