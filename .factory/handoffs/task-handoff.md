@@ -7,7 +7,8 @@ There is no GitHub release object for `v0.1.0-beta.11`; the annotated tag still
 points at the pre-fix main commit `99c65cd271ae82c63ffb9e351a8fa8d85784ff62`
 and may be moved only after the fix lands on main through a PR.
 
-The working tree contains the intended single fix PR scope, not yet committed:
+PR #64 (`fix/beta11-windows-acl-race`) is open with the release-blocking fix.
+Its original commit contained:
 
 - `src/infrastructure/windows_acl.rs`: collision-proof ACL export staging
   names (process id + atomic sequence + 96 bits OS randomness), cleanup after
@@ -23,6 +24,15 @@ The working tree contains the intended single fix PR scope, not yet committed:
 - `CHANGELOG.md`, `.factory/skills/ci-triage/SKILL.md`, and
   `docs/engineering/validation-evidence.md` record the user-visible fix,
   triage knowledge, and evidence.
+
+A follow-up workflow-only correction is being added to the same PR after
+three zero-step hosted-runner acquisition cancellations of the x86_64 macOS
+build: x86_64 desktop/CLI build matrices now use the documented standard
+`macos-15-intel` runner label in pull-request/debug builds and signed release
+builds instead of adding a second job to the arm64 `macos-15` pool. aarch64
+remains on `macos-15`. The pinned actionlint binary is updated to v1.7.12 so
+the static workflow gate recognizes the standard label; the binary remains
+SHA-256-verified.
 
 ## Exact failure and root cause
 
@@ -57,15 +67,15 @@ threads can overwrite/remove one another's export and surface spurious
 
 ## Required next actions
 
-1. Commit this exact reviewed diff on a fix branch and open one PR to `main`.
-2. Watch every required PR check. Treat macOS zero-step runner-acquisition
-   cancellation as infrastructure only after preserving runner/step evidence;
-   treat any executed test failure as code.
-3. Merge only when required checks are green. Do not accept skipped applicable
+1. Commit and push the runner correction to PR #64, then watch every PR check
+   on the final head. Treat macOS zero-step runner-acquisition cancellation as
+   infrastructure only after preserving runner/step evidence; treat any
+   executed test failure as code.
+2. Merge only when required checks are green. Do not accept skipped applicable
    verification as success.
-4. Move the unpublished `v0.1.0-beta.11` tag to the fixed merged main commit,
+3. Move the unpublished `v0.1.0-beta.11` tag to the fixed merged main commit,
    then run one signed release pipeline under a watcher until it finishes.
-5. Verify all signed artifacts, checksums, provenance, updater signatures, CLI
+4. Verify all signed artifacts, checksums, provenance, updater signatures, CLI
    version, post-publish download checks, and beta updater feed before final
    completion. OS-specific conditional steps and PR-only dependency review are
    intentional; every applicable release verification/publication job must run

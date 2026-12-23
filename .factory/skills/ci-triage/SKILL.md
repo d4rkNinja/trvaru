@@ -116,8 +116,10 @@ Builds the `fuzz/` targets on nightly and replays the committed corpus.
 
 Unsigned Tauri installers for windows-x86_64, macos-aarch64, macos-x86_64,
 linux-x86_64 plus the standalone CLI archive, then `scripts/ci/verify-artifacts.py`
-and `scripts/smoke-cli.py`. Runs on PRs, main pushes (docs-only pushes are
-skipped), version tags, and manual dispatch.
+and `scripts/smoke-cli.py`. macOS aarch64 uses the arm64 `macos-15` pool;
+macOS x86_64 uses the standard Intel `macos-15-intel` pool so it does not
+consume scarce arm64 capacity merely to cross-compile. Runs on PRs, main
+pushes (docs-only pushes are skipped), version tags, and manual dispatch.
 
 ### Production release (`release.yml`)
 
@@ -155,7 +157,10 @@ README link bump) on main through a PR, then tag the main tip and push it.
 
 - macOS arm64: `The job was not acquired by Runner of type hosted even after
   multiple attempts` (with a capacity-constraints notice). The job is
-  cancelled after ~25 minutes. Rerun the failed job; it is not a code failure.
+  cancelled after a queue timeout. Rerun the failed job only after preserving
+  `runner_id: 0`/empty-runner/zero-step evidence and the hosted-runner
+  annotation; it is not a code failure. If the x86_64 build is involved,
+  verify it is on `macos-15-intel` rather than competing for the arm64 pool.
 - Node.js 20 deprecation annotations and CodeQL database-cleanup notices are
   noise.
 - Contention-family failures are **code until proven otherwise**, not load
