@@ -125,6 +125,24 @@ release reruns the complete gates and signed platform builds, so the duplicate
 aarch64 job would only compete with the release for scarce hosted arm64
 capacity.
 
+### Scarce macOS arm64 serialization
+
+The `macos-15` matrix legs in `test.yml`, `build.yml`, and `release.yml` share
+a same-ref job-level concurrency group named `trvaru-macos-arm64-<ref>`.
+Ubuntu, Windows, and `macos-15-intel` matrix legs use run-unique groups and
+remain parallel. This means the macOS Rust test and unsigned/signed aarch64
+build for one ref cannot enter the scarce hosted arm64 runner pool at the same
+time. `cancel-in-progress` is false at that job level; a later workflow does
+not kill a running arm64 job merely by reaching the group. Superseded PR runs
+are still cancelled by the top-level workflow concurrency policy.
+
+A job waiting for this concurrency group is waiting by design, not yet a
+runner-capacity casualty. Classify capacity only after it leaves that ordering
+state and use the zero-step evidence rule below. GitHub's external arm64
+capacity shortage can still delay or cancel the serialized job, and jobs from
+independent refs can still coexist; the workflow rule removes same-ref
+self-contention without removing any test, build, or security gate.
+
 ### Production release (`release.yml`)
 
 Only a pushed `v*.*.*` tag (or a manual dispatch) starts it; merging a PR never

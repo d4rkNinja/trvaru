@@ -192,6 +192,15 @@ jobs:
     if: ${{ inputs.resume_run_id == '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    concurrency:
+      # Serialize only the arm64 macOS leg with other same-ref workflows that
+      # need the scarce hosted arm64 pool. Other matrix legs receive a
+      # run-unique group so they remain parallel. cancel-in-progress stays
+      # false: a running arm64 job must not be killed merely because another
+      # workflow reaches the group; superseded-run cancellation remains owned
+      # by each workflow's top-level concurrency policy.
+      group: ${{ matrix.os == 'macos-15' && format('trvaru-macos-arm64-{0}', github.ref) || format('trvaru-independent-{0}-{1}', github.run_id, matrix.os) }}
+      cancel-in-progress: false
     strategy:
       # latest.json is assembled once downstream from every platform, so the
       # platform builds can run in parallel; the verify job re-checks all
