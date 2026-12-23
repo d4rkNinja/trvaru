@@ -1,3 +1,78 @@
+# Addendum — beta.11 Windows ACL race fix prepared for PR (2026-12-23)
+
+## State
+
+The beta.11 release run `51262096683` is confirmed failed and unpublished.
+There is no GitHub release object for `v0.1.0-beta.11`; the annotated tag still
+points at the pre-fix main commit `99c65cd271ae82c63ffb9e351a8fa8d85784ff62`
+and may be moved only after the fix lands on main through a PR.
+
+The working tree contains the intended single fix PR scope, not yet committed:
+
+- `src/infrastructure/windows_acl.rs`: collision-proof ACL export staging
+  names (process id + atomic sequence + 96 bits OS randomness), cleanup after
+  success/failure, and a 1,600-name parallel regression test.
+- `tests/cli_blackbox.rs`: target-local isolated per-user config roots for
+  black-box subprocesses, with thread-local cleanup. This addresses nextest
+  process isolation; the serial mutex cannot serialize separate test processes.
+- `.github/workflows/test.yml`: Rust tests use `--no-fail-fast`, and doc tests
+  still run unless the job is cancelled, so one failure cannot hide remaining
+  cases. Failure semantics are unchanged.
+- `.gitattributes`: Rust sources are `text eol=lf`, matching rustfmt's Unix
+  newline requirement on Windows checkouts.
+- `CHANGELOG.md`, `.factory/skills/ci-triage/SKILL.md`, and
+  `docs/engineering/validation-evidence.md` record the user-visible fix,
+  triage knowledge, and evidence.
+
+## Exact failure and root cause
+
+Release job `158346729580` (`Rust tests (windows-2025)`) failed in
+`note_generation_cursors_rebuild_exactly_across_mutations_sorts_filters_and_clients`:
+a concurrent pin worker panicked with `pin generation note: Storage` after
+117.109 s. Nextest stopped at the first failure, leaving 609/751 tests unrun;
+the downstream release verification/publish jobs were correctly skipped.
+
+The root cause is not a product logic assertion and not a runner-capacity
+flake. Windows ACL validation named `icacls /save` staging files only by
+process id and `SystemTime::now()` nanoseconds. A primitive harness produced
+1,600 names but only 1,437 unique values (163 collisions), proving concurrent
+threads can overwrite/remove one another's export and surface spurious
+`CredentialError::Storage`.
+
+## Validation completed locally
+
+- Exact failed release-gate test on fixed tree: 1/1 passed in 271.18 s.
+- Full `cargo test --locked`: exit 0; library 692/692 (2 ignored), CLI
+  black-box 53/53, org parity 7/7. This included both mixed-workload stress
+  tests, concurrent readers/writers, parallel credential creation, concurrent
+  CLI note mutations, and the ACL export regression.
+- Final workspace isolation nextest filter: 3/3 passed in 30.279 s.
+- `cargo fmt --check`, `cargo check --locked --all-targets`, strict clippy,
+  cargo doc, actionlint, workflow policy, docs consistency, module boundaries,
+  UI anti-slop, branding, versions, beta.11 release-note extraction, IPC
+  parity, cargo audit, and cargo deny pass. Cargo audit has only the same
+  three allowed unmaintained zbus/zvariant-family warnings.
+- Canonical detail is the top `2026-12-23 Windows ACL export race` entry in
+  `docs/engineering/validation-evidence.md`.
+
+## Required next actions
+
+1. Commit this exact reviewed diff on a fix branch and open one PR to `main`.
+2. Watch every required PR check. Treat macOS zero-step runner-acquisition
+   cancellation as infrastructure only after preserving runner/step evidence;
+   treat any executed test failure as code.
+3. Merge only when required checks are green. Do not accept skipped applicable
+   verification as success.
+4. Move the unpublished `v0.1.0-beta.11` tag to the fixed merged main commit,
+   then run one signed release pipeline under a watcher until it finishes.
+5. Verify all signed artifacts, checksums, provenance, updater signatures, CLI
+   version, post-publish download checks, and beta updater feed before final
+   completion. OS-specific conditional steps and PR-only dependency review are
+   intentional; every applicable release verification/publication job must run
+   and pass.
+
+---
+
 # Addendum — Rust CodeQL remediation appended to Secure Notes PR scope (2026-12-22)
 
 ## State

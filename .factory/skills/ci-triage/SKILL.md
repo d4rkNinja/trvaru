@@ -73,14 +73,17 @@ Reusable workflows: Test gate, Security gate, Fuzz (short).
 | Frontend dist (shared) | `npm ci` + `npm run build`, SHA-256 manifest | `npm --prefix desktop/frontend ci; npm --prefix desktop/frontend run build` |
 | Rust quality | fmt, check, clippy `-D warnings`, `cargo doc -D warnings` | `cargo fmt --all -- --check; cargo check --locked --all-targets; cargo clippy --locked --all-targets -- -D warnings; cargo doc --locked --no-deps --all-features` |
 | Headless CLI (no GTK/WebKit) | release build `--no-default-features` + `scripts/ci/headless-cli-smoke.sh` | `cargo build --locked --release --bin trvaru --no-default-features` |
-| Rust tests (ubuntu-24.04, macos-15, windows-2025) | `cargo nextest run --locked --all-targets`, then `cargo test --locked --doc` | same (build the frontend dist first: tauri-codegen needs `desktop/frontend/dist`) |
+| Rust tests (ubuntu-24.04, macos-15, windows-2025) | `cargo nextest run --locked --all-targets --no-fail-fast`, then `cargo test --locked --doc` | same (build the frontend dist first: tauri-codegen needs `desktop/frontend/dist`) |
 | Frontend | `npm ci`, typecheck, lint, test, build (Node 22) | `npm --prefix desktop/frontend run typecheck; ... run lint; ... run test; ... run build` |
 | Repository policy checks | `check-module-boundaries.py`, `check-docs.py`, `check-ui-anti-slop.py`, `check-versions.py`, `check-branding.py`, `check-workflows.py`, `check-desktop-ipc-parity.py` | the same `python -B scripts/...` commands |
 | Coverage gate | `cargo llvm-cov --locked --all-targets --lcov`, then `scripts/check-coverage.py` (overall 60%, critical 80%, desktop IPC 40%) | same with `cargo llvm-cov` installed |
 
 Rust tests are the long pole (about 18 to 32 minutes per OS). `nextest` is
 installed with `continue-on-error`, so a Windows install-action flake falls back
-to `cargo test` instead of failing the job.
+to `cargo test` instead of failing the job. Both paths use `--no-fail-fast` so
+one failing case cannot hide the remaining test evidence, and documentation
+tests still run unless the job itself is cancelled; any failed step keeps the
+job red.
 
 ### Security gate (`security.yml`)
 
@@ -274,8 +277,18 @@ treats that zero-link object as an already-published snapshot while path
 inspection and counts above one stay strict; first-attempt macOS CI on the
 carrying commit is the authoritative proof. Raw errno matching uses
 platform constants, so macOS/Linux errno-number differences do not
-misclassify stable errors. Remaining items below stay open until their own
-evidence lands.
+misclassify stable errors. Beta.11 release run 51262096683 exposed one
+additional Windows-only race: `read_dacl_sddl` staged `icacls /save` output
+at a sibling name derived only from process id and `SystemTime::now()`.
+Windows timer granularity lets concurrent threads in one process choose the
+same name (a primitive 8x200 harness produced 1,600 names but only 1,437
+unique values), so one mutation could remove or overwrite another mutation's
+ACL export and surface a spurious `CredentialError::Storage`. The fix uses
+an atomic per-process sequence plus 96 bits of OS randomness in the staging
+name and always attempts cleanup. Response for a Windows concurrent mutation
+`Storage` panic remains the same: reproduce/trace, fix through a PR, and do
+not rerun-to-green. Remaining items below stay open until their own evidence
+lands.
 
 - [ ] Reproduce the `mixed_workload_at_twelve_workers_leaves_coherent_history`
       `REVISION_CONFLICT` deterministically with a local stress loop; until
@@ -291,9 +304,20 @@ evidence lands.
       exhaustion) are retryable contention, not an immediate
       `StoreError::Operation`/`DATASTORE_FAILURE` (#44 plus publication
       `Busy` -> `Conflict` in this fix).
-- [ ] Validate the POSIX opened-snapshot replacement fix on first-attempt
+- [x] Validate the POSIX opened-snapshot replacement fix on first-attempt
       macOS CI. Regression pin:
-      `opened_snapshot_unlinked_by_atomic_replacement_is_not_hardlink_exposure`.
+      `opened_snapshot_unlinked_by_atomic_replacement_is_not_hardlink_exposure`;
+      the beta.10 fixed-commit macOS leg and signed release matrix passed.
+- [x] Remove the Windows ACL export staging-name race. Regression pin:
+      `acl_export_staging_names_are_unique_across_parallel_threads`; exact
+      beta.11 release failure was job 158346729580,
+      `note_generation_cursors_rebuild_exactly_across_mutations_sorts_filters_and_clients`
+      -> `pin generation note: Storage`.
+- [x] Isolate black-box CLI per-user config state under nextest. Because
+      nextest runs each test in a separate process, the in-process serial
+      mutex cannot serialize machine-local workspace/profile registries;
+      `run_with_frames` now gives each test thread/process an isolated
+      target-local `HOME`/`APPDATA`/`XDG_CONFIG_HOME` root.
 - [ ] Audit every remaining profile-registry read caller: transient
       `ProfileAccessError::Busy` is now distinct at the access boundary, and
       database-status/vault-default paths map it to conflict-class errors, but
