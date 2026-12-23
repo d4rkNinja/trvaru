@@ -4,6 +4,8 @@ All notable Trvaru release changes are documented here. Versions use semantic ve
 
 ## [Unreleased]
 
+## [0.1.0-beta.11] - 2026-12-23
+
 ### Fixed
 
 - **Secure Notes pagination now rejects stale continuations instead of mixing orderings.** Continuation cursors are bound to the authenticated vault generation, and every page carries `vaultRevision`; pin, unpin, edit, rename, create, archive, restore, or filter-membership changes committed by another client make a continuation fail as typed `STALE_CURSOR` (CLI exit 19, desktop IPC category `stale-cursor`) rather than resuming after a moved row. CLI automation must discard the partial list and restart from page one. Desktop and the TUI rebuild the visible page set from page one with unchanged filters and sort, reject mixed generations, deduplicate repeated stable ids only as a defensive malformed-response guard, reconcile loaded counts, preserve a valid selection, and surface an accessible refresh or recovery message.
