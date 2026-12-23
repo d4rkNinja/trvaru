@@ -132,7 +132,10 @@ does. The comment at the top of the file is authoritative: validate -> complete
 gates (test + security) -> signed builds -> verify -> SBOM, checksums,
 attestation -> draft release -> publish -> verify downloads. Signed builds wait
 for the gates so the macOS Rust test leg and the aarch64 build never compete
-for the same scarce hosted arm64 runner pool.
+for the same scarce hosted arm64 runner pool. Downloads-manifest history lookup
+uses the unfiltered releases API with a version-tag filter because
+`/releases/latest` ignores prereleases and would lose beta history;
+enumeration or prior-manifest download failure fails closed.
 
 ## Release prerequisites (checked by the validate job)
 
@@ -380,7 +383,8 @@ lands.
 - [ ] Validate the serialized release ordering on the first tag-triggered
       release after it merges: the complete test/security gates must finish
       before any signed build is created, no duplicate unsigned tag-triggered
-      `build.yml` run may appear, and no two long macOS arm64 release jobs may
+      `build.yml` run may appear, `downloads.json` must carry the prior beta
+      release history forward, and no two long macOS arm64 release jobs may
       queue concurrently.
 - [ ] Record whether the longer serialized release wall-clock is acceptable or
       whether a follow-up should isolate only the aarch64 build behind gates
