@@ -1,12 +1,13 @@
 name: Production release
 
 # Signed release pipeline for version tags (v*.*.*):
-#   validate -> (gates (test + security) || signed builds) -> verify
+#   validate -> gates (test + security) -> signed builds -> verify
 #   -> SBOM/checksum/attestation -> draft release -> publish.
-# Gates and signed builds run in parallel on the same commit to shorten the
-# run, but verify needs BOTH, so nothing is published unless every gate and
-# every artifact check passed. Secrets are only ever passed into the signed
-# build step environment, never echoed.
+# Signed builds wait for the complete gates so the macOS test leg and the
+# aarch64 build never compete for the same scarce hosted arm64 runner pool.
+# Verify needs BOTH gates and builds, so nothing is published unless every
+# gate and every artifact check passed. Secrets are only ever passed into the
+# signed build step environment, never echoed.
 #
 # Resume mode (workflow_dispatch): reuses the retained signed artifacts of a
 # previous release run for the SAME tag commit, skipping gates and builds.
@@ -182,9 +183,12 @@ jobs:
 
   build-signed:
     name: Signed build (${{ matrix.label }})
-    # Runs in parallel with the gates (same commit) to shorten the critical
-    # path; verify still requires both, so a failed gate can never publish.
-    needs: validate
+    # Start signed builds only after the complete test and security gates.
+    # This deliberately trades wall-clock speed for reliable use of scarce
+    # hosted macOS arm64 capacity: the macOS test leg and the aarch64 build
+    # never compete for the same runner pool. Verify still requires every
+    # gate and build, so a failed gate can never publish.
+    needs: [validate, gates, security-gates]
     if: ${{ inputs.resume_run_id == '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90

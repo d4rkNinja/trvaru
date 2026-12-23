@@ -2,6 +2,22 @@
 
 This register records current evidence and its limits. It must not be read as a release approval. Evidence is host- and scope-bound; unlisted platforms, deployment shapes, and interface behaviors are unverified.
 
+## 2026-12-23 release signed-build serialization for hosted macOS arm64 capacity
+
+Scope: release workflow ordering and documentation only. This is static workflow evidence plus release-run capacity triage; it is not yet runtime evidence from a tag-triggered release using the serialized ordering.
+
+Change: `release.yml` now makes the signed build matrix depend on successful completion of both reusable gate workflows (`gates` and `security-gates`) instead of only `validate`. The normal release order is therefore validate -> complete test/security gates -> signed platform builds -> artifact verification -> SBOM/checksums/attestation -> draft -> publish -> published-download verification. This deliberately lengthens the release critical path, but the macOS Rust test leg and the macOS aarch64 signed build can no longer consume the scarce hosted arm64 runner pool at the same time. No test, security scanner, artifact verification, signature, provenance, or publish gate is removed or weakened.
+
+Motivating evidence: beta.11 release run `51320747461` on commit `4acb4c52cbc151553953b7b8cba6ba54f30feb28` hit repeated hosted-capacity cancellations before checkout. The macOS aarch64 signed build was cancelled with `runner_id: 0`, an empty runner name, zero steps, and the exact annotation `The job was not acquired by Runner of type hosted even after multiple attempts` in attempts 1 through 8. The macOS Rust test leg had the same zero-step capacity signature in its initial and later queued attempts, then acquired a runner in attempt 7 and passed; the aarch64 build finally acquired a runner in attempt 9 and passed. The successful test/build results were genuine executions, but the repeated zero-step casualties showed that queueing both long arm64 jobs together is structurally fragile: whichever job does not obtain the scarce runner can exhaust GitHub's roughly 15-minute acquisition window while the other occupies it.
+
+Evidence:
+
+- Pinned actionlint v1.7.12 passed over all workflow files in the change worktree.
+- `scripts/check-workflows.py`, `scripts/check-docs.py`, `scripts/check-versions.py`, and `scripts/check-branding.py` passed in the change worktree.
+- Static diff inspection confirms the workflow dependency change is limited to release job ordering plus explanatory documentation; no scanner gains `continue-on-error`, no required job is removed, no coverage/test threshold changes, and release publish permissions remain limited to the publish job.
+
+Limits: pull-request CI validates syntax, policy, and the normal product gates, but it does not execute the tag-triggered release workflow ordering. The first post-merge tag release must explicitly verify that all test/security gates complete before any signed build starts. Resume-mode artifact reuse is unchanged and remains a manual-dispatch recovery path, not evidence that gates ran in the resumed run. No self-hosted runner, paid runner, cross-compilation substitution, or platform reduction is introduced by this change.
+
 ## 2026-12-23 Windows ACL export race and complete Rust-test evidence (Windows)
 
 Scope: native Windows x86_64 host, debug Rust tests, black-box CLI subprocesses, workflow syntax/policy validation, and release-failure log triage for beta.11. This is not yet published-release evidence and not macOS/Linux evidence for the fixed commit; the PR and first-attempt fixed-release pipelines remain authoritative for those platforms.

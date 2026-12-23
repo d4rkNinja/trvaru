@@ -124,9 +124,11 @@ pushes (docs-only pushes are skipped), version tags, and manual dispatch.
 ### Production release (`release.yml`)
 
 Only a pushed `v*.*.*` tag (or a manual dispatch) starts it; merging a PR never
-does. The comment at the top of the file is authoritative: validate -> gates
-(test + security) in parallel with signed builds -> verify -> SBOM, checksums,
-attestation -> draft release -> publish -> verify downloads.
+does. The comment at the top of the file is authoritative: validate -> complete
+gates (test + security) -> signed builds -> verify -> SBOM, checksums,
+attestation -> draft release -> publish -> verify downloads. Signed builds wait
+for the gates so the macOS Rust test leg and the aarch64 build never compete
+for the same scarce hosted arm64 runner pool.
 
 ## Release prerequisites (checked by the validate job)
 
@@ -161,6 +163,11 @@ README link bump) on main through a PR, then tag the main tip and push it.
   `runner_id: 0`/empty-runner/zero-step evidence and the hosted-runner
   annotation; it is not a code failure. If the x86_64 build is involved,
   verify it is on `macos-15-intel` rather than competing for the arm64 pool.
+  When recovering a release created before serialized release ordering, do not
+  requeue two long arm64 casualties together: once the run is terminal, requeue
+  one proven zero-step job, preserve the other's successful or cancelled state,
+  and requeue the next only after the first reaches a terminal state. This is
+  not a gate bypass; it is runner-pool serialization.
 - Node.js 20 deprecation annotations and CodeQL database-cleanup notices are
   noise.
 - Contention-family failures are **code until proven otherwise**, not load
@@ -366,6 +373,15 @@ lands.
 - [ ] Treat `The job was not acquired by Runner of type hosted` as
       infrastructure-only: rerun the failed job, never mark it as a code
       failure.
+- [ ] Validate the serialized release ordering on the first tag-triggered
+      release after it merges: the complete test/security gates must finish
+      before any signed build is created, and no two long macOS arm64 release
+      jobs may queue concurrently.
+- [ ] Record whether the longer serialized release wall-clock is acceptable or
+      whether a follow-up should isolate only the aarch64 build behind gates
+      while keeping non-macOS builds parallel without duplicating workflow
+      logic.
+
 ## Required outputs
 
 A classified failure (code, prerequisite, capacity, or contention) with the exact
