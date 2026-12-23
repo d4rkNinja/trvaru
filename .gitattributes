@@ -1,2 +1,5 @@
+# Rust sources use rustfmt newline_style=Unix on every platform.
+*.rs text eol=lf
+
 # Compatibility fixtures are byte-exact evidence; never apply EOL conversion.
 compat/fixtures/** -text

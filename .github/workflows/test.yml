@@ -289,13 +289,18 @@ jobs:
         run: |
           if command -v cargo-nextest >/dev/null 2>&1; then
             echo "Running tests with cargo nextest"
-            cargo nextest run --locked --all-targets
+            # A failure must not hide the remaining evidence: run every test
+            # case, report every failure, and keep the job red as a whole.
+            cargo nextest run --locked --all-targets --no-fail-fast
           else
             echo "nextest unavailable; falling back to cargo test"
-            cargo test --locked
+            cargo test --locked --no-fail-fast
           fi
 
       - name: Run documentation tests
+        # Documentation tests are independent evidence. They still run when
+        # the unit/integration step is red; the failed step keeps the job red.
+        if: ${{ !cancelled() }}
         run: cargo test --locked --doc
 
       - name: Write job summary

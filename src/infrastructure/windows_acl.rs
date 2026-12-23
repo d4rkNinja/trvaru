@@ -22,6 +22,7 @@
 use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Resolves an OS helper binary without consulting the mutable process
 /// search path. On Windows, `CreateProcess` searches the current directory
@@ -115,6 +116,27 @@ fn run_icacls(args: &[&str]) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Builds one unpredictable, collision-proof ACL export path. The atomic
+/// sequence makes names unique inside this process even when Windows clock
+/// granularity hands two concurrent threads the same timestamp; the random
+/// component keeps the sibling name unpredictable across processes in a
+/// shared directory. `icacls /save` creates this artifact as a sibling of a
+/// protected file, so a predictable timestamp-only name is both a concurrency
+/// hazard and an unnecessary pre-planting oracle.
+fn acl_export_staging_path(parent: &Path, name: &str) -> Result<std::path::PathBuf, String> {
+    static NEXT_EXPORT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    let mut random_suffix = [0u8; 12];
+    getrandom::getrandom(&mut random_suffix)
+        .map_err(|_| "randomness failure while creating ACL export name".to_owned())?;
+    let sequence = NEXT_EXPORT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let suffix = crate::shared::serialization::encode_base64url(&random_suffix);
+    Ok(parent.join(format!(
+        ".{name}.trvaru-acl-{}-{sequence}-{suffix}.tmp",
+        std::process::id()
+    )))
+}
+
 /// Reads the raw SDDL of `path` through `icacls <path> /save <temp>`, then
 /// deletes the temp file. The save file is UTF-16 with a short header; only
 /// the `D:...` DACL line is returned.
@@ -129,24 +151,16 @@ fn read_dacl_sddl(path: &Path) -> Result<String, String> {
         .file_name()
         .ok_or("ACL path has no file name")?
         .to_string_lossy();
-    let unique = format!(
-        ".{name}.trvaru-acl-{}-{}.tmp",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    );
-    let staging = parent.join(unique);
+    let staging = acl_export_staging_path(parent, name.as_ref())?;
     let staging_str = staging
         .to_str()
         .ok_or("staging path is not valid Unicode")?;
     let _ = std::fs::remove_file(&staging);
     let result = run_icacls(&[path_str, "/save", staging_str]).map(|_| ());
     let bytes = result.and_then(|()| {
-        let read = std::fs::read(&staging).map_err(|e| format!("reading ACL export: {}", e.kind()));
-        let _ = std::fs::remove_file(&staging);
-        read
+        std::fs::read(&staging).map_err(|e| format!("reading ACL export: {}", e.kind()))
     });
+    let _ = std::fs::remove_file(&staging);
     let bytes = bytes?;
     // `icacls /save` writes UTF-16LE. Decode manually to avoid a new
     // encoding dependency; a malformed export fails closed.
@@ -500,6 +514,49 @@ mod tests {
             "D:PAI(A;ID;FA;;;S-1-5-21-1-2-3-1001)",
             "S-1-5-21-1-2-3-1001"
         ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn acl_export_staging_names_are_unique_across_parallel_threads() {
+        use std::collections::HashSet;
+        use std::sync::{Arc, Barrier, Mutex};
+
+        const THREADS: usize = 8;
+        const ROUNDS: usize = 200;
+        let parent = std::path::Path::new("acl-export-name-shape-only");
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let seen = Arc::new(Mutex::new(HashSet::new()));
+        let mut workers = Vec::new();
+        for _ in 0..THREADS {
+            let barrier = barrier.clone();
+            let seen = seen.clone();
+            workers.push(std::thread::spawn(move || {
+                for _ in 0..ROUNDS {
+                    barrier.wait();
+                    let path = super::acl_export_staging_path(parent, "trvaru.vault")
+                        .expect("ACL export staging name");
+                    let name = path
+                        .file_name()
+                        .expect("staging file name")
+                        .to_string_lossy()
+                        .into_owned();
+                    assert!(
+                        seen.lock().expect("seen names").insert(name),
+                        "ACL export staging names must never repeat across concurrent threads"
+                    );
+                    barrier.wait();
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().expect("ACL staging name worker");
+        }
+        assert_eq!(
+            seen.lock().expect("seen names").len(),
+            THREADS * ROUNDS,
+            "every generated staging name must be distinct"
+        );
     }
 
     #[test]

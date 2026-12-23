@@ -1,6 +1,7 @@
 //! Black-box CLI initialization, interruption, concurrency, and plaintext-canary boundary evidence.
 
 use base64::Engine as _;
+use std::cell::RefCell;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -8,7 +9,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 static NEXT_TEST_DIR: AtomicU64 = AtomicU64::new(0);
+static NEXT_BLACKBOX_HOME: AtomicU64 = AtomicU64::new(0);
 static BLACKBOX_SERIAL: Mutex<()> = Mutex::new(());
+
+struct BlackboxHome {
+    path: PathBuf,
+}
+
+impl Drop for BlackboxHome {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+thread_local! {
+    static BLACKBOX_HOME: RefCell<Option<BlackboxHome>> = const { RefCell::new(None) };
+}
 
 fn blackbox_serial() -> MutexGuard<'static, ()> {
     BLACKBOX_SERIAL
@@ -1991,17 +2007,58 @@ fn cancel_run(
     );
 }
 
+/// Returns the isolated per-user config root for this black-box test thread.
+fn blackbox_home_root() -> PathBuf {
+    BLACKBOX_HOME.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            let sequence = NEXT_BLACKBOX_HOME.fetch_add(1, Ordering::SeqCst);
+            // Nextest executes each test in a separate process, where the
+            // in-process serial mutex cannot serialize machine-local workspace
+            // state. Give every test thread/process its own per-user config
+            // root instead of sharing the developer or runner home directory.
+            // Commands in one test body stay on the same thread and therefore
+            // still share one registry as intended. Process identifiers can be
+            // reused across separate local/CI runs, so first use removes only
+            // this exact stale artifact directory; the thread-local guard then
+            // removes the fresh tree when the test thread exits.
+            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("target")
+                .join("trvaru-test-tmp")
+                .join(format!(
+                    "cli-blackbox-home-{}-{sequence}",
+                    std::process::id()
+                ));
+            if root.exists() {
+                std::fs::remove_dir_all(&root).expect("remove stale black-box home");
+            }
+            *slot = Some(BlackboxHome { path: root });
+        }
+        slot.as_ref().expect("black-box home assigned").path.clone()
+    })
+}
+
 /// Runs one trvaru invocation with the given protected stdin frames and
 /// captures output. Frames are newline-delimited; the passphrase frame always
 /// comes first for credential-engine commands.
 fn run_with_frames(args: &[&str], frames: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_trvaru"))
+    let home_root = blackbox_home_root();
+    let xdg_config = home_root.join("xdg-config");
+    let home = home_root.join("home");
+    let appdata = home_root.join("appdata");
+    for directory in [&xdg_config, &home, &appdata] {
+        std::fs::create_dir_all(directory).expect("create isolated black-box home");
+    }
+    let mut command = Command::new(env!("CARGO_BIN_EXE_trvaru"));
+    command
         .args(args)
+        .env("XDG_CONFIG_HOME", &xdg_config)
+        .env("HOME", &home)
+        .env("APPDATA", &appdata)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn trvaru");
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("spawn trvaru");
     child
         .stdin
         .as_mut()
