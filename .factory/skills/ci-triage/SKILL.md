@@ -119,7 +119,11 @@ linux-x86_64 plus the standalone CLI archive, then `scripts/ci/verify-artifacts.
 and `scripts/smoke-cli.py`. macOS aarch64 uses the arm64 `macos-15` pool;
 macOS x86_64 uses the standard Intel `macos-15-intel` pool so it does not
 consume scarce arm64 capacity merely to cross-compile. Runs on PRs, main
-pushes (docs-only pushes are skipped), version tags, and manual dispatch.
+pushes (docs-only pushes are skipped), and manual dispatch. Version tags do
+not trigger this unsigned duplicate matrix: the tag-triggered production
+release reruns the complete gates and signed platform builds, so the duplicate
+aarch64 job would only compete with the release for scarce hosted arm64
+capacity.
 
 ### Production release (`release.yml`)
 
@@ -375,8 +379,9 @@ lands.
       failure.
 - [ ] Validate the serialized release ordering on the first tag-triggered
       release after it merges: the complete test/security gates must finish
-      before any signed build is created, and no two long macOS arm64 release
-      jobs may queue concurrently.
+      before any signed build is created, no duplicate unsigned tag-triggered
+      `build.yml` run may appear, and no two long macOS arm64 release jobs may
+      queue concurrently.
 - [ ] Record whether the longer serialized release wall-clock is acceptable or
       whether a follow-up should isolate only the aarch64 build behind gates
       while keeping non-macOS builds parallel without duplicating workflow

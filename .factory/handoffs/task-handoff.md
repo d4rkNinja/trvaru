@@ -854,7 +854,7 @@ must not be represented as beta.11 release evidence.
 
 ## State
 
-`v0.1.0-beta.11` exposed a structural hosted-runner capacity weakness in the pre-existing release graph: the macOS Rust test leg and the macOS aarch64 signed build could queue together for the same scarce arm64 runner pool. The beta.11 pipeline ultimately completed legitimately after evidence-preserving infrastructure reruns, but the permanent correction selected by the maintainer is to serialize signed release builds behind completion of the full test and security gates. This branch implements that ordering in `.github/workflows/release.yml` and updates `docs/engineering/release-process.md`, `.factory/skills/ci-triage/SKILL.md`, and `docs/engineering/validation-evidence.md`.
+`v0.1.0-beta.11` exposed a structural hosted-runner capacity weakness in the pre-existing release graph: the macOS Rust test leg and the macOS aarch64 signed build could queue together for the same scarce arm64 runner pool, and the duplicate unsigned tag-triggered `build.yml` aarch64 job could queue beside the release pipeline as well. The beta.11 pipeline ultimately completed legitimately after evidence-preserving infrastructure reruns and manual cancellation of duplicate non-release workflows, but the permanent correction selected by the maintainer is to serialize signed release builds behind completion of the full test and security gates. This branch implements that ordering in `.github/workflows/release.yml`, removes the redundant version-tag trigger from `.github/workflows/build.yml` (unsigned artifacts are never release assets and the exact tag commit is already covered by PR/branch unsigned builds plus the signed release pipeline), and updates `docs/engineering/release-process.md`, `.factory/skills/ci-triage/SKILL.md`, and `docs/engineering/validation-evidence.md`.
 
 ## Verification in this worktree
 
@@ -864,6 +864,6 @@ must not be represented as beta.11 release evidence.
 
 ## Remaining limits
 
-- Pull-request CI does not execute the tag-triggered release graph. The first post-merge release must explicitly verify that all test/security gates finish before signed builds start.
+- Pull-request CI does not execute the tag-triggered release graph. The first post-merge release must explicitly verify that all test/security gates finish before signed builds start and that no duplicate unsigned tag-triggered `build.yml` run appears.
 - The serialized graph intentionally trades longer wall-clock release time for reduced arm64 contention. A future optimization may isolate only the aarch64 build behind gates while keeping non-macOS builds parallel, but only if that can be done without duplicating workflow logic or weakening release evidence.
 - Resume-mode artifact reuse is unchanged by this correction and must continue to be treated as a recovery mechanism, not as proof that gates ran in the resumed run.
