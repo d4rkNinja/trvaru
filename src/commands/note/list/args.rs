@@ -25,7 +25,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "cursor",
                 "cursor",
                 "cursor",
-                "Resume after this note id (nextCursor from a previous page).",
+                "Resume after this opaque generation-bound cursor (nextCursor from a previous page).",
             ),
             crate::commands::support::flag(
                 "include-archived",

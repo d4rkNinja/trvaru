@@ -43,6 +43,7 @@ export type CredentialErrorCategory =
   | "confirmation-required"
   | "ambiguous"
   | "conflict"
+  | "stale-cursor"
   | "storage"
   | "unsupported"
   | "internal"

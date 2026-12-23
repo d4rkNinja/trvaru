@@ -442,6 +442,8 @@ pub(crate) enum TuiAction {
     MergeTags,
     /// Create a standalone secure note.
     CreateNote,
+    /// Rebuild the secure-note page set from the first page.
+    RefreshNotes,
     /// Create a note attached to the selected credential.
     CreateAttachedNote,
     /// Edit the selected note's content.
@@ -863,6 +865,12 @@ pub(crate) const PALETTE_ENTRIES: &[PaletteEntry] = &[
         key_hint: "n",
     },
     PaletteEntry {
+        action: TuiAction::RefreshNotes,
+        title: "Refresh secure notes",
+        keywords: "reload reread rebuild notes consistent",
+        key_hint: "R",
+    },
+    PaletteEntry {
         action: TuiAction::CreateAttachedNote,
         title: "Create note attached to credential",
         keywords: "new note attach credential",
@@ -1069,6 +1077,7 @@ pub(crate) fn action_available(state: &AppState, action: TuiAction) -> bool {
         TuiAction::RenameTag | TuiAction::RemoveTag | TuiAction::MergeTags => {
             state.org.view.is_tag_surface() && !state.org.tags.is_empty()
         }
+        TuiAction::RefreshNotes => state.org.view == View::Notes,
         TuiAction::ClearNoteFilter => {
             state.org.view == View::Notes && state.org.note_credential_filter.is_some()
         }
@@ -1313,6 +1322,39 @@ pub(crate) struct TreeRow {
     pub(crate) revision: u64,
 }
 
+/// Why a note page cannot join the currently displayed page set. These are
+/// presentation-consistency rejections, not business validation: the engine
+/// remains authoritative for filtering, ordering, and cursor generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotePageRejection {
+    /// The page belongs to a different authenticated vault generation.
+    MixedGeneration,
+    /// The filter-wide total changed inside one generation.
+    TotalChanged,
+    /// The page does not start exactly after the rows already accepted.
+    OffsetMismatch,
+    /// The page range exceeds the reported filter-wide total.
+    CountExceedsTotal,
+    /// A continuation was appended before any first page existed.
+    MissingFirstPage,
+    /// A non-final empty page cannot make progress.
+    NoProgress,
+}
+
+/// One complete, generation-coherent note-list projection ready to install
+/// atomically into presentation state.
+#[derive(Debug, Clone)]
+pub(crate) struct NotePageSnapshot {
+    pub(crate) rows: Vec<NoteMetadata>,
+    pub(crate) next_cursor: Option<String>,
+    pub(crate) total: usize,
+    pub(crate) generation: u64,
+    /// Raw row positions consumed from the engine. This can differ from
+    /// `rows.len()` only when defensive stable-id deduplication removed a
+    /// malformed duplicate; offsets continue to follow the engine positions.
+    pub(crate) loaded_rows: usize,
+}
+
 /// Organization presentation state. Holds no business logic — only the
 /// latest service projections and UI selection/filter positions.
 #[derive(Debug, Default)]
@@ -1334,6 +1376,11 @@ pub(crate) struct OrgState {
     pub(crate) notes_next_cursor: Option<String>,
     /// Filter-wide note count reported by the service.
     pub(crate) notes_total: usize,
+    /// Authenticated vault generation shared by every accepted note page.
+    pub(crate) notes_generation: Option<u64>,
+    /// Raw engine row positions consumed so far, before defensive duplicate
+    /// suppression. Continuations must start exactly at this offset.
+    pub(crate) notes_loaded_rows: usize,
     pub(crate) view: View,
     pub(crate) note_selected: usize,
     /// Restrict the notes view to one owning credential.
@@ -1408,19 +1455,114 @@ impl OrgState {
         self.notes.get(self.note_selected)
     }
 
-    /// Installs the first authoritative page, discarding any prior cursor.
-    pub(crate) fn set_note_page(&mut self, page: &crate::modules::note::NoteListPage) {
-        self.notes.clone_from(&page.items);
+    /// Installs the first authoritative page after validating its position,
+    /// discarding any prior generation and cursor. Stable-id duplicates are
+    /// suppressed defensively, but offsets still follow the raw engine rows;
+    /// this is only a guard, never a substitute for generation validation.
+    pub(crate) fn set_note_page(
+        &mut self,
+        page: &crate::modules::note::NoteListPage,
+    ) -> Result<(), NotePageRejection> {
+        if page.offset != 0 {
+            return Err(NotePageRejection::OffsetMismatch);
+        }
+        if page.items.len() > page.total {
+            return Err(NotePageRejection::CountExceedsTotal);
+        }
+        if page.items.is_empty() && page.next_cursor.is_some() {
+            return Err(NotePageRejection::NoProgress);
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        self.notes = page
+            .items
+            .iter()
+            .filter(|note| seen.insert(note.id.clone()))
+            .cloned()
+            .collect();
         self.notes_next_cursor.clone_from(&page.next_cursor);
         self.notes_total = page.total;
+        self.notes_generation = Some(page.vault_revision);
+        self.notes_loaded_rows = page.items.len();
         self.clamp_note_selection();
+        Ok(())
     }
 
-    /// Appends the next page without disturbing the loaded prefix.
-    pub(crate) fn append_note_page(&mut self, page: &crate::modules::note::NoteListPage) {
-        self.notes.extend(page.items.iter().cloned());
+    /// Appends the next page only when it belongs to the exact generation,
+    /// total, and contiguous offset already displayed. The state is left
+    /// untouched on rejection so a caller can rebuild atomically instead of
+    /// mixing generations.
+    pub(crate) fn append_note_page(
+        &mut self,
+        page: &crate::modules::note::NoteListPage,
+    ) -> Result<(), NotePageRejection> {
+        let Some(generation) = self.notes_generation else {
+            return Err(NotePageRejection::MissingFirstPage);
+        };
+        if page.vault_revision != generation {
+            return Err(NotePageRejection::MixedGeneration);
+        }
+        if page.total != self.notes_total {
+            return Err(NotePageRejection::TotalChanged);
+        }
+        if page.offset != self.notes_loaded_rows {
+            return Err(NotePageRejection::OffsetMismatch);
+        }
+        if page.offset.saturating_add(page.items.len()) > page.total {
+            return Err(NotePageRejection::CountExceedsTotal);
+        }
+        if page.items.is_empty() && page.next_cursor.is_some() {
+            return Err(NotePageRejection::NoProgress);
+        }
+        let existing = self
+            .notes
+            .iter()
+            .map(|note| note.id.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut newly_seen = std::collections::BTreeSet::new();
+        self.notes.extend(
+            page.items
+                .iter()
+                .filter(|note| !existing.contains(&note.id) && newly_seen.insert(note.id.clone()))
+                .cloned(),
+        );
+        self.notes_loaded_rows = self.notes_loaded_rows.saturating_add(page.items.len());
         self.notes_next_cursor.clone_from(&page.next_cursor);
-        self.notes_total = page.total;
+        self.clamp_note_selection();
+        Ok(())
+    }
+
+    /// Clones the current projection for an atomic rebuild accumulator.
+    pub(crate) fn note_snapshot(&self) -> NotePageSnapshot {
+        NotePageSnapshot {
+            rows: self.notes.clone(),
+            next_cursor: self.notes_next_cursor.clone(),
+            total: self.notes_total,
+            generation: self.notes_generation.unwrap_or(0),
+            loaded_rows: self.notes_loaded_rows,
+        }
+    }
+
+    /// Atomically installs a rebuilt generation. Selection first follows the
+    /// previously selected stable id; when that row left the filter, the prior
+    /// index is clamped inside the new rows. The selection therefore never
+    /// points outside the displayed generation.
+    pub(crate) fn install_note_snapshot(
+        &mut self,
+        snapshot: NotePageSnapshot,
+        preferred_selection: Option<&str>,
+    ) {
+        self.notes = snapshot.rows;
+        self.notes_next_cursor = snapshot.next_cursor;
+        self.notes_total = snapshot.total;
+        self.notes_generation = Some(snapshot.generation);
+        self.notes_loaded_rows = snapshot.loaded_rows;
+        if let Some(id) = preferred_selection
+            && let Some(index) = self.notes.iter().position(|note| note.id == id)
+        {
+            self.note_selected = index;
+            return;
+        }
+        self.clamp_note_selection();
     }
 
     /// Moves the note selection by one, returning true when it reached the
@@ -2898,9 +3040,10 @@ mod tests {
             total: 104,
             offset: 0,
             limit: 100,
-            next_cursor: Some("note_100".to_owned()),
+            vault_revision: 7,
+            next_cursor: Some("n1:7:note_100".to_owned()),
         };
-        state.org.set_note_page(&first);
+        state.org.set_note_page(&first).expect("first note page");
         assert_eq!(state.org.notes.len(), 100);
         assert_eq!(state.org.notes_total, 104);
         assert!(state.org.notes_next_cursor.is_some());
@@ -2919,9 +3062,13 @@ mod tests {
             total: 104,
             offset: 100,
             limit: 100,
+            vault_revision: 7,
             next_cursor: None,
         };
-        state.org.append_note_page(&last);
+        state
+            .org
+            .append_note_page(&last)
+            .expect("same-generation continuation");
         assert_eq!(state.org.notes.len(), 104);
         assert!(state.org.notes_next_cursor.is_none());
 
@@ -2933,6 +3080,92 @@ mod tests {
             Some("note_104"),
             "G must reach the oldest note"
         );
+    }
+
+    #[test]
+    fn note_continuation_rejects_mixed_generation_without_mutating_rows() {
+        let mut state = AppState::new(None);
+        let first = NoteListPage {
+            items: (1..=100).map(note).collect(),
+            total: 113,
+            offset: 0,
+            limit: 100,
+            vault_revision: 7,
+            next_cursor: Some("n1:7:note_100".to_owned()),
+        };
+        state.org.set_note_page(&first).expect("first page");
+        let before = state
+            .org
+            .notes
+            .iter()
+            .map(|row| row.id.clone())
+            .collect::<Vec<_>>();
+        let mixed = NoteListPage {
+            items: (101..=113).map(note).collect(),
+            total: 113,
+            offset: 100,
+            limit: 100,
+            vault_revision: 8,
+            next_cursor: None,
+        };
+        assert_eq!(
+            state.org.append_note_page(&mixed),
+            Err(super::NotePageRejection::MixedGeneration)
+        );
+        assert_eq!(
+            state
+                .org
+                .notes
+                .iter()
+                .map(|row| row.id.clone())
+                .collect::<Vec<_>>(),
+            before,
+            "a rejected continuation must not partially append"
+        );
+        assert_eq!(state.org.notes_generation, Some(7));
+        assert_eq!(state.org.notes_loaded_rows, 100);
+    }
+
+    #[test]
+    fn note_pages_deduplicate_ids_defensively_while_offsets_follow_engine_rows() {
+        let mut state = AppState::new(None);
+        let mut first_rows = (1..=100).map(note).collect::<Vec<_>>();
+        first_rows[99] = note(1);
+        let first = NoteListPage {
+            items: first_rows,
+            total: 113,
+            offset: 0,
+            limit: 100,
+            vault_revision: 7,
+            next_cursor: Some("n1:7:note_100".to_owned()),
+        };
+        state.org.set_note_page(&first).expect("first page");
+        assert_eq!(
+            state.org.notes.len(),
+            99,
+            "the repeated stable id is hidden"
+        );
+        assert_eq!(
+            state.org.notes_loaded_rows, 100,
+            "the next engine offset still follows raw row positions"
+        );
+        assert!(state.org.notes.len() <= state.org.notes_total);
+
+        let last = NoteListPage {
+            items: (101..=113).map(note).collect(),
+            total: 113,
+            offset: 100,
+            limit: 100,
+            vault_revision: 7,
+            next_cursor: None,
+        };
+        state
+            .org
+            .append_note_page(&last)
+            .expect("same-generation continuation");
+        assert_eq!(state.org.notes_loaded_rows, 113);
+        assert_eq!(state.org.notes.len(), 112);
+        assert!(state.org.notes.len() <= state.org.notes_total);
     }
 
     #[test]

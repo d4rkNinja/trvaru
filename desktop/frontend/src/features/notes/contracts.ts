@@ -76,7 +76,9 @@ export interface NoteListPage {
   offset: number
   /** Page size requested by the caller. */
   limit: number
-  /** Cursor to pass as `cursor` for the next page, when more rows remain. */
+  /** Authenticated vault generation at the instant this page was read. Every page in one enumeration must match it. */
+  vaultRevision: number
+  /** Opaque generation-bound cursor to pass as `cursor` for the next page, when more rows remain. */
   nextCursor?: string
 }
 

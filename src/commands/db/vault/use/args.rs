@@ -12,7 +12,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
         )],
         templates: &[
             crate::commands::support::OptionTemplate::DatabaseVaultRouting,
-            crate::commands::support::OptionTemplate::DatabaseSecrets,
+            crate::commands::support::OptionTemplate::DatabaseStdinFrames,
         ],
         options: &[],
         trailing: None,

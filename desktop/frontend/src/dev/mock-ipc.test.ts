@@ -68,4 +68,23 @@ describe("development mock archived note filters", () => {
     ])
     expect(titles(await archived({ query: "Alpha archived", tags: ["production"] }))).toEqual([])
   })
+
+  it("binds cursors to the preview vault generation and rejects them after a mutation", async () => {
+    const first = await page("note_list", { limit: 1 })
+    expect(first.vaultRevision).toBeGreaterThanOrEqual(43)
+    expect(first.nextCursor).toMatch(/^n1:\d+:/)
+
+    const target = first.items[0]?.id
+    expect(target).toBeTruthy()
+    await tauriInvoke()("note_pin", { request: { reference: target } })
+
+    await expect(page("note_list", { limit: 1, cursor: first.nextCursor })).rejects.toMatchObject({
+      category: "stale-cursor",
+      code: "STALE_CURSOR",
+    })
+    const rebuilt = await page("note_list", { limit: 100 })
+    expect(rebuilt.vaultRevision).toBeGreaterThan(first.vaultRevision)
+    expect(new Set(rebuilt.items.map((note) => note.id)).size).toBe(rebuilt.items.length)
+    expect(rebuilt.items.length).toBeLessThanOrEqual(rebuilt.total)
+  })
 })

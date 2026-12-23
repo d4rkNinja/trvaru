@@ -166,7 +166,10 @@ pub(crate) struct NoteListPage {
     pub offset: usize,
     /// Page size requested by the caller.
     pub limit: usize,
-    /// Id of the last returned row when more rows remain.
+    /// Authenticated vault generation at the instant this page was read. All
+    /// pages in one enumeration must carry the same generation.
+    pub vault_revision: u64,
+    /// Opaque generation-bound continuation cursor when more rows remain.
     pub next_cursor: Option<String>,
 }
 
@@ -277,22 +280,68 @@ fn sort_notes(rows: &mut [&LegacySecureNote], sort: NoteSort) {
     });
 }
 
-/// Builds one page from an already filtered/sorted row set. Cursors are the
-/// id of the last returned row, so the next page resumes strictly after it;
-/// a cursor missing from the current result is a typed validation error.
+const NOTE_CURSOR_VERSION: &str = "n1";
+
+/// Encodes one opaque continuation cursor. The vault revision is part of the
+/// cursor rather than a separately correlated request field so CLI users,
+/// TUI state, and desktop IPC all carry the generation with the row anchor.
+/// Callers must treat this as opaque; the version prefix exists only so the
+/// engine can reject foreign or legacy cursors fail-closed.
+fn encode_note_cursor(vault_revision: u64, note_id: &str) -> String {
+    format!("{NOTE_CURSOR_VERSION}:{vault_revision}:{note_id}")
+}
+
+fn decode_note_cursor(cursor: &str) -> Result<(u64, &str), CredentialError> {
+    let mut parts = cursor.splitn(3, ':');
+    let version = parts.next();
+    let revision = parts.next();
+    let note_id = parts.next();
+    if version != Some(NOTE_CURSOR_VERSION) {
+        return Err(invalid(
+            "note list cursor is malformed; use nextCursor from a current first page",
+        ));
+    }
+    let revision = revision
+        .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
+        .and_then(|value| value.parse::<u64>().ok())
+        .ok_or_else(|| {
+            invalid("note list cursor is malformed; use nextCursor from a current first page")
+        })?;
+    let note_id = note_id.filter(|value| !value.is_empty()).ok_or_else(|| {
+        invalid("note list cursor is malformed; use nextCursor from a current first page")
+    })?;
+    Ok((revision, note_id))
+}
+
+/// Builds one page from an already filtered/sorted row set. A continuation
+/// cursor is valid only inside the authenticated vault generation that issued
+/// it. A well-formed cursor from a different generation is the typed retryable
+/// `StaleCursor` result; interfaces must rebuild the page set from page one
+/// rather than deduplicating rows across generations.
 fn page_from_rows(
     payload: &StructuredVaultPayload,
     rows: &[&LegacySecureNote],
     cursor: Option<&str>,
     limit: usize,
+    vault_revision: u64,
 ) -> Result<NoteListPage, CredentialError> {
     let total = rows.len();
     let offset = match cursor {
-        Some(cursor) => rows
-            .iter()
-            .position(|note| note.id == cursor)
-            .map(|position| position.saturating_add(1))
-            .ok_or_else(|| invalid("note list cursor is invalid or expired"))?,
+        Some(cursor) => {
+            let (cursor_revision, note_id) = decode_note_cursor(cursor)?;
+            if cursor_revision != vault_revision {
+                return Err(CredentialError::StaleCursor {
+                    cursor_revision,
+                    current_revision: vault_revision,
+                });
+            }
+            rows.iter()
+                .position(|note| note.id == note_id)
+                .map(|position| position.saturating_add(1))
+                .ok_or_else(|| {
+                    invalid("note list cursor does not belong to this filtered result set")
+                })?
+        }
         None => 0,
     };
     let items = rows
@@ -302,7 +351,9 @@ fn page_from_rows(
         .map(|note| NoteService::metadata(payload, note))
         .collect::<Vec<_>>();
     let next_cursor = if offset.saturating_add(items.len()) < total {
-        items.last().map(|note| note.id.clone())
+        items
+            .last()
+            .map(|note| encode_note_cursor(vault_revision, &note.id))
     } else {
         None
     };
@@ -311,6 +362,7 @@ fn page_from_rows(
         total,
         offset,
         limit,
+        vault_revision,
         next_cursor,
     })
 }
@@ -580,8 +632,9 @@ impl NoteService {
         if request.limit == 0 || request.limit > 100 {
             return Err(invalid("note list limit must be 1-100"));
         }
-        self.credentials
-            .read_payload(request.vault_id.as_deref(), |payload| {
+        self.credentials.read_payload_with_revision(
+            request.vault_id.as_deref(),
+            |payload, vault_revision| {
                 let credential_id = request
                     .credential
                     .as_ref()
@@ -621,8 +674,9 @@ impl NoteService {
                     })
                     .collect::<Vec<_>>();
                 sort_notes(&mut rows, request.sort);
-                page_from_rows(payload, &rows, cursor, request.limit)
-            })
+                page_from_rows(payload, &rows, cursor, request.limit, vault_revision)
+            },
+        )
     }
 
     /// One stable page of archived note metadata. Filtering and sorting apply to
@@ -636,8 +690,9 @@ impl NoteService {
         if request.limit == 0 || request.limit > 100 {
             return Err(invalid("note list limit must be 1-100"));
         }
-        self.credentials
-            .read_payload(request.vault_id.as_deref(), |payload| {
+        self.credentials.read_payload_with_revision(
+            request.vault_id.as_deref(),
+            |payload, vault_revision| {
                 let credential_id = request
                     .credential
                     .as_ref()
@@ -692,8 +747,9 @@ impl NoteService {
                     };
                     ordered.then(a.id.cmp(&b.id))
                 });
-                page_from_rows(payload, &rows, cursor, request.limit)
-            })
+                page_from_rows(payload, &rows, cursor, request.limit, vault_revision)
+            },
+        )
     }
 
     #[cfg(test)]

@@ -77,6 +77,7 @@ describe("note list response parsing", () => {
       total: 1,
       offset: 0,
       limit: 100,
+      vaultRevision: 7,
     })
     await expect(service.list()).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" })
   })
@@ -87,38 +88,105 @@ describe("note list response parsing", () => {
       total: 104,
       offset: 0,
       limit: 100,
-      nextCursor: "note_100",
+      vaultRevision: 7,
+      nextCursor: "n1:7:note_100",
     })
     await expect(service.listPage()).resolves.toMatchObject({
       total: 104,
       offset: 0,
       limit: 100,
-      nextCursor: "note_100",
+      vaultRevision: 7,
+      nextCursor: "n1:7:note_100",
     })
   })
 
-  it("follows every cursor for listAll", async () => {
+  it("follows every cursor for listAll inside one generation", async () => {
     const calls: string[] = []
-    const page = (cursor?: string) => ({
-      items: [],
-      total: 1,
-      offset: 0,
-      limit: 100,
-      nextCursor: cursor ? undefined : "note_100",
+    const row = (id: string) => ({
+      id,
+      title: id,
+      format: "plain",
+      sensitivity: "standard",
+      tags: [],
+      tagIds: [],
+      pinned: false,
+      revision: 1,
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-01T00:00:00Z",
     })
     const service = createTauriNoteService({
       isTauriFn: () => true,
       invokeFn: vi.fn(async (_operation, args?: { request?: { cursor?: string } }) => {
-        calls.push(args?.request?.cursor ?? "first")
-        return page(args?.request?.cursor)
+        const cursor = args?.request?.cursor
+        calls.push(cursor ?? "first")
+        return cursor
+          ? { items: [row("note_2")], total: 2, offset: 1, limit: 100, vaultRevision: 7 }
+          : {
+              items: [row("note_1")],
+              total: 2,
+              offset: 0,
+              limit: 100,
+              vaultRevision: 7,
+              nextCursor: "n1:7:note_1",
+            }
       }) as never,
     })
-    await service.listAll()
-    expect(calls).toEqual(["first", "note_100"])
+    await expect(service.listAll()).resolves.toHaveLength(2)
+    expect(calls).toEqual(["first", "n1:7:note_1"])
+  })
+
+  it("restarts listAll from page one across two concurrent generation updates", async () => {
+    const calls: Array<string | undefined> = []
+    let firstPageReplies = 0
+    const firstPageRevisions = [7, 8, 9]
+    const row = (id: string) => ({
+      id,
+      title: id,
+      format: "plain",
+      sensitivity: "standard",
+      tags: [],
+      tagIds: [],
+      pinned: false,
+      revision: 1,
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-01T00:00:00Z",
+    })
+    const service = createTauriNoteService({
+      isTauriFn: () => true,
+      invokeFn: vi.fn(async (_operation, args?: { request?: { cursor?: string } }) => {
+        const cursor = args?.request?.cursor
+        calls.push(cursor)
+        if (cursor === "n1:9:note_1") {
+          return { items: [row("note_2")], total: 2, offset: 1, limit: 100, vaultRevision: 9 }
+        }
+        if (cursor) {
+          throw { category: "stale-cursor", code: "STALE_CURSOR", message: "restart from the first page" }
+        }
+        const revision = firstPageRevisions[firstPageReplies]
+        firstPageReplies += 1
+        return {
+          items: [row("note_1")],
+          total: 2,
+          offset: 0,
+          limit: 100,
+          vaultRevision: revision,
+          nextCursor: `n1:${revision}:note_1`,
+        }
+      }) as never,
+    })
+    await expect(service.listAll()).resolves.toHaveLength(2)
+    expect(calls).toEqual([
+      undefined,
+      "n1:7:note_1",
+      undefined,
+      "n1:8:note_1",
+      undefined,
+      "n1:9:note_1",
+    ])
   })
 
   it("rejects malformed page envelopes", async () => {
-    const service = serviceWith({ items: [], total: 1, offset: 5, limit: 100 })
+    const service = serviceWith({ items: [], total: 1, offset: 5, limit: 100, vaultRevision: 7 })
     await expect(service.listPage()).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" })
   })
 })

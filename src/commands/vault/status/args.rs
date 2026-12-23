@@ -23,7 +23,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
     };
 
 /// Builds this command's clap shape for the centralized parser.
-// codeql[rust/cleartext-logging] -- clap help text naming the flag, not a secret value
+// Clap help text names the flag; it does not contain a secret value.
 pub(crate) fn command() -> Command {
     crate::commands::support::build_command(&SPEC)
         // Unlock rejects direct routing overrides; keep them parseable for the

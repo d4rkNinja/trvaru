@@ -117,6 +117,10 @@ pub(crate) fn credential_error(error: CredentialError) -> AppError {
             ErrorCode::RevisionConflict,
             "The credential changed concurrently; retry the operation.".to_owned(),
         ),
+        CredentialError::StaleCursor { .. } => (
+            ErrorCode::StaleCursor,
+            "The secure-note list changed while pages were being read. Discard the partial list and retry from the first page without --cursor.".to_owned(),
+        ),
         CredentialError::VaultContention => (
             ErrorCode::RevisionConflict,
             "The vault is busy with a concurrent writer; retry the operation. This is vault-level contention, not a change to this credential.".to_owned(),

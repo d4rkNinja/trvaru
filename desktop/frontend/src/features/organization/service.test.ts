@@ -102,6 +102,7 @@ describe("note service contracts", () => {
       total: 1,
       offset: 0,
       limit: 100,
+      vaultRevision: 1,
     }))
     const service = createTauriNoteService({ invokeFn: invokeFn as never, isTauriFn: () => true })
     const notes = await service.list()

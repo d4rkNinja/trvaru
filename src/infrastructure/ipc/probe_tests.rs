@@ -96,6 +96,18 @@ fn unlock_service(service: &CredentialService, dir: &Path) {
         .expect("direct fixture unlock");
 }
 
+fn relocked_service(dir: &Path) -> Arc<CredentialService> {
+    let service = Arc::new(CredentialService::new(
+        Arc::new(RustCryptoPrimitives::new()),
+        Arc::new(LocalProtectedFileSystem::new()),
+        Arc::new(LocalDatabaseStoreFactory::new()),
+        Arc::new(crate::core::types::time::SystemClock),
+        Arc::new(crate::infrastructure::locking::LocalLocking::new()),
+    ));
+    unlock_service(&service, dir);
+    service
+}
+
 fn initialized_service(dir: &Path) -> Arc<CredentialService> {
     let crypto = Arc::new(RustCryptoPrimitives::new());
     let fs = Arc::new(LocalProtectedFileSystem::new());
@@ -756,6 +768,9 @@ fn raw_ipc_note_pages_cover_all_live_and_archived_rows() {
     assert_eq!(first["total"].as_u64(), Some(104));
     assert_eq!(first["offset"].as_u64(), Some(0));
     assert_eq!(first["items"].as_array().map(Vec::len), Some(100));
+    let first_generation = first["vaultRevision"]
+        .as_u64()
+        .expect("first page generation");
     assert_eq!(
         first["items"][0]["title"].as_str(),
         Some("Aardvark oldest"),
@@ -778,6 +793,7 @@ fn raw_ipc_note_pages_cover_all_live_and_archived_rows() {
         "second title-sorted note page",
     );
     assert_eq!(second["total"].as_u64(), Some(104));
+    assert_eq!(second["vaultRevision"].as_u64(), Some(first_generation));
     assert_eq!(second["offset"].as_u64(), Some(100));
     assert_eq!(second["items"].as_array().map(Vec::len), Some(4));
     assert!(second["nextCursor"].is_null());
@@ -867,6 +883,182 @@ fn raw_ipc_note_pages_cover_all_live_and_archived_rows() {
         Some(json!({"cursor":"note_missing"})),
         "validation",
         "unknown cursor",
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // One typed generation/recovery transport proof over 113 filtered notes.
+fn raw_ipc_note_stale_cursor_is_typed_and_rebuilds_exact_filtered_snapshot() {
+    let fixture = ProbeFixture::fresh("note-stale-cursor");
+    let notes = crate::modules::note::NoteService::new(fixture.service.clone());
+    let mut expected_ids = BTreeSet::new();
+    for index in 0..113 {
+        let id = notes
+            .create(crate::modules::note::CreateNoteRequest {
+                vault_id: None,
+                title: format!("IPC generation note {index:03}"),
+                content: SecretString::new(format!("{NOTE_SECRET}-{index}")),
+                format: crate::modules::note::NoteFormat::Plain,
+                sensitivity: crate::modules::note::NoteSensitivity::Standard,
+                credential: None,
+                folder: None,
+                tags: vec![],
+                pinned: false,
+            })
+            .expect("seed generation note")
+            .note_id;
+        expected_ids.insert(id);
+    }
+    for index in 0..2 {
+        notes
+            .create(crate::modules::note::CreateNoteRequest {
+                vault_id: None,
+                title: format!("Unrelated IPC note {index}"),
+                content: SecretString::new(format!("{NOTE_SECRET}-unrelated-{index}")),
+                format: crate::modules::note::NoteFormat::Plain,
+                sensitivity: crate::modules::note::NoteSensitivity::Standard,
+                credential: None,
+                folder: None,
+                tags: vec![],
+                pinned: false,
+            })
+            .expect("seed nonmatching note");
+    }
+
+    let first = expect_success(
+        &fixture,
+        "note_list",
+        json!({"query":"IPC generation","sort":"title","limit":100}),
+        "first filtered generation page",
+    );
+    assert_eq!(first["total"].as_u64(), Some(113));
+    assert_eq!(first["offset"].as_u64(), Some(0));
+    assert_eq!(first["items"].as_array().map(Vec::len), Some(100));
+    let first_generation = first["vaultRevision"].as_u64().expect("first generation");
+    let cursor = first["nextCursor"]
+        .as_str()
+        .expect("opaque cursor")
+        .to_owned();
+    assert!(
+        cursor.starts_with("n1:"),
+        "transport cursor must be generation-bound and opaque: {cursor}"
+    );
+    let boundary_id = first["items"][99]["id"]
+        .as_str()
+        .expect("boundary id")
+        .to_owned();
+
+    // A separately unlocked client pinning the boundary commits the ordering
+    // mutation; the IPC continuation is typed stale rather than validation or
+    // a generic revision conflict.
+    let second_client = crate::modules::note::NoteService::new(relocked_service(&fixture.dir));
+    second_client
+        .pin(
+            None,
+            &crate::modules::note::NoteReference {
+                reference: boundary_id.clone(),
+                credential: None,
+            },
+            true,
+        )
+        .expect("second-client pin");
+    let error = expect_error(
+        &fixture,
+        "note_list",
+        Some(json!({
+            "query":"IPC generation",
+            "sort":"title",
+            "limit":100,
+            "cursor":cursor,
+        })),
+        "stale-cursor",
+        "second-client mutation invalidates continuation",
+    );
+    assert_eq!(error["code"].as_str(), Some("STALE_CURSOR"));
+    assert!(
+        error["message"]
+            .as_str()
+            .expect("stale message")
+            .contains("retry from the first page"),
+        "stale IPC error must document recovery: {error}"
+    );
+
+    // Recovery re-reads the same filter/sort from page one. Every page shares
+    // one generation, offsets are contiguous, exact stable ids match the
+    // consistent filtered snapshot, and no content canary reaches transport.
+    let mut seen = BTreeSet::new();
+    let mut continuation: Option<String> = None;
+    let mut rebuild_generation = None;
+    let mut expected_offset = 0usize;
+    loop {
+        let response = if let Some(cursor) = continuation.as_deref() {
+            expect_success(
+                &fixture,
+                "note_list",
+                json!({"query":"IPC generation","sort":"title","limit":100,"cursor":cursor}),
+                "rebuilt filtered continuation",
+            )
+        } else {
+            expect_success(
+                &fixture,
+                "note_list",
+                json!({"query":"IPC generation","sort":"title","limit":100}),
+                "rebuilt filtered first page",
+            )
+        };
+        assert_eq!(response["total"].as_u64(), Some(113));
+        assert_eq!(response["offset"].as_u64(), Some(expected_offset as u64));
+        match rebuild_generation {
+            Some(generation) => assert_eq!(response["vaultRevision"].as_u64(), Some(generation)),
+            None => rebuild_generation = response["vaultRevision"].as_u64(),
+        }
+        let items = response["items"].as_array().expect("rebuilt items");
+        assert!(expected_offset + items.len() <= 113);
+        for item in items {
+            assert!(
+                item["title"]
+                    .as_str()
+                    .expect("title")
+                    .contains("IPC generation")
+            );
+            assert!(
+                seen.insert(item["id"].as_str().expect("id").to_owned()),
+                "rebuilt IPC page repeated a stable id"
+            );
+        }
+        expected_offset += items.len();
+        continuation = response["nextCursor"].as_str().map(str::to_owned);
+        if continuation.is_none() {
+            break;
+        }
+    }
+    assert!(seen.len() <= 113, "displayed count cannot exceed total");
+    assert_eq!(seen, expected_ids, "exact filtered stable-id snapshot");
+    assert!(
+        rebuild_generation.expect("rebuild generation") > first_generation,
+        "the rebuilt snapshot must observe the committed mutation generation"
+    );
+
+    // A same-generation cursor is still scoped to the filtered result set:
+    // changing the query while reusing it remains ordinary validation, not a
+    // stale-generation retry.
+    let valid_cursor = expect_success(
+        &fixture,
+        "note_list",
+        json!({"query":"IPC generation","sort":"title","limit":100}),
+        "same-generation cursor source",
+    )["nextCursor"]
+        .as_str()
+        .expect("same-generation cursor")
+        .to_owned();
+    expect_error(
+        &fixture,
+        "note_list",
+        Some(
+            json!({"query":"IPC generation note 000","sort":"title","limit":100,"cursor":valid_cursor}),
+        ),
+        "validation",
+        "same-generation cursor from another filtered ordering",
     );
 }
 

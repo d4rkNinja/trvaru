@@ -97,6 +97,14 @@ to `cargo test` instead of failing the job.
 Every scanner step fails closed; there is no `continue-on-error` on scanner
 steps.
 
+Rust CodeQL does not currently honor inline `// codeql[...]` suppression
+comments (upstream `github/codeql` issue #21637 / PR #21638). Do not add those
+comments as a remediation mechanism. For heuristic false positives, first fix
+inaccurate internal identifiers or dataflow shape without changing security
+behavior; for intentional known-answer test inputs, dismiss the exact alert as
+`used in tests` with a precise rationale. Never disable a query, broad-path
+exclude source, or obfuscate literals merely to silence the scanner.
+
 ### Fuzz short (`fuzz.yml`)
 
 Builds the `fuzz/` targets on nightly and replays the committed corpus.

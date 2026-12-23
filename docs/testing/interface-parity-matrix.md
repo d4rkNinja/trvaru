@@ -13,10 +13,12 @@ frontend), installed release-binary CLI onboarding/verification, and a real
 production Windows WebView2 unlock/About/opener smoke. Live MongoDB,
 Linux/macOS runtime, full business-webview workflow, visual resizing, and
 interactive PTY evidence remain unavailable for the 2026-12-11 baseline (see
-`end-to-end-verification.md`). The Secure Notes row carries a separate
-2026-12-20 Linux scope: one TUI PTY continuation session and browser-preview
-interaction with dev-only mock IPC; it does not upgrade the baseline's
-packaged-webview, macOS, or Windows claims.
+`end-to-end-verification.md`). The Secure Notes row carries separate later
+scopes: 2026-12-20 Linux evidence (one TUI PTY continuation session and browser-preview
+interaction with dev-only mock IPC) and 2026-12-22 Windows evidence for the
+113-note generation-bound cursor matrix, raw IPC typed stale cursors, CLI
+exit-19 recovery, TUI state/rebuild tests, and jsdom recovery. These do not
+upgrade the baseline's packaged-webview or macOS claims.
 
 ## Engine → interface matrix
 
@@ -28,7 +30,7 @@ packaged-webview, macOS, or Windows claims.
 | Credential history | History service | `item history list/show/restore` | via credential service | History UI | TUI history | Versioned records | Implemented but not fully verified (restore confirmation path) |
 | Templates | Template service | `template *` | Not exposed as `template_*` IPC in the current registry | No independent desktop template-management workflow verified | TUI template names | Vault payload | Partially implemented: CLI/TUI/service evidence exists, but the old desktop-template parity claim was stale and must not be cited |
 | Folders / tags / move | FolderService, TagService | `folder *`, `tag *` | 15 org commands | Organization sidebar/dialogs | TUI tree/tags screens | Vault payload | Implemented and verified (parity tests) |
-| Secure notes | NoteService, full-set stable cursor paging | `note *` including archived restore/history fallback | 16 `note_*` including paged archived reads and restore | Notes screen + editor; 100-row pages, loaded/total counts, full-set sort/filter reset | Zeroizing multiline editor; 100-row continuation and `G` drain | Vault payload | Implemented and verified on Linux: engine/raw-IPC/CLI collision regressions, one TUI PTY session, jsdom + browser-preview; no packaged-live-webview or editor PTY evidence |
+| Secure notes | NoteService, generation-bound full-set cursor paging | `note *` including archived restore/history fallback | 16 `note_*` including paged archived reads and restore | Notes screen + editor; 100-row generation pages, loaded/total counts, full-set sort/filter reset, mixed-generation rejection/rebuild, accessible recovery notice | Zeroizing multiline editor; 100-row generation continuation, mixed-generation rebuild, `G` drain, keyboard/palette refresh | Vault payload | Implemented and verified in engine/raw-IPC/CLI regressions, including a Windows 113-note generation matrix; one Linux TUI PTY continuation session, jsdom generation recovery + browser-preview; no packaged-live-webview or editor PTY evidence |
 | Projects CRUD | ProjectService | `project *` | 7 `project_*` | Projects screen | TUI projects screen | Vault payload, stable IDs | Implemented and verified (live CLI lifecycle) |
 | Dynamic environments + variables | EnvironmentService | `env *`, `env variable *` | 15 `environment_*` | Project workspace, variable table | TUI env screens | Vault payload | Implemented and verified (live CLI lifecycle) |
 | .env import / compare / validate | EnvironmentService dotenv | `env import`, `env compare` | `environment_import_preview`, `environment_import`, `environment_compare`, `environment_validate` | Import/compare dialogs | TUI import | Conflict strategies fail closed | Implemented but not fully verified (conflict-resolution UX paths) |

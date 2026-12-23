@@ -1892,6 +1892,549 @@ mod tests {
         );
     }
 
+    fn generation_note_reference(id: &str) -> crate::modules::note::NoteReference {
+        crate::modules::note::NoteReference {
+            reference: id.to_owned(),
+            credential: None,
+        }
+    }
+
+    fn live_generation_request(
+        sort: crate::modules::note::NoteSort,
+        query: Option<&str>,
+    ) -> crate::modules::note::ListNotesRequest {
+        crate::modules::note::ListNotesRequest {
+            vault_id: None,
+            credential: None,
+            folder: None,
+            tags: vec![],
+            pinned_only: false,
+            query: query.map(str::to_owned),
+            include_archived: false,
+            sort,
+            limit: 100,
+        }
+    }
+
+    fn archived_generation_request(
+        sort: crate::modules::note::NoteSort,
+    ) -> crate::modules::note::ListArchivedNotesRequest {
+        crate::modules::note::ListArchivedNotesRequest {
+            vault_id: None,
+            credential: None,
+            folder: None,
+            tags: vec![],
+            pinned_only: false,
+            query: None,
+            sort,
+            limit: 100,
+        }
+    }
+
+    /// Walks one supposedly consistent result set and proves the generation,
+    /// offsets, filter-wide total, exact stable-id set, duplicate freedom, and
+    /// content-free serialization. The expected set is explicit test data; the
+    /// walk itself never uses ids embedded in cursors as membership evidence.
+    fn assert_consistent_note_pages(
+        mut fetch_page: impl FnMut(
+            Option<&str>,
+        )
+            -> Result<crate::modules::note::NoteListPage, CredentialError>,
+        expected_ids: &std::collections::BTreeSet<String>,
+    ) -> u64 {
+        let mut cursor: Option<String> = None;
+        let mut generation: Option<u64> = None;
+        let mut expected_offset = 0usize;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut finished = false;
+        for _ in 0..100 {
+            let page = fetch_page(cursor.as_deref()).expect("consistent page");
+            assert_eq!(page.total, expected_ids.len(), "filter-wide total");
+            assert_eq!(page.offset, expected_offset, "contiguous offset");
+            assert!(page.items.len() <= page.limit);
+            assert!(page.offset.saturating_add(page.items.len()) <= page.total);
+            assert!(
+                !format!("{page:?}").contains("generation-matrix-body"),
+                "page metadata must not carry synthetic note content"
+            );
+            match generation {
+                Some(established) => assert_eq!(
+                    page.vault_revision, established,
+                    "every page in a result set must share one generation"
+                ),
+                None => generation = Some(page.vault_revision),
+            }
+            for item in &page.items {
+                assert!(
+                    seen.insert(item.id.clone()),
+                    "duplicate stable note id in one generation"
+                );
+            }
+            expected_offset = expected_offset.saturating_add(page.items.len());
+            if let Some(next) = page.next_cursor {
+                cursor = Some(next);
+            } else {
+                finished = true;
+                break;
+            }
+        }
+        assert!(finished, "pagination did not terminate consistently");
+        assert!(
+            seen.len() <= expected_ids.len(),
+            "displayed count exceeds total"
+        );
+        assert_eq!(&seen, expected_ids, "exact stable-id result set");
+        generation.expect("a consistent result set always has a first page")
+    }
+
+    fn assert_stale_live_rebuild(
+        notes: &crate::modules::note::NoteService,
+        request: &crate::modules::note::ListNotesRequest,
+        cursor: &str,
+        issued_revision: u64,
+        expected_ids: &std::collections::BTreeSet<String>,
+    ) -> u64 {
+        match notes.list_page(request, Some(cursor)) {
+            Err(CredentialError::StaleCursor {
+                cursor_revision,
+                current_revision,
+            }) => {
+                assert_eq!(cursor_revision, issued_revision);
+                assert!(
+                    current_revision > issued_revision,
+                    "a committed second-client mutation must advance the generation"
+                );
+            }
+            other => panic!("expected typed stale cursor, got {other:?}"),
+        }
+        assert_consistent_note_pages(
+            |continuation| notes.list_page(request, continuation),
+            expected_ids,
+        )
+    }
+
+    fn assert_stale_archived_rebuild(
+        notes: &crate::modules::note::NoteService,
+        request: &crate::modules::note::ListArchivedNotesRequest,
+        cursor: &str,
+        issued_revision: u64,
+        expected_ids: &std::collections::BTreeSet<String>,
+    ) -> u64 {
+        match notes.list_archived_page(request, Some(cursor)) {
+            Err(CredentialError::StaleCursor {
+                cursor_revision,
+                current_revision,
+            }) => {
+                assert_eq!(cursor_revision, issued_revision);
+                assert!(current_revision > issued_revision);
+            }
+            other => panic!("expected typed stale archived cursor, got {other:?}"),
+        }
+        assert_consistent_note_pages(
+            |continuation| notes.list_archived_page(request, continuation),
+            expected_ids,
+        )
+    }
+
+    fn pin_generation_note(notes: &crate::modules::note::NoteService, id: &str, pinned: bool) {
+        notes
+            .pin(None, &generation_note_reference(id), pinned)
+            .expect("pin generation note");
+    }
+
+    fn update_generation_note(
+        notes: &crate::modules::note::NoteService,
+        id: &str,
+        title: crate::modules::credential::domain::MaskedUpdate<String>,
+        content: crate::modules::credential::domain::MaskedUpdate<SecretString>,
+    ) {
+        let metadata = notes
+            .get_metadata(None, &generation_note_reference(id))
+            .expect("generation note metadata");
+        notes
+            .update(crate::modules::note::UpdateNoteRequest {
+                vault_id: None,
+                reference: generation_note_reference(id),
+                expected_revision: metadata.revision,
+                title,
+                content,
+                format: MaskedUpdate::Keep,
+                sensitivity: MaskedUpdate::Keep,
+                folder: MaskedUpdate::Keep,
+                tags: MaskedUpdate::Keep,
+                pinned: MaskedUpdate::Keep,
+                confirm_sensitivity_downgrade: false,
+            })
+            .expect("update generation note");
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)] // One cross-client generation matrix keeps the 113-note fixture cost bounded.
+    fn note_generation_cursors_rebuild_exactly_across_mutations_sorts_filters_and_clients() {
+        use crate::modules::note::{
+            CreateNoteRequest, NoteFormat, NoteSensitivity, NoteService, NoteSort,
+        };
+
+        let fixture = Fixture::new();
+        register_peer_profile(&fixture, "note-generation-peer-a");
+        register_peer_profile(&fixture, "note-generation-peer-b");
+        let notes = NoteService::new(fixture.service.clone());
+        let peer_a = NoteService::new(relocked_service(&fixture, Some("note-generation-peer-a")));
+        let peer_b = NoteService::new(relocked_service(&fixture, Some("note-generation-peer-b")));
+        let mut expected_live = std::collections::BTreeSet::new();
+        for index in 0..113 {
+            let id = notes
+                .create(CreateNoteRequest {
+                    vault_id: None,
+                    title: format!("generation note {index:03}"),
+                    content: SecretString::new(format!("generation-matrix-body {index:03}")),
+                    format: NoteFormat::Plain,
+                    sensitivity: NoteSensitivity::Standard,
+                    credential: None,
+                    folder: None,
+                    tags: vec![],
+                    pinned: false,
+                })
+                .expect("create generation matrix note")
+                .note_id;
+            expected_live.insert(id);
+        }
+        assert_eq!(expected_live.len(), 113);
+
+        for sort in [NoteSort::Updated, NoteSort::Title, NoteSort::Created] {
+            // Pin the page-one boundary row. The old cursor must be rejected
+            // even when the anchor row still exists, because its ordering moved.
+            let request = live_generation_request(sort, None);
+            let first = notes.list_page(&request, None).expect("first live page");
+            assert_eq!(first.items.len(), 100);
+            let cursor = first.next_cursor.clone().expect("live continuation");
+            let boundary = first.items[99].clone();
+            pin_generation_note(&peer_a, &boundary.id, true);
+            assert_stale_live_rebuild(
+                &notes,
+                &request,
+                &cursor,
+                first.vault_revision,
+                &expected_live,
+            );
+
+            // Unpinning is an ordering mutation too, not merely a boolean flag.
+            let first = notes.list_page(&request, None).expect("fresh unpin page");
+            let cursor = first.next_cursor.clone().expect("unpin continuation");
+            pin_generation_note(&peer_b, &boundary.id, false);
+            assert_stale_live_rebuild(
+                &notes,
+                &request,
+                &cursor,
+                first.vault_revision,
+                &expected_live,
+            );
+
+            // Pin a note whose first row is on page two. Moving it forward
+            // must not silently skip the rows it jumped over.
+            let first = notes
+                .list_page(&request, None)
+                .expect("fresh page-two base");
+            let cursor = first.next_cursor.clone().expect("page-two continuation");
+            let second = notes
+                .list_page(&request, Some(&cursor))
+                .expect("valid page-two read before mutation");
+            let page_two_target = second
+                .items
+                .iter()
+                .find(|item| !item.pinned)
+                .expect("an unpinned page-two target")
+                .clone();
+            pin_generation_note(&peer_a, &page_two_target.id, true);
+            assert_stale_live_rebuild(
+                &notes,
+                &request,
+                &cursor,
+                first.vault_revision,
+                &expected_live,
+            );
+            pin_generation_note(&peer_a, &page_two_target.id, false);
+
+            // Archive the boundary: live filter membership changes and the
+            // total shrinks. Restore is independently generation-binding.
+            let first = notes.list_page(&request, None).expect("fresh archive base");
+            let cursor = first.next_cursor.clone().expect("archive continuation");
+            let boundary = first.items[99].clone();
+            let metadata = notes
+                .get_metadata(None, &generation_note_reference(&boundary.id))
+                .expect("archive candidate metadata");
+            let archived_receipt = peer_a
+                .remove(
+                    None,
+                    &generation_note_reference(&boundary.id),
+                    metadata.revision,
+                    true,
+                )
+                .expect("archive boundary note");
+            expected_live.remove(&boundary.id);
+            assert_stale_live_rebuild(
+                &notes,
+                &request,
+                &cursor,
+                first.vault_revision,
+                &expected_live,
+            );
+            let archived_base = notes
+                .list_page(&request, None)
+                .expect("post-archive first page");
+            let archived_cursor = archived_base
+                .next_cursor
+                .clone()
+                .expect("post-archive continuation");
+            peer_b
+                .restore_archived(
+                    None,
+                    &generation_note_reference(&boundary.id),
+                    archived_receipt.note_revision,
+                    true,
+                )
+                .expect("restore boundary note");
+            expected_live.insert(boundary.id.clone());
+            assert_stale_live_rebuild(
+                &notes,
+                &request,
+                &archived_cursor,
+                archived_base.vault_revision,
+                &expected_live,
+            );
+
+            // The remaining mutation classes are proved once per sort because
+            // the generation check is shared, while the required boundary
+            // scenarios above repeat across every ordering.
+            let filtered = live_generation_request(sort, Some("generation"));
+            let first = notes
+                .list_page(&filtered, None)
+                .expect("filtered first page");
+            let cursor = first.next_cursor.clone().expect("filtered continuation");
+            let renamed = first.items[99].clone();
+            let original_title = renamed.title.clone();
+            update_generation_note(
+                &peer_a,
+                &renamed.id,
+                MaskedUpdate::Replace(format!("membership moved {}", renamed.id)),
+                MaskedUpdate::Keep,
+            );
+            let mut expected_filtered = expected_live.clone();
+            expected_filtered.remove(&renamed.id);
+            assert_stale_live_rebuild(
+                &notes,
+                &filtered,
+                &cursor,
+                first.vault_revision,
+                &expected_filtered,
+            );
+            let renamed_base = notes
+                .list_page(&filtered, None)
+                .expect("post-rename filtered first page");
+            let renamed_cursor = renamed_base
+                .next_cursor
+                .clone()
+                .expect("post-rename filtered continuation");
+            update_generation_note(
+                &peer_b,
+                &renamed.id,
+                MaskedUpdate::Replace(original_title),
+                MaskedUpdate::Keep,
+            );
+            assert_stale_live_rebuild(
+                &notes,
+                &filtered,
+                &renamed_cursor,
+                renamed_base.vault_revision,
+                &expected_live,
+            );
+
+            // Editing content changes the row revision and updated ordering;
+            // note content itself remains masked out of every page assertion.
+            let first = notes.list_page(&request, None).expect("fresh edit base");
+            let cursor = first.next_cursor.clone().expect("edit continuation");
+            let edited = first.items[99].clone();
+            update_generation_note(
+                &peer_a,
+                &edited.id,
+                MaskedUpdate::Keep,
+                MaskedUpdate::Replace(SecretString::new(format!(
+                    "generation-matrix-body edited {sort:?}"
+                ))),
+            );
+            assert_stale_live_rebuild(
+                &notes,
+                &request,
+                &cursor,
+                first.vault_revision,
+                &expected_live,
+            );
+
+            // Creation inserts before the cursor in every ordering. Rebuild
+            // equality includes exactly the new stable id and no duplicate.
+            let first = notes.list_page(&request, None).expect("fresh create base");
+            let cursor = first.next_cursor.clone().expect("create continuation");
+            let created = peer_b
+                .create(CreateNoteRequest {
+                    vault_id: None,
+                    title: format!("generation created {sort:?}"),
+                    content: SecretString::new(format!("generation-matrix-body created {sort:?}")),
+                    format: NoteFormat::Plain,
+                    sensitivity: NoteSensitivity::Standard,
+                    credential: None,
+                    folder: None,
+                    tags: vec![],
+                    pinned: false,
+                })
+                .expect("create concurrent matrix note")
+                .note_id;
+            expected_live.insert(created);
+            assert_stale_live_rebuild(
+                &notes,
+                &request,
+                &cursor,
+                first.vault_revision,
+                &expected_live,
+            );
+
+            // Two separately unlocked shared clients update distinct notes at
+            // the same time. Both commits must be reflected in the generation;
+            // there is no "first writer wins silently" pagination path.
+            let first = notes
+                .list_page(&request, None)
+                .expect("concurrent base page");
+            let cursor = first.next_cursor.clone().expect("concurrent continuation");
+            let second = notes
+                .list_page(&request, Some(&cursor))
+                .expect("valid concurrent page-two read");
+            let first_target = first.items[99].clone();
+            let second_target = second.items[0].clone();
+            let restore_targets = [first_target.clone(), second_target.clone()];
+            let mut workers = Vec::new();
+            for (service, target) in [
+                (peer_a.clone(), first_target),
+                (peer_b.clone(), second_target),
+            ] {
+                workers.push(std::thread::spawn(move || {
+                    pin_generation_note(&service, &target.id, !target.pinned);
+                }));
+            }
+            for worker in workers {
+                worker.join().expect("concurrent pin worker");
+            }
+            let rebuilt_generation = assert_stale_live_rebuild(
+                &notes,
+                &request,
+                &cursor,
+                first.vault_revision,
+                &expected_live,
+            );
+            assert!(
+                rebuilt_generation >= first.vault_revision.saturating_add(2),
+                "both concurrent mutations must advance the rebuilt generation"
+            );
+            for target in restore_targets {
+                pin_generation_note(&peer_a, &target.id, false);
+            }
+        }
+
+        // Archive enough of the large set for the archived facet itself to
+        // span a page boundary. Restore changes archived-filter membership;
+        // pinning a page-two archived row still invalidates the generation
+        // even where historic archived ordering does not prioritize pins.
+        let archive_ids = expected_live.iter().take(101).cloned().collect::<Vec<_>>();
+        for id in &archive_ids {
+            let metadata = notes
+                .get_metadata(None, &generation_note_reference(id))
+                .expect("bulk archive metadata");
+            notes
+                .remove(
+                    None,
+                    &generation_note_reference(id),
+                    metadata.revision,
+                    true,
+                )
+                .expect("bulk archive generation note");
+        }
+        let expected_archived = archive_ids
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>();
+        for sort in [NoteSort::Updated, NoteSort::Title, NoteSort::Created] {
+            let request = archived_generation_request(sort);
+            let first = notes
+                .list_archived_page(&request, None)
+                .expect("first archived page");
+            assert_eq!(first.items.len(), 100);
+            let cursor = first.next_cursor.clone().expect("archived continuation");
+            let second = notes
+                .list_archived_page(&request, Some(&cursor))
+                .expect("valid archived page-two read");
+            assert_eq!(second.items.len(), 1);
+            // Archived rows themselves are not pin-addressable by design, so
+            // the pin mutation is performed on a live row outside this filter.
+            // Because the generation is vault-wide, even that cross-filter pin
+            // must invalidate the archived continuation rather than silently
+            // shifting a same-filter page set.
+            let live_pin_id = expected_live
+                .iter()
+                .find(|id| !expected_archived.contains(*id))
+                .expect("a live row outside the archived page set")
+                .clone();
+            let live_pin_metadata = notes
+                .get_metadata(None, &generation_note_reference(&live_pin_id))
+                .expect("live cross-filter pin metadata");
+            pin_generation_note(&peer_a, &live_pin_id, !live_pin_metadata.pinned);
+            assert_stale_archived_rebuild(
+                &notes,
+                &request,
+                &cursor,
+                first.vault_revision,
+                &expected_archived,
+            );
+
+            let first = notes
+                .list_archived_page(&request, None)
+                .expect("fresh archived restore base");
+            let cursor = first
+                .next_cursor
+                .clone()
+                .expect("archived restore continuation");
+            let boundary = first.items[99].clone();
+            let metadata = notes
+                .get_archived_metadata(None, &generation_note_reference(&boundary.id))
+                .expect("archived boundary metadata");
+            peer_b
+                .restore_archived(
+                    None,
+                    &generation_note_reference(&boundary.id),
+                    metadata.revision,
+                    true,
+                )
+                .expect("restore archived boundary");
+            let mut remaining_archived = expected_archived.clone();
+            remaining_archived.remove(&boundary.id);
+            assert_stale_archived_rebuild(
+                &notes,
+                &request,
+                &cursor,
+                first.vault_revision,
+                &remaining_archived,
+            );
+            let live_metadata = notes
+                .get_metadata(None, &generation_note_reference(&boundary.id))
+                .expect("restored boundary metadata");
+            notes
+                .remove(
+                    None,
+                    &generation_note_reference(&boundary.id),
+                    live_metadata.revision,
+                    true,
+                )
+                .expect("return boundary to archive for the next sort");
+        }
+    }
+
     #[test]
     #[allow(clippy::too_many_lines)] // One ordered enumeration proof across both filter modes.
     fn note_list_pages_enumerate_every_note_once_with_equal_sort_keys() {
@@ -1964,12 +2507,18 @@ mod tests {
                 let mut seen = std::collections::BTreeSet::new();
                 let mut pages = 0usize;
                 let mut ordered: Vec<String> = Vec::new();
+                let mut page_revision: Option<u64> = None;
                 loop {
                     let page = notes
                         .list_page(&base(include_archived, limit), cursor.as_deref())
                         .expect("page");
                     assert_eq!(page.total, expected_count, "total is filter-wide");
                     assert_eq!(page.limit, limit);
+                    if let Some(revision) = page_revision {
+                        assert_eq!(revision, page.vault_revision);
+                    } else {
+                        page_revision = Some(page.vault_revision);
+                    }
                     assert!(page.items.len() <= limit);
                     for item in &page.items {
                         assert!(
@@ -1993,8 +2542,11 @@ mod tests {
                     "page count for limit {limit}"
                 );
                 if include_archived && limit == 100 {
+                    let final_id = ordered.last().expect("final ordered note");
+                    let final_cursor =
+                        format!("n1:{}:{final_id}", page_revision.expect("page generation"));
                     let exhausted = notes
-                        .list_page(&base(true, 10), ordered.last().map(String::as_str))
+                        .list_page(&base(true, 10), Some(final_cursor.as_str()))
                         .expect("exhausted cursor");
                     assert_eq!(
                         exhausted.items.len(),

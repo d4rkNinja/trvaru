@@ -541,8 +541,11 @@ function noteReferenceId(req: Request): string {
   return ""
 }
 
+let previewVaultRevision = 43
+
 function noteReceipt(note: Request, noteRevision: number): Request {
-  return { noteId: String(note.id), noteRevision, vaultRevision: 43 }
+  previewVaultRevision += 1
+  return { noteId: String(note.id), noteRevision, vaultRevision: previewVaultRevision }
 }
 
 function sortPreviewNotes(rows: Request[], sort: string, archived = false): Request[] {
@@ -603,18 +606,36 @@ function notePage(rows: Request[], req: Request): Request {
   }
   const limit = requested
   const cursor = typeof req.cursor === "string" ? req.cursor : undefined
-  const cursorIndex = cursor ? rows.findIndex((note) => note.id === cursor) : -1
-  if (cursor && cursorIndex < 0) {
-    throw { category: "validation", code: "VALIDATION", message: "note list cursor is invalid or expired" }
+  let cursorIndex = -1
+  if (cursor) {
+    const parts = cursor.split(":")
+    const cursorRevision = parts.length >= 3 ? Number(parts[1]) : Number.NaN
+    const noteId = parts.slice(2).join(":")
+    if (parts[0] !== "n1" || !Number.isSafeInteger(cursorRevision) || noteId.length === 0) {
+      throw { category: "validation", code: "VALIDATION", message: "note list cursor is malformed" }
+    }
+    if (cursorRevision !== previewVaultRevision) {
+      throw {
+        category: "stale-cursor",
+        code: "STALE_CURSOR",
+        message: "note list cursor belongs to a different vault generation; restart from the first page",
+      }
+    }
+    cursorIndex = rows.findIndex((note) => note.id === noteId)
+    if (cursorIndex < 0) {
+      throw { category: "validation", code: "VALIDATION", message: "note list cursor does not belong to this filtered result set" }
+    }
   }
   const start = cursorIndex + 1
   const items = rows.slice(start, start + limit)
+  const last = items[items.length - 1]
   return {
     items,
     total: rows.length,
     offset: start,
     limit,
-    nextCursor: start + items.length < rows.length ? items[items.length - 1]?.id : undefined,
+    vaultRevision: previewVaultRevision,
+    nextCursor: start + items.length < rows.length && last ? `n1:${previewVaultRevision}:${String(last.id)}` : undefined,
   }
 }
 

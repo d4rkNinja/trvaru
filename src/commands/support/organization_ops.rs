@@ -827,6 +827,7 @@ pub(crate) fn run_note_list(
             "total": page.total,
             "offset": page.offset,
             "limit": page.limit,
+            "vaultRevision": page.vault_revision,
             "nextCursor": page.next_cursor,
         }))
     } else {
