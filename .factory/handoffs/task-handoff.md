@@ -725,3 +725,40 @@ Native Linux x86_64 / Rust 1.100.0, logs under
   DBus/AT-SPI sessions, document-portal mounts, `/tmp/trv-a11y-*`, and
   Xvfb/DBus helpers. Retain the logs/readbacks referenced above. Do not revert
   pre-existing worktree changes.
+
+---
+
+# Addendum — Beta 11 release preparation (2026-12-23)
+
+## State
+
+The maintainer explicitly authorized preparing and publishing `v0.1.0-beta.11`
+after PR #62 merged into `main`. This release branch aligns the Cargo, Tauri,
+frontend, lockfile, pre-auth fallback, and README beta-link surfaces to
+`0.1.0-beta.11` and moves the populated Unreleased Secure Notes pagination
+entry into the beta.11 changelog. The CodeQL cleartext-logging remediation in
+PR #62 is internal scanner/dead-code hygiene with no user-visible runtime
+change, so it is not separately claimed as a product fix. No beta.11 tag or
+release object exists at preparation time. Required PR checks, release
+preflight, the tag-triggered signed release gates, and post-publish artifact
+verification remain mandatory; the independent post-merge validation of
+commit `c5088c8ffc9d74bea9edb633c5df7335c41d2c2d` continues in parallel and
+must not be represented as beta.11 release evidence.
+
+## Preparation verification
+
+- `scripts/check-versions.py --tag v0.1.0-beta.11` passed.
+- `scripts/ci/check-readme-release-links.py --tag v0.1.0-beta.11` passed, and
+  `extract-release-notes.py` produced the expected Secure Notes pagination
+  release note (840 bytes).
+- `scripts/ci/check-release-ready.py --tag v0.1.0-beta.11 --no-ancestry`
+  passed before merge; the ancestry check must run after the release commit is
+  merged into `main`.
+- `validate-local.py --stage scripts --stage workflows` passed: module
+  boundaries, documentation consistency, UI anti-slop, versions, branding,
+  desktop IPC parity for 150 commands across four layers, and workflow policy.
+- `cargo check --locked --all-targets` passed in 21.41 s after the version
+  bump, and `npm --prefix desktop/frontend run typecheck` passed. Full test,
+  release-build, security, signed-artifact, and publish verification remain
+  mandatory in required PR CI and the tag-triggered release pipeline rather
+  than being bypassed by this preparation evidence.
