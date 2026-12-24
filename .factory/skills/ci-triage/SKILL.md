@@ -64,7 +64,8 @@ and its log.
 
 ### CI entry point (`ci.yml`, runs on PRs and pushes to main)
 
-Reusable workflows: Test gate, Security gate, Fuzz (short).
+Reusable workflows: Test gate, Security gate, Fuzz (short), then Build desktop
+app after all three complete successfully.
 
 ### Test gate (`test.yml`)
 
@@ -118,36 +119,43 @@ Unsigned Tauri installers for windows-x86_64, macos-aarch64, macos-x86_64,
 linux-x86_64 plus the standalone CLI archive, then `scripts/ci/verify-artifacts.py`
 and `scripts/smoke-cli.py`. macOS aarch64 uses the arm64 `macos-15` pool;
 macOS x86_64 uses the standard Intel `macos-15-intel` pool so it does not
-consume scarce arm64 capacity merely to cross-compile. Runs on PRs, main
-pushes (docs-only pushes are skipped), and manual dispatch. Version tags do
-not trigger this unsigned duplicate matrix: the tag-triggered production
-release reruns the complete gates and signed platform builds, so the duplicate
-aarch64 job would only compete with the release for scarce hosted arm64
-capacity.
+consume scarce arm64 capacity merely to cross-compile. On pull requests and
+main pushes it runs only as the final orchestrated `ci.yml` stage after the
+test, security, and fuzz gates succeed; manual dispatch remains available.
+There is no independent pull-request/branch trigger that can race the tests.
+Version tags do not trigger this unsigned duplicate matrix: the tag-triggered
+production release reruns the complete gates and signed platform builds, so
+the duplicate aarch64 job would only compete with the release for scarce
+hosted arm64 capacity.
 
 ### Scarce macOS arm64 serialization
 
 The `macos-15` matrix legs in `test.yml`, `build.yml`, and `release.yml` share
 a same-ref job-level concurrency group named `trvaru-macos-arm64-<ref>`.
 Ubuntu, Windows, and `macos-15-intel` matrix legs use run-unique groups and
-remain parallel. This means the macOS Rust test and unsigned/signed aarch64
-build for one ref cannot enter the scarce hosted arm64 runner pool at the same
-time. `cancel-in-progress` is false at that job level; a later workflow does
-not kill a running arm64 job merely by reaching the group. Superseded PR runs
-are still cancelled by the top-level workflow concurrency policy.
+remain parallel. The normal pull-request/branch path now goes further than
+serialization: `ci.yml` starts the unsigned build only after the complete
+test, security, and fuzz gates succeed, so the required macOS arm64 Rust test
+has priority over validation builds. The shared group remains defense-in-depth
+for manual/debug dispatches, release shape, and independent refs. It
+serializes entry but is not a priority mechanism: if independent jobs reach
+it together, whichever enters first can still occupy the scarce runner.
+`cancel-in-progress` is false at that job level; a later workflow does not
+kill a running arm64 job merely by reaching the group. Superseded PR runs are
+still cancelled by the top-level workflow concurrency policy.
 
 A job waiting for this concurrency group is waiting by design, not yet a
 runner-capacity casualty. Classify capacity only after it leaves that ordering
 state and use the zero-step evidence rule below. GitHub's external arm64
 capacity shortage can still delay or cancel the serialized job, and jobs from
-independent refs can still coexist; the workflow rule removes same-ref
-self-contention without removing any test, build, or security gate.
+independent refs can still coexist; the workflow rules remove same-ref
+self-contention and the unsigned-build priority inversion without removing
+any test, build, or security gate.
 
 GitHub's default `queue: single` behavior permits only one pending job per
 group, and the newer multi-pending `queue` key is not accepted by pinned
-actionlint v1.7.12, so this correction deliberately does not use it. The
-normal pull-request/branch shape has exactly one waiting arm64 job.
-Additional manual same-ref arm64 dispatches can displace that waiter, so
+actionlint v1.7.12, so this correction deliberately does not use it.
+Additional manual same-ref arm64 dispatches can displace a waiter, so
 serialize such manual runs deliberately rather than assuming the group
 isolates them.
 
@@ -402,8 +410,13 @@ below stay open until their own evidence lands.
 
 - [ ] Record the per-job critical path per run (Rust tests about 18 to 32 min,
       coverage about 33 to 42 min, fuzz about 18 min) and compare after changes.
-- [ ] Skip the three-OS Rust matrix and the desktop build matrix on
-      docs-only pull requests (build.yml already does this for branch pushes).
+- [ ] Evaluate whether any docs-only cost reduction is possible without
+      leaving required checks pending or hiding validation; the orchestrated
+      build no longer has the old independent branch-push `paths-ignore`.
+- [ ] Reassess whether non-arm64 unsigned builds can return to parallel
+      execution without reintroducing the macOS arm64 priority inversion or
+      duplicating workflow logic; the current ordering serializes the whole
+      build matrix behind the gates for simplicity and reliability.
 - [ ] Split or shrink the slowest blackbox tests (`credential_list_paginates...`
       about 10 min, `project_environment_lifecycle...` about 3 min) without
       dropping assertions.
@@ -428,6 +441,12 @@ below stay open until their own evidence lands.
 - [ ] Treat `The job was not acquired by Runner of type hosted` as
       infrastructure-only: rerun the failed job, never mark it as a code
       failure.
+- [ ] Validate the new pull-request build ordering at runtime: no unsigned
+      build job may start before the complete test/security/fuzz gates finish,
+      and the required macOS arm64 Rust test must be the first same-ref CI
+      contender for hosted arm64 capacity. This ordering gives required tests
+      priority but does not create additional GitHub-hosted arm64 capacity or
+      isolate independent refs.
 - [ ] Validate the serialized release ordering on the first tag-triggered
       release after it merges: the complete test/security gates must finish
       before any signed build is created, no duplicate unsigned tag-triggered

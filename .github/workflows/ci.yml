@@ -1,7 +1,7 @@
 name: CI
 
 # Thin entry point for pushes to main/main-rust and pull requests. All real
-# work lives in the reusable test, security, and fuzz workflows.
+# work lives in the reusable test, security, fuzz, and build workflows.
 
 on:
   push:
@@ -39,3 +39,13 @@ jobs:
     uses: ./.github/workflows/fuzz.yml
     with:
       mode: short
+
+  # Unsigned validation builds start only after the complete gates succeed.
+  # This keeps the build matrix from racing the required macOS arm64 Rust
+  # test for the scarce hosted runner pool. No test or build is
+  # removed; the ordering merely prioritizes correctness evidence and avoids
+  # spending arm64 capacity on a tree whose gates have not passed.
+  build:
+    name: Build desktop app
+    needs: [test, security, fuzz]
+    uses: ./.github/workflows/build.yml
