@@ -1,3 +1,49 @@
+# Addendum — CI unsigned-build ordering follow-up prepared (2026-12-24)
+
+## State
+
+PR #67 has merged as `98e285036933cb4588e9db72ef565287e552146b`; its tree is
+byte-identical to the fully validated PR head. The Windows transition-lock
+fix is therefore on `main`. No new release or tag is authorized.
+
+Branch `ci/test-before-build` in `target/ci-build-order-worktree` contains the
+follow-up workflow orchestration change, offline regression coverage, and
+documentation. At this pre-commit checkpoint it has not yet been committed or
+pushed. The change makes
+`ci.yml` invoke the unsigned build matrix only after test, security, and fuzz
+complete successfully, and removes independent pull-request/branch triggers
+from `build.yml` so non-required builds cannot race required macOS arm64
+tests for scarce hosted capacity.
+
+Pre-merge static validation is green: checksum-pinned actionlint v1.7.12 over
+all eight workflows, `scripts/check-workflows.py`, documentation/policy
+checks, IPC parity, and all 33 offline `scripts/ci/test_*.py` tests including
+the new 4/4 build-ordering regression. The PATH actionlint fallback remains
+the known old v1.7.7 host tool and is not evidence when the pinned v1.7.12
+result exists.
+
+After PR #67 merged, duplicate exact-tree post-merge main CI run
+`51552113240` and build run `51552113422` were cancelled with pre-cancel
+evidence preserved because the exact tree had already passed the complete PR
+matrix. Their pending state showed the build/test priority inversion that
+this follow-up removes. Those cancelled duplicate runs are not merge or
+product evidence.
+
+## Required next actions
+
+1. Commit this branch, push it, open a PR, and verify at runtime that no
+   unsigned build starts before the complete gates finish. Treat zero-step
+   arm64 runner acquisition cancellation as infrastructure only after
+   preserving evidence; treat any executed test failure as code.
+2. Merge only after required checks pass. Do not tag or publish a release;
+   no release authorization exists.
+3. Keep the separate helper portability issues open for future work: bare
+   `npm` is not resolvable through Python `subprocess` on this Windows host,
+   and PATH actionlint is older than the pinned CI version. Neither gap was
+   hidden; exact commands/pinned tooling were run directly.
+
+---
+
 # Addendum — Windows transition-lock close/delete race fix validated locally (2026-12-24)
 
 ## State
@@ -10,9 +56,10 @@ real Windows lock-release defect. Do not treat the green documentation rerun as
 evidence that this product race is absent.
 
 Branch `fix/windows-lock-release-race` in
-`target/nextest-stress-worktree` contains the structural fix, regression test,
+`target/nextest-stress-worktree` contained the structural fix, regression test,
 security/architecture documentation, changelog entry, and validation evidence.
-It has not yet been committed or pushed. Full local gates are complete and green.
+It was subsequently committed, pushed as PR #67, validated locally and in CI,
+and merged as `98e285036933cb4588e9db72ef565287e552146b`.
 
 ## Root cause and evidence
 
@@ -54,19 +101,19 @@ half-published cleanup. It does not change the 180-second budget, typed
 - Canonical exact results are in the top `2026-12-24 Windows transition-lock
   close/delete race` entry of `docs/engineering/validation-evidence.md`.
 
-## Required next actions
+## Outcome and remaining follow-up
 
-1. Commit the branch, push it, open a PR, and monitor first-attempt required
-   Ubuntu/Windows/macOS tests. Treat any repeated contention-family failure as
-   a product defect; do not rerun-to-green. A zero-step hosted-capacity
-   cancellation may be rerun only after preserving runner/step evidence.
-2. Merge only after required checks pass. This is not a release request: do not
-   tag or publish a new beta without explicit maintainer authorization.
-3. Consider a separate small follow-up for the unrelated local-helper issue
-   found during validation: `validate-local.py --stage frontend` passes bare
-   `npm` to Python `subprocess`, which cannot resolve the Windows `npm.CMD`
-   shim on this host (WinError 2). The exact frontend commands were run
-   directly instead, so no gate was skipped.
+1. PR #67 was committed, pushed, monitored, and merged only after every
+   required check passed. Its macOS arm64 leg had two zero-step hosted-runner
+   capacity cancellations with evidence preserved before a genuine runner
+   execution passed; no executed product failure was rerun.
+2. This was not a release authorization: no new beta was tagged or published.
+3. The unrelated local-helper issues remain future work:
+   `validate-local.py --stage frontend` passes bare `npm` to Python
+   `subprocess`, which cannot resolve the Windows `npm.CMD` shim on this host
+   (WinError 2), and the PATH actionlint fallback is older than pinned CI
+   actionlint. Exact commands and pinned tooling were run directly, so no gate
+   was skipped.
 
 ---
 

@@ -7,7 +7,9 @@ name: Build desktop app
 # publishing with updater artifacts stays in release.yml.
 #
 # Triggers:
-# - pull requests and pushes to main / main-rust
+# - ci.yml after the complete pull-request/branch test, security, and fuzz
+#   gates succeed, so unsigned builds cannot race the required macOS arm64
+#   Rust test for the scarce hosted runner pool
 # - manual runs from the Actions tab
 #
 # Version tags deliberately do not trigger this unsigned duplicate matrix:
@@ -30,14 +32,6 @@ on:
           [{"label":"windows-x86_64","os":"windows-2025","platform":"windows-x86_64","target":"","bundles":"nsis","artifact-name":"trvaru-windows-x86_64"},{"label":"macos-aarch64","os":"macos-15","platform":"macos-aarch64","target":"aarch64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-aarch64"},{"label":"macos-x86_64","os":"macos-15-intel","platform":"macos-x86_64","target":"x86_64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-x86_64"},{"label":"linux-x86_64","os":"ubuntu-24.04","platform":"linux-x86_64","target":"","bundles":"appimage,deb","artifact-name":"trvaru-linux-x86_64"}]
         required: false
   workflow_dispatch:
-  pull_request:
-  push:
-    branches: [main, main-rust]
-    # Docs-only branch pushes cannot change a bundle; skip the expensive
-    # matrix.
-    paths-ignore:
-      - "docs/**"
-      - "*.md"
 
 permissions:
   contents: read
@@ -69,10 +63,9 @@ jobs:
       cancel-in-progress: false
     strategy:
       fail-fast: false
-      # NOTE: `inputs` defaults apply only to workflow_call/dispatch. On
-      # push/pull_request triggers the input is empty, so fall back to the
-      # full production matrix literal (single source: keep in sync with
-      # the workflow_call input default above).
+      # NOTE: workflow_call/dispatch apply the input default. The fallback is
+      # defense-in-depth for an explicitly empty manual API input; keep it in
+      # sync with the workflow_call input default above.
       matrix:
         include: ${{ fromJSON(inputs.build-matrix-json || '[{"label":"windows-x86_64","os":"windows-2025","platform":"windows-x86_64","target":"","bundles":"nsis","artifact-name":"trvaru-windows-x86_64"},{"label":"macos-aarch64","os":"macos-15","platform":"macos-aarch64","target":"aarch64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-aarch64"},{"label":"macos-x86_64","os":"macos-15-intel","platform":"macos-x86_64","target":"x86_64-apple-darwin","bundles":"app,dmg","artifact-name":"trvaru-macos-x86_64"},{"label":"linux-x86_64","os":"ubuntu-24.04","platform":"linux-x86_64","target":"","bundles":"appimage,deb","artifact-name":"trvaru-linux-x86_64"}]') }}
     steps:
