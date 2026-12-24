@@ -1,12 +1,13 @@
 name: Production release
 
 # Signed release pipeline for version tags (v*.*.*):
-#   validate -> (gates (test + security) || signed builds) -> verify
+#   validate -> gates (test + security) -> signed builds -> verify
 #   -> SBOM/checksum/attestation -> draft release -> publish.
-# Gates and signed builds run in parallel on the same commit to shorten the
-# run, but verify needs BOTH, so nothing is published unless every gate and
-# every artifact check passed. Secrets are only ever passed into the signed
-# build step environment, never echoed.
+# Signed builds wait for the complete gates so the macOS test leg and the
+# aarch64 build never compete for the same scarce hosted arm64 runner pool.
+# Verify needs BOTH gates and builds, so nothing is published unless every
+# gate and every artifact check passed. Secrets are only ever passed into the
+# signed build step environment, never echoed.
 #
 # Resume mode (workflow_dispatch): reuses the retained signed artifacts of a
 # previous release run for the SAME tag commit, skipping gates and builds.
@@ -182,12 +183,24 @@ jobs:
 
   build-signed:
     name: Signed build (${{ matrix.label }})
-    # Runs in parallel with the gates (same commit) to shorten the critical
-    # path; verify still requires both, so a failed gate can never publish.
-    needs: validate
+    # Start signed builds only after the complete test and security gates.
+    # This deliberately trades wall-clock speed for reliable use of scarce
+    # hosted macOS arm64 capacity: the macOS test leg and the aarch64 build
+    # never compete for the same runner pool. Verify still requires every
+    # gate and build, so a failed gate can never publish.
+    needs: [validate, gates, security-gates]
     if: ${{ inputs.resume_run_id == '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    concurrency:
+      # Serialize only the arm64 macOS leg with other same-ref workflows that
+      # need the scarce hosted arm64 pool. Other matrix legs receive a
+      # run-unique group so they remain parallel. cancel-in-progress stays
+      # false: a running arm64 job must not be killed merely because another
+      # workflow reaches the group; superseded-run cancellation remains owned
+      # by each workflow's top-level concurrency policy.
+      group: ${{ matrix.os == 'macos-15' && format('trvaru-macos-arm64-{0}', github.ref) || format('trvaru-independent-{0}-{1}', github.run_id, matrix.os) }}
+      cancel-in-progress: false
     strategy:
       # latest.json is assembled once downstream from every platform, so the
       # platform builds can run in parallel; the verify job re-checks all
@@ -441,27 +454,66 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Carry release history forward from the most recent published
-          # release's downloads.json (never the current tag: at this point
-          # the draft for this version does not exist yet).
-          previous=""
-          latest_tag=""
-          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name >latest-tag.txt 2>/dev/null; then
-            latest_tag="$(tr -d '[:space:]' <latest-tag.txt)"
+          # Carry release history forward from every published version
+          # release's downloads.json, explicitly skipping the current tag so
+          # resume-mode retries behave the same as first-time runs. Do not use
+          # /releases/latest here: GitHub intentionally excludes prereleases
+          # from that endpoint, so a beta-only repository would silently lose
+          # beta history. The unfiltered releases API includes prereleases;
+          # the version-tag regex excludes the rolling updater-beta and
+          # updater-stable manifest container releases. Every prior manifest
+          # is passed newest-to-oldest so a missing entry in one generation is
+          # repaired from that release's own manifest instead of permanently
+          # truncating history.
+          current_tag="${{ inputs.release_tag || github.ref_name }}"
+          previous_args=()
+          : > expected-previous-tags.txt
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.draft == false) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"))' >version-tags.txt; then
+            echo "error: unable to enumerate published releases for downloads-history carry-forward" >&2
+            exit 1
           fi
-          if [ -n "$latest_tag" ] && [ "$latest_tag" != "${{ inputs.release_tag || github.ref_name }}" ]; then
-            if gh release download "$latest_tag" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir . 2>/dev/null; then
-              mv downloads.json previous-downloads.json
-              previous="previous-downloads.json"
+          while IFS= read -r candidate; do
+            if [ "$candidate" != "$current_tag" ]; then
+              echo "$candidate" >> expected-previous-tags.txt
+              mkdir -p "previous-manifests/$candidate"
+              if ! gh release download "$candidate" --repo "$GITHUB_REPOSITORY" --pattern downloads.json --dir "previous-manifests/$candidate"; then
+                echo "error: unable to download previous downloads.json from $candidate" >&2
+                exit 1
+              fi
+              previous_args+=(--previous "previous-manifests/$candidate/downloads.json")
             fi
+          done < version-tags.txt
+          if [ "${#previous_args[@]}" -eq 0 ]; then
+            echo "no previous published version release found; starting downloads history"
           fi
-          python -B scripts/ci/build-downloads-manifest.py \
-            --artifacts-dir artifacts \
-            --version "${{ steps.meta.outputs.version }}" \
-            --tag "${{ inputs.release_tag || github.ref_name }}" \
-            --channel "${{ steps.meta.outputs.channel }}" \
-            --output downloads.json \
-            ${previous:+--previous "$previous"}
+          manifest_args=(
+            --artifacts-dir artifacts
+            --version "${{ steps.meta.outputs.version }}"
+            --tag "$current_tag"
+            --channel "${{ steps.meta.outputs.channel }}"
+            --output downloads.json
+          )
+          python -B scripts/ci/build-downloads-manifest.py "${manifest_args[@]}" "${previous_args[@]}"
+          python -B - <<'PY'
+          import json
+          from pathlib import Path
+
+          expected = [
+              line.strip()
+              for line in Path("expected-previous-tags.txt").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+          manifest = json.loads(Path("downloads.json").read_text(encoding="utf-8"))
+          actual = {
+              str(release.get("tag", ""))
+              for release in manifest.get("releases", [])[1:]
+          }
+          missing = [tag for tag in expected if tag not in actual]
+          if missing:
+              print(f"error: downloads history is missing prior releases: {', '.join(missing)}")
+              raise SystemExit(1)
+          print(f"downloads history verified: {len(expected)} prior releases carried forward")
+          PY
 
       - name: Stage verified release files
         run: |

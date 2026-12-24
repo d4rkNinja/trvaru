@@ -75,7 +75,7 @@ Reusable workflows: Test gate, Security gate, Fuzz (short).
 | Headless CLI (no GTK/WebKit) | release build `--no-default-features` + `scripts/ci/headless-cli-smoke.sh` | `cargo build --locked --release --bin trvaru --no-default-features` |
 | Rust tests (ubuntu-24.04, macos-15, windows-2025) | `cargo nextest run --locked --all-targets --no-fail-fast`, then `cargo test --locked --doc` | same (build the frontend dist first: tauri-codegen needs `desktop/frontend/dist`) |
 | Frontend | `npm ci`, typecheck, lint, test, build (Node 22) | `npm --prefix desktop/frontend run typecheck; ... run lint; ... run test; ... run build` |
-| Repository policy checks | `check-module-boundaries.py`, `check-docs.py`, `check-ui-anti-slop.py`, `check-versions.py`, `check-branding.py`, `check-workflows.py`, `check-desktop-ipc-parity.py` | the same `python -B scripts/...` commands |
+| Repository policy checks | `check-module-boundaries.py`, `check-docs.py`, `check-ui-anti-slop.py`, `check-versions.py`, `check-branding.py`, `check-workflows.py`, `check-desktop-ipc-parity.py`, `scripts/ci/test_*.py` | the same `python -B scripts/...` commands |
 | Coverage gate | `cargo llvm-cov --locked --all-targets --lcov`, then `scripts/check-coverage.py` (overall 60%, critical 80%, desktop IPC 40%) | same with `cargo llvm-cov` installed |
 
 Rust tests are the long pole (about 18 to 32 minutes per OS). `nextest` is
@@ -119,14 +119,44 @@ linux-x86_64 plus the standalone CLI archive, then `scripts/ci/verify-artifacts.
 and `scripts/smoke-cli.py`. macOS aarch64 uses the arm64 `macos-15` pool;
 macOS x86_64 uses the standard Intel `macos-15-intel` pool so it does not
 consume scarce arm64 capacity merely to cross-compile. Runs on PRs, main
-pushes (docs-only pushes are skipped), version tags, and manual dispatch.
+pushes (docs-only pushes are skipped), and manual dispatch. Version tags do
+not trigger this unsigned duplicate matrix: the tag-triggered production
+release reruns the complete gates and signed platform builds, so the duplicate
+aarch64 job would only compete with the release for scarce hosted arm64
+capacity.
+
+### Scarce macOS arm64 serialization
+
+The `macos-15` matrix legs in `test.yml`, `build.yml`, and `release.yml` share
+a same-ref job-level concurrency group named `trvaru-macos-arm64-<ref>`.
+Ubuntu, Windows, and `macos-15-intel` matrix legs use run-unique groups and
+remain parallel. This means the macOS Rust test and unsigned/signed aarch64
+build for one ref cannot enter the scarce hosted arm64 runner pool at the same
+time. `cancel-in-progress` is false at that job level; a later workflow does
+not kill a running arm64 job merely by reaching the group. Superseded PR runs
+are still cancelled by the top-level workflow concurrency policy.
+
+A job waiting for this concurrency group is waiting by design, not yet a
+runner-capacity casualty. Classify capacity only after it leaves that ordering
+state and use the zero-step evidence rule below. GitHub's external arm64
+capacity shortage can still delay or cancel the serialized job, and jobs from
+independent refs can still coexist; the workflow rule removes same-ref
+self-contention without removing any test, build, or security gate.
 
 ### Production release (`release.yml`)
 
 Only a pushed `v*.*.*` tag (or a manual dispatch) starts it; merging a PR never
-does. The comment at the top of the file is authoritative: validate -> gates
-(test + security) in parallel with signed builds -> verify -> SBOM, checksums,
-attestation -> draft release -> publish -> verify downloads.
+does. The comment at the top of the file is authoritative: validate -> complete
+gates (test + security) -> signed builds -> verify -> SBOM, checksums,
+attestation -> draft release -> publish -> verify downloads. Signed builds wait
+for the gates so the macOS Rust test leg and the aarch64 build never compete
+for the same scarce hosted arm64 runner pool. Downloads-manifest history lookup
+uses the unfiltered releases API with a version-tag filter because
+`/releases/latest` ignores prereleases and would lose beta history. Every
+prior version release's manifest is downloaded newest-to-oldest and merged
+with first-version-wins deduplication so a broken generation is repaired
+from that release's own manifest; enumeration, download, or missing-history
+validation failure fails closed.
 
 ## Release prerequisites (checked by the validate job)
 
@@ -161,6 +191,11 @@ README link bump) on main through a PR, then tag the main tip and push it.
   `runner_id: 0`/empty-runner/zero-step evidence and the hosted-runner
   annotation; it is not a code failure. If the x86_64 build is involved,
   verify it is on `macos-15-intel` rather than competing for the arm64 pool.
+  When recovering a release created before serialized release ordering, do not
+  requeue two long arm64 casualties together: once the run is terminal, requeue
+  one proven zero-step job, preserve the other's successful or cancelled state,
+  and requeue the next only after the first reaches a terminal state. This is
+  not a gate bypass; it is runner-pool serialization.
 - Node.js 20 deprecation annotations and CodeQL database-cleanup notices are
   noise.
 - Contention-family failures are **code until proven otherwise**, not load
@@ -366,6 +401,17 @@ lands.
 - [ ] Treat `The job was not acquired by Runner of type hosted` as
       infrastructure-only: rerun the failed job, never mark it as a code
       failure.
+- [ ] Validate the serialized release ordering on the first tag-triggered
+      release after it merges: the complete test/security gates must finish
+      before any signed build is created, no duplicate unsigned tag-triggered
+      `build.yml` run may appear, `downloads.json` must carry the complete
+      prior beta release history forward, and no two long macOS arm64 release
+      jobs may queue concurrently.
+- [ ] Record whether the longer serialized release wall-clock is acceptable or
+      whether a follow-up should isolate only the aarch64 build behind gates
+      while keeping non-macOS builds parallel without duplicating workflow
+      logic.
+
 ## Required outputs
 
 A classified failure (code, prerequisite, capacity, or contention) with the exact

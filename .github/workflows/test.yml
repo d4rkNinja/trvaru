@@ -238,6 +238,15 @@ jobs:
     needs: frontend-dist
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    concurrency:
+      # Serialize only the arm64 macOS leg with other same-ref workflows that
+      # need the scarce hosted arm64 pool. Other matrix legs receive a
+      # run-unique group so they remain parallel. cancel-in-progress stays
+      # false: a running arm64 job must not be killed merely because another
+      # workflow reaches the group; superseded-run cancellation remains owned
+      # by each workflow's top-level concurrency policy.
+      group: ${{ matrix.os == 'macos-15' && format('trvaru-macos-arm64-{0}', github.ref) || format('trvaru-independent-{0}-{1}', github.run_id, matrix.os) }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -410,6 +419,13 @@ jobs:
       - name: Check desktop IPC parity
         run: python -B scripts/check-desktop-ipc-parity.py
 
+      - name: Run CI script regression tests
+        run: |
+          for test_file in scripts/ci/test_*.py; do
+            echo "== $test_file =="
+            python -B "$test_file"
+          done
+
       - name: Write job summary
         if: always()
         run: |
@@ -425,6 +441,7 @@ jobs:
             echo "| check-branding.py | ${{ job.status }} |"
             echo "| check-workflows.py | ${{ job.status }} |"
             echo "| check-desktop-ipc-parity.py | ${{ job.status }} |"
+            echo "| scripts/ci/test_*.py regression tests | ${{ job.status }} |"
             echo "| Duration (s) | $(( $(date +%s) - JOB_START_EPOCH )) |"
           } >> "$GITHUB_STEP_SUMMARY"
 

@@ -31,6 +31,13 @@ def script(name: str) -> list[str]:
     return [PY, "-B", f"scripts/{name}"]
 
 
+def ci_script_test_commands() -> list[list[str]]:
+    return [
+        [PY, "-B", str(path.relative_to(ROOT))]
+        for path in sorted((ROOT / "scripts" / "ci").glob("test_*.py"))
+    ]
+
+
 STAGES: dict[str, list[list[str]]] = {
     "fmt": [["cargo", "fmt", "--all", "--", "--check"]],
     "check": [["cargo", "check", "--locked", "--all-targets"]],
@@ -51,6 +58,7 @@ STAGES: dict[str, list[list[str]]] = {
         script("check-versions.py"),
         script("check-branding.py"),
         script("check-desktop-ipc-parity.py"),
+        *ci_script_test_commands(),
     ],
     "workflows": [script("check-workflows.py")],
     "audit": [["cargo", "audit", "--file", "Cargo.lock"]],
