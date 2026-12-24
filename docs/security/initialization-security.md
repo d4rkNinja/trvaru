@@ -49,7 +49,7 @@ Protected artifacts include the local encrypted database container, owner key fi
 - same-directory temporary publication and atomic rename where supported;
 - conservative behavior when permissions or ownership cannot be proven.
 
-POSIX mode evidence does not prove Windows ACL correctness. Windows uses native owner-only ACL validation and exclusive-open locking rather than POSIX modes/flock; those claims remain limited to recorded native Windows evidence. Platforms without a supported protected-filesystem/lock implementation fail closed rather than treating unvalidated files as protected.
+POSIX mode evidence does not prove Windows ACL correctness. Windows uses native owner-only ACL validation and read/write-exclusive delete-shared locking rather than POSIX modes/flock; those claims remain limited to recorded native Windows evidence. Platforms without a supported protected-filesystem/lock implementation fail closed rather than treating unvalidated files as protected.
 
 ## Existing-installation protection
 

@@ -1,3 +1,75 @@
+# Addendum — Windows transition-lock close/delete race fix validated locally (2026-12-24)
+
+## State
+
+PR #66 has merged and beta.11 documentation/evidence is complete. During that
+documentation PR's required Windows leg, `mixed_workload_at_twelve_workers_leaves_coherent_history`
+failed once with structured `REVISION_CONFLICT` exit 19 instead of child exit 2.
+The single permitted rerun passed, but local reproduction subsequently proved a
+real Windows lock-release defect. Do not treat the green documentation rerun as
+evidence that this product race is absent.
+
+Branch `fix/windows-lock-release-race` in
+`target/nextest-stress-worktree` contains the structural fix, regression test,
+security/architecture documentation, changelog entry, and validation evidence.
+It has not yet been committed or pushed. Full local gates are complete and green.
+
+## Root cause and evidence
+
+Windows `LocalLockGuard` closed its exclusive handle before unlinking the lock
+file. A contender opening in the close/delete gap could make removal fail
+because the handle did not share delete access; the ignored cleanup error left
+metadata naming a still-live owner. Peers and even that owner then treated the
+stranded lock as busy until the owner process exited, producing near-exact
+180-second contention-budget exhaustion.
+
+Native Windows evidence under `target/trvaru-test-tmp/pr66-evidence/`:
+
+- exact black-box test baseline rounds: 80.89 s pass, 83.89 s pass, then
+  421.62 s failure with actual `Some(19)` versus expected `Some(2)`;
+- unmodified-tree 48-operation mixed harness: 227.515 s wall, four unexpected
+  exit-19 results, maximum operation 205.985 s, and readable lock metadata
+  always owned by still-running pid 30068 (8,714 samples);
+- fixed-tree harness: 58.468 s wall, 48 operations, zero unexpected failures,
+  maximum operation 39.859 s, no readable stale-owner samples;
+- fixed-tree exact black-box rounds: 72.74 s pass and 71.58 s pass.
+
+The fix uses `FILE_SHARE_DELETE` while continuing to deny read/write
+sharing, and unlinks before handle close in normal release, stale adoption, and
+half-published cleanup. It does not change the 180-second budget, typed
+`REVISION_CONFLICT`, or any stress assertion.
+
+## Completed local validation
+
+- Full `cargo test --locked`: library 693/693 with 2 ignored; CLI black-box
+  53/53; org parity 7/7; both mixed-workload stress tests passed.
+- Final exact-tree `cargo fmt --check`, `cargo check --locked --all-targets`,
+  strict clippy, release build, and release CLI smoke passed.
+- Exact-worktree frontend gates passed: typecheck, lint with 21 existing
+  warnings and zero errors, 869/869 tests, production build, and zero npm
+  audit vulnerabilities.
+- Repository policy, documentation consistency, UI anti-slop, versions,
+  branding, workflow policy, IPC parity, offline CI-script regressions,
+  cargo audit, and cargo deny passed.
+- Canonical exact results are in the top `2026-12-24 Windows transition-lock
+  close/delete race` entry of `docs/engineering/validation-evidence.md`.
+
+## Required next actions
+
+1. Commit the branch, push it, open a PR, and monitor first-attempt required
+   Ubuntu/Windows/macOS tests. Treat any repeated contention-family failure as
+   a product defect; do not rerun-to-green. A zero-step hosted-capacity
+   cancellation may be rerun only after preserving runner/step evidence.
+2. Merge only after required checks pass. This is not a release request: do not
+   tag or publish a new beta without explicit maintainer authorization.
+3. Consider a separate small follow-up for the unrelated local-helper issue
+   found during validation: `validate-local.py --stage frontend` passes bare
+   `npm` to Python `subprocess`, which cannot resolve the Windows `npm.CMD`
+   shim on this host (WinError 2). The exact frontend commands were run
+   directly instead, so no gate was skipped.
+
+---
+
 # Addendum — beta.11 Windows ACL race fix prepared for PR (2026-12-23)
 
 ## State

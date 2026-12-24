@@ -4,6 +4,10 @@ All notable Trvaru release changes are documented here. Versions use semantic ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **Concurrent Windows vault mutations no longer strand the transition lock.** Windows lock handles now permit deletion while still denying read/write sharing, and lock cleanup unlinks before closing the handle. A contender can no longer open the old lock during the close/delete gap, make removal fail, and leave a live-owner stale lock that forces unrelated mutations to exhaust the 180-second contention budget with `REVISION_CONFLICT`.
+
 ## [0.1.0-beta.11] - 2026-12-23
 
 ### Fixed

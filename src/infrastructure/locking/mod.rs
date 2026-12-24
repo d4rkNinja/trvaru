@@ -251,22 +251,24 @@ fn pid_is_alive(pid: u32) -> bool {
 struct LocalLockGuard {
     path: PathBuf,
     lock_id: String,
-    // Held open with no sharing for the guard lifetime. Closing releases
-    // exclusion. The file is unlinked after this handle is closed, so
-    // adopters cannot mistake a live lock for a stale one.
+    // Held open with delete sharing but no read/write sharing for the guard
+    // lifetime. Delete sharing lets the owner unlink before closing, matching
+    // the Unix release order while ordinary contenders still cannot open the
+    // live lock for read or write.
     file: Option<std::fs::File>,
 }
 
 #[cfg(windows)]
 impl Drop for LocalLockGuard {
     fn drop(&mut self) {
-        // Close the exclusive handle first, then remove only the path this
-        // acquisition created. A concurrent adopter that already replaced
-        // the path cannot be distinguished portably here; the adoption
-        // protocol (exclusive open before unlink) makes that window narrow,
-        // and lock metadata carries the owner pid for diagnosis.
-        self.file.take();
-        let _ = std::fs::remove_file(&self.path);
+        // Remove while this handle is still open. Closing first would open a
+        // Windows-only race in which a contender can open the old path before
+        // deletion, make removal fail through the missing delete share, and
+        // leave a live-owner stale lock that blocks even the owner until that
+        // process exits.
+        if let Some(file) = self.file.take() {
+            remove_open_lock(&self.path, file);
+        }
     }
 }
 
@@ -278,25 +280,33 @@ impl LockGuard for LocalLockGuard {
 }
 
 #[cfg(windows)]
+fn remove_open_lock(path: &std::path::Path, file: std::fs::File) {
+    let _ = std::fs::remove_file(path);
+    drop(file);
+}
+
+// Win32 FILE_SHARE_DELETE; std exposes share_mode but not the named constant.
+#[cfg(windows)]
+const FILE_SHARE_DELETE: u32 = 0x4;
+
+#[cfg(windows)]
 fn open_exclusive(path: &std::path::Path) -> Result<std::fs::File, std::io::Error> {
     use std::os::windows::fs::OpenOptionsExt as _;
-    const FILE_SHARE_NONE: u32 = 0;
     std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .share_mode(FILE_SHARE_NONE)
+        .share_mode(FILE_SHARE_DELETE)
         .open(path)
 }
 
 #[cfg(windows)]
 fn create_exclusive(path: &std::path::Path) -> Result<std::fs::File, std::io::Error> {
     use std::os::windows::fs::OpenOptionsExt as _;
-    const FILE_SHARE_NONE: u32 = 0;
     std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create_new(true)
-        .share_mode(FILE_SHARE_NONE)
+        .share_mode(FILE_SHARE_DELETE)
         .open(path)
 }
 
@@ -307,9 +317,10 @@ impl LocalLocking {
         expected_metadata: &[u8],
     ) -> Result<(), ProtectionError> {
         use std::io::{Read as _, Seek as _};
-        // The mutual-exclusion linchpin: opening with no sharing fails while
-        // any live holder (or adopter) keeps the file open, so only one
-        // adopter can proceed past this point for a stale lock.
+        // The mutual-exclusion linchpin: read/write access fails while any
+        // live holder (or adopter) keeps the file open, so only one adopter
+        // can proceed past this point for a stale lock. Delete sharing on the
+        // handle exists only so unlinking can precede handle close.
         let mut file = match open_exclusive(path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -338,8 +349,11 @@ impl LocalLocking {
                 return Err(busy());
             }
         }
+        // Delete before closing the exclusive adoption handle for the same
+        // close/delete reason as the normal guard release path.
+        let removal = std::fs::remove_file(path);
         drop(file);
-        match std::fs::remove_file(path) {
+        match removal {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(io_failed("adopting stale lock", &e)),
@@ -534,13 +548,11 @@ impl LocalLocking {
             Ok(())
         })();
         if let Err(e) = written {
-            drop(file);
-            let _ = std::fs::remove_file(path_ref);
+            remove_open_lock(path_ref, file);
             return Err(io_failed("writing lock metadata", &e));
         }
         if let Err(message) = crate::infrastructure::windows_acl::harden_owner_only(path_ref) {
-            drop(file);
-            let _ = std::fs::remove_file(path_ref);
+            remove_open_lock(path_ref, file);
             return Err(unsafe_err(&message));
         }
         Ok(Box::new(LocalLockGuard {
@@ -573,8 +585,8 @@ impl LocalLocking {
                         || e.raw_os_error() == Some(32) =>
                 {
                     // Windows sharing violation (ERROR_SHARING_VIOLATION):
-                    // a live holder keeps the lock open with no sharing,
-                    // so the holder is provably alive; never adopt.
+                    // a live holder keeps the lock open without read/write
+                    // sharing, so the holder is provably alive; never adopt.
                     return Err(err(
                         ProtectionErrorKind::Busy,
                         "lock is held by another process",
@@ -640,6 +652,41 @@ mod tests {
         drop(guard);
         let reacquired = locking.try_acquire(&path, metadata.as_bytes());
         assert!(reacquired.is_ok(), "lock must be acquirable after drop");
+        drop(reacquired);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_lock_delete_sharing_supports_unlink_before_close() {
+        let dir = test_dir("delete-share-release");
+        let locking = LocalLocking::new();
+        let path = ProtectedPathBuf::new(dir.join("store.lock")).expect("path");
+        let metadata = format!(
+            "{{\"ownerPid\":{},\"purpose\":\"test\"}}",
+            std::process::id()
+        );
+        let guard = locking
+            .try_acquire(&path, metadata.as_bytes())
+            .expect("first acquisition");
+        assert!(
+            std::fs::OpenOptions::new()
+                .read(true)
+                .open(path.as_path())
+                .is_err(),
+            "delete sharing must not weaken read/write exclusion"
+        );
+        // This deliberate unlink proves the Windows release primitive: the
+        // holder may delete before close without opening read/write sharing.
+        std::fs::remove_file(path.as_path())
+            .expect("delete-shared lock must unlink before its handle closes");
+        drop(guard);
+        assert!(
+            !path.as_path().exists(),
+            "unlinked lock must stay absent after the handle closes"
+        );
+        let reacquired = locking.try_acquire(&path, metadata.as_bytes());
+        assert!(reacquired.is_ok(), "lock must be acquirable after release");
         drop(reacquired);
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }

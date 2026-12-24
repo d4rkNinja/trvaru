@@ -335,12 +335,31 @@ ACL export and surface a spurious `CredentialError::Storage`. The fix uses
 an atomic per-process sequence plus 96 bits of OS randomness in the staging
 name and always attempts cleanup. Response for a Windows concurrent mutation
 `Storage` panic remains the same: reproduce/trace, fix through a PR, and do
-not rerun-to-green. Remaining items below stay open until their own evidence
-lands.
+not rerun-to-green.
 
-- [ ] Reproduce the `mixed_workload_at_twelve_workers_leaves_coherent_history`
-      `REVISION_CONFLICT` deterministically with a local stress loop; until
-      reproduced, do not change the retry budget for it.
+The twelve-worker `REVISION_CONFLICT` family is now reproduced and root-caused
+separately. Windows lock release closed the exclusive handle before unlinking
+the lock file. A contender opening in that close/delete gap made removal fail
+because the handle did not share delete access; the ignored cleanup error left
+metadata naming a still-live owner, so peers and even that owner treated the
+lock as busy until the owner process exited. This produced near-exact 180 s
+retry exhaustion and exit 19 without any lost update or authentication failure.
+The structural fix is delete-sharing plus unlink-before-close in normal release,
+stale adoption, and half-published cleanup; the 180 s budget, structured
+`REVISION_CONFLICT`, and stress assertions stay unchanged. Remaining items
+below stay open until their own evidence lands.
+
+- [x] Reproduce and explain the
+      `mixed_workload_at_twelve_workers_leaves_coherent_history`
+      `REVISION_CONFLICT` with a local stress loop before changing the retry
+      budget. Reproduction was intermittent rather than deterministic, but it
+      occurred on native Windows without nextest sibling tests: an
+      unmodified-tree harness ran 48 mixed operations in 227.515 s with four
+      unexpected exit-19 results and stale live-owner lock metadata, while the
+      fixed tree ran the same harness in 58.468 s with zero unexpected
+      failures; the exact black-box test then passed two fixed-tree rounds.
+      Root cause is the Windows close/delete race above, not the contention
+      budget.
 - [x] Audit every user-facing mutation for a plain `mutate` call site
       (credential field ops, notes, projects, run configurations,
       environments, tags, folders, history, migration): all now run under
