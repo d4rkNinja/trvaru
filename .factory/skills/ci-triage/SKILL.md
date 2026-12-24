@@ -143,6 +143,14 @@ capacity shortage can still delay or cancel the serialized job, and jobs from
 independent refs can still coexist; the workflow rule removes same-ref
 self-contention without removing any test, build, or security gate.
 
+GitHub's default `queue: single` behavior permits only one pending job per
+group, and the newer multi-pending `queue` key is not accepted by pinned
+actionlint v1.7.12, so this correction deliberately does not use it. The
+normal pull-request/branch shape has exactly one waiting arm64 job.
+Additional manual same-ref arm64 dispatches can displace that waiter, so
+serialize such manual runs deliberately rather than assuming the group
+isolates them.
+
 ### Production release (`release.yml`)
 
 Only a pushed `v*.*.*` tag (or a manual dispatch) starts it; merging a PR never

@@ -850,22 +850,83 @@ must not be represented as beta.11 release evidence.
 
 ---
 
+# Addendum — Beta 11 publication evidence (2026-12-23)
+
+## Release state
+
+`v0.1.0-beta.11` is published as a prerelease from annotated tag object
+`e29ba8051a95155b2f2bf657359479c613aafafd`, pointing at commit
+`4acb4c52cbc151553953b7b8cba6ba54f30feb28` on `main`. Production release run
+`51320747461` completed successfully on attempt 9 at 2026-12-23T16:46:28Z. The
+published release has exactly 26 assets, is not a draft, and targets `main`.
+Do not move or edit the published tag/assets in place; any correction must fix
+forward.
+
+## Validation evidence
+
+The full evidence entry is in `docs/engineering/validation-evidence.md` under
+`2026-12-23 v0.1.0-beta.11 published release validation`. In summary:
+
+- Windows, Ubuntu, and macOS Rust tests passed on the tagged commit
+  (752/752 + 2 skipped, 759/759 + 2 skipped, and 759/759 + 2 skipped
+  respectively). The original beta.11 Windows failure and the ACL regression
+  both passed inside the full Windows run.
+- Coverage, frontend, quality, repository-policy, security-scanner, signed-build,
+  artifact-verification, SBOM/checksum/attestation, publish, updater-feed, and
+  published-download verification gates all completed successfully.
+- The repeated macOS arm64 cancellations were proven zero-step hosted-runner
+  capacity casualties (`runner_id: 0`, no runner, no checkout), not executed
+  product failures. The successful macOS test and aarch64 build executions ran
+  on real hosted runners. No executed product test/build failure was rerun.
+- Independent local verification downloaded the published release, verified
+  the exact 26-asset shape, all checksums/downloads-manifest entries, all five
+  updater signatures, raw signature equality with `latest.json`, updater-key
+  continuity with Beta 10, rolling-feed byte equality, Windows CLI version,
+  provenance for the Windows installer, and exact hash continuity for all 16
+  product assets from pre-publish workflow artifacts to published release
+  assets.
+
+Canonical local evidence remains under `target/trvaru-test-tmp/beta11-release-validation/`:
+pipeline job metadata/logs under `fixed-release/`, downloaded published assets under
+`published/`, updater/key/signature/feed/provenance outputs at the validation root,
+and capacity/orchestration evidence under `triage/`.
+
+## Remaining limits
+
+- `docs/testing/updater-verification-matrix.md` remains all `Not run`; this task did not
+  perform signed install A→B, restart/reopen, rollback-refusal, or four-path updater UI
+  checks.
+- No production-readiness claim is made. The published artifact evidence is distribution,
+  integrity, provenance, and updater-authenticity evidence for the beta prerelease only.
+- Native macOS runtime evidence remains limited to the GitHub-hosted CI/test/build legs;
+  no local macOS host was used.
+- `7z` and `ar` were unavailable locally, so NSIS/DEB internals were not independently
+  unpacked.
+- The published `downloads.json` is correct for the Beta 11 asset sizes/hashes/URLs but
+  does not carry Beta 10 history forward: the release workflow used GitHub's
+  `/releases/latest` endpoint, which ignores prereleases and returned 404 while no stable
+  release exists. This release-manifest tooling defect is fixed forward by the
+  release capacity serialization and manifest-history correction documented in the
+  following addendum; the published beta.11 asset must not be edited in place.
+
+---
+
 # Addendum — Release build serialization CI correction (2026-12-23)
 
 ## State
 
-`v0.1.0-beta.11` exposed a structural hosted-runner capacity weakness in the pre-existing release graph: the macOS Rust test leg and the macOS aarch64 signed build could queue together for the same scarce arm64 runner pool, and the duplicate unsigned tag-triggered `build.yml` aarch64 job could queue beside the release pipeline as well. Post-publish inspection also exposed a release-manifest defect: beta.11 `downloads.json` did not carry beta.10 history forward because the workflow used `/releases/latest`, which ignores prereleases. The beta.11 pipeline ultimately completed legitimately after evidence-preserving infrastructure reruns and manual cancellation of duplicate non-release workflows, but the permanent correction selected by the maintainer is to serialize signed release builds behind completion of the full test and security gates. This branch implements that ordering in `.github/workflows/release.yml`, serializes the `macos-15` legs of `test.yml`, `build.yml`, and `release.yml` through a same-ref job-level concurrency group so same-ref macOS tests and aarch64 builds cannot simultaneously enter the scarce hosted arm64 queue while other matrix legs remain parallel, removes the redundant version-tag trigger from `.github/workflows/build.yml` (unsigned artifacts are never release assets and the exact tag commit is already covered by PR/branch unsigned builds plus the signed release pipeline), corrects previous-release manifest lookup to scan published version tags including prereleases while excluding updater-feed container tags and the current tag, downloads every prior version manifest newest-to-oldest and merges first-version-wins so the already broken beta chain is repaired from each release's own manifest, validates complete history before upload, makes enumeration/download failure fail closed instead of silently dropping history, wires offline `scripts/ci/test_*.py` regression tests into the reusable repository-policy gate and local mirror, including arm64-concurrency shape coverage, makes the stale release-preflight regression test version-dynamic, and updates `docs/engineering/release-process.md`, `.factory/skills/ci-triage/SKILL.md`, and `docs/engineering/validation-evidence.md`.
+`v0.1.0-beta.11` exposed a structural hosted-runner capacity weakness in the pre-existing release graph: the macOS Rust test leg and the macOS aarch64 signed build could queue together for the same scarce arm64 runner pool, and the duplicate unsigned tag-triggered `build.yml` aarch64 job could queue beside the release pipeline as well. Post-publish inspection also exposed a release-manifest defect: beta.11 `downloads.json` did not carry beta.10 history forward because the workflow used `/releases/latest`, which ignores prereleases. The beta.11 pipeline ultimately completed legitimately after evidence-preserving infrastructure reruns and manual cancellation of duplicate non-release workflows, but the permanent correction selected by the maintainer is to serialize signed release builds behind completion of the full test and security gates. PR #65 implemented that ordering in `.github/workflows/release.yml`. It serializes the `macos-15` legs of `test.yml`, `build.yml`, and `release.yml` through a same-ref job-level concurrency group so same-ref macOS tests and aarch64 builds cannot simultaneously enter the scarce hosted arm64 queue while other matrix legs remain parallel, removes the redundant version-tag trigger from `.github/workflows/build.yml` (unsigned artifacts are never release assets and the exact tag commit is already covered by PR/branch unsigned builds plus the signed release pipeline), corrects previous-release manifest lookup to scan published version tags including prereleases while excluding updater-feed container tags and the current tag, downloads every prior version manifest newest-to-oldest and merges first-version-wins so the already broken beta chain is repaired from each release's own manifest, validates complete history before upload, makes enumeration/download failure fail closed instead of silently dropping history, wires offline `scripts/ci/test_*.py` regression tests into the reusable repository-policy gate and local mirror, including arm64-concurrency shape coverage, makes the stale release-preflight regression test version-dynamic, and updates `docs/engineering/release-process.md`, `.factory/skills/ci-triage/SKILL.md`, and `docs/engineering/validation-evidence.md`.
 
 ## Verification in this worktree
 
 - Pinned actionlint v1.7.12 passed over all workflow files.
 - `scripts/check-workflows.py`, `scripts/check-docs.py`, `scripts/check-versions.py`, and `scripts/check-branding.py` passed.
 - The exact jq expression embedded in `release.yml` was extracted and run live with pagination; it selected published version releases beta.11 through beta.1 and excluded updater-feed container tags. All 11 real prior beta manifests were downloaded and inspected; each contained only its own release entry, proving the chain was already broken. A synthetic beta.12 manifest built with all 11 real manifests as repeated newest-to-oldest `--previous` inputs carried complete beta.11-through-beta.1 history forward with all 15 assets per release. Duplicate-version deduplication, missing-previous-manifest fail-closed checks, extracted shell syntax validation, exact embedded history-validation pass/failure checks, and the new three-case `scripts/ci/test_build_downloads_manifest.py` regression test also passed. The complete offline `scripts/ci/test_*.py` set passed 29/29 tests, and `validate-local.py --stage scripts` passed with those tests wired in. The optional system actionlint 1.7.7 fallback still rejects the newer `macos-15-intel` label; pinned actionlint v1.7.12 is the applicable lint evidence and passes.
-- No product Rust or frontend source changed. The arm64 concurrency expression is identical in all three workflows and is covered by the new offline regression test. Full PR CI remains mandatory and authoritative; this handoff does not claim it before the remote run completes. The branch's pre-change remote run already proved the same-ref failure mode: macOS Rust test job `158831757609` and unsigned aarch64 build job `158831605598` were zero-step hosted-capacity casualties while Ubuntu, Windows, coverage, security, and the other unsigned build legs passed.
+- No product Rust or frontend source changed. The arm64 concurrency expression is identical in all three workflows and is covered by the new offline regression test. All branch-protection required checks passed on expanded head `a017dfdc950d7270b09298c8990517fc5fde32e9`; the PR was squash-merged as `e83fa36fe757f7e61b5df7f9372fe9303d73efa9`, whose tree exactly matched the validated PR head tree. Runtime serialization was observed: unsigned aarch64 build job `158876815639` was the sole arm64 acquisition contender while macOS Rust test job `158877124226` remained `pending` with no runner, then the test acquired runner `1000014086` and passed 759/759 tests with 2 skipped after the build hit GitHub's external zero-step capacity timeout. The non-required unsigned aarch64 build was not used as merge evidence; replacement job `159181561327` had acquired runner `1000014089` by the merge decision and subsequently completed successfully at 2026-12-24T04:40:12Z, including artifact verification and the CLI smoke test. Because the required gates had already been accepted as merge evidence, this success is post-merge validation rather than a merge precondition. The branch's pre-change remote run already proved the same-ref failure mode: macOS Rust test job `158831757609` and unsigned aarch64 build job `158831605598` were zero-step hosted-capacity casualties while Ubuntu, Windows, coverage, security, and the other unsigned build legs passed.
 
 ## Remaining limits
 
 - Pull-request CI does not execute the tag-triggered release graph. The first post-merge release must explicitly verify that all test/security gates finish before signed builds start, no duplicate unsigned tag-triggered `build.yml` run appears, and `downloads.json` carries complete prior beta history forward.
 - The serialized graph intentionally trades longer wall-clock release time for reduced arm64 contention. The same-ref job-level concurrency group likewise trades pull-request wall-clock speed for reliability; it does not control GitHub's external capacity or independent refs. A future optimization may isolate only the aarch64 build behind gates while keeping non-macOS builds parallel, but only if that can be done without duplicating workflow logic or weakening release evidence.
-- The updated pull-request run must demonstrate the runtime pending/serialized behavior of the job-level concurrency group. Until then, that behavior is static workflow configuration validated by actionlint, workflow policy, and offline shape regression tests rather than observed runtime evidence.
+- The updated pull-request run demonstrated the runtime pending/serialized behavior of the job-level concurrency group. GitHub's default `queue: single` behavior permits only one pending job per group, and the newer multi-pending `queue` key is not accepted by pinned actionlint v1.7.12, so this correction deliberately does not use it. The normal pull-request/branch shape has exactly one waiter; additional manual same-ref arm64 dispatches can displace that waiter, so such manual runs must be serialized deliberately rather than assumed isolated by the group.
 - Resume-mode artifact reuse is unchanged by this correction and must continue to be treated as a recovery mechanism, not as proof that gates ran in the resumed run.
