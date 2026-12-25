@@ -1470,3 +1470,23 @@ Evidence:
   above used isolated `APPDATA` roots under `target/trvaru-test-tmp`.
   No production registry pruning was performed.
 - Limit: no live Tauri webview pass for the import dialog receipt note.
+
+## Automatic re-run of unacquired hosted-runner jobs (2026-12-26)
+
+- `scripts/ci/test_rerun_unacquired.py`: 7 offline tests passed.
+- Read-only replay against CI run 51555208817: attempts 1 and 2 classified
+  as eligible (macOS Rust test never acquired a runner). All three attempts of
+  that run failed to acquire one, so the limit is attempt 5.
+- Run 51552113240 (includes a cancellation without the marker) and successful
+  run 51535079118 were left alone.
+- Not verified: the live `workflow_run` trigger, the re-run API call, and
+  chaining across attempts. These need the workflow on the default branch.
+
+## Intel macOS on pull requests (2026-12-26)
+
+- Offline: `scripts/ci/test_pr_macos_runners.py`, workflow policy, and
+  actionlint passed.
+- Not verified: a live pull-request run. The Rust test suite has no recorded
+  run on `macos-15-intel`.
+- Required branch-protection check `Test gate / Rust tests (macos-15)` must be
+  replaced by `Test gate / Rust tests (macos-15-intel)` by a maintainer.
