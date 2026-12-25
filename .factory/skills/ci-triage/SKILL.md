@@ -60,6 +60,46 @@ and its log.
   version tag that has not produced a release yet (no GitHub release exists
   for it).
 
+## Runbook: a macOS job never got a runner
+
+GitHub-hosted standard runners cost nothing for this public repository. Do not
+propose paid or larger runners, and do not add a self-hosted runner to a public
+repository.
+
+Where macOS runs:
+
+| Trigger | Rust tests | Desktop builds |
+| --- | --- | --- |
+| Pull request | `macos-15-intel` | Intel only |
+| Push to `main` | `macos-15` (arm64) | arm64 and Intel |
+| Release tag | `macos-15` (arm64) | arm64 and Intel |
+
+1. Confirm it is capacity, not code. All must hold: conclusion `cancelled`, no
+   steps, empty `runner_name`, and the annotation `was not acquired by Runner`.
+
+   ```sh
+   gh run view <run-id> --json jobs --jq '.jobs[] | "\(.conclusion) \(.databaseId) \(.name)"'
+   gh api repos/d4rkNinja/trvaru/check-runs/<job-id>/annotations --jq '.[].message'
+   ```
+
+   Or get the automation's verdict without changing anything:
+
+   ```sh
+   GITHUB_REPOSITORY=d4rkNinja/trvaru python -B scripts/ci/rerun_unacquired.py --run-id <run-id>
+   ```
+
+2. `CI` and `Build desktop app`: wait. `rerun-unacquired.yml` re-runs up to
+   attempt 5. Do not stack manual re-runs on top of it.
+3. After attempt 5, or for `Production release`: `gh run rerun <run-id> --failed`
+   once the run is terminal. Release re-runs need maintainer authorization.
+4. Any job that ran and failed is not this runbook. Classify it as code,
+   prerequisite, or contention.
+
+Before tagging a release, the `main` tip must have green `CI` and
+`Build desktop app` runs. Pull requests never test arm64, so this is the first
+arm64 evidence for a change. To check arm64 before merging, dispatch
+`debug.yml` with `macos-15`.
+
 ## The complete gate inventory
 
 ### CI entry point (`ci.yml`, runs on PRs and pushes to main)
@@ -73,7 +113,7 @@ Reusable workflows: Test gate, Security gate, Fuzz (short).
 | Frontend dist (shared) | `npm ci` + `npm run build`, SHA-256 manifest | `npm --prefix desktop/frontend ci; npm --prefix desktop/frontend run build` |
 | Rust quality | fmt, check, clippy `-D warnings`, `cargo doc -D warnings` | `cargo fmt --all -- --check; cargo check --locked --all-targets; cargo clippy --locked --all-targets -- -D warnings; cargo doc --locked --no-deps --all-features` |
 | Headless CLI (no GTK/WebKit) | release build `--no-default-features` + `scripts/ci/headless-cli-smoke.sh` | `cargo build --locked --release --bin trvaru --no-default-features` |
-| Rust tests (ubuntu-24.04, macos-15, windows-2025) | `cargo nextest run --locked --all-targets --no-fail-fast`, then `cargo test --locked --doc` | same (build the frontend dist first: tauri-codegen needs `desktop/frontend/dist`) |
+| Rust tests (ubuntu-24.04, macos-15-intel on PRs or macos-15 on main, windows-2025) | `cargo nextest run --locked --all-targets --no-fail-fast`, then `cargo test --locked --doc` | same (build the frontend dist first: tauri-codegen needs `desktop/frontend/dist`) |
 | Frontend | `npm ci`, typecheck, lint, test, build (Node 22) | `npm --prefix desktop/frontend run typecheck; ... run lint; ... run test; ... run build` |
 | Repository policy checks | `check-module-boundaries.py`, `check-docs.py`, `check-ui-anti-slop.py`, `check-versions.py`, `check-branding.py`, `check-workflows.py`, `check-desktop-ipc-parity.py`, `scripts/ci/test_*.py` | the same `python -B scripts/...` commands |
 | Coverage gate | `cargo llvm-cov --locked --all-targets --lcov`, then `scripts/check-coverage.py` (overall 60%, critical 80%, desktop IPC 40%) | same with `cargo llvm-cov` installed |
@@ -118,8 +158,9 @@ Unsigned Tauri installers for windows-x86_64, macos-aarch64, macos-x86_64,
 linux-x86_64 plus the standalone CLI archive, then `scripts/ci/verify-artifacts.py`
 and `scripts/smoke-cli.py`. macOS aarch64 uses the arm64 `macos-15` pool;
 macOS x86_64 uses the standard Intel `macos-15-intel` pool so it does not
-consume scarce arm64 capacity merely to cross-compile. Runs on PRs, main
-pushes (docs-only pushes are skipped), and manual dispatch. Version tags do
+consume scarce arm64 capacity merely to cross-compile. Runs on PRs (without
+the aarch64 leg), main pushes (docs-only pushes are skipped), and manual
+dispatch. Version tags do
 not trigger this unsigned duplicate matrix: the tag-triggered production
 release reruns the complete gates and signed platform builds, so the duplicate
 aarch64 job would only compete with the release for scarce hosted arm64
@@ -195,9 +236,8 @@ README link bump) on main through a PR, then tag the main tip and push it.
 
 - macOS arm64: `The job was not acquired by Runner of type hosted even after
   multiple attempts` (with a capacity-constraints notice). The job is
-  cancelled after a queue timeout. Rerun the failed job only after preserving
-  `runner_id: 0`/empty-runner/zero-step evidence and the hosted-runner
-  annotation; it is not a code failure. If the x86_64 build is involved,
+  cancelled after a queue timeout. Follow the runbook above; it is not a code
+  failure. If the x86_64 build is involved,
   verify it is on `macos-15-intel` rather than competing for the arm64 pool.
   When recovering a release created before serialized release ordering, do not
   requeue two long arm64 casualties together: once the run is terminal, requeue
@@ -243,7 +283,9 @@ README link bump) on main through a PR, then tag the main tip and push it.
    above, fix, and rerun that gate. Do not push a guess.
 4. For a stale prerequisite, fix it on main through a PR (main is protected),
    then move the tag if it was already pushed and no release exists.
-5. For runner capacity, `gh run rerun <run-id> --failed` and watch:
+5. For runner capacity, `rerun-unacquired.yml` re-runs `CI` and
+   `Build desktop app` automatically (up to attempt 5). For other workflows, or
+   after the limit, use `gh run rerun <run-id> --failed` and watch:
    `gh run watch <run-id> --interval 60 --exit-status`.
 6. For a contention-family failure, record the evidence (test name, child
    exit code, platform, attempt count on this commit) and stop: reproduce
@@ -425,9 +467,10 @@ below stay open until their own evidence lands.
 
 ### 4. Runner capacity
 
-- [ ] Treat `The job was not acquired by Runner of type hosted` as
-      infrastructure-only: rerun the failed job, never mark it as a code
-      failure.
+- [x] Treat `The job was not acquired by Runner of type hosted` as
+      infrastructure-only (see the runbook).
+- [ ] Confirm `rerun-unacquired.yml` re-runs a real unacquired job after it
+      reaches `main`, including chaining from one attempt to the next.
 - [ ] Validate the serialized release ordering on the first tag-triggered
       release after it merges: the complete test/security gates must finish
       before any signed build is created, no duplicate unsigned tag-triggered

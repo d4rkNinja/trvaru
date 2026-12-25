@@ -19,6 +19,10 @@ jobs:
   test:
     name: Test gate
     uses: ./.github/workflows/test.yml
+    with:
+      # Pull requests test macOS on Intel to stay off the scarce arm64 pool;
+      # pushes to main (and release.yml) test arm64.
+      os-matrix-json: ${{ github.event_name == 'pull_request' && '["ubuntu-24.04","macos-15-intel","windows-2025"]' || '["ubuntu-24.04","macos-15","windows-2025"]' }}
 
   # Permissions for reusable workflows are granted by the caller, never
   # declared on inner jobs. security.yml needs pull-requests: read
