@@ -49,5 +49,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
-          APPLY: ${{ github.event_name == 'workflow_run' && '--apply' || '' }}
-        run: python3 -B scripts/ci/rerun_unacquired.py --run-id "$RUN_ID" $APPLY
+          APPLY: ${{ github.event_name == 'workflow_run' && 'true' || '' }}
+        run: python3 -B scripts/ci/rerun_unacquired.py --run-id "$RUN_ID" ${APPLY:+--apply}

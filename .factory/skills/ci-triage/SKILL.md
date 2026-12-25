@@ -92,7 +92,9 @@ Where macOS runs:
    attempt 5. Do not stack manual re-runs on top of it.
 3. After attempt 5, or for `Production release`: `gh run rerun <run-id> --failed`
    once the run is terminal. Release re-runs need maintainer authorization.
-4. Any job that ran and failed is not this runbook. Classify it as code,
+4. The `frontend-dist` artifact is kept for one day. On an older run, `--failed`
+   fails with `Artifact not found`; use `gh run rerun <run-id>` (all jobs).
+5. Any job that ran and failed is not this runbook. Classify it as code,
    prerequisite, or contention.
 
 Before tagging a release, the `main` tip must have green `CI` and
