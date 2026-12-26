@@ -150,9 +150,13 @@ only). Meaningful exit codes distinguish usage, authentication, conflict,
 and datastore failures.
 
 Desktop offers the same operation as "Move storage" on Settings → Profiles
-(preview → confirm → progress → receipt). The TUI has no profile-management
-surface, so there is no TUI migration route — that is a deliberate parity
-decision, not an omission.
+(preview → confirm → progress → receipt). The TUI exposes it on the Storage
+view (`8` → select profile → `M`): destination provider pick, routing fields,
+masked URL/passphrase prompts, the same preview → explicit confirm → run with
+stage progress → receipt, and the same warning that the old copy remains
+reachable. Migrating the session's active profile locks and exits the TUI
+after the receipt is acknowledged so no write can reach the old storage with
+the session's cached connection URL.
 
 ## Operator-visible metadata
 

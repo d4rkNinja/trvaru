@@ -12,9 +12,9 @@ use crate::core::errors::{AppError, ErrorCode};
 use crate::modules::credential::domain::CredentialError;
 use crate::modules::credential::service::{AccessStatus, CredentialService, UnlockRequest};
 use crate::modules::database::DatabaseService;
-use crate::modules::database::store::ProbeState;
 use crate::modules::key::{KeyContextRequest, KeyService, ProfileRouting};
 use crate::modules::security::SecurityService;
+use crate::presentation::probe::{classify_probe_failure, probe_failure_message};
 use crate::presentation::terminal::sanitize_control_text;
 use crate::presentation::tui::theme::ThemeId;
 use crate::presentation::tui::{TuiOptions, app::ExitReason};
@@ -42,83 +42,6 @@ fn unlock_retry(error: &CredentialError, remote_profile: bool) -> UnlockRetry {
         CredentialError::Authentication => UnlockRetry::Passphrase,
         CredentialError::Storage if remote_profile => UnlockRetry::DatabaseUrl,
         _ => UnlockRetry::Stop,
-    }
-}
-
-/// Why a remote connection probe failed, mapped from the typed
-/// `ProbeState` the engine reports. The variants keep each truthful
-/// distinction (malformed URL, timeout, TLS failure, rejected credentials,
-/// missing database, missing privileges, transaction-incapable) as a
-/// distinct, sanitized, actionable message. The probe detail strings are
-/// static (they never echo the URL), so rendering them cannot leak secret
-/// material.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ProbeFailure {
-    /// The connection URL itself was rejected (invalid syntax or
-    /// disallowed transport), before any network contact.
-    InvalidUrl,
-    /// The server could not be reached at all.
-    Unreachable,
-    /// The server answered but rejected the supplied credentials.
-    NotAuthorized,
-    /// The server did not answer before the connect deadline.
-    Timeout,
-    /// TLS negotiation or certificate verification failed.
-    TlsFailure,
-    /// The server answered but the named database does not exist.
-    DatabaseMissing,
-    /// The role lacks the privileges the storage contract requires.
-    PermissionDenied,
-    /// The server answered but is not transaction-capable.
-    Unsupported,
-    /// Any other probe failure.
-    Other,
-}
-
-fn classify_probe_failure(state: ProbeState, transaction_capable: bool) -> ProbeFailure {
-    match state {
-        ProbeState::Invalid => ProbeFailure::InvalidUrl,
-        ProbeState::Disconnected => ProbeFailure::Unreachable,
-        ProbeState::NotAuthorized => ProbeFailure::NotAuthorized,
-        ProbeState::Timeout => ProbeFailure::Timeout,
-        ProbeState::TlsFailure => ProbeFailure::TlsFailure,
-        ProbeState::DatabaseMissing => ProbeFailure::DatabaseMissing,
-        ProbeState::PermissionDenied => ProbeFailure::PermissionDenied,
-        ProbeState::Available if !transaction_capable => ProbeFailure::Unsupported,
-        ProbeState::Available => ProbeFailure::Other,
-    }
-}
-
-fn probe_failure_message(provider: &str, failure: ProbeFailure, detail: &str) -> String {
-    let detail = sanitize_control_text(detail);
-    match failure {
-        ProbeFailure::InvalidUrl => format!(
-            "{provider} connection URL is invalid or its transport is not permitted ({detail}). Check the URL scheme, host, and transport options."
-        ),
-        ProbeFailure::Unreachable => {
-            format!(
-                "{provider} server is unreachable ({detail}). Check the host, port, and network path."
-            )
-        }
-        ProbeFailure::NotAuthorized => format!(
-            "{provider} server rejected the credentials ({detail}). Check the username and password in the connection URL."
-        ),
-        ProbeFailure::Timeout => format!(
-            "{provider} server did not answer before the connect deadline ({detail}). Check reachability and retry; a sleeping compute can take time to wake."
-        ),
-        ProbeFailure::TlsFailure => format!(
-            "{provider} TLS negotiation or certificate verification failed ({detail}). Check sslmode and the CA certificate file."
-        ),
-        ProbeFailure::DatabaseMissing => format!(
-            "{provider} server answered, but the named database does not exist ({detail}). Create the database or fix the name in the URL."
-        ),
-        ProbeFailure::PermissionDenied => format!(
-            "{provider} role lacks required privileges ({detail}). Grant the privileges shown, then retry."
-        ),
-        ProbeFailure::Unsupported => format!(
-            "{provider} deployment is not transaction-capable; Trvaru requires a backend with proven transaction support ({detail})."
-        ),
-        ProbeFailure::Other => format!("{provider} connection failed ({detail})."),
     }
 }
 
@@ -532,6 +455,12 @@ pub(crate) fn execute(
         execution: context
             .services()
             .execution_service::<crate::modules::execution::ExecutionService>()?,
+        profiles: context
+            .services()
+            .profile_service::<crate::modules::profile::ProfileService>()?,
+        migration: context
+            .services()
+            .storage_migration_service::<crate::modules::database::migration::StorageMigrationService>()?,
         key_context: crate::presentation::tui::app::KeyContext {
             profile_id,
             config_dir,
@@ -560,11 +489,10 @@ fn profile_storage_label(routing: &ProfileRouting) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ProbeFailure, UnlockRetry, classify_probe_failure, probe_failure_message, unlock_retry,
-    };
+    use super::{UnlockRetry, unlock_retry};
     use crate::modules::credential::domain::CredentialError;
     use crate::modules::database::store::ProbeState;
+    use crate::presentation::probe::{ProbeFailure, classify_probe_failure, probe_failure_message};
 
     #[test]
     fn authentication_retries_the_vault_passphrase() {

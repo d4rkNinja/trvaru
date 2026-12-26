@@ -28,6 +28,7 @@ use super::theme::Theme;
 mod dashboard;
 mod projects;
 mod security;
+mod storage;
 mod tags;
 mod usage;
 
@@ -89,6 +90,8 @@ pub(crate) fn render(frame: &mut Frame, state: &AppState, theme: Theme) {
         security::render(frame, state, theme, rows[1]);
     } else if state.org.view == View::Tags {
         tags::render(frame, state, theme, rows[1]);
+    } else if state.org.view == View::Storage {
+        storage::render(frame, state, theme, rows[1]);
     } else if state.org.view == View::Credentials {
         // Minimum-terminal adaptation (80x24): below 100 columns a
         // side-by-side detail pane leaves neither surface usable, so the

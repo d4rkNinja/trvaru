@@ -1485,4 +1485,39 @@ Evidence:
 - Benchmarks: `target/trvaru-bench/results.jsonl`, table in `docs/performance/benchmark-results.md`. The 100,000-credential cell fails `Crypto` (payload exceeds `MAX_ENVELOPE_CIPHERTEXT_BYTES`) on all backends — reported as the deliberate limit.
 - Gates in this session: `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (lib 751 + cli_blackbox 53 + org_parity 7), `cargo check --locked --no-default-features --bin trvaru`, `scripts/check-module-boundaries.py`, frontend typecheck/lint/test/build. See the final report for the complete gate sweep including release build and `cargo audit`/`cargo deny`.
 
-Limits: no live Neon endpoint evidence (adapter shared with PostgreSQL; routing/TLS-policy tested only); Docker setup documented but unverified (Docker unavailable on the host); TUI has no profile-management surface, so `db migrate` is CLI/desktop only by design; PostgreSQL verification is single-host Windows loopback, not a remote or HA topology.
+Limits: no live Neon endpoint evidence (adapter shared with PostgreSQL; routing/TLS-policy tested only); Docker setup documented but unverified (Docker unavailable on the host); the TUI Storage view manages profiles and migrations through the shared services (state/key-level evidence plus one live file→PostgreSQL migration; interactive-PTY coverage of the view itself remains open); PostgreSQL verification is single-host Windows loopback, not a remote or HA topology.
+
+## 2026-12-26 — TUI storage-profile management surface
+
+The Ratatui TUI gained a `View::Storage` screen (`8` navigation) for
+profile/storage parity with Desktop Settings → Profiles, built strictly over
+the shared `ProfileService` and `StorageMigrationService` injected through
+`OrgServices` — no interface-local business logic. Verified:
+
+- `presentation::tui::storage::tests` (real file-backed services):
+  `add_list_rename_use_remove_with_real_services` registers a second
+  file-backed profile through the provider/mode pickers and field steps and
+  drives rename, use, and the confirm-dialog remove by real key events;
+  `masked_storage_secret_never_reaches_the_frame` asserts a typed connection
+  URL never reaches the rendered buffer and Esc drops the zeroizing buffers;
+  `migration_preview_then_cancel_writes_nothing` proves a cancelled preview
+  creates neither destination nor backup; and
+  `confirmed_file_to_file_migration_switches_routing_and_ends_session`
+  verifies the confirmed run switches registry routing, writes the verified
+  backup, and sets `lock_requested` after receipt acknowledgement because
+  the migrated profile was session-active.
+- `storage_view_renders_at_small_and_too_small_sizes`: the view renders the
+  profile table at the 56x12 minimum and the too-small notice below it.
+- `file_to_postgres_migration_against_live_server` (ignored; requires
+  `TRVARU_TEST_POSTGRES_URL`): the same flow migrated a file profile to a
+  fresh schema on the loopback PostgreSQL test server and re-pointed routing.
+- Masked URLs and passphrases are collected in zeroizing dialog buffers,
+  converted to `SecretString` only at the service call, never rendered or
+  included in status/error text; Neon destinations never carry
+  `allow_insecure_transport`. Probe failures render the shared typed
+  `ProbeState` messages moved to `src/presentation/probe.rs` (also used by
+  the `trvaru tui` unlock loop).
+
+Limits: stage progress during `run` is collected and reported in the receipt
+because the service runs synchronously inside one dispatch (no mid-run
+repaint); interactive-PTY coverage of the new view is not yet recorded.

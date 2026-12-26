@@ -230,3 +230,6 @@ pub fn bootstrap() -> AppContext {
         .with_environment(detect_environment())
         .build()
 }
+
+#[cfg(test)]
+mod tui_storage_test;
