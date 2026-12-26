@@ -56,7 +56,7 @@ describe("storage service profile operations", () => {
         allowInsecureTransport: null,
         keyFile: "C:\\vaults\\work.key",
         passphrase: "test-passphrase",
-        mongoUri: null,
+        databaseUrl: null,
         configDir: null,
       },
     })
@@ -66,5 +66,97 @@ describe("storage service profile operations", () => {
     vi.mocked(invoke).mockResolvedValue({ ...profileFixture, passphrase: "leaked" })
     const service = createTauriStorageService()
     await expect(service.profileStatus("work")).rejects.toThrow(/secret-free/)
+  })
+})
+
+describe("storage service migration operations", () => {
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset()
+  })
+
+  const previewFixture = {
+    profileId: "work",
+    databaseId: "db_1",
+    databaseRevision: 3,
+    vaultCount: 2,
+    encryptedBytes: 4096,
+    vaultRevisions: [2, 1],
+    destinationState: "empty",
+    destinationSummary: "file container at C:\vaults\moved.vault",
+    destinationDetail: "destination is empty",
+    previousRouting: { kind: "file", dataFile: "C:\vaults\work.vault" },
+    destinationRouting: { kind: "file", dataFile: "C:\vaults\moved.vault" },
+  }
+
+  it("migration_preview sends the full camelCase transport contract", async () => {
+    vi.mocked(invoke).mockResolvedValue(previewFixture)
+    const service = createTauriStorageService()
+    await expect(
+      service.migrationPreview({
+        profileId: "work",
+        kind: "postgresql",
+        schema: "vault_schema",
+        passphrase: "test-passphrase",
+        sourceDatabaseUrl: "mongodb://source.internal/db",
+        destinationDatabaseUrl: "postgresql://dest.internal/db",
+      }),
+    ).resolves.toEqual(previewFixture)
+    expect(invoke).toHaveBeenCalledWith("migration_preview", {
+      request: {
+        profileId: "work",
+        kind: "postgresql",
+        dataFile: null,
+        database: null,
+        databaseCollection: null,
+        vaultCollection: null,
+        schema: "vault_schema",
+        allowInsecureTransport: null,
+        passphrase: "test-passphrase",
+        sourceDatabaseUrl: "mongodb://source.internal/db",
+        destinationDatabaseUrl: "postgresql://dest.internal/db",
+        backupPath: null,
+        configDir: null,
+      },
+    })
+  })
+
+  it("migration_run forwards the backup path", async () => {
+    const receipt = {
+      ...previewFixture,
+      imported: true,
+      newRouting: previewFixture.destinationRouting,
+      backupPath: "C:\backups\mig.db",
+      backupBytes: 5000,
+      backupReadbackVerified: true,
+    }
+    vi.mocked(invoke).mockResolvedValue(receipt)
+    const service = createTauriStorageService()
+    await expect(
+      service.migrationRun({
+        profileId: "work",
+        kind: "file",
+        dataFile: "C:\vaults\moved.vault",
+        passphrase: "test-passphrase",
+        backupPath: "C:\backups\mig.db",
+      }),
+    ).resolves.toEqual(receipt)
+    expect(invoke).toHaveBeenCalledWith("migration_run", {
+      request: expect.objectContaining({
+        kind: "file",
+        dataFile: "C:\vaults\moved.vault",
+        backupPath: "C:\backups\mig.db",
+      }),
+    })
+  })
+
+  it("postgres_compose_url returns the composed URL", async () => {
+    vi.mocked(invoke).mockResolvedValue({ url: "postgresql://u@h:5432/db" })
+    const service = createTauriStorageService()
+    await expect(
+      service.postgresComposeUrl({ host: "h", database: "db" }),
+    ).resolves.toBe("postgresql://u@h:5432/db")
+    expect(invoke).toHaveBeenCalledWith("postgres_compose_url", {
+      request: { host: "h", database: "db" },
+    })
   })
 })

@@ -12,7 +12,13 @@ import {
   ONBOARDING_PICKER_OPERATIONS,
   ONBOARDING_PROGRESS_EVENT,
   ONBOARDING_PROGRESS_STAGES,
+  POSTGRES_OPERATIONS,
   type OnboardingClientErrorCategory,
+  type OnboardingStorageType,
+  type PostgresComposeUrlRequest,
+  type PostgresComposeUrlResult,
+  type PostgresEndpointInfoRequest,
+  type PostgresEndpointInfoResult,
   type OnboardingConnectionTestResult,
   type OnboardingDefaultsRequest,
   type OnboardingDefaultsResult,
@@ -25,7 +31,7 @@ import {
   type OnboardingInitializeRequest,
   type OnboardingInitializationResult,
   type OnboardingInspectIncompleteRequest,
-  type OnboardingMongoServerState,
+  type OnboardingRemoteServerState,
   type OnboardingOperationName,
   type OnboardingPassphraseStrengthLabel,
   type OnboardingPassphraseValidationResult,
@@ -75,7 +81,7 @@ const STRENGTH_LABELS = new Set<OnboardingPassphraseStrengthLabel>([
   "excellent",
 ])
 
-const MONGO_SERVER_STATES = new Set<OnboardingMongoServerState>([
+const REMOTE_SERVER_STATES = new Set<OnboardingRemoteServerState>([
   "not-applicable",
   "unknown-uri-absent",
   "unknown-identity-unavailable",
@@ -98,7 +104,7 @@ const SECRET_RESPONSE_KEYS = new Set([
   "recoverypassphraseconfirmation",
   "passphrase",
   "passphraseconfirmation",
-  "mongouri",
+  "databaseurl",
   "secret",
   "secrets",
 ])
@@ -364,16 +370,76 @@ function parseGeneratedPassphraseResult(
   return { passphrase }
 }
 
+const ONBOARDING_STORAGE_TYPES = new Set<OnboardingStorageType>([
+  "local",
+  "mongodb",
+  "postgresql",
+  "neon",
+])
+
+function requireStorageType(
+  value: unknown,
+  operation: string,
+): OnboardingStorageType {
+  if (
+    typeof value !== "string" ||
+    !ONBOARDING_STORAGE_TYPES.has(value as OnboardingStorageType)
+  ) {
+    throw malformedResponse(operation)
+  }
+  return value as OnboardingStorageType
+}
+
+function parseComposeUrlResult(
+  value: unknown,
+  operation: string,
+): PostgresComposeUrlResult {
+  // The response is intentionally a secret-bearing URL: this operation's
+  // whole purpose is to hand the composed credential URL back for
+  // in-memory use by the storage step. It is exempt from the
+  // assertNoSecretResponseKeys rule and is never persisted.
+  const record = requireRecord(value, operation)
+  requireAllowedKeys(record, ["url"], operation)
+  return { url: requireString(record, "url", operation, 4096) }
+}
+
+function parseEndpointInfoResult(
+  value: unknown,
+  operation: string,
+): PostgresEndpointInfoResult | null {
+  assertNoSecretResponseKeys(value, operation)
+  if (value === null) {
+    return null
+  }
+  const record = requireRecord(value, operation)
+  requireAllowedKeys(record, ["host", "database", "endpoint"], operation)
+  const endpoint = record.endpoint
+  if (endpoint !== "direct" && endpoint !== "pooler") {
+    throw malformedResponse(operation)
+  }
+  return {
+    host: requireString(record, "host", operation, 512),
+    database: requireString(record, "database", operation, 256),
+    endpoint,
+  }
+}
+
 function parseConnectionTestResult(
   value: unknown,
   operation: string,
 ): OnboardingConnectionTestResult {
   assertNoSecretResponseKeys(value, operation)
   const record = requireRecord(value, operation)
-  requireAllowedKeys(record, ["connected", "transactionCapable"], operation)
+  requireAllowedKeys(
+    record,
+    ["connected", "transactionCapable", "state", "detail"],
+    operation,
+  )
   return {
     connected: requireBoolean(record, "connected", operation),
     transactionCapable: requireBoolean(record, "transactionCapable", operation),
+    state: requireString(record, "state", operation, 64),
+    detail: boundedString(record.detail, 512) ?? "",
   }
 }
 
@@ -407,6 +473,22 @@ function parseStorageConfig(
         128,
       ),
       vaultCollection: requireString(record, "vaultCollection", operation, 128),
+      allowInsecureTransport: requireBoolean(
+        record,
+        "allowInsecureTransport",
+        operation,
+      ),
+    }
+  }
+  if (record.type === "postgresql" || record.type === "neon") {
+    requireAllowedKeys(
+      record,
+      ["type", "schema", "allowInsecureTransport"],
+      operation,
+    )
+    return {
+      type: record.type,
+      schema: requireString(record, "schema", operation, 128),
       allowInsecureTransport: requireBoolean(
         record,
         "allowInsecureTransport",
@@ -448,10 +530,7 @@ function parsePreviewResult(
     "recoveryFile",
     "vaultName",
   ], operation)
-  const storageType = plan.storageType
-  if (storageType !== "local" && storageType !== "mongodb") {
-    throw malformedResponse(operation)
-  }
+  const storageType = requireStorageType(plan.storageType, operation)
   return {
     ...base,
     plan: {
@@ -474,10 +553,7 @@ function parseInitializationResult(
   if (record.status !== "completed") {
     throw malformedResponse(operation)
   }
-  const storageType = record.storageType
-  if (storageType !== "local" && storageType !== "mongodb") {
-    throw malformedResponse(operation)
-  }
+  const storageType = requireStorageType(record.storageType, operation)
   const outcome = record.outcome
   if (outcome !== undefined && outcome !== "created" && outcome !== "registered") {
     throw malformedResponse(operation)
@@ -684,11 +760,25 @@ function parseRegisteredProfile(
   const storage = requireRecord(record.storage, operation)
   requireAllowedKeys(
     storage,
-    ["kind", "location", "dataFile", "database", "databaseCollection", "vaultCollection"],
+    [
+      "kind",
+      "location",
+      "dataFile",
+      "database",
+      "databaseCollection",
+      "vaultCollection",
+      "schema",
+    ],
     operation,
   )
   const kind = storage.kind
-  if (kind !== "local" && kind !== "mongodb") {
+  if (
+    kind !== "local" &&
+    kind !== "file" &&
+    kind !== "mongodb" &&
+    kind !== "postgresql" &&
+    kind !== "neon"
+  ) {
     throw malformedResponse(operation)
   }
   const location =
@@ -696,7 +786,10 @@ function parseRegisteredProfile(
       ? storage.location
       : request.storage.type === "mongodb"
         ? request.storage.database
-        : request.storage.dataFile
+        : request.storage.type === "postgresql" ||
+            request.storage.type === "neon"
+          ? request.storage.schema
+          : request.storage.dataFile
   const vaultId = record.defaultVaultId
   return {
     status: "completed",
@@ -704,7 +797,7 @@ function parseRegisteredProfile(
     profileId,
     databaseId,
     vaultId: typeof vaultId === "string" ? vaultId : "",
-    storageType: kind,
+    storageType: kind === "file" ? "local" : kind,
     storageLocation: location,
     keyFile,
     recoveryFile: "",
@@ -852,10 +945,10 @@ function nullableCount(
   return value
 }
 
-function parseMongoServerInspection(
+function parseRemoteServerInspection(
   value: unknown,
   operation: string,
-): OnboardingIncompleteInspectionResult["mongodbServer"] {
+): OnboardingIncompleteInspectionResult["remoteServer"] {
   const record = requireRecord(value, operation)
   requireAllowedKeys(
     record,
@@ -871,11 +964,11 @@ function parseMongoServerInspection(
     operation,
   )
   const state = record.state
-  if (typeof state !== "string" || !MONGO_SERVER_STATES.has(state as OnboardingMongoServerState)) {
+  if (typeof state !== "string" || !REMOTE_SERVER_STATES.has(state as OnboardingRemoteServerState)) {
     throw malformedResponse(operation)
   }
   return {
-    state: state as OnboardingMongoServerState,
+    state: state as OnboardingRemoteServerState,
     databaseRevision: nullableCount(record, "databaseRevision", operation),
     databaseRecordsObserved: nullableCount(record, "databaseRecordsObserved", operation),
     malformedDatabaseRecordsObserved: nullableCount(
@@ -899,7 +992,7 @@ function parseIncompleteInspectionResult(
 ): OnboardingIncompleteInspectionResult {
   assertNoSecretResponseKeys(value, operation)
   const record = requireRecord(value, operation)
-  requireAllowedKeys(record, ["state", "retrySafe", "artifacts", "guidance", "mongodbServer"], operation)
+  requireAllowedKeys(record, ["state", "retrySafe", "artifacts", "guidance", "remoteServer"], operation)
   const state = record.state
   if (state !== "none" && state !== "incomplete" && state !== "ambiguous") {
     throw malformedResponse(operation)
@@ -932,9 +1025,9 @@ function parseIncompleteInspectionResult(
     retrySafe: requireBoolean(record, "retrySafe", operation),
     artifacts,
     guidance,
-    ...(record.mongodbServer === undefined
+    ...(record.remoteServer === undefined
       ? {}
-      : { mongodbServer: parseMongoServerInspection(record.mongodbServer, operation) }),
+      : { remoteServer: parseRemoteServerInspection(record.remoteServer, operation) }),
   }
 }
 
@@ -1155,6 +1248,20 @@ export interface OnboardingService {
   inspectIncomplete: (
     request?: OnboardingInspectIncompleteRequest,
   ) => Promise<OnboardingIncompleteInspectionResult>
+  /**
+   * Composes a `postgresql://` URL in Rust from manual fields. The result is
+   * a per-operation secret URL (it embeds the password) held in memory only.
+   */
+  postgresComposeUrl: (
+    request: PostgresComposeUrlRequest,
+  ) => Promise<PostgresComposeUrlResult>
+  /**
+   * Extracts non-secret endpoint facts (host, database, direct/pooler) from a
+   * PostgreSQL URL. Returns null when the URL is not parseable.
+   */
+  postgresEndpointInfo: (
+    request: PostgresEndpointInfoRequest,
+  ) => Promise<PostgresEndpointInfoResult | null>
   pickDirectory: (
     request: OnboardingPickDirectoryRequest,
   ) => Promise<OnboardingPickPathResult>
@@ -1187,7 +1294,9 @@ export function createTauriOnboardingService(
   const isTauriFn = dependencies.isTauriFn ?? defaultIsTauri
 
   async function invokeOperation<TRequest, TResponse>(
-    operation: OnboardingOperationName,
+    operation:
+      | OnboardingOperationName
+      | (typeof POSTGRES_OPERATIONS)[keyof typeof POSTGRES_OPERATIONS],
     request: TRequest,
     parse: (value: unknown, operation: string) => TResponse,
   ): Promise<TResponse> {
@@ -1213,19 +1322,22 @@ export function createTauriOnboardingService(
     // shape; the onboarding flow keeps its own nested storage config. This
     // mapping is transport-only: the engine performs every check (owner-key
     // passphrase proof, key/database binding, duplicate profile refusal).
-    const storage = request.storage.type === "mongodb" ? request.storage : null
+    const remote = request.storage.type === "local" ? null : request.storage
+    const mongo = request.storage.type === "mongodb" ? request.storage : null
+    const postgres = remote && remote.type !== "mongodb" ? remote : null
     const transport: Record<string, unknown> = {
       profileId: request.profileId,
-      kind: request.storage.type === "mongodb" ? "mongodb" : "file",
+      kind: request.storage.type,
       dataFile:
-        request.storage.type === "mongodb" ? null : request.storage.dataFile,
-      database: storage?.database ?? null,
-      databaseCollection: storage?.databaseCollection ?? null,
-      vaultCollection: storage?.vaultCollection ?? null,
-      allowInsecureTransport: storage?.allowInsecureTransport ?? null,
+        request.storage.type === "local" ? request.storage.dataFile : null,
+      database: mongo?.database ?? null,
+      databaseCollection: mongo?.databaseCollection ?? null,
+      vaultCollection: mongo?.vaultCollection ?? null,
+      schema: postgres?.schema ?? null,
+      allowInsecureTransport: remote?.allowInsecureTransport ?? null,
       keyFile: request.keyFile,
       passphrase: request.passphrase,
-      mongoUri: request.mongoUri ?? null,
+      databaseUrl: request.databaseUrl ?? null,
     }
     try {
       const response = await invokeFn(operation, { request: transport })
@@ -1358,6 +1470,18 @@ export function createTauriOnboardingService(
         ONBOARDING_OPERATIONS.inspectIncomplete,
         request,
         parseIncompleteInspectionResult,
+      ),
+    postgresComposeUrl: (request) =>
+      invokeOperation(
+        POSTGRES_OPERATIONS.composeUrl,
+        request,
+        parseComposeUrlResult,
+      ),
+    postgresEndpointInfo: (request) =>
+      invokeOperation(
+        POSTGRES_OPERATIONS.endpointInfo,
+        request,
+        parseEndpointInfoResult,
       ),
     pickDirectory: (request) =>
       invokePickerOperation(ONBOARDING_PICKER_OPERATIONS.pickDirectory, request),

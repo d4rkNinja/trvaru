@@ -10,8 +10,8 @@
 //! (each frame is one strict-UTF-8 line, CRLF normalized, at most 1 MiB):
 //!
 //! 1. `--passphrase-stdin` — the key-file passphrase (one frame).
-//! 2. `--database-url-stdin` — the MongoDB connection URI (one frame;
-//!    `--mongo-uri-stdin` is accepted as an alias).
+//! 2. `--database-url-stdin` — the remote datastore connection URL (one
+//!    frame; `--mongo-uri-stdin` is accepted as an alias).
 //! 3. Command stdin options, in command-spec declaration order (for example
 //!    `--value-stdin`, `--values-stdin`, or `--definition-stdin`).
 //!
@@ -241,8 +241,8 @@ pub(crate) fn decode_base64_frame(frame: &SecretString) -> Result<String, AppErr
 /// Unlocks the invocation-scoped credential service.
 ///
 /// `command_frame_count` is the number of trailing stdin frames the calling
-/// command declared; they are consumed after the passphrase and MongoDB URI
-/// frames and returned to the caller.
+/// command declared; they are consumed after the passphrase and remote
+/// connection URL frames and returned to the caller.
 ///
 /// # Errors
 /// Returns a usage error for non-interactive invocation without
@@ -271,6 +271,7 @@ pub(crate) fn unlock(
         "collection",
         "database-collection",
         "vault-collection",
+        "schema",
     ] {
         if explicit(matches, id).is_some() {
             return Err(usage(format!(
@@ -297,9 +298,8 @@ pub(crate) fn unlock(
     }
 
     let passphrase_stdin = flag(matches, "passphrase-stdin");
-    let mongo_stdin = flag(matches, "database-url-stdin") || flag(matches, "mongo-uri-stdin");
-    let frame_count =
-        usize::from(passphrase_stdin) + usize::from(mongo_stdin) + command_frame_count;
+    let url_stdin = flag(matches, "database-url-stdin") || flag(matches, "mongo-uri-stdin");
+    let frame_count = usize::from(passphrase_stdin) + usize::from(url_stdin) + command_frame_count;
     if frame_count > crate::commands::init::frames::MAX_ONBOARDING_FRAMES {
         return Err(usage(
             "the command requires more protected stdin frames than the documented maximum of 5",
@@ -326,11 +326,7 @@ pub(crate) fn unlock(
         ));
     };
 
-    let mongo_uri = if mongo_stdin {
-        frames.pop_front()
-    } else {
-        None
-    };
+    let database_url = if url_stdin { frames.pop_front() } else { None };
 
     let status = service
         .unlock(&UnlockRequest {
@@ -339,7 +335,7 @@ pub(crate) fn unlock(
             config_dir: explicit(matches, "config-dir")
                 .or_else(|| explicit(matches, "profile-config-dir")),
             vault_id: explicit(matches, "vault"),
-            mongo_uri,
+            database_url,
             allow_insecure_transport: flag(matches, "allow-insecure-transport"),
         })
         .map_err(credential_error)?;

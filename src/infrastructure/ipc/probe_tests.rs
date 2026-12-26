@@ -90,7 +90,7 @@ fn unlock_service(service: &CredentialService, dir: &Path) {
             profile_id: None,
             config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
             vault_id: None,
-            mongo_uri: None,
+            database_url: None,
             allow_insecure_transport: false,
         })
         .expect("direct fixture unlock");
@@ -135,7 +135,7 @@ fn initialized_service(dir: &Path) -> Arc<CredentialService> {
                 master_passphrase_confirmation: SecretString::new(MASTER.to_owned()),
                 recovery_passphrase: SecretString::new(RECOVERY.to_owned()),
                 recovery_passphrase_confirmation: SecretString::new(RECOVERY.to_owned()),
-                mongo_uri: None,
+                database_url: None,
                 config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
             },
             &NeverCancelled,
@@ -167,16 +167,24 @@ fn storage_state(credential: &Arc<CredentialService>) -> DesktopStorageState {
         clock.clone(),
     ));
     let profile = Arc::new(ProfileService::new(
+        crypto.clone(),
+        fs.clone(),
+        locking.clone(),
+        stores.clone(),
+        onboarding,
+        clock.clone(),
+    ));
+    let migration = Arc::new(crate::modules::database::StorageMigrationService::new(
         crypto,
         fs.clone(),
         locking,
         stores.clone(),
-        onboarding,
+        profile.clone(),
         clock,
     ));
     let database = Arc::new(DatabaseService::new(fs, stores));
     let vault = Arc::new(VaultService::new(credential.clone()));
-    DesktopStorageState::new(profile, database, vault, credential.clone())
+    DesktopStorageState::new(profile, database, vault, credential.clone(), migration)
 }
 
 struct ProbeFixture {
@@ -1915,7 +1923,7 @@ fn raw_ipc_project_environment_and_usage_probes() {
             "project":"ipc-project",
             "name":"frontend",
             "executable":current_exe,
-            "arguments":["--list"],
+            "arguments":["--list","cli::parser::tests"],
             "environments":["customer-demo"],
             "isDefault":true
         }),
@@ -2007,7 +2015,9 @@ fn raw_ipc_project_environment_and_usage_probes() {
     assert_eq!(preview["conflictStrategy"], "reject");
 
     // Real shell-free execution of the saved configuration. The harmless
-    // child is this test binary in `--list` mode (prints tests, runs none).
+    // child is this test binary in `--list` mode (prints tests, runs none);
+    // the name filter keeps captured output inside the 64 KiB bound that a
+    // full `--list` of this binary would now exceed.
     let run = expect_success(
         &fixture,
         "execution_run",
@@ -2301,4 +2311,388 @@ fn raw_ipc_existing_vault_registration_probes() {
         removed.is_empty(),
         "registration must not remove files: {removed:?}"
     );
+}
+
+/// Raw IPC coverage for the PostgreSQL-family storage surface against a live
+/// server: in-Rust URL composition, endpoint inspection, typed
+/// `database_ping` probes routed by datastore and by profile, and profile
+/// list/rename/remove where removal must leave remote data untouched.
+/// Gated on `TRVARU_TEST_POSTGRES_URL`; skipped honestly otherwise.
+#[test]
+#[allow(clippy::too_many_lines)] // One ordered live-server probe sequence keeps routing evidence explicit.
+#[ignore = "requires TRVARU_TEST_POSTGRES_URL against a live PostgreSQL server"]
+fn raw_ipc_postgres_remote_profile_probes() {
+    let Ok(url) = std::env::var("TRVARU_TEST_POSTGRES_URL") else {
+        eprintln!(
+            "skipping raw_ipc_postgres_remote_profile_probes: \
+             TRVARU_TEST_POSTGRES_URL is unset"
+        );
+        return;
+    };
+    let fixture = ProbeFixture::fresh("ipc-postgres");
+    let config_dir = fixture.dir.join("postgres-config");
+    std::fs::create_dir_all(&config_dir).expect("postgres probe config dir");
+    crate::infrastructure::windows_acl::harden_test_dir_for_windows(&config_dir);
+    let config_dir_text = config_dir.to_string_lossy().into_owned();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| {
+            u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+        });
+    let schema = format!("ipcp{:x}_{nanos}", std::process::id());
+
+    // URL composition happens in Rust; hostile password characters must be
+    // percent-encoded, and the composed URL never touches the registry.
+    let composed = expect_success(
+        &fixture,
+        "postgres_compose_url",
+        json!({
+            "host": "127.0.0.1",
+            "port": 55432,
+            "database": "trvaru_test",
+            "username": "probe_user",
+            "password": "p@ss:w?rd with spaces",
+            "sslMode": "disable",
+        }),
+        "compose postgres URL",
+    );
+    let composed_url = composed["url"].as_str().expect("composed url string");
+    assert!(
+        composed_url.starts_with("postgresql://probe_user:"),
+        "unexpected composed URL: {composed_url}"
+    );
+    assert!(
+        composed_url.contains("p%40ss%3Aw%3Frd%20with%20spaces"),
+        "password was not percent-encoded: {composed_url}"
+    );
+
+    // Endpoint inspection exposes host/database/pooling only, never secrets.
+    let info = expect_success(
+        &fixture,
+        "postgres_endpoint_info",
+        json!({"url": url}),
+        "endpoint inspection",
+    );
+    assert_eq!(info["host"].as_str(), Some("127.0.0.1"));
+    assert_eq!(info["database"].as_str(), Some("trvaru_test"));
+    assert_eq!(info["endpoint"].as_str(), Some("direct"));
+
+    // Seed a real PostgreSQL-backed profile through the shared engine into an
+    // isolated registry — the same route `onboarding_initialize` uses for a
+    // remote selection, with an explicit config dir the IPC layer rejects.
+    let crypto = RustCryptoPrimitives::new();
+    let fs = LocalProtectedFileSystem::new();
+    let locking = crate::infrastructure::locking::LocalLocking::new();
+    let stores = LocalDatabaseStoreFactory::new();
+    let clock = crate::core::types::time::SystemClock;
+    let engine = OnboardingEngine {
+        crypto: &crypto,
+        fs: &fs,
+        locking: &locking,
+        stores: &stores,
+        clock: &clock,
+    };
+    let postgres_profile_id = "ipc-postgres-profile";
+    let receipt = engine
+        .onboarding_initialize(
+            &InitializationRequest {
+                profile_id: Some(postgres_profile_id.to_owned()),
+                storage: StorageSelection::Remote {
+                    target: crate::modules::database::remote::RemoteTarget::Postgres {
+                        flavor: crate::modules::database::remote::PostgresFlavor::Standard,
+                        schema: schema.clone(),
+                    },
+                    allow_insecure_transport: false,
+                },
+                key_file: fixture
+                    .dir
+                    .join("postgres.key")
+                    .to_string_lossy()
+                    .into_owned(),
+                recovery_file: fixture
+                    .dir
+                    .join("postgres.recovery")
+                    .to_string_lossy()
+                    .into_owned(),
+                vault_name: "Postgres Vault".into(),
+                master_passphrase: SecretString::new(MASTER.to_owned()),
+                master_passphrase_confirmation: SecretString::new(MASTER.to_owned()),
+                recovery_passphrase: SecretString::new(RECOVERY.to_owned()),
+                recovery_passphrase_confirmation: SecretString::new(RECOVERY.to_owned()),
+                database_url: Some(SecretString::new(url.clone())),
+                config_dir: Some(config_dir_text.clone()),
+            },
+            &NeverCancelled,
+            None,
+        )
+        .expect("postgres-profile engine initialization");
+    assert_eq!(receipt.profile_id, postgres_profile_id);
+
+    // Registry must record routing only — never the URL or a passphrase.
+    let registry =
+        std::fs::read_to_string(config_dir.join("profiles.json")).expect("registry file");
+    assert!(registry.contains("\"postgresql\""), "{registry}");
+    assert!(registry.contains(&schema), "{registry}");
+    for forbidden in ["postgresql://", "trvaru-test-pass", MASTER] {
+        assert!(
+            !registry.contains(forbidden),
+            "registry leaks {forbidden}: {registry}"
+        );
+    }
+
+    // profile_list exposes the postgres routing (kind + schema), no secrets.
+    let listed = expect_success(
+        &fixture,
+        "profile_list",
+        json!({"configDir": config_dir_text.clone()}),
+        "list postgres profile",
+    );
+    let profiles = listed.as_array().expect("profile list array");
+    let entry = profiles
+        .iter()
+        .find(|entry| entry["id"] == postgres_profile_id)
+        .expect("postgres profile listed");
+    assert_eq!(entry["storage"]["kind"], "postgresql");
+    assert_eq!(entry["storage"]["schema"].as_str(), Some(schema.as_str()));
+
+    // database_ping by explicit datastore+schema reaches the live server and
+    // reports the typed probe state.
+    let ping = expect_success(
+        &fixture,
+        "database_ping",
+        json!({
+            "datastore": "postgresql",
+            "schema": schema,
+            "databaseUrl": url,
+        }),
+        "ping by datastore",
+    );
+    assert_eq!(ping["ok"].as_bool(), Some(true));
+    assert_eq!(ping["state"].as_str(), Some("available"));
+    assert_eq!(ping["backend"].as_str(), Some("postgresql"));
+    assert_eq!(ping["transactionCapable"].as_bool(), Some(true));
+
+    // The same probe routed through the registered profile resolves its
+    // postgres target without the caller naming the datastore.
+    let ping = expect_success(
+        &fixture,
+        "database_ping",
+        json!({
+            "profileId": postgres_profile_id,
+            "configDir": config_dir_text.clone(),
+            "databaseUrl": url,
+        }),
+        "ping by profile",
+    );
+    assert_eq!(ping["ok"].as_bool(), Some(true));
+    assert_eq!(ping["state"].as_str(), Some("available"));
+
+    // A MongoDB URL offered to the postgres datastore is rejected by the
+    // transport policy before any network contact and surfaces as a typed
+    // `invalid` probe rather than an unreachable success.
+    let rejected = expect_success(
+        &fixture,
+        "database_ping",
+        json!({
+            "datastore": "postgresql",
+            "schema": "unrelated_schema",
+            "databaseUrl": "mongodb://127.0.0.1:27017/trvaru",
+        }),
+        "mongo URL with postgres datastore",
+    );
+    assert_eq!(rejected["ok"].as_bool(), Some(false));
+    assert_eq!(rejected["state"].as_str(), Some("invalid"));
+
+    // database_status resolves the postgres backend for the profile.
+    let status = expect_success(
+        &fixture,
+        "database_status",
+        json!({
+            "profileId": postgres_profile_id,
+            "configDir": config_dir_text.clone(),
+        }),
+        "postgres profile status",
+    );
+    assert_eq!(status["backend"].as_str(), Some("postgresql"));
+
+    // Rename only rewrites the registry id; the remote database remains
+    // reachable under the new id.
+    let renamed_id = "ipc-postgres-renamed";
+    let renamed = expect_success(
+        &fixture,
+        "profile_rename",
+        json!({
+            "profileId": postgres_profile_id,
+            "newProfileId": renamed_id,
+            "configDir": config_dir_text.clone(),
+        }),
+        "rename postgres profile",
+    );
+    assert_eq!(renamed["newId"].as_str(), Some(renamed_id));
+    let ping = expect_success(
+        &fixture,
+        "database_ping",
+        json!({
+            "profileId": renamed_id,
+            "configDir": config_dir_text.clone(),
+            "databaseUrl": url,
+        }),
+        "ping renamed profile",
+    );
+    assert_eq!(ping["ok"].as_bool(), Some(true));
+    expect_error(
+        &fixture,
+        "database_ping",
+        Some(json!({
+            "profileId": postgres_profile_id,
+            "configDir": config_dir_text.clone(),
+            "databaseUrl": url,
+        })),
+        "not-found",
+        "old profile id after rename",
+    );
+
+    // Removing the profile must not delete remote data: the same datastore
+    // probe still reaches the initialized schema afterwards.
+    let removed = expect_success(
+        &fixture,
+        "profile_remove",
+        json!({
+            "profileId": renamed_id,
+            "configDir": config_dir_text.clone(),
+        }),
+        "remove postgres profile",
+    );
+    assert_eq!(removed["removed"].as_str(), Some(renamed_id));
+    assert_eq!(removed["databaseDeleted"].as_bool(), Some(false));
+    let ping = expect_success(
+        &fixture,
+        "database_ping",
+        json!({
+            "datastore": "postgresql",
+            "schema": schema.clone(),
+            "databaseUrl": url,
+        }),
+        "ping after profile removal",
+    );
+    assert_eq!(ping["ok"].as_bool(), Some(true));
+
+    // Clean up the seeded schema on the throwaway cluster.
+    if let Ok(admin_url) = std::env::var("TRVARU_TEST_POSTGRES_ADMIN_URL") {
+        let (head, query) = match admin_url.split_once('?') {
+            Some((head, query)) => (head, Some(query)),
+            None => (admin_url.as_str(), None),
+        };
+        let authority = head.rsplit_once('/').map_or(head, |(a, _)| a);
+        let test_url = match query {
+            Some(query) => format!("{authority}/trvaru_test?{query}"),
+            None => format!("{authority}/trvaru_test"),
+        };
+        if let Ok(mut client) = postgres::Client::connect(&test_url, postgres::NoTls) {
+            let _ = client.batch_execute(&format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"));
+        }
+    }
+}
+
+/// Raw IPC coverage for the storage-migration surface: `migration_preview`
+/// is registered on the generic handler and runs fully under the mock
+/// runtime; `migration_run` stays Wry-only because it needs `AppHandle`
+/// event injection (same constraint as `onboarding_initialize`), so its
+/// end-to-end evidence lives on the CLI surface.
+#[test]
+fn raw_ipc_storage_migration_preview_probes() {
+    let fixture = ProbeFixture::new("storage-migration");
+    let config_dir = fixture.dir.join("config").to_string_lossy().into_owned();
+    let listed = expect_success(
+        &fixture,
+        "profile_list",
+        json!({ "configDir": config_dir.clone() }),
+        "list fixture profiles",
+    );
+    let profile_id = listed[0]["id"].as_str().expect("profile id").to_owned();
+    let source_file = fixture
+        .dir
+        .join("trvaru.vault")
+        .to_string_lossy()
+        .into_owned();
+    let destination_file = fixture
+        .dir
+        .join("migrated.vault")
+        .to_string_lossy()
+        .into_owned();
+    let preview_request = |passphrase: &str, data_file: &str| {
+        json!({
+            "profileId": profile_id,
+            "kind": "file",
+            "dataFile": data_file,
+            "passphrase": passphrase,
+            "configDir": config_dir.clone()
+        })
+    };
+
+    let preview = expect_success(
+        &fixture,
+        "migration_preview",
+        preview_request(MASTER, &destination_file),
+        "preview file migration",
+    );
+    assert_eq!(preview["profileId"].as_str(), Some(profile_id.as_str()));
+    assert_eq!(preview["destinationState"].as_str(), Some("empty"));
+    assert!(preview["vaultCount"].as_u64().expect("vault count") >= 1);
+    assert!(preview["encryptedBytes"].as_u64().expect("bytes") > 0);
+    assert_eq!(preview["previousRouting"]["kind"].as_str(), Some("file"));
+    assert_eq!(
+        preview["destinationRouting"]["dataFile"].as_str(),
+        Some(destination_file.as_str())
+    );
+    // Secret-free transport: the passphrase and URLs must never echo back.
+    let serialized = preview.to_string();
+    assert!(!serialized.contains(MASTER));
+    assert!(!serialized.contains("databaseUrl"));
+
+    let wrong_passphrase = "ipc-probe-wrong-migration-passphrase";
+    let rejected = expect_error(
+        &fixture,
+        "migration_preview",
+        Some(preview_request(wrong_passphrase, &destination_file)),
+        "authentication",
+        "wrong migration passphrase",
+    );
+    assert!(!rejected.to_string().contains(wrong_passphrase));
+
+    expect_error(
+        &fixture,
+        "migration_preview",
+        Some(preview_request(MASTER, &source_file)),
+        "validation",
+        "destination identical to current routing",
+    );
+
+    expect_error(
+        &fixture,
+        "migration_preview",
+        Some(json!({
+            "profileId": "ipc-probe-missing-profile",
+            "kind": "file",
+            "dataFile": destination_file.clone(),
+            "passphrase": MASTER,
+            "configDir": config_dir.clone()
+        })),
+        "not-found",
+        "missing source profile",
+    );
+
+    // A preview is read-only: routing and storage are unchanged afterwards.
+    let after = expect_success(
+        &fixture,
+        "profile_status",
+        json!({ "profileId": profile_id, "configDir": config_dir }),
+        "profile status after preview",
+    );
+    assert_eq!(after["storage"]["kind"].as_str(), Some("file"));
+    assert_eq!(
+        after["storage"]["dataFile"].as_str(),
+        Some(source_file.as_str())
+    );
+    assert!(!destination_file.is_empty() && !std::path::Path::new(&destination_file).exists());
 }

@@ -42,13 +42,16 @@ pub(crate) fn key_error(error: KeyError) -> AppError {
     AppError::new(code, sanitize_control_text(error.message()))
 }
 
-pub(crate) fn request(matches: &ArgMatches, mongo_uri: Option<SecretString>) -> KeyContextRequest {
+pub(crate) fn request(
+    matches: &ArgMatches,
+    database_url: Option<SecretString>,
+) -> KeyContextRequest {
     KeyContextRequest {
         profile_id: explicit(matches, "profile"),
         config_dir: explicit(matches, "config-dir")
             .or_else(|| explicit(matches, "profile-config-dir")),
         key_file_override: explicit(matches, "key-file"),
-        mongo_uri,
+        database_url,
         allow_insecure_transport: flag(matches, "allow-insecure-transport"),
     }
 }
@@ -67,7 +70,7 @@ pub(crate) fn read_inputs_for_service(
     labels: &[&str],
 ) -> Result<(Vec<SecretString>, Option<SecretString>), AppError> {
     let probe = request(matches, None);
-    let needs_mongo = service.requires_mongo_uri(&probe).map_err(key_error)?;
+    let needs_database_url = service.requires_database_url(&probe).map_err(key_error)?;
     let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let stdin_flag = flag(matches, "secrets-stdin")
         || flag(matches, "passphrase-stdin")
@@ -79,30 +82,30 @@ pub(crate) fn read_inputs_for_service(
             .iter()
             .map(|label| prompt_secret(label))
             .collect::<Result<Vec<_>, _>>()?;
-        let mongo = if needs_mongo {
-            Some(prompt_secret("MongoDB connection URI")?)
+        let url = if needs_database_url {
+            Some(prompt_secret("Remote datastore connection URL")?)
         } else {
             None
         };
-        return Ok((secrets, mongo));
+        return Ok((secrets, url));
     }
     if !stdin_flag {
         return Err(usage(
             "non-interactive key operations require --passphrase-stdin or --secrets-stdin",
         ));
     }
-    let wants_mongo = needs_mongo || flag(matches, "database-url-stdin");
-    let count = labels.len() + usize::from(wants_mongo);
+    let wants_remote = needs_database_url || flag(matches, "database-url-stdin");
+    let count = labels.len() + usize::from(wants_remote);
     let mut stdin = std::io::stdin().lock();
     let mut frames = crate::commands::init::frames::read_secret_frames(&mut stdin, count)
         .map_err(|error| usage(error.message()))?;
     // Post-initialization operations use one frame ordering across key,
     // security, credential, project, and storage adapters: command secret
     // frames first (passphrases in their documented label order), then the
-    // optional MongoDB URI frame. Interactive prompts already follow that
-    // ordering; stdin must not transpose it.
-    let mongo = if wants_mongo { frames.pop() } else { None };
-    Ok((frames, mongo))
+    // optional remote connection URL frame. Interactive prompts already
+    // follow that ordering; stdin must not transpose it.
+    let url = if wants_remote { frames.pop() } else { None };
+    Ok((frames, url))
 }
 
 fn json_or_text(
@@ -213,10 +216,10 @@ pub(crate) fn verify(
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
     let service = key_service(context)?;
-    let (frames, mongo_uri) =
+    let (frames, database_url) =
         read_inputs_for_service(matches, service.as_ref(), &["Key-file passphrase"])?;
     let result = service
-        .verify(&request(matches, mongo_uri), &frames[0])
+        .verify(&request(matches, database_url), &frames[0])
         .map_err(key_error)?;
     let text = format!(
         "key verified\n  database: {}\n  slot: {}\n  vaults verified: {}\n  anchor verified: yes",
@@ -238,7 +241,7 @@ pub(crate) fn change_passphrase(
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
     let service = key_service(context)?;
-    let (frames, mongo_uri) = read_inputs_for_service(
+    let (frames, database_url) = read_inputs_for_service(
         matches,
         service.as_ref(),
         &[
@@ -249,7 +252,7 @@ pub(crate) fn change_passphrase(
     )?;
     let receipt = service
         .change_passphrase(
-            &request(matches, mongo_uri),
+            &request(matches, database_url),
             &frames[0],
             &frames[1],
             &frames[2],
@@ -273,7 +276,7 @@ pub(crate) fn copy(
         .or_else(|| explicit(matches, "destination"))
         .ok_or_else(|| usage("a destination protected key-file path is required"))?;
     let service = key_service(context)?;
-    let (frames, mongo_uri) = read_inputs_for_service(
+    let (frames, database_url) = read_inputs_for_service(
         matches,
         service.as_ref(),
         &[
@@ -284,7 +287,7 @@ pub(crate) fn copy(
     )?;
     let receipt = service
         .copy_protected_key(
-            &request(matches, mongo_uri),
+            &request(matches, database_url),
             &frames[0],
             &destination,
             &frames[1],
@@ -328,6 +331,7 @@ pub(crate) fn recovery_reset(
         ("data-file", "legacy data-file routing overrides"),
         ("database", "legacy MongoDB database routing overrides"),
         ("collection", "legacy MongoDB collection routing overrides"),
+        ("schema", "PostgreSQL or Neon schema routing overrides"),
     ] {
         let supplied = if id == "overwrite" {
             flag(matches, id)
@@ -341,7 +345,7 @@ pub(crate) fn recovery_reset(
         }
     }
     let service = key_service(context)?;
-    let (frames, mongo_uri) = read_inputs_for_service(
+    let (frames, database_url) = read_inputs_for_service(
         matches,
         service.as_ref(),
         &[
@@ -352,7 +356,7 @@ pub(crate) fn recovery_reset(
     )?;
     let receipt = service
         .reset_passphrase_with_recovery(
-            &request(matches, mongo_uri),
+            &request(matches, database_url),
             &recovery_file,
             &frames[0],
             &frames[1],
@@ -380,7 +384,7 @@ pub(crate) fn create_share(
         .or_else(|| explicit(matches, "destination"))
         .ok_or_else(|| usage("a destination share-key path is required"))?;
     let service = key_service(context)?;
-    let (frames, mongo_uri) = read_inputs_for_service(
+    let (frames, database_url) = read_inputs_for_service(
         matches,
         service.as_ref(),
         &[
@@ -391,7 +395,7 @@ pub(crate) fn create_share(
     )?;
     let receipt = service
         .create_share_key(
-            &request(matches, mongo_uri),
+            &request(matches, database_url),
             &frames[0],
             &destination,
             &frames[1],

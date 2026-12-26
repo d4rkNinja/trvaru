@@ -10,6 +10,7 @@ import {
   type OnboardingSecretDraft,
   type OnboardingStepDescriptor,
   type OnboardingStepId,
+  type OnboardingStorageType,
   type OnboardingValidationResult,
   type ValidatableOnboardingStepId,
 } from "../contracts"
@@ -27,6 +28,7 @@ import {
 } from "./onboarding-flow-reducer"
 import {
   buildInitializationRequest,
+  buildPostgresUrlParts,
   buildRegisterExistingRequest,
   buildStorageConfig,
   createOnboardingOperationId,
@@ -39,8 +41,62 @@ const BACKEND_VALIDATION_UNAVAILABLE_MESSAGE =
   "Validation is unavailable right now. You can keep reviewing the steps, but initialization stays disabled until validation succeeds."
 const PREVIEW_UNAVAILABLE_MESSAGE =
   "The backend cannot check the setup plan right now, so initialization is disabled — this window will not pretend the plan is valid."
-const MONGO_TRANSACTION_REQUIRED_MESSAGE =
-  "This MongoDB deployment is not transaction-capable and cannot be used. Trvaru requires a replica set with transaction support: a standalone mongod is unsupported, while a single-member replica set is different. Edit the connection URI or choose Local file instead."
+
+function remoteProviderLabel(type: OnboardingStorageType): string {
+  switch (type) {
+    case "mongodb":
+      return "MongoDB"
+    case "postgresql":
+      return "PostgreSQL"
+    case "neon":
+      return "Neon"
+    default:
+      return "the remote datastore"
+  }
+}
+
+function transactionRequiredMessage(type: OnboardingStorageType): string {
+  if (type === "mongodb") {
+    return "This MongoDB deployment is not transaction-capable and cannot be used. Trvaru requires a replica set with transaction support: a standalone mongod is unsupported, while a single-member replica set is different. Edit the connection URI or choose Local file instead."
+  }
+  const provider = remoteProviderLabel(type)
+  return `This ${provider} deployment rejected the write-free transaction probe and cannot be used. Trvaru requires transactional writes so the database catalog and vault records stay consistent. Edit the connection or choose Local file instead.`
+}
+
+/**
+ * Actionable, provider-labelled guidance for a failed engine probe. The
+ * typed ProbeState selects the advice; the sanitized engine detail is
+ * appended for real diagnostics (server version, schema state) and can
+ * never contain the URL or credentials.
+ */
+function probeFailureMessage(
+  probeState: string,
+  detail: string,
+  type: OnboardingStorageType,
+): string {
+  const provider = remoteProviderLabel(type)
+  const guidance = (() => {
+    switch (probeState) {
+      case "timeout":
+        return `The ${provider} server did not answer before the connection timed out. Check the host, port, and firewall, or raise the connect timeout.`
+      case "tls-failure":
+        return `${provider} TLS verification failed: the server certificate could not be verified. For a private certificate authority, provide its PEM file as the root certificate.`
+      case "not-authorized":
+        return `${provider} rejected the credentials in the connection URL. Check the username and password.`
+      case "database-missing":
+        return `The database named in the connection URL does not exist on this ${provider} server. Create it first or fix the name.`
+      case "permission-denied":
+        return `The ${provider} role in the connection URL lacks required privileges — CREATE on the database when the schema must be initialized, or USAGE plus read/write on an initialized schema.`
+      case "invalid":
+        return "The connection URL is invalid or its transport is not permitted by the transport policy."
+      case "disconnected":
+        return `The backend could not reach the ${provider} deployment. Check the host and port, then edit the connection or choose Local file instead.`
+      default:
+        return `The backend could not connect to the ${provider} deployment. Edit the connection or choose Local file instead.`
+    }
+  })()
+  return detail.length > 0 ? `${guidance} ${detail}` : guidance
+}
 
 interface BackendValidationOutcome {
   result: OnboardingValidationResult
@@ -275,6 +331,33 @@ export function useOnboardingFlow(service: OnboardingService) {
     return false
   }, [getActiveSteps, goToStep, state.currentStep])
 
+  /**
+   * Resolves the secret connection URL for remote storage. URL-mode inputs
+   * are used as typed; PostgreSQL manual fields are composed into a URL by
+   * the engine (`postgres_compose_url`) so this webview never assembles a
+   * credential-bearing string itself. `null` means the manual fields cannot
+   * form a URL — callers treat it like an absent URL and let authoritative
+   * validation attribute the error.
+   */
+  const resolveDatabaseUrl = useCallback(async (): Promise<string | null> => {
+    if (
+      state.draft.storageType !== "postgresql" ||
+      state.draft.postgresInputMode === "url"
+    ) {
+      return state.secrets.databaseUrl
+    }
+    const parts = buildPostgresUrlParts(state.draft, state.secrets)
+    if (parts === null) {
+      return null
+    }
+    try {
+      const result = await service.postgresComposeUrl(parts)
+      return result.url
+    } catch {
+      return null
+    }
+  }, [service, state.draft, state.secrets])
+
   const invokeStepValidation = useCallback(async (
     step: Exclude<ValidatableOnboardingStepId, "review">,
   ): Promise<BackendValidationOutcome> => {
@@ -308,10 +391,12 @@ export function useOnboardingFlow(service: OnboardingService) {
           strength: null,
         }
       }
+      const resolvedUrl =
+        storage.type === "local" ? "" : ((await resolveDatabaseUrl()) ?? "")
       const result = await service.validateStorage({
         storage,
-        ...(storage.type === "mongodb" && state.secrets.mongoUri.length > 0
-          ? { mongoUri: state.secrets.mongoUri }
+        ...(storage.type !== "local" && resolvedUrl.length > 0
+          ? { databaseUrl: resolvedUrl }
           : {}),
         // Destination proof belongs with storage validation: the engine
         // rejects an occupied or uncreatable key/recovery path here, before
@@ -326,10 +411,10 @@ export function useOnboardingFlow(service: OnboardingService) {
       })
       // Belt and braces: a failed standalone/transaction probe recorded on
       // this step also blocks progression even if storage validation was
-      // unavailable or raced the probe. Editing the URI or storage type
+      // unavailable or raced the probe. Editing the URL or storage type
       // clears the recorded check in the reducer.
       if (
-        storage.type === "mongodb" &&
+        storage.type !== "local" &&
         state.connectionCheck.status === "failed" &&
         state.connectionCheck.transactionCapable === false
       ) {
@@ -338,9 +423,9 @@ export function useOnboardingFlow(service: OnboardingService) {
             valid: false,
             issues: [
               {
-                field: "mongoUri",
+                field: "databaseUrl",
                 code: "unsupported-storage",
-                message: MONGO_TRANSACTION_REQUIRED_MESSAGE,
+                message: transactionRequiredMessage(storage.type),
               },
             ],
           },
@@ -387,18 +472,22 @@ export function useOnboardingFlow(service: OnboardingService) {
         state.secrets.recoveryPassphraseConfirmation,
     })
     return { result, strength: result.strength }
-  }, [service, state.connectionCheck, state.draft, state.secrets])
+  }, [service, state.connectionCheck, state.draft, state.secrets, resolveDatabaseUrl])
 
-  // Setup has two MongoDB entry points: creating a new database and
-  // registering an existing one. Both must prove transaction capability
+  // Setup has two remote-datastore entry points: creating a new database
+  // and registering an existing one. Both must prove transaction capability
   // immediately before submission, not merely when the Storage step was
   // first validated; the deployment can change between those moments.
   // The engine still probes authoritatively during initialization and
   // registration, but this interface-level recheck fails closed before any
   // setup mutation and records the tested configuration as blocked.
-  const recheckMongoTransactionCapability = useCallback(async (): Promise<boolean> => {
+  const recheckRemoteTransactionCapability = useCallback(async (): Promise<boolean> => {
     const storage = buildStorageConfig(state.draft)
-    if (storage.type !== "mongodb" || state.secrets.mongoUri.length === 0) {
+    if (storage.type === "local") {
+      return true
+    }
+    const url = await resolveDatabaseUrl()
+    if (url === null || url.length === 0) {
       return true
     }
 
@@ -407,7 +496,7 @@ export function useOnboardingFlow(service: OnboardingService) {
     try {
       result = await service.testConnection({
         storage,
-        mongoUri: state.secrets.mongoUri,
+        databaseUrl: url,
       })
     } catch (error) {
       if (inputEpochRef.current !== startEpoch) {
@@ -419,8 +508,8 @@ export function useOnboardingFlow(service: OnboardingService) {
           type: "connection-check-settled",
           status: "unavailable",
           transactionCapable: null,
-          message:
-            "The backend is not connected, so MongoDB transaction capability was not rechecked before setup.",
+          probeState: null,
+          message: `The backend is not connected, so ${remoteProviderLabel(storage.type)} transaction capability was not rechecked before setup.`,
         })
         dispatch({
           type: "preview-settled",
@@ -436,6 +525,7 @@ export function useOnboardingFlow(service: OnboardingService) {
           type: "connection-check-settled",
           status: "failed",
           transactionCapable: null,
+          probeState: null,
           message: normalized.message,
         })
         dispatch({
@@ -455,15 +545,19 @@ export function useOnboardingFlow(service: OnboardingService) {
       return false
     }
     const usable = result.connected && result.transactionCapable
+    const failureMessage = !result.connected
+      ? probeFailureMessage(result.state, result.detail, storage.type)
+      : transactionRequiredMessage(storage.type)
     dispatch({
       type: "connection-check-settled",
       status: usable ? "succeeded" : "failed",
       transactionCapable: result.transactionCapable,
+      probeState: result.state,
       message: !result.connected
-        ? "The backend could not connect to the MongoDB deployment. Edit the connection URI or choose Local file instead."
+        ? failureMessage
         : result.transactionCapable
           ? "The backend connected and verified transaction capability."
-          : `${MONGO_TRANSACTION_REQUIRED_MESSAGE} Continue is disabled for this tested configuration.`,
+          : `${failureMessage} Continue is disabled for this tested configuration.`,
     })
     if (!usable) {
       dispatch({
@@ -474,19 +568,16 @@ export function useOnboardingFlow(service: OnboardingService) {
         result: null,
         issues: [
           {
-            field: "mongoUri",
+            field: "databaseUrl",
             code: result.connected ? "unsupported-storage" : "connection",
-            message: !result.connected
-              ? "The backend could not connect to the MongoDB deployment. Edit the connection URI or choose Local file instead."
-              : MONGO_TRANSACTION_REQUIRED_MESSAGE,
+            message: failureMessage,
           },
         ],
-        message:
-          "Setup did not start because the current MongoDB configuration was rechecked and rejected. Return to Storage to edit the connection or choose Local file.",
+        message: `Setup did not start because the current ${remoteProviderLabel(storage.type)} configuration was rechecked and rejected. Return to Storage to edit the connection or choose Local file.`,
       })
     }
     return usable
-  }, [service, state.draft, state.formRevision, state.secrets])
+  }, [service, state.draft, state.formRevision, state.secrets, resolveDatabaseUrl])
 
   const validatePreview = useCallback(async (): Promise<boolean> => {
     if (previewInFlightRef.current) {
@@ -534,11 +625,12 @@ export function useOnboardingFlow(service: OnboardingService) {
       // already flipped the draft to "existing", so "import" here is only
       // reachable if the user went back before importing.)
       //
-      // MongoDB registration is the exception to “the call itself is the
+      // Remote registration is the exception to “the call itself is the
       // proof” for transaction capability: registering a profile against a
-      // standalone deployment must never become a usable backend, so the
-      // preview rechecks capability before it marks this plan valid.
-      if (!(await recheckMongoTransactionCapability())) {
+      // transaction-incapable deployment must never become a usable
+      // backend, so the preview rechecks capability before it marks this
+      // plan valid.
+      if (!(await recheckRemoteTransactionCapability())) {
         return false
       }
       if (inputEpochRef.current !== startEpoch) {
@@ -554,12 +646,15 @@ export function useOnboardingFlow(service: OnboardingService) {
           issues: [],
           plan: {
             profileId: state.draft.profileId,
-            storageType:
-              state.draft.storageType === "mongodb" ? "mongodb" : "local",
+            storageType: state.draft.storageType,
             storageLocation:
               state.draft.storageType === "mongodb"
                 ? state.draft.mongoDatabase
-                : state.draft.localDataFile,
+                : state.draft.storageType === "postgresql"
+                  ? state.draft.postgresSchema
+                  : state.draft.storageType === "neon"
+                    ? state.draft.neonSchema
+                    : state.draft.localDataFile,
             keyFile: state.draft.keyFile,
             recoveryFile: "",
             vaultName: "",
@@ -575,7 +670,11 @@ export function useOnboardingFlow(service: OnboardingService) {
     dispatch({ type: "preview-started", revision })
     try {
       const result = await service.preview(
-        buildInitializationRequest(state.draft, state.secrets),
+        buildInitializationRequest(
+          state.draft,
+          state.secrets,
+          (await resolveDatabaseUrl()) ?? "",
+        ),
       )
       if (inputEpochRef.current !== startEpoch) {
         return false
@@ -612,7 +711,8 @@ export function useOnboardingFlow(service: OnboardingService) {
       previewInFlightRef.current = false
     }
   }, [
-    recheckMongoTransactionCapability,
+    recheckRemoteTransactionCapability,
+    resolveDatabaseUrl,
     service,
     state.draft,
     state.formRevision,
@@ -634,7 +734,7 @@ export function useOnboardingFlow(service: OnboardingService) {
       // storage type clears the recorded check in the reducer.
       if (
         step === "storage" &&
-        state.draft.storageType === "mongodb" &&
+        state.draft.storageType !== "local" &&
         state.connectionCheck.status === "failed" &&
         state.connectionCheck.transactionCapable === false
       ) {
@@ -645,9 +745,9 @@ export function useOnboardingFlow(service: OnboardingService) {
           authoritative: true,
           issues: [
             {
-              field: "mongoUri",
+              field: "databaseUrl",
               code: "unsupported-storage",
-              message: MONGO_TRANSACTION_REQUIRED_MESSAGE,
+              message: transactionRequiredMessage(state.draft.storageType),
             },
           ],
           message:
@@ -849,7 +949,7 @@ export function useOnboardingFlow(service: OnboardingService) {
       return false
     }
 
-    if (!(await recheckMongoTransactionCapability())) {
+    if (!(await recheckRemoteTransactionCapability())) {
       return false
     }
 
@@ -863,12 +963,21 @@ export function useOnboardingFlow(service: OnboardingService) {
     dispatch({ type: "initialization-started" })
     let succeeded = false
     try {
+      const resolvedUrl = (await resolveDatabaseUrl()) ?? ""
       const result = existingMode
         ? await service.registerExisting(
-            buildRegisterExistingRequest(state.draft, state.secrets),
+            buildRegisterExistingRequest(
+              state.draft,
+              state.secrets,
+              resolvedUrl,
+            ),
           )
         : await service.initialize({
-            ...buildInitializationRequest(state.draft, state.secrets),
+            ...buildInitializationRequest(
+              state.draft,
+              state.secrets,
+              resolvedUrl,
+            ),
             operationId: operationId as string,
           })
       succeeded = true
@@ -900,7 +1009,8 @@ export function useOnboardingFlow(service: OnboardingService) {
     state.backend.status,
     state.draft,
     state.formRevision,
-    recheckMongoTransactionCapability,
+    recheckRemoteTransactionCapability,
+    resolveDatabaseUrl,
     state.initialization.phase,
     state.preview.revision,
     state.secrets,
@@ -939,12 +1049,29 @@ export function useOnboardingFlow(service: OnboardingService) {
     state.initialization.phase,
   ])
 
-  const testMongoConnection = useCallback(async (): Promise<boolean> => {
+  const testRemoteConnection = useCallback(async (): Promise<boolean> => {
     if (
       connectionInFlightRef.current ||
-      state.draft.storageType !== "mongodb" ||
-      state.secrets.mongoUri.length === 0
+      state.draft.storageType === "local"
     ) {
+      return false
+    }
+    // Manual-fields mode has no typed URL; resolve it through the engine's
+    // composer first. A null resolution means the fields cannot form a URL
+    // and fails the check honestly instead of probing a wrong target.
+    const url = await resolveDatabaseUrl()
+    if (url === null) {
+      dispatch({
+        type: "connection-check-settled",
+        status: "failed",
+        transactionCapable: null,
+        probeState: "invalid",
+        message:
+          "The entered PostgreSQL fields cannot form a connection URL. Check the host, database, and port.",
+      })
+      return false
+    }
+    if (url.length === 0) {
       return false
     }
 
@@ -957,8 +1084,8 @@ export function useOnboardingFlow(service: OnboardingService) {
         type: "connection-check-settled",
         status: "unavailable",
         transactionCapable: null,
-        message:
-          "The backend is not connected, so no MongoDB connection was attempted.",
+        probeState: null,
+        message: `The backend is not connected, so no ${remoteProviderLabel(state.draft.storageType)} connection was attempted.`,
       })
       connectionInFlightRef.current = false
       return false
@@ -966,32 +1093,33 @@ export function useOnboardingFlow(service: OnboardingService) {
 
     try {
       const storage = buildStorageConfig(state.draft)
-      if (storage.type !== "mongodb") {
+      if (storage.type === "local") {
         return false
       }
       const result = await service.testConnection({
         storage,
-        mongoUri: state.secrets.mongoUri,
+        databaseUrl: url,
       })
       if (inputEpochRef.current !== startEpoch) {
         return false
       }
+      // A connected-but-not-transaction-capable deployment (such as a
+      // standalone mongod) is a failed check: continuing to the next
+      // step must stay blocked until the connection is edited or a
+      // local file is chosen instead.
+      const usable = result.connected && result.transactionCapable
       dispatch({
         type: "connection-check-settled",
-        // A connected-but-not-transaction-capable deployment (such as a
-        // standalone mongod) is a failed check: continuing to the next
-        // step must stay blocked until the connection is edited or a
-        // local file is chosen instead.
-        status:
-          result.connected && result.transactionCapable ? "succeeded" : "failed",
+        status: usable ? "succeeded" : "failed",
         transactionCapable: result.transactionCapable,
+        probeState: result.state,
         message: !result.connected
-          ? "The backend could not connect to the MongoDB deployment. Edit the connection URI or choose Local file instead."
+          ? probeFailureMessage(result.state, result.detail, storage.type)
           : result.transactionCapable
             ? "The backend connected and verified transaction capability."
-            : `${MONGO_TRANSACTION_REQUIRED_MESSAGE} Continue is disabled for this tested configuration.`,
+            : `${transactionRequiredMessage(storage.type)} Continue is disabled for this tested configuration.`,
       })
-      return result.connected && result.transactionCapable
+      return usable
     } catch (error) {
       if (inputEpochRef.current !== startEpoch) {
         return false
@@ -1004,13 +1132,34 @@ export function useOnboardingFlow(service: OnboardingService) {
             ? "unavailable"
             : "failed",
         transactionCapable: null,
+        probeState: null,
         message: normalized.message,
       })
       return false
     } finally {
       connectionInFlightRef.current = false
     }
-  }, [service, state.draft, state.secrets.mongoUri])
+  }, [service, state.draft, state.secrets.databaseUrl, resolveDatabaseUrl])
+
+  /**
+   * Non-secret endpoint readout for Neon/PostgreSQL URLs (host, database,
+   * direct vs pooler). Returns null for unparseable input or a backend
+   * failure — the field's own validation is the honest signal, never a
+   * fabricated endpoint.
+   */
+  const inspectPostgresEndpoint = useCallback(
+    async (url: string) => {
+      if (!service.isBackendAvailable() || url.trim().length === 0) {
+        return null
+      }
+      try {
+        return await service.postgresEndpointInfo({ url })
+      } catch {
+        return null
+      }
+    },
+    [service],
+  )
 
   const pickFile = useCallback(
     async (
@@ -1176,7 +1325,8 @@ export function useOnboardingFlow(service: OnboardingService) {
     validatePreview,
     initialize,
     cancelInitialization,
-    testMongoConnection,
+    testRemoteConnection,
+    inspectPostgresEndpoint,
     importArchive,
     pickFile,
     pickDirectory,

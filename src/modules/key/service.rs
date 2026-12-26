@@ -47,28 +47,38 @@ pub(crate) struct KeyContextRequest {
     pub profile_id: Option<String>,
     pub config_dir: Option<String>,
     pub key_file_override: Option<String>,
-    pub mongo_uri: Option<SecretString>,
+    pub database_url: Option<SecretString>,
     pub allow_insecure_transport: bool,
 }
 
 /// Secret-free identity and storage requirement of the selected profile.
 ///
 /// Interfaces resolve this before collecting any secret so they know whether
-/// a MongoDB URI is required and which non-secret profile was selected. The
-/// URI itself is never read from configuration.
+/// a remote connection URL is required and which non-secret profile was
+/// selected. The URL itself is never read from configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProfileRouting {
     /// Resolved non-secret profile identifier.
     pub(crate) profile_id: String,
-    /// Whether this invocation must collect a MongoDB URI before secrets.
-    pub(crate) requires_mongo_uri: bool,
+    /// Whether this invocation must collect a remote connection URL before
+    /// secrets.
+    pub(crate) requires_database_url: bool,
+    /// Non-secret provider label of the routed datastore (for example
+    /// `local file`, `MongoDB`, `PostgreSQL`, `Neon`) for interface
+    /// prompts. Never a URL or credential.
+    pub(crate) provider_label: &'static str,
 }
 
 impl ProfileRouting {
     fn from_profile(profile: &ProfileEntry) -> Self {
+        let provider_label = match &profile.storage {
+            ProfileStorage::File { .. } => "local file",
+            ProfileStorage::Remote(target) => target.provider_label(),
+        };
         Self {
             profile_id: profile.id.clone(),
-            requires_mongo_uri: matches!(profile.storage, ProfileStorage::MongoDb { .. }),
+            requires_database_url: matches!(profile.storage, ProfileStorage::Remote(_)),
+            provider_label,
         }
     }
 }
@@ -279,7 +289,7 @@ impl KeyService {
     ) -> Result<Box<dyn LockGuard>, KeyError> {
         let path_text = match &profile.storage {
             ProfileStorage::File { data_file } => format!("{data_file}.transition.lock"),
-            ProfileStorage::MongoDb { .. } => {
+            ProfileStorage::Remote(_) => {
                 format!("{effective_key_file}.database-anchor.transition.lock")
             }
         };
@@ -288,7 +298,7 @@ impl KeyService {
 
     /// Resolves the selected datastore profile before any secret is
     /// collected. The result is non-secret routing identity only: the profile
-    /// id and whether MongoDB needs an invocation-scoped URI.
+    /// id and whether remote storage needs an invocation-scoped URL.
     pub(crate) fn profile_routing(
         &self,
         request: &KeyContextRequest,
@@ -297,10 +307,14 @@ impl KeyService {
         Ok(ProfileRouting::from_profile(&profile))
     }
 
-    /// Whether the resolved profile routes to MongoDB and therefore needs an
-    /// invocation-scoped MongoDB URI before secret frames are collected.
-    pub(crate) fn requires_mongo_uri(&self, request: &KeyContextRequest) -> Result<bool, KeyError> {
-        Ok(self.profile_routing(request)?.requires_mongo_uri)
+    /// Whether the resolved profile routes to remote storage and therefore
+    /// needs an invocation-scoped connection URL before secret frames are
+    /// collected.
+    pub(crate) fn requires_database_url(
+        &self,
+        request: &KeyContextRequest,
+    ) -> Result<bool, KeyError> {
+        Ok(self.profile_routing(request)?.requires_database_url)
     }
 
     fn open_store<'a>(
@@ -315,29 +329,26 @@ impl KeyService {
                 })?;
                 Ok(self.stores.file_store(self.fs.as_ref(), path))
             }
-            ProfileStorage::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
-            } => {
-                let Some(uri) = request.mongo_uri.as_ref() else {
+            ProfileStorage::Remote(target) => {
+                let Some(url) = request.database_url.as_ref() else {
                     return Err(error(
                         KeyErrorCategory::Validation,
-                        "MongoDB key operations require a MongoDB URI for this invocation",
+                        format!(
+                            "{} key operations require a connection URL for this invocation",
+                            target.provider_label()
+                        ),
                     ));
                 };
                 self.stores
-                    .mongo_store(
-                        uri.expose_secret(),
-                        database,
-                        database_collection,
-                        vault_collection,
+                    .remote_store(
+                        target,
+                        url.expose_secret(),
                         request.allow_insecure_transport,
                     )
                     .map_err(|_| {
                         error(
                             KeyErrorCategory::Storage,
-                            "MongoDB storage connection failed",
+                            format!("{} storage connection failed", target.provider_label()),
                         )
                     })
             }
@@ -534,7 +545,10 @@ impl KeyService {
             profile_id: request.profile_id.clone(),
             config_dir: request.config_dir.clone(),
             key_file_override: Some(key_file.to_owned()),
-            mongo_uri: request.mongo_uri.as_ref().map(SecretString::clone_secret),
+            database_url: request
+                .database_url
+                .as_ref()
+                .map(SecretString::clone_secret),
             allow_insecure_transport: request.allow_insecure_transport,
         }
     }
@@ -683,7 +697,7 @@ impl KeyService {
             .key_file_override
             .as_deref()
             .unwrap_or(&profile.key_file);
-        if matches!(profile.storage, ProfileStorage::MongoDb { .. })
+        if matches!(profile.storage, ProfileStorage::Remote(_))
             && request
                 .key_file_override
                 .as_deref()
@@ -691,7 +705,7 @@ impl KeyService {
         {
             return Err(error(
                 KeyErrorCategory::Validation,
-                "MongoDB recovery reset must use the profile owner key file because transition locking is profile-key scoped",
+                "remote-storage recovery reset must use the profile owner key file because transition locking is profile-key scoped",
             ));
         }
         let _transition_lock =
@@ -1845,14 +1859,17 @@ mod routing_tests {
     }
 
     #[test]
-    fn mongodb_profile_requires_an_invocation_uri() {
-        let routing = ProfileRouting::from_profile(&profile(ProfileStorage::MongoDb {
-            database: "trvaru".to_owned(),
-            database_collection: "databases".to_owned(),
-            vault_collection: "vaults".to_owned(),
-        }));
+    fn remote_profile_requires_an_invocation_url() {
+        let routing = ProfileRouting::from_profile(&profile(ProfileStorage::Remote(
+            crate::modules::database::remote::RemoteTarget::MongoDb {
+                database: "trvaru".to_owned(),
+                database_collection: "databases".to_owned(),
+                vault_collection: "vaults".to_owned(),
+            },
+        )));
         assert_eq!(routing.profile_id, "selected-profile");
-        assert!(routing.requires_mongo_uri);
+        assert!(routing.requires_database_url);
+        assert_eq!(routing.provider_label, "MongoDB");
     }
 
     #[test]
@@ -1861,6 +1878,6 @@ mod routing_tests {
             data_file: "trvaru.vault".to_owned(),
         }));
         assert_eq!(routing.profile_id, "selected-profile");
-        assert!(!routing.requires_mongo_uri);
+        assert!(!routing.requires_database_url);
     }
 }

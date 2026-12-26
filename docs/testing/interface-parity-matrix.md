@@ -24,7 +24,7 @@ upgrade the baseline's packaged-webview or macOS claims.
 
 | Feature | Rust Engine | CLI | Tauri IPC | Desktop | TUI | Persistence | Verified |
 |---|---|---|---|---|---|---|---|
-| Onboarding / init | OnboardingService | `init` | 14 `onboarding_*` commands | Onboarding screens | n/a (CLI-guided) | File + MongoDB adapters | Implemented and verified (Windows release-binary non-interactive CLI lifecycle + 53 adapter tests; desktop via raw-IPC probes + jsdom; no PTY automation) |
+| Onboarding / init | OnboardingService | `init` | 14 `onboarding_*` commands | Onboarding screens | n/a (CLI-guided) | File + MongoDB + PostgreSQL + Neon adapters | Implemented and verified (Windows release-binary non-interactive CLI lifecycle + 53 adapter tests; desktop via raw-IPC probes + jsdom; PostgreSQL init verified against a real server via integration tests + CLI E2E; Neon shares the PostgreSQL adapter, no live Neon endpoint evidence; no PTY automation) |
 | Credential CRUD + fields | CredentialService (3153-line service) | `add/get/ls/edit/rm/mv`, `credential *`, `field *` | 17 `credential_*` | Credentials workspace | Full TUI screens | Encrypted vault payload, revision-checked | Implemented and verified (black-box + live CLI; desktop/TUI test suites) |
 | Credential reveal/copy | Service reveal policy | `get` masked default, explicit text reveal; JSON rejects reveal flags; copy JSON receipt/typed error | `credential_reveal_field`, `credential_copy_field` | SensitiveValue reveal/copy | Masked reveal overlay, clipboard port | Audit/usage events | Implemented and verified (CLI black-box + interface tests; native clipboard success not claimed on headless Linux) |
 | Credential history | History service | `item history list/show/restore` | via credential service | History UI | TUI history | Versioned records | Implemented but not fully verified (restore confirmation path) |
@@ -42,7 +42,7 @@ upgrade the baseline's packaged-webview or macOS claims.
 | Dashboards / analytics | `modules/activity/analytics.rs` (gated forecast) | via usage stats | `analytics_*_dashboard` | Both dashboards | TUI dashboards | Derived from usage records | Implemented and verified; forecast honestly gated (volume/period), empty states when no data |
 | Desktop application updates | Official Tauri updater plugin adapter; no custom package cryptography | n/a for update installation; CLI/desktop synchronized versions come from one Cargo package | 5 `updater_*` commands | Settings → Updates, update dialog, What's New | n/a | Non-secret local updater preferences/acknowledgement | Implemented but not fully verified: typed state/concurrency tests, Windows production-webview status smoke, workflow/packaging evidence pass; signed end-to-end update, invalid-signature/interruption matrix, and macOS/Linux runtime remain unverified |
 | About/external resources | Static non-secret application metadata plus scoped official opener plugin | `trvaru --version` for CLI package version | `plugin:opener|open_url` only, exact-URL scope; no custom shell-open IPC | Settings → About, sanitized Copy System Information | n/a | No vault/user paths in copied diagnostics | Implemented and verified for Windows production-webview smoke: exact seven links enumerated, off-scope URL denied, in-scope invocation resolved; external browser completion and other platforms unverified |
-| Profiles / vault admin / database | ProfileService, DatabaseService, VaultService | `db profile/vault/*` | 12 storage commands | Storage/Settings screens | via profile routing | File + MongoDB adapters | Implemented and verified after 2026-12-09 ACL fix (manifest + capabilities + permission files were missing and would deny production calls) |
+| Profiles / vault admin / database | ProfileService, DatabaseService, VaultService, StorageMigrationService | `db profile/vault/*` incl. `db profile rename`, `db migrate` | 16 storage commands | Storage/Settings screens incl. profile rename and Move storage dialogs (preview → confirm → progress → receipt) | via profile routing | File + MongoDB + PostgreSQL + Neon adapters | Implemented and verified after 2026-12-09 ACL fix (manifest + capabilities + permission files were missing and would deny production calls); PostgreSQL profile register/ping/rename/remove verified via raw-IPC probe against a live server; `db migrate` verified live in all provider directions on the CLI; `migration_preview` verified via raw-IPC probe, `migration_run` is Wry-only (AppHandle progress events, same as `onboarding_initialize`) so its end-to-end evidence is the CLI surface. The TUI has no profile-management surface, so there is no TUI migration surface — migrations run through the CLI or the desktop dialog. |
 | Key lifecycle / security inspection | KeyService, SecurityService | `auth *`, `key *`, `security *` | 6 `key_*` + 5 `security_*` | Security screen | TUI security screen | Key file + recovery kit | Implemented but not fully verified (share/rewrap flows need platform evidence) |
 | Recovery kit | Recovery via KeyService | `auth recover`, `db recovery *` | `key_recovery_reset` | Recovery reset dialog | Pre-launch only | Recovery kit artifacts | Partially implemented (desktop reset verified by tests; full kit lifecycle partially CLI-backed) |
 | Policy / grant / session / backup / transfer / agent / audit / utility | Deferred wrappers (`DeferredFeatureService`) | Routes registered, return typed `UNIMPLEMENTED` | Not exposed | Not exposed (no fake UI) | Not exposed | — | Not implemented (fail-closed, honest); 9 areas, ~57 CLI routes, hidden from CLI help in this beta. Credential transfer routes (`export`, `import archive`, `import env`) are hidden; direct invocation explains the supported alternatives (`env import`, `workspace import`). The legacy `audit` route is likewise hidden and fails closed with a usage error naming `trvaru usage list` as the supported event workflow; it never returns an empty or fabricated audit |
@@ -50,11 +50,13 @@ upgrade the baseline's packaged-webview or macOS claims.
 
 ## IPC registration parity (2026-12-11)
 
-- Defined custom Rust commands: 136. Registered across the two split
-  `generate_handler!` routers: 136/136.
-- Production frontend literal command references cover 136/136.
-- `build.rs` manifest covers 136/136 and the production capability grants the
-  matching 136 `trvaru:allow-*` permissions. Generated permission files are
+- Defined custom Rust commands: 155. Registered across the three split
+  `generate_handler!` routers: 155/155.
+- Production frontend literal command references cover 154/155; the sole
+  uncovered command is `workspace_create` (workspaces are created through
+  `workspace_open`, which is covered).
+- `build.rs` manifest covers 155/155 and the production capability grants the
+  matching `trvaru:allow-*` permissions. Generated permission files are
   build artifacts; stale ignored files from historical command sets are not
   registration evidence.
 - External opening is intentionally not a custom command. The only plugin

@@ -30,7 +30,7 @@ function renderFailedRegistration(
       }}
       masterSecretPresent={false}
       recoverySecretPresent={false}
-      mongoSecretPresent={false}
+      remoteSecretPresent={false}
       canValidate={false}
       service={createMockOnboardingService()}
       onValidatePreview={async () => false}

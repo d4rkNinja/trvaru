@@ -135,7 +135,7 @@ use crate::modules::database::keyfile::{
     serialize_local_share_key_file,
 };
 use crate::modules::database::store::{
-    DatabaseStoreFactoryPort, DatabaseStorePort, DatabaseVaultRead, StoreError,
+    DatabaseStoreFactoryPort, DatabaseStorePort, DatabaseVaultRead, RemoteTarget, StoreError,
 };
 use crate::modules::profile::access::{read_registry, registry_path, resolve_profile};
 use crate::modules::profile::registry::{ProfileEntry, ProfileStorage};
@@ -259,18 +259,16 @@ fn resolve_field_key(
 }
 
 /// Non-secret/secret routing needed to reopen zero-knowledge storage inside
-/// this invocation. A MongoDB URI is never persisted in the profile; when one
-/// is supplied for unlock it is held only in this zeroizing in-memory routing
-/// value and dropped on lock/drop.
+/// this invocation. A remote connection URL is never persisted in the
+/// profile; when one is supplied for unlock it is held only in this
+/// zeroizing in-memory routing value and dropped on lock/drop.
 pub(crate) enum StorageRouting {
     File {
         data_file: String,
     },
-    MongoDb {
-        uri: SecretString,
-        database: String,
-        database_collection: String,
-        vault_collection: String,
+    Remote {
+        database_url: SecretString,
+        target: RemoteTarget,
         allow_insecure_transport: bool,
     },
 }
@@ -371,7 +369,7 @@ pub(crate) struct UnlockRequest {
     pub profile_id: Option<String>,
     pub config_dir: Option<String>,
     pub vault_id: Option<String>,
-    pub mongo_uri: Option<SecretString>,
+    pub database_url: Option<SecretString>,
     pub allow_insecure_transport: bool,
 }
 
@@ -410,14 +408,14 @@ pub(crate) struct SnapshotMutationContext {
 ///
 /// `storage_kind`/`storage_location` name where the resolved profile's data
 /// lives so the unlock screen can tell the user which vault on disk a locked
-/// installation belongs to (local file path, or Mongo database/collection).
-/// The location is routing metadata only: no URI, credentials, or key
+/// installation belongs to (local file path, or remote datastore routing).
+/// The location is routing metadata only: no URL, credentials, or key
 /// material ever travels in this struct.
 ///
 /// `storage_file_present` / `key_file_present` report whether the local
 /// artifacts the resolved profile points at actually exist on disk right
 /// now (`false` means verified absent or unsafe to inspect; `None` means
-/// not applicable, e.g. MongoDB routing or no resolved profile). A profile
+/// not applicable, e.g. remote routing or no resolved profile). A profile
 /// registry entry alone never proves a vault file exists — the unlock
 /// surface must say so instead of claiming the vault is stored.
 ///
@@ -801,19 +799,15 @@ impl CredentialService {
                     ProtectedPathBuf::new(data_file).map_err(|_| CredentialError::Storage)?;
                 Ok(self.stores.file_store(self.fs.as_ref(), path))
             }
-            StorageRouting::MongoDb {
-                uri,
-                database,
-                database_collection,
-                vault_collection,
+            StorageRouting::Remote {
+                database_url,
+                target,
                 allow_insecure_transport,
             } => self
                 .stores
-                .mongo_store(
-                    uri.expose_secret(),
-                    database,
-                    database_collection,
-                    vault_collection,
+                .remote_store(
+                    target,
+                    database_url.expose_secret(),
                     *allow_insecure_transport,
                 )
                 .map_err(CredentialError::from_store),
@@ -822,8 +816,8 @@ impl CredentialService {
 
     /// Opens storage without borrowing the routing secret beyond this call. The
     /// returned file store may borrow the composed filesystem/self, but never
-    /// the unlock-state mutex guard. Mongo construction copies what it needs
-    /// into the client and does not retain the URI reference.
+    /// the unlock-state mutex guard. Remote construction copies what it needs
+    /// into the client and does not retain the URL reference.
     pub(crate) fn open_store_independent(
         &self,
         routing: &StorageRouting,
@@ -834,19 +828,15 @@ impl CredentialService {
                     ProtectedPathBuf::new(data_file).map_err(|_| CredentialError::Storage)?;
                 Ok(self.stores.file_store(self.fs.as_ref(), path))
             }
-            StorageRouting::MongoDb {
-                uri,
-                database,
-                database_collection,
-                vault_collection,
+            StorageRouting::Remote {
+                database_url,
+                target,
                 allow_insecure_transport,
             } => self
                 .stores
-                .mongo_store(
-                    uri.expose_secret(),
-                    database,
-                    database_collection,
-                    vault_collection,
+                .remote_store(
+                    target,
+                    database_url.expose_secret(),
                     *allow_insecure_transport,
                 )
                 .map_err(CredentialError::from_store),
@@ -856,7 +846,7 @@ impl CredentialService {
     /// Acquires the local transition lock that must span a revisioned storage
     /// commit and its revision-anchor/bootstrap publication. File backends key
     /// the lock to the encrypted container so onboarding and runtime mutations
-    /// rendezvous on the same artifact. MongoDB commits are transaction-capable
+    /// rendezvous on the same artifact. Remote commits are transaction-capable
     /// server-side, so the local anchor/key-file path is the shared rendezvous.
     pub(crate) fn acquire_revision_transition_lock(
         &self,
@@ -865,7 +855,7 @@ impl CredentialService {
     ) -> Result<Box<dyn LockGuard>, CredentialError> {
         let path_text = match routing {
             StorageRouting::File { data_file } => format!("{data_file}.transition.lock"),
-            StorageRouting::MongoDb { .. } => {
+            StorageRouting::Remote { .. } => {
                 format!("{key_file}.database-anchor.transition.lock")
             }
         };
@@ -898,7 +888,7 @@ impl CredentialService {
     ) -> Result<Box<dyn LockGuard>, CredentialError> {
         let path_text = match &profile.storage {
             ProfileStorage::File { data_file } => format!("{data_file}.transition.lock"),
-            ProfileStorage::MongoDb { .. } => {
+            ProfileStorage::Remote(_) => {
                 format!("{}.database-anchor.transition.lock", profile.key_file)
             }
         };
@@ -1012,7 +1002,7 @@ impl CredentialService {
     fn open_profile_store(
         &self,
         profile: &ProfileEntry,
-        mongo_uri: Option<&SecretString>,
+        database_url: Option<&SecretString>,
         allow_insecure: bool,
     ) -> Result<(Box<dyn DatabaseStorePort + '_>, StorageRouting), CredentialError> {
         match &profile.storage {
@@ -1032,33 +1022,22 @@ impl CredentialService {
                     },
                 ))
             }
-            ProfileStorage::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
-            } => {
-                let Some(uri) = mongo_uri else {
-                    return Err(invalid(
-                        "MongoDB profile unlock requires a MongoDB URI for this invocation",
-                    ));
+            ProfileStorage::Remote(target) => {
+                let Some(url) = database_url else {
+                    return Err(invalid(format!(
+                        "{} profile unlock requires a connection URL for this invocation",
+                        target.provider_label()
+                    )));
                 };
                 let store = self
                     .stores
-                    .mongo_store(
-                        uri.expose_secret(),
-                        database,
-                        database_collection,
-                        vault_collection,
-                        allow_insecure,
-                    )
+                    .remote_store(target, url.expose_secret(), allow_insecure)
                     .map_err(CredentialError::from_store)?;
                 Ok((
                     store,
-                    StorageRouting::MongoDb {
-                        uri: uri.clone_secret(),
-                        database: database.clone(),
-                        database_collection: database_collection.clone(),
-                        vault_collection: vault_collection.clone(),
+                    StorageRouting::Remote {
+                        database_url: url.clone_secret(),
+                        target: target.clone(),
                         allow_insecure_transport: allow_insecure,
                     },
                 ))
@@ -1490,7 +1469,7 @@ impl CredentialService {
         }
         let (mut store, routing) = self.open_profile_store(
             &profile,
-            request.mongo_uri.as_ref(),
+            request.database_url.as_ref(),
             request.allow_insecure_transport,
         )?;
         // The encrypted container and its local revision anchor are separate
@@ -1616,13 +1595,9 @@ impl CredentialService {
                 StorageRouting::File { data_file } => {
                     (Some("local".to_owned()), Some(data_file.clone()))
                 }
-                StorageRouting::MongoDb {
-                    database,
-                    database_collection,
-                    ..
-                } => (
-                    Some("mongodb".to_owned()),
-                    Some(format!("{database}/{database_collection}")),
+                StorageRouting::Remote { target, .. } => (
+                    Some(target.datastore_id().to_owned()),
+                    Some(target.summary_location()),
                 ),
             };
             return Ok(AccessStatus {
@@ -1695,11 +1670,9 @@ impl CredentialService {
                     });
                 ("local", data_file.clone(), Some(present))
             }
-            crate::modules::profile::registry::ProfileStorage::MongoDb {
-                database,
-                database_collection,
-                ..
-            } => ("mongodb", format!("{database}/{database_collection}"), None),
+            crate::modules::profile::registry::ProfileStorage::Remote(target) => {
+                (target.datastore_id(), target.summary_location(), None)
+            }
         };
         Some(ResolvedLockedProfile {
             profile_id: profile.id.clone(),

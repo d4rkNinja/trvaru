@@ -12,6 +12,7 @@ use crate::core::errors::{AppError, ErrorCode};
 use crate::modules::credential::domain::CredentialError;
 use crate::modules::credential::service::{AccessStatus, CredentialService, UnlockRequest};
 use crate::modules::database::DatabaseService;
+use crate::modules::database::store::ProbeState;
 use crate::modules::key::{KeyContextRequest, KeyService, ProfileRouting};
 use crate::modules::security::SecurityService;
 use crate::presentation::terminal::sanitize_control_text;
@@ -24,8 +25,9 @@ use crate::security::secrets::SecretString;
 enum UnlockRetry {
     /// Re-prompt the vault passphrase (wrong passphrase).
     Passphrase,
-    /// Re-prompt the MongoDB URI (storage unavailable for a Mongo profile).
-    MongoUri,
+    /// Re-prompt the remote connection URL (storage unavailable for a
+    /// remote profile).
+    DatabaseUrl,
     /// Report the error and leave the TUI unopened.
     Stop,
 }
@@ -35,59 +37,88 @@ enum UnlockRetry {
 /// `AnchorMismatch` deliberately falls through to `Stop`: the passphrase was
 /// accepted, so re-prompting it cannot help; the user must see the freshness
 /// failure honestly instead of looping on a correct passphrase.
-fn unlock_retry(error: &CredentialError, mongo_profile: bool) -> UnlockRetry {
+fn unlock_retry(error: &CredentialError, remote_profile: bool) -> UnlockRetry {
     match error {
         CredentialError::Authentication => UnlockRetry::Passphrase,
-        CredentialError::Storage if mongo_profile => UnlockRetry::MongoUri,
+        CredentialError::Storage if remote_profile => UnlockRetry::DatabaseUrl,
         _ => UnlockRetry::Stop,
     }
 }
 
-/// Why a MongoDB connection probe failed. The variants keep a malformed
-/// URI, an unreachable deployment, and a reachable but transaction-
-/// incapable deployment as distinct, sanitized messages. The probe detail
-/// strings are static (they never echo the URI), so classifying on their
-/// exact text cannot leak secret material.
+/// Why a remote connection probe failed, mapped from the typed
+/// `ProbeState` the engine reports. The variants keep each truthful
+/// distinction (malformed URL, timeout, TLS failure, rejected credentials,
+/// missing database, missing privileges, transaction-incapable) as a
+/// distinct, sanitized, actionable message. The probe detail strings are
+/// static (they never echo the URL), so rendering them cannot leak secret
+/// material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MongoFailure {
-    /// The connection string itself was rejected (invalid syntax or
+enum ProbeFailure {
+    /// The connection URL itself was rejected (invalid syntax or
     /// disallowed transport), before any network contact.
-    InvalidUri,
-    /// The server could not be reached or rejected the credentials.
+    InvalidUrl,
+    /// The server could not be reached at all.
     Unreachable,
-    /// The server answered but is not transaction-capable (standalone).
+    /// The server answered but rejected the supplied credentials.
+    NotAuthorized,
+    /// The server did not answer before the connect deadline.
+    Timeout,
+    /// TLS negotiation or certificate verification failed.
+    TlsFailure,
+    /// The server answered but the named database does not exist.
+    DatabaseMissing,
+    /// The role lacks the privileges the storage contract requires.
+    PermissionDenied,
+    /// The server answered but is not transaction-capable.
     Unsupported,
     /// Any other probe failure.
     Other,
 }
 
-fn classify_mongo_failure(detail: &str) -> MongoFailure {
-    if detail == "connection string is invalid or its transport is not permitted" {
-        MongoFailure::InvalidUri
-    } else if detail == "server unreachable or authentication failed" {
-        MongoFailure::Unreachable
-    } else if detail.contains("transactions not supported")
-        || detail.contains("could not be proven")
-    {
-        MongoFailure::Unsupported
-    } else {
-        MongoFailure::Other
+fn classify_probe_failure(state: ProbeState, transaction_capable: bool) -> ProbeFailure {
+    match state {
+        ProbeState::Invalid => ProbeFailure::InvalidUrl,
+        ProbeState::Disconnected => ProbeFailure::Unreachable,
+        ProbeState::NotAuthorized => ProbeFailure::NotAuthorized,
+        ProbeState::Timeout => ProbeFailure::Timeout,
+        ProbeState::TlsFailure => ProbeFailure::TlsFailure,
+        ProbeState::DatabaseMissing => ProbeFailure::DatabaseMissing,
+        ProbeState::PermissionDenied => ProbeFailure::PermissionDenied,
+        ProbeState::Available if !transaction_capable => ProbeFailure::Unsupported,
+        ProbeState::Available => ProbeFailure::Other,
     }
 }
 
-fn mongo_failure_message(failure: MongoFailure, detail: &str) -> String {
+fn probe_failure_message(provider: &str, failure: ProbeFailure, detail: &str) -> String {
     let detail = sanitize_control_text(detail);
     match failure {
-        MongoFailure::InvalidUri => format!(
-            "MongoDB connection URI is invalid or its transport is not permitted ({detail})."
+        ProbeFailure::InvalidUrl => format!(
+            "{provider} connection URL is invalid or its transport is not permitted ({detail}). Check the URL scheme, host, and transport options."
         ),
-        MongoFailure::Unreachable => {
-            format!("MongoDB server is unreachable or rejected the credentials ({detail}).")
+        ProbeFailure::Unreachable => {
+            format!(
+                "{provider} server is unreachable ({detail}). Check the host, port, and network path."
+            )
         }
-        MongoFailure::Unsupported => format!(
-            "MongoDB deployment is not transaction-capable; a standalone mongod is unsupported ({detail})."
+        ProbeFailure::NotAuthorized => format!(
+            "{provider} server rejected the credentials ({detail}). Check the username and password in the connection URL."
         ),
-        MongoFailure::Other => format!("MongoDB connection failed ({detail})."),
+        ProbeFailure::Timeout => format!(
+            "{provider} server did not answer before the connect deadline ({detail}). Check reachability and retry; a sleeping compute can take time to wake."
+        ),
+        ProbeFailure::TlsFailure => format!(
+            "{provider} TLS negotiation or certificate verification failed ({detail}). Check sslmode and the CA certificate file."
+        ),
+        ProbeFailure::DatabaseMissing => format!(
+            "{provider} server answered, but the named database does not exist ({detail}). Create the database or fix the name in the URL."
+        ),
+        ProbeFailure::PermissionDenied => format!(
+            "{provider} role lacks required privileges ({detail}). Grant the privileges shown, then retry."
+        ),
+        ProbeFailure::Unsupported => format!(
+            "{provider} deployment is not transaction-capable; Trvaru requires a backend with proven transaction support ({detail})."
+        ),
+        ProbeFailure::Other => format!("{provider} connection failed ({detail})."),
     }
 }
 
@@ -131,28 +162,31 @@ fn confirm_prompt(prompt: &str, default: bool) -> Result<bool, AppError> {
         })
 }
 
-/// Collects a MongoDB URI through a masked prompt and proves it can reach the
-/// selected profile's deployment before any vault passphrase is requested.
+/// Collects a remote datastore connection URL through a masked prompt and
+/// proves it can reach the selected profile's deployment before any vault
+/// passphrase is requested.
 ///
-/// The URI is held in memory only for this invocation. It is never written to
-/// the profile registry, rendered, or passed as a command-line argument.
-fn prompt_mongo_uri(
+/// The URL is held in memory only for this invocation. It is never written
+/// to the profile registry, rendered, or passed as a command-line argument.
+fn prompt_database_url(
     database: &DatabaseService,
     config_dir: Option<&str>,
     profile_id: &str,
+    provider: &str,
     allow_insecure_transport: bool,
 ) -> Result<SecretString, AppError> {
     let label = format!(
-        "MongoDB connection URI for profile {}",
+        "{provider} connection URL for profile {}",
         sanitize_control_text(profile_id)
     );
     loop {
-        let uri = prompt_password(&label)?;
+        let url = prompt_password(&label)?;
         let status = database
             .test_connection(
                 config_dir,
                 Some(profile_id),
-                Some(&uri),
+                None,
+                Some(&url),
                 allow_insecure_transport,
             )
             .map_err(|error| {
@@ -162,17 +196,21 @@ fn prompt_mongo_uri(
                 )
             })?;
         if status.ok && status.transaction_capable {
-            return Ok(uri);
+            return Ok(url);
         }
         eprintln!(
             "{}",
-            mongo_failure_message(classify_mongo_failure(&status.detail), &status.detail)
+            probe_failure_message(
+                provider,
+                classify_probe_failure(status.state, status.transaction_capable),
+                &status.detail
+            )
         );
-        let retry = confirm_prompt("Retry the MongoDB connection URI", true)?;
+        let retry = confirm_prompt(&format!("Retry the {provider} connection URL"), true)?;
         if !retry {
             return Err(AppError::new(
                 ErrorCode::DatastoreFailure,
-                "MongoDB connection was not established; the TUI was not opened",
+                format!("{provider} connection was not established; the TUI was not opened"),
             ));
         }
     }
@@ -186,7 +224,7 @@ fn unlock_once(
     passphrase: &SecretString,
     profile_id: Option<&str>,
     config_dir: Option<&str>,
-    mongo_uri: Option<&SecretString>,
+    database_url: Option<&SecretString>,
     allow_insecure_transport: bool,
 ) -> Result<AccessStatus, CredentialError> {
     service.unlock(&UnlockRequest {
@@ -194,7 +232,7 @@ fn unlock_once(
         profile_id: profile_id.map(str::to_owned),
         config_dir: config_dir.map(str::to_owned),
         vault_id: None,
-        mongo_uri: mongo_uri.map(SecretString::clone_secret),
+        database_url: database_url.map(SecretString::clone_secret),
         allow_insecure_transport,
     })
 }
@@ -281,14 +319,14 @@ pub(crate) fn execute(
     let allow_insecure_transport = matches.get_flag("allow-insecure-transport");
 
     // Resolve and identify the selected profile before collecting any secret:
-    // a MongoDB profile needs its invocation-scoped URI, while a local-file
-    // profile must stay URI-free.
+    // a remote profile needs its invocation-scoped URL, while a local-file
+    // profile must stay URL-free.
     let routing = keys
         .profile_routing(&KeyContextRequest {
             profile_id: profile_id.clone(),
             config_dir: config_dir.clone(),
             key_file_override: None,
-            mongo_uri: None,
+            database_url: None,
             allow_insecure_transport,
         })
         .map_err(crate::commands::support::key_ops::key_error)?;
@@ -303,11 +341,12 @@ pub(crate) fn execute(
         "Vault passphrase for profile {}",
         sanitize_control_text(&routing.profile_id)
     );
-    let mut mongo_uri = if routing.requires_mongo_uri {
-        Some(prompt_mongo_uri(
+    let mut database_url = if routing.requires_database_url {
+        Some(prompt_database_url(
             &database,
             config_dir.as_deref(),
             &routing.profile_id,
+            routing.provider_label,
             allow_insecure_transport,
         )?)
     } else {
@@ -325,14 +364,14 @@ pub(crate) fn execute(
             &passphrase,
             profile_id.as_deref(),
             config_dir.as_deref(),
-            mongo_uri.as_ref(),
+            database_url.as_ref(),
             allow_insecure_transport,
         ) {
             Ok(status) => {
                 unlock_status = Some(status);
                 break None;
             }
-            Err(error) => match unlock_retry(&error, routing.requires_mongo_uri) {
+            Err(error) => match unlock_retry(&error, routing.requires_database_url) {
                 UnlockRetry::Passphrase => {
                     attempts += 1;
                     if attempts >= 3 {
@@ -341,20 +380,27 @@ pub(crate) fn execute(
                     eprintln!("Vault authentication failed. Try the passphrase again.");
                     passphrase = prompt_password(&passphrase_label)?;
                 }
-                UnlockRetry::MongoUri => {
+                UnlockRetry::DatabaseUrl => {
                     eprintln!(
-                        "MongoDB storage unavailable: {}",
+                        "{} storage unavailable: {}",
+                        routing.provider_label,
                         sanitize_control_text(&error.to_string())
                     );
-                    let retry =
-                        confirm_prompt("Retry with a different MongoDB connection URI", true)?;
+                    let retry = confirm_prompt(
+                        &format!(
+                            "Retry with a different {} connection URL",
+                            routing.provider_label
+                        ),
+                        true,
+                    )?;
                     if !retry {
                         break Some(error);
                     }
-                    mongo_uri = Some(prompt_mongo_uri(
+                    database_url = Some(prompt_database_url(
                         &database,
                         config_dir.as_deref(),
                         &routing.profile_id,
+                        routing.provider_label,
                         allow_insecure_transport,
                     )?);
                 }
@@ -393,7 +439,7 @@ pub(crate) fn execute(
             profile_id: profile_id.clone(),
             config_dir: config_dir.clone(),
             key_file_override: None,
-            mongo_uri: mongo_uri.as_ref().map(SecretString::clone_secret),
+            database_url: database_url.as_ref().map(SecretString::clone_secret),
             allow_insecure_transport,
         };
         keys.reset_passphrase_with_recovery(
@@ -413,7 +459,7 @@ pub(crate) fn execute(
                 &new_secret,
                 profile_id.as_deref(),
                 config_dir.as_deref(),
-                mongo_uri.as_ref(),
+                database_url.as_ref(),
                 allow_insecure_transport,
             )
             .map_err(|error| crate::presentation::tui::app::app_error(&error))?,
@@ -492,13 +538,13 @@ pub(crate) fn execute(
             key_file_override: None,
             // The URI lives only as long as this TUI session; it is moved out
             // of the local unlock scope and zeroized when `org` drops.
-            mongo_uri,
+            database_url,
             allow_insecure_transport,
         },
     };
     let result = crate::presentation::tui::run(&service, &org, options);
-    // Drop the session-held MongoDB URI before locking: lock/quit clears the
-    // vault state and the invocation's secret routing together.
+    // Drop the session-held connection URL before locking: lock/quit clears
+    // the vault state and the invocation's secret routing together.
     drop(org);
     // Locking is best-effort on every exit path; a lock failure must not mask
     // the application's own result.
@@ -509,19 +555,16 @@ pub(crate) fn execute(
 }
 
 fn profile_storage_label(routing: &ProfileRouting) -> &'static str {
-    if routing.requires_mongo_uri {
-        "MongoDB"
-    } else {
-        "local file"
-    }
+    routing.provider_label
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        MongoFailure, UnlockRetry, classify_mongo_failure, mongo_failure_message, unlock_retry,
+        ProbeFailure, UnlockRetry, classify_probe_failure, probe_failure_message, unlock_retry,
     };
     use crate::modules::credential::domain::CredentialError;
+    use crate::modules::database::store::ProbeState;
 
     #[test]
     fn authentication_retries_the_vault_passphrase() {
@@ -548,47 +591,48 @@ mod tests {
     }
 
     #[test]
-    fn storage_retries_the_uri_only_for_mongodb_profiles() {
+    fn storage_retries_the_url_only_for_remote_profiles() {
         assert_eq!(
             unlock_retry(&CredentialError::Storage, true),
-            UnlockRetry::MongoUri
+            UnlockRetry::DatabaseUrl
         );
         assert_eq!(
             unlock_retry(&CredentialError::Storage, false),
             UnlockRetry::Stop,
-            "a local-file storage failure must never prompt for a MongoDB URI"
+            "a local-file storage failure must never prompt for a connection URL"
         );
     }
 
     #[test]
-    fn mongo_probe_failures_keep_distinct_sanitized_messages() {
-        let invalid = classify_mongo_failure(
-            "connection string is invalid or its transport is not permitted",
-        );
-        assert_eq!(invalid, MongoFailure::InvalidUri);
-        let invalid_text = mongo_failure_message(
+    fn probe_failures_keep_distinct_sanitized_messages() {
+        let invalid = classify_probe_failure(ProbeState::Invalid, false);
+        assert_eq!(invalid, ProbeFailure::InvalidUrl);
+        let invalid_text = probe_failure_message(
+            "MongoDB",
             invalid,
             "connection string is invalid or its transport is not permitted",
         );
         assert!(
-            invalid_text.contains("connection URI is invalid"),
+            invalid_text.contains("connection URL is invalid"),
             "{invalid_text}"
         );
 
-        let unreachable = classify_mongo_failure("server unreachable or authentication failed");
-        assert_eq!(unreachable, MongoFailure::Unreachable);
-        let unreachable_text =
-            mongo_failure_message(unreachable, "server unreachable or authentication failed");
+        let unreachable = classify_probe_failure(ProbeState::Disconnected, false);
+        assert_eq!(unreachable, ProbeFailure::Unreachable);
+        let unreachable_text = probe_failure_message(
+            "MongoDB",
+            unreachable,
+            "server unreachable or authentication failed",
+        );
         assert!(
-            unreachable_text.contains("unreachable or rejected"),
+            unreachable_text.contains("unreachable"),
             "{unreachable_text}"
         );
 
-        let standalone = classify_mongo_failure(
-            "server reachable; transactions not supported by the write-free transaction probe (standalone deployment; a single-member replica set is different and is supported)",
-        );
-        assert_eq!(standalone, MongoFailure::Unsupported);
-        let standalone_text = mongo_failure_message(
+        let standalone = classify_probe_failure(ProbeState::Available, false);
+        assert_eq!(standalone, ProbeFailure::Unsupported);
+        let standalone_text = probe_failure_message(
+            "MongoDB",
             standalone,
             "server reachable; transactions not supported by the write-free transaction probe (standalone deployment; a single-member replica set is different and is supported)",
         );
@@ -607,8 +651,37 @@ mod tests {
         // built only from the static probe detail, control-sanitized.
         for text in [invalid_text, unreachable_text, standalone_text] {
             assert!(!text.contains("mongodb://"), "{text}");
+            assert!(!text.contains("postgresql://"), "{text}");
             assert!(!text.contains("synthetic-canary"), "{text}");
         }
+    }
+
+    #[test]
+    fn typed_probe_states_get_actionable_provider_labelled_messages() {
+        let cases = [
+            (
+                ProbeState::Timeout,
+                "did not answer before the connect deadline",
+            ),
+            (ProbeState::TlsFailure, "TLS"),
+            (ProbeState::NotAuthorized, "rejected the credentials"),
+            (ProbeState::DatabaseMissing, "does not exist"),
+            (ProbeState::PermissionDenied, "lacks required privileges"),
+        ];
+        for (state, needle) in cases {
+            let failure = classify_probe_failure(state, false);
+            for provider in ["MongoDB", "PostgreSQL", "Neon"] {
+                let text = probe_failure_message(provider, failure, "static detail");
+                assert!(text.contains(provider), "{text}");
+                assert!(text.contains(needle), "{text}");
+                assert!(!text.contains("://"), "{text}");
+            }
+        }
+        // A capable + available probe is not a failure worth a specific class.
+        assert_eq!(
+            classify_probe_failure(ProbeState::Available, true),
+            ProbeFailure::Other
+        );
     }
 
     #[test]

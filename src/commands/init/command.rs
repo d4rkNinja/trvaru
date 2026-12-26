@@ -12,7 +12,7 @@ use crate::commands::init::backend::{
 use crate::commands::init::cancellation::installation_cancellation;
 use crate::commands::init::flow::{FlowError, collect_guided_request};
 use crate::commands::init::frames::read_secret_frames;
-use crate::commands::init::model::{InitCliOptions, StorageKind};
+use crate::commands::init::model::InitCliOptions;
 use crate::commands::init::output::{
     completion_lines, installation_status_lines, machine_result_json, progress_line,
 };
@@ -54,11 +54,11 @@ pub(crate) fn execute(
                 "Non-interactive onboarding requires exact protected stdin frames; stdin is a terminal.",
             ));
         }
-        if options.storage_or_default() == StorageKind::MongoDb && !options.flags.database_url_stdin
-        {
-            return Err(AppError::usage(
-                "Non-interactive MongoDB onboarding requires --database-url-stdin as the approved secret input channel.",
-            ));
+        if options.storage_or_default().is_remote() && !options.flags.database_url_stdin {
+            return Err(AppError::usage(format!(
+                "Non-interactive {} onboarding requires --database-url-stdin as the approved secret input channel.",
+                options.storage_or_default().as_str()
+            )));
         }
         let mut stdin = std::io::stdin().lock();
         run_noninteractive(&options, &backend, &mut stdin)
@@ -104,11 +104,11 @@ fn noninteractive_request(
     let defaults = backend.defaults().map_err(|error| error.to_app_error())?;
     gate_existing_installation(options, backend, &defaults)?;
 
-    let mongo = options.storage_or_default() == StorageKind::MongoDb;
-    let expected_frames = if mongo { 5 } else { 4 };
+    let remote = options.storage_or_default().is_remote();
+    let expected_frames = if remote { 5 } else { 4 };
     let frames = read_secret_frames(reader, expected_frames)
         .map_err(|error| AppError::usage(error.message()))?;
-    let secrets = secrets_from_frames(frames, mongo)?;
+    let secrets = secrets_from_frames(frames, remote)?;
     let request = build_initialization_request(options, &defaults, secrets);
     backend
         .preview(&request)
@@ -222,7 +222,8 @@ fn inspect_existing_installation(
         || options.recovery_file.is_some()
         || options.database.is_some()
         || options.database_collection.is_some()
-        || options.vault_collection.is_some();
+        || options.vault_collection.is_some()
+        || options.schema.is_some();
     let query = InstallationQuery {
         profile_id: options.profile_id.clone(),
         storage: Some(storage_configuration_for(options, defaults)),
@@ -299,10 +300,10 @@ fn bounded_inline(value: &str, maximum_chars: usize) -> String {
 
 fn secrets_from_frames(
     frames: Vec<crate::security::secrets::SecretString>,
-    mongo: bool,
+    remote: bool,
 ) -> Result<SecretInput, AppError> {
     let mut frames = frames.into_iter();
-    let mongo_uri = if mongo { frames.next() } else { None };
+    let database_url = if remote { frames.next() } else { None };
     let missing =
         || AppError::internal("Protected stdin frame parser returned inconsistent frames.");
     Ok(SecretInput {
@@ -310,7 +311,7 @@ fn secrets_from_frames(
         master_passphrase_confirmation: frames.next().ok_or_else(missing)?,
         recovery_passphrase: frames.next().ok_or_else(missing)?,
         recovery_passphrase_confirmation: frames.next().ok_or_else(missing)?,
-        mongo_uri,
+        database_url,
     })
 }
 
@@ -355,6 +356,7 @@ mod tests {
             database: "trvaru".to_owned(),
             database_collection: "trvaru_databases".to_owned(),
             vault_collection: "trvaru_vaults".to_owned(),
+            schema: "trvaru".to_owned(),
         }
     }
 
@@ -396,9 +398,23 @@ mod tests {
         }
 
         fn result_for(request: &InitializationRequest) -> InitializationResult {
-            let storage = match request.storage {
+            let storage = match &request.storage {
                 StorageConfiguration::Local { .. } => StorageKind::Local,
-                StorageConfiguration::MongoDb { .. } => StorageKind::MongoDb,
+                StorageConfiguration::Remote { target, .. } => match target {
+                    crate::modules::database::remote::RemoteTarget::MongoDb { .. } => {
+                        StorageKind::MongoDb
+                    }
+                    crate::modules::database::remote::RemoteTarget::Postgres { flavor, .. } => {
+                        match flavor {
+                            crate::modules::database::remote::PostgresFlavor::Standard => {
+                                StorageKind::PostgreSql
+                            }
+                            crate::modules::database::remote::PostgresFlavor::Neon => {
+                                StorageKind::Neon
+                            }
+                        }
+                    }
+                },
             };
             result(storage)
         }
@@ -440,7 +456,7 @@ mod tests {
         fn validate_storage(
             &self,
             _input: &StorageValidationInput,
-            _mongo_uri: Option<&SecretString>,
+            _database_url: Option<&SecretString>,
         ) -> Result<(), BackendError> {
             Ok(())
         }
@@ -498,7 +514,7 @@ mod tests {
         ) -> Result<InitializationResult, BackendError> {
             assert!(matches!(
                 request.storage,
-                StorageConfiguration::Local { .. } | StorageConfiguration::MongoDb { .. }
+                StorageConfiguration::Local { .. } | StorageConfiguration::Remote { .. }
             ));
             for index in 1..=self.progress_events {
                 progress(ProgressEvent {
@@ -576,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn frame_mapping_places_mongo_uri_in_secret_only_field() {
+    fn frame_mapping_places_database_url_in_secret_only_field() {
         let frames = vec![
             SecretString::new("mongodb://example.invalid"),
             SecretString::new("master"),
@@ -585,7 +601,7 @@ mod tests {
             SecretString::new("recovery"),
         ];
         let secrets = secrets_from_frames(frames, true).expect("five frames");
-        assert!(secrets.mongo_uri.is_some());
+        assert!(secrets.database_url.is_some());
     }
     #[test]
     fn json_is_machine_mode_only_when_stdin_is_not_a_terminal() {

@@ -171,7 +171,12 @@ const validPassphraseValidation = {
   issues: [],
   strength: { score: 3, label: "strong", feedback: ["Use a unique passphrase."] },
 }
-const validConnection = { connected: true, transactionCapable: true }
+const validConnection = {
+  connected: true,
+  transactionCapable: true,
+  state: "available",
+  detail: "server answered ping",
+}
 const validStatus = {
   state: "not-configured",
   canInitialize: true,
@@ -217,7 +222,7 @@ const validIncomplete = {
     },
   ],
   guidance: ["No incomplete artifacts were found."],
-  mongodbServer: {
+  remoteServer: {
     state: "revision-2",
     databaseRevision: 2,
     databaseRecordsObserved: 1,
@@ -285,7 +290,7 @@ const parserCases: Array<{
   {
     name: "testConnection",
     call: (service) =>
-      service.testConnection({ storage: mongoStorage, mongoUri: "mongodb://localhost/test" }),
+      service.testConnection({ storage: mongoStorage, databaseUrl: "mongodb://localhost/test" }),
     valid: validConnection,
     missing: omitKey(validConnection, "connected"),
     wrongType: { ...validConnection, connected: "true" },
@@ -411,21 +416,21 @@ for (const parserCase of parserCases) {
   }
 }
 
-describe("inspectIncomplete mongodbServer parser shape", () => {
-  const baseInspection = omitKey(validIncomplete, "mongodbServer") as Record<
+describe("inspectIncomplete remoteServer parser shape", () => {
+  const baseInspection = omitKey(validIncomplete, "remoteServer") as Record<
     string,
     unknown
   >
-  const validServer = validIncomplete.mongodbServer
+  const validServer = validIncomplete.remoteServer
 
-  it("accepts the optional mongodbServer field when absent", async () => {
+  it("accepts the optional remoteServer field when absent", async () => {
     const result = await serviceReturning(baseInspection).inspectIncomplete()
-    expect(result.mongodbServer).toBeUndefined()
+    expect(result.remoteServer).toBeUndefined()
   })
 
-  it("parses a well-formed mongodbServer inspection exactly", async () => {
+  it("parses a well-formed remoteServer inspection exactly", async () => {
     const result = await serviceReturning(validIncomplete).inspectIncomplete()
-    expect(result.mongodbServer).toEqual({
+    expect(result.remoteServer).toEqual({
       state: "revision-2",
       databaseRevision: 2,
       databaseRecordsObserved: 1,
@@ -448,15 +453,15 @@ describe("inspectIncomplete mongodbServer parser shape", () => {
     }
     const result = await serviceReturning({
       ...baseInspection,
-      mongodbServer: unknownServer,
+      remoteServer: unknownServer,
     }).inspectIncomplete()
-    expect(result.mongodbServer).toEqual(unknownServer)
+    expect(result.remoteServer).toEqual(unknownServer)
   })
 
-  it("rejects a null mongodbServer value instead of treating it as absent", async () => {
+  it("rejects a null remoteServer value instead of treating it as absent", async () => {
     await expectMalformedResponse(
       (service) => service.inspectIncomplete(),
-      { ...baseInspection, mongodbServer: null },
+      { ...baseInspection, remoteServer: null },
     )
   })
 
@@ -464,34 +469,34 @@ describe("inspectIncomplete mongodbServer parser shape", () => {
     for (const state of ["rewritten-history", 3, null]) {
       await expectMalformedResponse(
         (service) => service.inspectIncomplete(),
-        { ...baseInspection, mongodbServer: { ...validServer, state } },
+        { ...baseInspection, remoteServer: { ...validServer, state } },
       )
     }
   })
 
-  it("rejects missing keys inside mongodbServer", async () => {
+  it("rejects missing keys inside remoteServer", async () => {
     await expectMalformedResponse(
       (service) => service.inspectIncomplete(),
       {
         ...baseInspection,
-        mongodbServer: omitKey(validServer, "consistency"),
+        remoteServer: omitKey(validServer, "consistency"),
       },
     )
     await expectMalformedResponse(
       (service) => service.inspectIncomplete(),
       {
         ...baseInspection,
-        mongodbServer: omitKey(validServer, "databaseRevision"),
+        remoteServer: omitKey(validServer, "databaseRevision"),
       },
     )
   })
 
-  it("rejects extra keys inside mongodbServer", async () => {
+  it("rejects extra keys inside remoteServer", async () => {
     await expectMalformedResponse(
       (service) => service.inspectIncomplete(),
       {
         ...baseInspection,
-        mongodbServer: { ...validServer, serverVersion: "8.0.0" },
+        remoteServer: { ...validServer, serverVersion: "8.0.0" },
       },
     )
   })
@@ -502,7 +507,7 @@ describe("inspectIncomplete mongodbServer parser shape", () => {
         (service) => service.inspectIncomplete(),
         {
           ...baseInspection,
-          mongodbServer: { ...validServer, databaseRecordsObserved: badCount },
+          remoteServer: { ...validServer, databaseRecordsObserved: badCount },
         },
       )
     }
@@ -512,17 +517,17 @@ describe("inspectIncomplete mongodbServer parser shape", () => {
     for (const consistency of ["coherent", 1, null]) {
       await expectMalformedResponse(
         (service) => service.inspectIncomplete(),
-        { ...baseInspection, mongodbServer: { ...validServer, consistency } },
+        { ...baseInspection, remoteServer: { ...validServer, consistency } },
       )
     }
   })
 
-  it("rejects secret-bearing keys nested inside mongodbServer", async () => {
+  it("rejects secret-bearing keys nested inside remoteServer", async () => {
     await expectMalformedResponse(
       (service) => service.inspectIncomplete(),
       {
         ...baseInspection,
-        mongodbServer: { ...validServer, mongoUri: "mongodb://localhost/x" },
+        remoteServer: { ...validServer, databaseUrl: "mongodb://localhost/x" },
       },
     )
   })
@@ -628,15 +633,16 @@ describe("inspectIncomplete mongodbServer parser shape", () => {
     expect(invokeFn).toHaveBeenCalledWith("profile_register", {
       request: {
         profileId: "second",
-        kind: "file",
+        kind: "local",
         dataFile: "/tmp/existing/container.kvx",
         database: null,
         databaseCollection: null,
         vaultCollection: null,
+        schema: null,
         allowInsecureTransport: null,
         keyFile: "/tmp/existing/owner.key",
         passphrase: "existing-master-secret",
-        mongoUri: null,
+        databaseUrl: null,
       },
     })
   })

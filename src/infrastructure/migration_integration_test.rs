@@ -82,7 +82,7 @@ mod tests {
                 recovery_passphrase_confirmation: SecretString::new(
                     "recovery-passphrase-16+".to_string(),
                 ),
-                mongo_uri: None,
+                database_url: None,
                 config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
             };
             engine
@@ -101,7 +101,7 @@ mod tests {
                     profile_id: None,
                     config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
                     vault_id: None,
-                    mongo_uri: None,
+                    database_url: None,
                     allow_insecure_transport: false,
                 })
                 .expect("unlock must succeed");

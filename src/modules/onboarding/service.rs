@@ -21,8 +21,10 @@ use crate::modules::database::factory::{
 use crate::modules::database::keyfile::{
     KEYFILE_MAX_BYTES, open_key_file, parse_key_file, serialize_key_file,
 };
+use crate::modules::database::remote::RemoteTarget;
 use crate::modules::database::store::{
     DatabaseStoreFactoryPort, DatabaseStorePort, StoreError, StoreInspection,
+    validate_remote_target,
 };
 use crate::modules::profile::access::default_config_dir;
 use crate::modules::profile::registry::{
@@ -52,17 +54,15 @@ pub const PROGRESS_STAGES: [&str; 10] = [
 ];
 
 /// Shared non-secret storage display summary used by interface adapters. The
-/// MongoDB form intentionally excludes the connection URI and credentials;
-/// database and collection names are the minimum non-secret location metadata
-/// needed for reconciliation.
+/// remote forms intentionally exclude the connection URL and credentials;
+/// routing names are the minimum non-secret location metadata needed for
+/// reconciliation.
 pub fn storage_summary(selection: &StorageSelection) -> (&'static str, String) {
     match selection {
         StorageSelection::File { data_file } => ("local", data_file.clone()),
-        StorageSelection::MongoDb {
-            database,
-            database_collection,
-            ..
-        } => ("mongodb", format!("{database}/{database_collection}")),
+        StorageSelection::Remote { target, .. } => {
+            (target.datastore_id(), target.summary_location())
+        }
     }
 }
 
@@ -194,10 +194,11 @@ pub enum StorageSelection {
     File {
         data_file: String,
     },
-    MongoDb {
-        database: String,
-        database_collection: String,
-        vault_collection: String,
+    /// Remote datastore routing plus this operation's insecure-transport
+    /// opt-in. The connection URL is a per-operation secret carried
+    /// separately and never persisted.
+    Remote {
+        target: RemoteTarget,
         allow_insecure_transport: bool,
     },
 }
@@ -213,7 +214,7 @@ pub struct InitializationRequest {
     pub master_passphrase_confirmation: SecretString,
     pub recovery_passphrase: SecretString,
     pub recovery_passphrase_confirmation: SecretString,
-    pub mongo_uri: Option<SecretString>,
+    pub database_url: Option<SecretString>,
     pub config_dir: Option<String>,
 }
 
@@ -242,8 +243,8 @@ enum AppOwnedDestination {
 
 /// Artifact-location hints for incomplete-installation inspection.
 ///
-/// No passphrase or key material is accepted. For MongoDB storage, the
-/// optional deployment URI is a secret used only in memory to inspect
+/// No passphrase or key material is accepted. For remote storage, the
+/// optional deployment URL is a secret used only in memory to inspect
 /// server-side encrypted documents; without it the server state is reported
 /// as unknown rather than inferred. Explicit non-secret hints take precedence
 /// over a registered profile so an interface can inspect the exact interrupted
@@ -255,7 +256,7 @@ pub struct IncompleteInspectionRequest {
     pub key_file: Option<String>,
     pub recovery_file: Option<String>,
     pub config_dir: Option<String>,
-    pub mongo_uri: Option<SecretString>,
+    pub database_url: Option<SecretString>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -334,7 +335,7 @@ impl ArtifactConsistency {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MongoServerState {
+pub enum RemoteServerState {
     NotApplicable,
     UnknownUriAbsent,
     UnknownIdentityUnavailable,
@@ -349,7 +350,7 @@ pub enum MongoServerState {
     MultipleOrAmbiguous,
 }
 
-impl MongoServerState {
+impl RemoteServerState {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::NotApplicable => "not-applicable",
@@ -399,12 +400,12 @@ impl MongoServerState {
     }
 }
 
-/// Non-secret server-side MongoDB observation. All counts are bounded by the
-/// storage inspection scan; they are evidence for classification, not an
-/// unbounded inventory of a shared deployment.
+/// Non-secret server-side remote-datastore observation. All counts are
+/// bounded by the storage inspection scan; they are evidence for
+/// classification, not an unbounded inventory of a shared deployment.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MongoServerInspection {
-    pub state: MongoServerState,
+pub struct RemoteServerInspection {
+    pub state: RemoteServerState,
     pub database_revision: Option<u64>,
     pub database_records_observed: Option<usize>,
     pub malformed_database_records_observed: Option<usize>,
@@ -412,8 +413,8 @@ pub struct MongoServerInspection {
     pub malformed_vault_records_observed: Option<usize>,
 }
 
-impl MongoServerInspection {
-    fn with_state(state: MongoServerState) -> Self {
+impl RemoteServerInspection {
+    fn with_state(state: RemoteServerState) -> Self {
         Self {
             state,
             database_revision: state.revision(),
@@ -425,7 +426,7 @@ impl MongoServerInspection {
     }
 
     fn scanned(
-        state: MongoServerState,
+        state: RemoteServerState,
         database_revision: Option<u64>,
         contents: &crate::modules::database::store::StoreInspection,
     ) -> Self {
@@ -465,7 +466,7 @@ pub struct IncompleteInspection {
     pub recovery_anchor_consistency: ArtifactConsistency,
     pub profile_registered: bool,
     pub datastore_kind: &'static str,
-    pub mongo_server_inspection: MongoServerInspection,
+    pub remote_server_inspection: RemoteServerInspection,
     pub assessment: &'static str,
 }
 
@@ -619,12 +620,12 @@ fn initialization_revision_shape(
     }
 }
 
-fn lifecycle_state(revision: u64) -> MongoServerState {
+fn lifecycle_state(revision: u64) -> RemoteServerState {
     match revision {
-        0 => MongoServerState::RevisionZero,
-        1 => MongoServerState::RevisionOne,
-        2 => MongoServerState::RevisionTwo,
-        _ => MongoServerState::Mismatched,
+        0 => RemoteServerState::RevisionZero,
+        1 => RemoteServerState::RevisionOne,
+        2 => RemoteServerState::RevisionTwo,
+        _ => RemoteServerState::Mismatched,
     }
 }
 
@@ -632,25 +633,25 @@ fn lifecycle_state(revision: u64) -> MongoServerState {
 /// Exact reads cannot distinguish absence from duplicate/foreign records in a
 /// shared collection; this classifier fails closed whenever bounded evidence
 /// is ambiguous.
-fn classify_mongodb_scan(
+fn classify_remote_scan(
     contents: &StoreInspection,
     database_id: &str,
-) -> (MongoServerInspection, StructuralParse<ContainerStructural>) {
+) -> (RemoteServerInspection, StructuralParse<ContainerStructural>) {
     if contents.malformed_database_records > 0 || contents.malformed_vault_records > 0 {
         return (
-            MongoServerInspection::scanned(MongoServerState::Malformed, None, contents),
+            RemoteServerInspection::scanned(RemoteServerState::Malformed, None, contents),
             StructuralParse::Unavailable,
         );
     }
     if contents.database_records.len() > 1 || contents.vault_records.len() > 1 {
         return (
-            MongoServerInspection::scanned(MongoServerState::MultipleOrAmbiguous, None, contents),
+            RemoteServerInspection::scanned(RemoteServerState::MultipleOrAmbiguous, None, contents),
             StructuralParse::Unavailable,
         );
     }
     if contents.database_records.is_empty() && contents.vault_records.is_empty() {
         return (
-            MongoServerInspection::scanned(MongoServerState::Absent, None, contents),
+            RemoteServerInspection::scanned(RemoteServerState::Absent, None, contents),
             StructuralParse::Unavailable,
         );
     }
@@ -664,7 +665,7 @@ fn classify_mongodb_scan(
             .all(|vault| vault.database_id == database_id);
     if !valid_references_target {
         return (
-            MongoServerInspection::scanned(MongoServerState::Mismatched, None, contents),
+            RemoteServerInspection::scanned(RemoteServerState::Mismatched, None, contents),
             StructuralParse::Unavailable,
         );
     }
@@ -672,14 +673,14 @@ fn classify_mongodb_scan(
         // Vault-only state cannot be a coherent initialization lifecycle even
         // when the vault points at the target identity.
         return (
-            MongoServerInspection::scanned(MongoServerState::Mismatched, None, contents),
+            RemoteServerInspection::scanned(RemoteServerState::Mismatched, None, contents),
             StructuralParse::Unavailable,
         );
     };
     let Some(revision) = initialization_revision_shape(database, &contents.vault_records) else {
         return (
-            MongoServerInspection::scanned(
-                MongoServerState::Mismatched,
+            RemoteServerInspection::scanned(
+                RemoteServerState::Mismatched,
                 Some(database.revision),
                 contents,
             ),
@@ -687,7 +688,7 @@ fn classify_mongodb_scan(
         );
     };
     (
-        MongoServerInspection::scanned(
+        RemoteServerInspection::scanned(
             lifecycle_state(revision),
             Some(database.revision),
             contents,
@@ -946,25 +947,6 @@ fn validate_label(value: &str, field: &str) -> Result<(), OnboardingError> {
     if trimmed.chars().any(char::is_control) {
         return Err(validation(format!(
             "{field} must not contain control characters"
-        )));
-    }
-    Ok(())
-}
-
-pub(crate) fn validate_mongo_name(
-    value: &str,
-    field: &str,
-    max: usize,
-) -> Result<(), OnboardingError> {
-    if value.is_empty() || value.len() > max {
-        return Err(validation(format!("{field} must be 1-{max} characters")));
-    }
-    if !value
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    {
-        return Err(validation(format!(
-            "{field} may contain only [A-Za-z0-9_-]"
         )));
     }
     Ok(())
@@ -1274,27 +1256,30 @@ impl OnboardingEngine<'_> {
                     &request.recovery_file,
                 )?;
             }
-            StorageSelection::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
+            StorageSelection::Remote {
+                target,
                 allow_insecure_transport,
             } => {
-                validate_mongo_name(database, "database name", 63)?;
-                validate_mongo_name(database_collection, "database collection", 64)?;
-                validate_mongo_name(vault_collection, "vault collection", 64)?;
-                if database_collection == vault_collection {
-                    return Err(validation("database and vault collections must differ"));
-                }
-                let Some(uri) = &request.mongo_uri else {
-                    return Err(validation("mongodb storage requires a connection URI"));
+                validate_remote_target(target).map_err(validation)?;
+                let Some(url) = &request.database_url else {
+                    return Err(validation(format!(
+                        "{} storage requires a connection URL",
+                        target.datastore_id()
+                    )));
                 };
                 self.stores
-                    .validate_mongo_transport(uri.expose_secret(), *allow_insecure_transport)
+                    .validate_remote_transport(
+                        target,
+                        url.expose_secret(),
+                        *allow_insecure_transport,
+                    )
                     .map_err(|_| {
                         onb_error(
                             FailureCategory::Connection,
-                            "MongoDB connection string is invalid or uses insecure remote transport without explicit opt-in",
+                            format!(
+                                "{} connection URL is invalid or uses insecure remote transport without explicit opt-in",
+                                target.provider_label()
+                            ),
                         )
                     })?;
             }
@@ -1352,7 +1337,7 @@ impl OnboardingEngine<'_> {
         // A registry entry records intent; only the filesystem proves the
         // vault and owner key files are actually on this computer. Report
         // verified presence for the resolved current profile so interfaces
-        // never claim a missing file is stored. MongoDB routing and
+        // never claim a missing file is stored. Remote routing and
         // unresolvable profiles report null ("not applicable").
         let inspect_present = |path: &str, protected_only: bool| -> bool {
             ProtectedPathBuf::new(path)
@@ -1368,7 +1353,7 @@ impl OnboardingEngine<'_> {
             Some(entry) => {
                 let storage_present = match &entry.storage {
                     ProfileStorage::File { data_file } => Some(inspect_present(data_file, false)),
-                    ProfileStorage::MongoDb { .. } => None,
+                    ProfileStorage::Remote(_) => None,
                 };
                 (
                     storage_present,
@@ -1385,7 +1370,7 @@ impl OnboardingEngine<'_> {
             "keyFilePresent": key_file_present,
             "currentProfileStorageFile": current_entry.as_ref().and_then(|entry| match &entry.storage {
                 ProfileStorage::File { data_file } => Some(data_file.clone()),
-                ProfileStorage::MongoDb { .. } => None,
+                ProfileStorage::Remote(_) => None,
             }),
             "currentProfileKeyFile": current_entry.as_ref().map(|entry| entry.key_file.clone()),
             "version": 1,
@@ -1490,7 +1475,7 @@ impl OnboardingEngine<'_> {
                     AppOwnedDestination::DataFile,
                 )?;
             }
-            StorageSelection::MongoDb { .. } => {}
+            StorageSelection::Remote { .. } => {}
         }
         self.validate_new_artifact_destination(
             "key file",
@@ -1630,7 +1615,7 @@ impl OnboardingEngine<'_> {
     pub fn onboarding_validate_storage(
         &self,
         storage: &StorageSelection,
-        mongo_uri: Option<&SecretString>,
+        database_url: Option<&SecretString>,
     ) -> Result<(), OnboardingError> {
         match storage {
             StorageSelection::File { data_file } => {
@@ -1642,22 +1627,25 @@ impl OnboardingEngine<'_> {
                     .map_err(|e| destination_validation_error("data file", &e))?;
                 Ok(())
             }
-            StorageSelection::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
+            StorageSelection::Remote {
+                target,
                 allow_insecure_transport,
             } => {
-                validate_mongo_name(database, "database name", 63)?;
-                validate_mongo_name(database_collection, "database collection", 64)?;
-                validate_mongo_name(vault_collection, "vault collection", 64)?;
-                if let Some(uri) = mongo_uri {
+                validate_remote_target(target).map_err(validation)?;
+                if let Some(url) = database_url {
                     self.stores
-                        .validate_mongo_transport(uri.expose_secret(), *allow_insecure_transport)
+                        .validate_remote_transport(
+                            target,
+                            url.expose_secret(),
+                            *allow_insecure_transport,
+                        )
                         .map_err(|_| {
                             onb_error(
                                 FailureCategory::Connection,
-                                "MongoDB connection string is invalid or uses insecure remote transport without explicit opt-in",
+                                format!(
+                                    "{} connection URL is invalid or uses insecure remote transport without explicit opt-in",
+                                    target.provider_label()
+                                ),
                             )
                         })?;
                 }
@@ -1666,17 +1654,23 @@ impl OnboardingEngine<'_> {
         }
     }
 
+    /// Probes remote connectivity and transaction capability for the exact
+    /// provider described by `target`. The URL is consumed in memory only.
     pub fn onboarding_test_connection(
         &self,
-        uri: &SecretString,
+        target: &RemoteTarget,
+        database_url: &SecretString,
         allow_insecure_transport: bool,
     ) -> serde_json::Value {
-        let outcome = self
-            .stores
-            .probe_mongo(uri.expose_secret(), allow_insecure_transport);
+        let outcome = self.stores.probe_remote(
+            target,
+            database_url.expose_secret(),
+            allow_insecure_transport,
+        );
         json!({
             "ok": outcome.ok,
             "transactionCapable": outcome.transaction_capable,
+            "state": outcome.state.as_str(),
             "detail": outcome.detail,
         })
     }
@@ -1722,29 +1716,27 @@ impl OnboardingEngine<'_> {
         }
     }
 
-    /// Performs bounded server-side structural inspection for MongoDB when the
-    /// caller explicitly supplies the deployment URI for this operation. The
-    /// URI is never copied into the inspection result, artifact location, or
-    /// diagnostics. Inspection identity may come only from the protected owner
-    /// key or the registered profile; anchors and recovery metadata are binding
-    /// evidence but must not create the identity being looked up. Collection
-    /// scans are bounded and fail closed on malformed, multiple, foreign, or
-    /// lifecycle-inconsistent records.
-    fn inspect_mongodb_server_structure(
+    /// Performs bounded server-side structural inspection for remote storage
+    /// when the caller explicitly supplies the deployment URL for this
+    /// operation. The URL is never copied into the inspection result,
+    /// artifact location, or diagnostics. Inspection identity may come only
+    /// from the protected owner key or the registered profile; anchors and
+    /// recovery metadata are binding evidence but must not create the
+    /// identity being looked up. Store scans are bounded and fail closed on
+    /// malformed, multiple, foreign, or lifecycle-inconsistent records.
+    fn inspect_remote_server_structure(
         &self,
         storage: &StorageSelection,
         database_candidates: &[String],
-        mongo_uri: Option<&SecretString>,
+        database_url: Option<&SecretString>,
     ) -> (
         PathOccupant,
         Option<String>,
         StructuralParse<ContainerStructural>,
-        MongoServerInspection,
+        RemoteServerInspection,
     ) {
-        let StorageSelection::MongoDb {
-            database,
-            database_collection,
-            vault_collection,
+        let StorageSelection::Remote {
+            target,
             allow_insecure_transport,
         } = storage
         else {
@@ -1752,37 +1744,34 @@ impl OnboardingEngine<'_> {
                 PathOccupant::Vacant,
                 None,
                 StructuralParse::Unavailable,
-                MongoServerInspection::with_state(MongoServerState::NotApplicable),
+                RemoteServerInspection::with_state(RemoteServerState::NotApplicable),
             );
         };
-        let unknown = |state: MongoServerState, location: Option<String>| {
+        let unknown = |state: RemoteServerState, location: Option<String>| {
             (
                 PathOccupant::Vacant,
                 location,
                 StructuralParse::Unavailable,
-                MongoServerInspection::with_state(state),
+                RemoteServerInspection::with_state(state),
             )
         };
-        let Some(uri) = mongo_uri else {
-            return unknown(MongoServerState::UnknownUriAbsent, None);
+        let Some(url) = database_url else {
+            return unknown(RemoteServerState::UnknownUriAbsent, None);
         };
         if database_candidates.is_empty() {
-            return unknown(MongoServerState::UnknownIdentityUnavailable, None);
+            return unknown(RemoteServerState::UnknownIdentityUnavailable, None);
         }
         if database_candidates.len() != 1 {
-            return unknown(MongoServerState::ConflictingDatabaseIdentities, None);
+            return unknown(RemoteServerState::ConflictingDatabaseIdentities, None);
         }
         let database_id = &database_candidates[0];
-        let location = format!("mongodb:{database}/{database_collection}/{database_id}");
-        let Ok(mut store) = self.stores.mongo_store(
-            uri.expose_secret(),
-            database,
-            database_collection,
-            vault_collection,
-            *allow_insecure_transport,
-        ) else {
+        let location = target.inspection_location(database_id);
+        let Ok(mut store) =
+            self.stores
+                .remote_store(target, url.expose_secret(), *allow_insecure_transport)
+        else {
             return unknown(
-                MongoServerState::UnknownInaccessible,
+                RemoteServerState::UnknownInaccessible,
                 Some(location.clone()),
             );
         };
@@ -1793,17 +1782,17 @@ impl OnboardingEngine<'_> {
                     PathOccupant::Other,
                     Some(location),
                     StructuralParse::Unavailable,
-                    MongoServerInspection::with_state(MongoServerState::Malformed),
+                    RemoteServerInspection::with_state(RemoteServerState::Malformed),
                 );
             }
             Err(_) => {
                 return unknown(
-                    MongoServerState::UnknownInaccessible,
+                    RemoteServerState::UnknownInaccessible,
                     Some(location.clone()),
                 );
             }
         };
-        let (inspection, structure) = classify_mongodb_scan(&contents, database_id);
+        let (inspection, structure) = classify_remote_scan(&contents, database_id);
         let occupant = if inspection.state.artifact_present() {
             PathOccupant::Other
         } else {
@@ -1834,14 +1823,8 @@ impl OnboardingEngine<'_> {
                 ProfileStorage::File { data_file } => StorageSelection::File {
                     data_file: data_file.clone(),
                 },
-                ProfileStorage::MongoDb {
-                    database,
-                    database_collection,
-                    vault_collection,
-                } => StorageSelection::MongoDb {
-                    database: database.clone(),
-                    database_collection: database_collection.clone(),
-                    vault_collection: vault_collection.clone(),
+                ProfileStorage::Remote(target) => StorageSelection::Remote {
+                    target: target.clone(),
                     allow_insecure_transport: false,
                 },
             })
@@ -1857,9 +1840,9 @@ impl OnboardingEngine<'_> {
                 "insufficient non-secret artifact locations for truthful incomplete-setup inspection",
             ));
         };
-        if matches!(storage, StorageSelection::File { .. }) && query.mongo_uri.is_some() {
+        if matches!(storage, StorageSelection::File { .. }) && query.database_url.is_some() {
             return Err(validation(
-                "MongoDB inspection URI is accepted only for MongoDB storage",
+                "remote inspection URL is accepted only for remote storage",
             ));
         }
 
@@ -1957,7 +1940,7 @@ impl OnboardingEngine<'_> {
             data_path,
             lock_path,
             datastore_kind,
-            mongo_server_inspection,
+            remote_server_inspection,
             container_structure,
         ) = match &storage {
             StorageSelection::File { data_file } => {
@@ -1971,22 +1954,22 @@ impl OnboardingEngine<'_> {
                     Some(data_file.clone()),
                     Some(lock_path_for(data_file)),
                     "local-file",
-                    MongoServerInspection::with_state(MongoServerState::NotApplicable),
+                    RemoteServerInspection::with_state(RemoteServerState::NotApplicable),
                     container_structure,
                 )
             }
-            StorageSelection::MongoDb { .. } => {
+            StorageSelection::Remote { target, .. } => {
                 let (data, data_path, container_structure, server_inspection) = self
-                    .inspect_mongodb_server_structure(
+                    .inspect_remote_server_structure(
                         &storage,
                         &database_candidates,
-                        query.mongo_uri.as_ref(),
+                        query.database_url.as_ref(),
                     );
                 (
                     data,
                     data_path,
                     None,
-                    "mongodb",
+                    target.datastore_id(),
                     server_inspection,
                     container_structure,
                 )
@@ -2003,10 +1986,10 @@ impl OnboardingEngine<'_> {
             profile_database_id: profile.and_then(|entry| entry.database_id.as_deref()),
         };
         let server_data_inconsistent = matches!(
-            mongo_server_inspection.state,
-            MongoServerState::Malformed
-                | MongoServerState::Mismatched
-                | MongoServerState::MultipleOrAmbiguous
+            remote_server_inspection.state,
+            RemoteServerState::Malformed
+                | RemoteServerState::Mismatched
+                | RemoteServerState::MultipleOrAmbiguous
         );
         let data_consistency = if server_data_inconsistent {
             ArtifactConsistency::Inconsistent
@@ -2019,7 +2002,7 @@ impl OnboardingEngine<'_> {
         let recovery_anchor_consistency =
             anchor_structure_consistency(&recovery_anchor_structure, &evidence);
 
-        let server_state_unknown = mongo_server_inspection.unknown_state();
+        let server_state_unknown = remote_server_inspection.unknown_state();
         let data_present = !server_state_unknown && !data.is_vacant();
         let present_entries = [
             (data_present, data_consistency),
@@ -2038,8 +2021,8 @@ impl OnboardingEngine<'_> {
         let any_unknown = present_entries
             .iter()
             .any(|(present, consistency)| *present && *consistency == ArtifactConsistency::Unknown);
-        let final_datastore_revision_proven = datastore_kind != "mongodb"
-            || mongo_server_inspection.state == MongoServerState::RevisionTwo;
+        let final_datastore_revision_proven = datastore_kind == "local-file"
+            || remote_server_inspection.state == RemoteServerState::RevisionTwo;
         let all_present_consistent = present_artifacts == 5
             && final_datastore_revision_proven
             && present_entries.iter().all(|(present, consistency)| {
@@ -2050,7 +2033,7 @@ impl OnboardingEngine<'_> {
             && lock.is_vacant()
             && server_state_unknown
         {
-            "ambiguous-mongodb-server-unverified"
+            "ambiguous-remote-server-unverified"
         } else if present_artifacts == 0 && !profile_registered && lock.is_vacant() {
             "clean"
         } else if present_artifacts == 0 && !profile_registered {
@@ -2058,7 +2041,7 @@ impl OnboardingEngine<'_> {
         } else if any_inconsistent {
             "partial-artifacts-inconsistent"
         } else if server_state_unknown {
-            "ambiguous-mongodb-server-unverified"
+            "ambiguous-remote-server-unverified"
         } else if profile_registered && all_present_consistent {
             "complete-no-incomplete-evidence"
         } else if profile_registered && present_artifacts == 0 {
@@ -2090,7 +2073,7 @@ impl OnboardingEngine<'_> {
             recovery_anchor_consistency,
             profile_registered,
             datastore_kind,
-            mongo_server_inspection,
+            remote_server_inspection,
             assessment,
         })
     }
@@ -2216,7 +2199,7 @@ impl OnboardingEngine<'_> {
         }
         let data_file = match &request.storage {
             StorageSelection::File { data_file } => data_file.clone(),
-            StorageSelection::MongoDb { .. } => String::new(),
+            StorageSelection::Remote { .. } => String::new(),
         };
         let mut created_paths: Vec<ProtectedPathBuf> = Vec::new();
         let cleanup_created = |fs: &dyn ProtectedFileSystemPort, paths: &[ProtectedPathBuf]| {
@@ -2352,15 +2335,16 @@ impl OnboardingEngine<'_> {
         };
 
         // Stage 2 (continued): prepare the storage backend and prove
-        // pre-mutation viability before any artifact creation. For MongoDB,
-        // connectivity, transaction capability, and collection occupancy are
-        // established here — inside the initialization lock but ahead of the
-        // mutation window — so rejection never depends on artifact cleanup and
-        // never leaves initialization debris behind. The occupancy scan is
-        // best-effort operator-facing evidence; mutation-time conflict
-        // detection remains the authoritative occupancy guard. A scan failure
-        // fails closed because initialization must not mutate collections
-        // whose contents could not be established.
+        // pre-mutation viability before any artifact creation. For remote
+        // storage, connectivity, transaction capability, and record occupancy
+        // are established here — inside the initialization lock but ahead of
+        // the mutation window — so rejection never depends on artifact
+        // cleanup and never leaves initialization debris behind. The
+        // occupancy scan is best-effort operator-facing evidence;
+        // mutation-time conflict detection remains the authoritative
+        // occupancy guard. A scan failure fails closed because
+        // initialization must not mutate a store whose contents could not
+        // be established.
         let mut store: Box<dyn DatabaseStorePort + '_> = match &request.storage {
             StorageSelection::File { .. } => {
                 let path = data_path.clone().ok_or_else(|| {
@@ -2371,43 +2355,45 @@ impl OnboardingEngine<'_> {
                 })?;
                 self.stores.file_store(self.fs, path)
             }
-            StorageSelection::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
+            StorageSelection::Remote {
+                target,
                 allow_insecure_transport,
             } => {
-                let uri = request
-                    .mongo_uri
-                    .as_ref()
-                    .ok_or_else(|| validation("mongodb storage requires a connection URI"))?;
-                let probe = self
-                    .stores
-                    .probe_mongo(uri.expose_secret(), *allow_insecure_transport);
+                let url = request.database_url.as_ref().ok_or_else(|| {
+                    validation(format!(
+                        "{} storage requires a connection URL",
+                        target.datastore_id()
+                    ))
+                })?;
+                let probe = self.stores.probe_remote(
+                    target,
+                    url.expose_secret(),
+                    *allow_insecure_transport,
+                );
                 if !probe.ok {
                     return Err(onb_error(FailureCategory::Connection, probe.detail));
                 }
                 if !probe.transaction_capable {
                     return Err(onb_error(
                         FailureCategory::UnsupportedStorage,
-                        "MongoDB deployment does not support required multi-document transactions",
+                        format!(
+                            "{} deployment does not support required multi-document transactions",
+                            target.provider_label()
+                        ),
                     ));
                 }
                 let mut store = self
                     .stores
-                    .mongo_store(
-                        uri.expose_secret(),
-                        database,
-                        database_collection,
-                        vault_collection,
-                        *allow_insecure_transport,
-                    )
+                    .remote_store(target, url.expose_secret(), *allow_insecure_transport)
                     .map_err(map_store_error)?;
                 let occupancy = store.inspect_contents().map_err(map_store_error)?;
                 if occupancy.has_observed_records() {
                     return Err(onb_error(
                         FailureCategory::ExistingInstallation,
-                        "MongoDB database or vault collections already contain initialization records",
+                        format!(
+                            "{} storage already contains initialization records",
+                            target.provider_label()
+                        ),
                     ));
                 }
                 store
@@ -2757,16 +2743,7 @@ impl OnboardingEngine<'_> {
                 StorageSelection::File { data_file } => ProfileStorage::File {
                     data_file: data_file.clone(),
                 },
-                StorageSelection::MongoDb {
-                    database,
-                    database_collection,
-                    vault_collection,
-                    ..
-                } => ProfileStorage::MongoDb {
-                    database: database.clone(),
-                    database_collection: database_collection.clone(),
-                    vault_collection: vault_collection.clone(),
-                },
+                StorageSelection::Remote { target, .. } => ProfileStorage::Remote(target.clone()),
             };
             registry.profiles.push(ProfileEntry {
                 id: profile_id.clone(),

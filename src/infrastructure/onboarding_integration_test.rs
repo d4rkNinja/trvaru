@@ -9,6 +9,7 @@ mod tests {
     use crate::infrastructure::filesystem::LocalProtectedFileSystem;
     use crate::infrastructure::locking::LocalLocking;
     use crate::infrastructure::storage::LocalDatabaseStoreFactory;
+    use crate::modules::database::remote::RemoteTarget;
     use crate::modules::onboarding::service::{
         ArtifactConsistency, IncompleteInspectionRequest, InitializationReceipt,
         InitializationRequest, NeverCancelled, OnboardingEngine, StorageSelection,
@@ -65,7 +66,7 @@ mod tests {
             recovery_passphrase_confirmation: SecretString::new(
                 "recovery-passphrase-16+".to_string(),
             ),
-            mongo_uri: None,
+            database_url: None,
             config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
         }
     }
@@ -201,10 +202,12 @@ mod tests {
         // only application-owned defaults may rely on deep creation.
         let mut deep_custom = destination_input(
             &dir,
-            StorageSelection::MongoDb {
-                database: "trvaru".into(),
-                database_collection: "databases".into(),
-                vault_collection: "vaults".into(),
+            StorageSelection::Remote {
+                target: RemoteTarget::MongoDb {
+                    database: "trvaru".into(),
+                    database_collection: "databases".into(),
+                    vault_collection: "vaults".into(),
+                },
                 allow_insecure_transport: false,
             },
         );
@@ -245,10 +248,12 @@ mod tests {
         let engine = engine(&crypto, &fs, &locking, &stores, &clock);
         let mut input = destination_input(
             &dir,
-            StorageSelection::MongoDb {
-                database: "trvaru".into(),
-                database_collection: "databases".into(),
-                vault_collection: "vaults".into(),
+            StorageSelection::Remote {
+                target: RemoteTarget::MongoDb {
+                    database: "trvaru".into(),
+                    database_collection: "databases".into(),
+                    vault_collection: "vaults".into(),
+                },
                 allow_insecure_transport: false,
             },
         );
@@ -296,7 +301,7 @@ mod tests {
             recovery_passphrase_confirmation: SecretString::new(
                 "recovery-passphrase-16+".to_string(),
             ),
-            mongo_uri: None,
+            database_url: None,
             config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
         };
         engine
@@ -655,7 +660,7 @@ mod tests {
             recovery_passphrase_confirmation: SecretString::new(
                 "recovery-passphrase-16+".to_string(),
             ),
-            mongo_uri: None,
+            database_url: None,
             config_dir: Some(config_dir.to_string_lossy().into_owned()),
         };
         let mut events = Vec::new();
@@ -758,7 +763,7 @@ mod tests {
                 key_file: Some(request.key_file.clone()),
                 recovery_file: Some(request.recovery_file.clone()),
                 config_dir: request.config_dir.clone(),
-                mongo_uri: None,
+                database_url: None,
             })
             .expect("inspection must use explicit non-secret artifact locations");
         assert_eq!(inspection.assessment, "complete-no-incomplete-evidence");
@@ -783,7 +788,7 @@ mod tests {
             recovery_passphrase_confirmation: SecretString::new(
                 "recovery-passphrase-16+".to_string(),
             ),
-            mongo_uri: None,
+            database_url: None,
             config_dir: Some(config_dir.to_string_lossy().into_owned()),
         };
         let failure = engine
@@ -937,6 +942,14 @@ mod tests {
             self.inner.create_database(database)
         }
 
+        fn import_snapshot(
+            &mut self,
+            database: &crate::modules::database::documents::DatabaseDocument,
+            vaults: &[crate::modules::database::documents::VaultDocument],
+        ) -> Result<(), crate::modules::database::store::StoreError> {
+            self.inner.import_snapshot(database, vaults)
+        }
+
         fn create_vault_transactional(
             &mut self,
             database: &crate::modules::database::documents::DatabaseDocument,
@@ -1040,41 +1053,49 @@ mod tests {
             })
         }
 
-        fn mongo_store(
+        fn remote_store(
             &self,
-            uri: &str,
-            database: &str,
-            database_collection: &str,
-            vault_collection: &str,
+            target: &RemoteTarget,
+            database_url: &str,
             allow_insecure_transport: bool,
         ) -> Result<
             Box<dyn crate::modules::database::store::DatabaseStorePort>,
             crate::modules::database::store::StoreError,
         > {
-            self.inner.mongo_store(
-                uri,
-                database,
-                database_collection,
-                vault_collection,
+            crate::modules::database::store::DatabaseStoreFactoryPort::remote_store(
+                self.inner,
+                target,
+                database_url,
                 allow_insecure_transport,
             )
         }
 
-        fn validate_mongo_transport(
+        fn validate_remote_transport(
             &self,
-            uri: &str,
+            target: &RemoteTarget,
+            database_url: &str,
             allow_insecure_transport: bool,
         ) -> Result<(), crate::modules::database::store::StoreError> {
-            self.inner
-                .validate_mongo_transport(uri, allow_insecure_transport)
+            crate::modules::database::store::DatabaseStoreFactoryPort::validate_remote_transport(
+                self.inner,
+                target,
+                database_url,
+                allow_insecure_transport,
+            )
         }
 
-        fn probe_mongo(
+        fn probe_remote(
             &self,
-            uri: &str,
+            target: &RemoteTarget,
+            database_url: &str,
             allow_insecure_transport: bool,
         ) -> crate::modules::database::store::StoreProbe {
-            self.inner.probe_mongo(uri, allow_insecure_transport)
+            crate::modules::database::store::DatabaseStoreFactoryPort::probe_remote(
+                self.inner,
+                target,
+                database_url,
+                allow_insecure_transport,
+            )
         }
     }
 
@@ -1119,6 +1140,28 @@ mod tests {
             state
                 .databases
                 .insert(database.id.clone(), database.clone());
+            Ok(())
+        }
+
+        fn import_snapshot(
+            &mut self,
+            database: &crate::modules::database::documents::DatabaseDocument,
+            vaults: &[crate::modules::database::documents::VaultDocument],
+        ) -> Result<(), crate::modules::database::store::StoreError> {
+            let mut state = self.state.lock().expect("memory mongo lock");
+            if state.databases.contains_key(&database.id)
+                || vaults.iter().any(|vault| {
+                    vault.database_id != database.id || state.vaults.contains_key(&vault.id)
+                })
+            {
+                return Err(crate::modules::database::store::StoreError::Conflict);
+            }
+            state
+                .databases
+                .insert(database.id.clone(), database.clone());
+            for vault in vaults {
+                state.vaults.insert(vault.id.clone(), vault.clone());
+            }
             Ok(())
         }
 
@@ -1324,12 +1367,10 @@ mod tests {
             self.inner.file_store(fs, path)
         }
 
-        fn mongo_store(
+        fn remote_store(
             &self,
-            _uri: &str,
-            _database: &str,
-            _database_collection: &str,
-            _vault_collection: &str,
+            _target: &RemoteTarget,
+            _database_url: &str,
             _allow_insecure_transport: bool,
         ) -> Result<
             Box<dyn crate::modules::database::store::DatabaseStorePort>,
@@ -1349,17 +1390,19 @@ mod tests {
             }))
         }
 
-        fn validate_mongo_transport(
+        fn validate_remote_transport(
             &self,
-            _uri: &str,
+            _target: &RemoteTarget,
+            _database_url: &str,
             _allow_insecure_transport: bool,
         ) -> Result<(), crate::modules::database::store::StoreError> {
             Ok(())
         }
 
-        fn probe_mongo(
+        fn probe_remote(
             &self,
-            _uri: &str,
+            _target: &RemoteTarget,
+            _database_url: &str,
             _allow_insecure_transport: bool,
         ) -> crate::modules::database::store::StoreProbe {
             let connect_failure = self
@@ -1386,19 +1429,21 @@ mod tests {
 
     fn mongo_request(dir: &std::path::Path) -> InitializationRequest {
         let mut request = local_request(dir);
-        request.storage = StorageSelection::MongoDb {
-            database: "trvaru".into(),
-            database_collection: "databases".into(),
-            vault_collection: "vaults".into(),
+        request.storage = StorageSelection::Remote {
+            target: RemoteTarget::MongoDb {
+                database: "trvaru".into(),
+                database_collection: "databases".into(),
+                vault_collection: "vaults".into(),
+            },
             allow_insecure_transport: false,
         };
-        request.mongo_uri = Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru"));
+        request.database_url = Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru"));
         request
     }
 
     fn inspection_query(
         request: &InitializationRequest,
-        mongo_uri: Option<SecretString>,
+        database_url: Option<SecretString>,
     ) -> IncompleteInspectionRequest {
         IncompleteInspectionRequest {
             profile_id: Some("default".into()),
@@ -1406,7 +1451,7 @@ mod tests {
             key_file: Some(request.key_file.clone()),
             recovery_file: Some(request.recovery_file.clone()),
             config_dir: request.config_dir.clone(),
-            mongo_uri,
+            database_url,
         }
     }
 
@@ -1475,7 +1520,7 @@ mod tests {
         assert!(
             failure
                 .message
-                .contains("already contain initialization records"),
+                .contains("already contains initialization records"),
             "occupancy failure must name the blocking collections"
         );
         assert!(!dir.join("trvaru.key").exists());
@@ -1876,7 +1921,7 @@ mod tests {
                 key_file: Some(request.key_file.clone()),
                 recovery_file: Some(request.recovery_file.clone()),
                 config_dir: request.config_dir.clone(),
-                mongo_uri: None,
+                database_url: None,
             })
             .expect("post-commit inspection");
         assert_eq!(inspection.assessment, "complete-no-incomplete-evidence");
@@ -1944,7 +1989,7 @@ mod tests {
             key_file: Some(request.key_file.clone()),
             recovery_file: Some(request.recovery_file.clone()),
             config_dir: request.config_dir.clone(),
-            mongo_uri: None,
+            database_url: None,
         };
         let _failure = engine
             .onboarding_initialize(&request, &NeverCancelled, None)
@@ -2177,10 +2222,12 @@ mod tests {
         let engine = validation_engine(&crypto, &fs, &locking, &stores, &clock);
 
         let mut request = local_request(&dir);
-        request.storage = StorageSelection::MongoDb {
-            database: "trvaru".into(),
-            database_collection: "databases".into(),
-            vault_collection: "vaults".into(),
+        request.storage = StorageSelection::Remote {
+            target: RemoteTarget::MongoDb {
+                database: "trvaru".into(),
+                database_collection: "databases".into(),
+                vault_collection: "vaults".into(),
+            },
             allow_insecure_transport: false,
         };
         let failure = engine
@@ -2191,7 +2238,7 @@ mod tests {
             crate::modules::onboarding::service::FailureCategory::Validation
         );
 
-        request.mongo_uri = Some(crate::security::secrets::SecretString::new(
+        request.database_url = Some(crate::security::secrets::SecretString::new(
             "mongodb://user:pass@203.0.113.10:27017/trvaru",
         ));
         let failure = engine
@@ -2202,13 +2249,15 @@ mod tests {
             crate::modules::onboarding::service::FailureCategory::Connection
         );
 
-        request.storage = StorageSelection::MongoDb {
-            database: "trvaru".into(),
-            database_collection: "same".into(),
-            vault_collection: "same".into(),
+        request.storage = StorageSelection::Remote {
+            target: RemoteTarget::MongoDb {
+                database: "trvaru".into(),
+                database_collection: "same".into(),
+                vault_collection: "same".into(),
+            },
             allow_insecure_transport: false,
         };
-        request.mongo_uri = Some(crate::security::secrets::SecretString::new(
+        request.database_url = Some(crate::security::secrets::SecretString::new(
             "mongodb://127.0.0.1:27017/trvaru",
         ));
         let failure = engine
@@ -2354,13 +2403,10 @@ mod tests {
             .onboarding_inspect_incomplete(&inspection_query(&request, None))
             .expect("inspection without MongoDB URI must still return truthful local evidence");
         assert_eq!(
-            uninspected.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::UnknownUriAbsent
+            uninspected.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::UnknownUriAbsent
         );
-        assert_eq!(
-            uninspected.assessment,
-            "ambiguous-mongodb-server-unverified"
-        );
+        assert_eq!(uninspected.assessment, "ambiguous-remote-server-unverified");
         assert_eq!(uninspected.data_consistency, ArtifactConsistency::Unknown);
         assert!(uninspected.data_file.is_vacant());
 
@@ -2371,8 +2417,8 @@ mod tests {
             ))
             .expect("server-side MongoDB inspection must succeed");
         assert_eq!(
-            inspected.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::RevisionTwo
+            inspected.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::RevisionTwo
         );
         assert_eq!(inspected.assessment, "complete-no-incomplete-evidence");
         assert_eq!(inspected.datastore_kind, "mongodb");
@@ -2403,8 +2449,8 @@ mod tests {
             ))
             .expect("inspection after server document removal must return evidence");
         assert_eq!(
-            missing_server_document.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::Mismatched
+            missing_server_document.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::Mismatched
         );
         assert!(matches!(
             missing_server_document.data_file,
@@ -2450,12 +2496,12 @@ mod tests {
             ))
             .expect("connection failure must be reported as inspection evidence");
         assert_eq!(
-            connect_failure.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::UnknownInaccessible
+            connect_failure.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::UnknownInaccessible
         );
         assert_eq!(
             connect_failure.assessment,
-            "ambiguous-mongodb-server-unverified"
+            "ambiguous-remote-server-unverified"
         );
 
         stores.set_failure_mode(MemoryFailureMode::InvalidRead);
@@ -2466,8 +2512,8 @@ mod tests {
             ))
             .expect("malformed server state must be reported as inspection evidence");
         assert_eq!(
-            malformed.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::Malformed
+            malformed.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::Malformed
         );
         assert!(matches!(
             malformed.data_file,
@@ -2487,12 +2533,12 @@ mod tests {
             ))
             .expect("read failure must be reported as inspection evidence");
         assert_eq!(
-            read_failure.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::UnknownInaccessible
+            read_failure.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::UnknownInaccessible
         );
         assert_eq!(
             read_failure.assessment,
-            "ambiguous-mongodb-server-unverified"
+            "ambiguous-remote-server-unverified"
         );
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
@@ -2541,8 +2587,8 @@ mod tests {
         let revision_one =
             inspect_initialized_memory_mongo(&stores, &inspection_query(&request, uri()));
         assert_eq!(
-            revision_one.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::RevisionOne
+            revision_one.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::RevisionOne
         );
         assert_ne!(revision_one.assessment, "complete-no-incomplete-evidence");
 
@@ -2567,8 +2613,8 @@ mod tests {
         let revision_zero =
             inspect_initialized_memory_mongo(&stores, &inspection_query(&request, uri()));
         assert_eq!(
-            revision_zero.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::RevisionZero
+            revision_zero.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::RevisionZero
         );
         assert_ne!(revision_zero.assessment, "complete-no-incomplete-evidence");
         std::fs::remove_dir_all(&dir).expect("cleanup");
@@ -2597,11 +2643,13 @@ mod tests {
             ),
         );
         assert_eq!(
-            inspection.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::MultipleOrAmbiguous
+            inspection.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::MultipleOrAmbiguous
         );
         assert_eq!(
-            inspection.mongo_server_inspection.database_records_observed,
+            inspection
+                .remote_server_inspection
+                .database_records_observed,
             Some(2)
         );
         assert_eq!(
@@ -2626,18 +2674,21 @@ mod tests {
             key_file: Some(request.key_file.clone()),
             recovery_file: Some(request.recovery_file.clone()),
             config_dir: Some(empty_config.to_string_lossy().into_owned()),
-            mongo_uri: Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
+            database_url: Some(SecretString::new("mongodb://127.0.0.1:27017/trvaru")),
         };
         let inspection = inspect_initialized_memory_mongo(&stores, &query);
         assert_eq!(
-            inspection.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::UnknownIdentityUnavailable
+            inspection.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::UnknownIdentityUnavailable
         );
         assert_eq!(
-            inspection.mongo_server_inspection.database_records_observed, None,
+            inspection
+                .remote_server_inspection
+                .database_records_observed,
+            None,
             "server scan must not run without owner-key/profile identity"
         );
-        assert_eq!(inspection.assessment, "ambiguous-mongodb-server-unverified");
+        assert_eq!(inspection.assessment, "ambiguous-remote-server-unverified");
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
@@ -2748,19 +2799,26 @@ mod tests {
         let engine = engine(&crypto, &fs, &locking, &stores, &clock);
         let database_name = format!("onb{}", std::process::id());
         let mut request = local_request(&dir);
-        request.storage = StorageSelection::MongoDb {
-            database: database_name.clone(),
-            database_collection: "databases".into(),
-            vault_collection: "vaults".into(),
+        request.storage = StorageSelection::Remote {
+            target: RemoteTarget::MongoDb {
+                database: database_name.clone(),
+                database_collection: "databases".into(),
+                vault_collection: "vaults".into(),
+            },
             allow_insecure_transport: false,
         };
-        request.mongo_uri = Some(crate::security::secrets::SecretString::new(uri.clone()));
+        request.database_url = Some(crate::security::secrets::SecretString::new(uri.clone()));
         let receipt = engine
             .onboarding_initialize(&request, &NeverCancelled, None)
             .expect("MongoDB initialization must succeed");
 
         let probe = engine.onboarding_test_connection(
-            request.mongo_uri.as_ref().expect("live MongoDB URI"),
+            &RemoteTarget::MongoDb {
+                database: database_name.clone(),
+                database_collection: "databases".into(),
+                vault_collection: "vaults".into(),
+            },
+            request.database_url.as_ref().expect("live MongoDB URI"),
             false,
         );
         assert_eq!(
@@ -2781,22 +2839,24 @@ mod tests {
                 key_file: Some(request.key_file.clone()),
                 recovery_file: Some(request.recovery_file.clone()),
                 config_dir: request.config_dir.clone(),
-                mongo_uri: request
-                    .mongo_uri
+                database_url: request
+                    .database_url
                     .as_ref()
                     .map(crate::security::secrets::SecretString::clone_secret),
             })
             .expect("live server-side inspection");
         assert_eq!(
-            inspection.mongo_server_inspection.state,
-            crate::modules::onboarding::service::MongoServerState::RevisionTwo
+            inspection.remote_server_inspection.state,
+            crate::modules::onboarding::service::RemoteServerState::RevisionTwo
         );
         assert_eq!(
-            inspection.mongo_server_inspection.database_records_observed,
+            inspection
+                .remote_server_inspection
+                .database_records_observed,
             Some(1)
         );
         assert_eq!(
-            inspection.mongo_server_inspection.vault_records_observed,
+            inspection.remote_server_inspection.vault_records_observed,
             Some(1)
         );
         assert_eq!(inspection.assessment, "complete-no-incomplete-evidence");

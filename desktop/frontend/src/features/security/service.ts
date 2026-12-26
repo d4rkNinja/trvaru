@@ -50,7 +50,7 @@ const FORBIDDEN_RESPONSE_KEYS = new Set([
   "destinationpassphraseconfirmation",
   "sharepassphrase",
   "sharepassphraseconfirmation",
-  "mongouri",
+  "databaseurl",
   "portablekey",
   "rootkey",
   "databaseroot",

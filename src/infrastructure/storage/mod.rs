@@ -1,8 +1,11 @@
-//! Storage adapters: protected file-container store, MongoDB store, and
-//! connection probing. Structurally zero-knowledge: only ciphertext
-//! envelopes and routing metadata pass through this layer.
+//! Storage adapters: protected file-container store, MongoDB and
+//! PostgreSQL-family stores, and connection probing. Structurally
+//! zero-knowledge: only ciphertext envelopes and routing metadata pass
+//! through this layer.
 
-use std::sync::Mutex;
+pub(crate) mod postgres;
+
+use std::sync::{Arc, Mutex};
 
 use crate::infrastructure::locking::LocalLocking;
 use crate::modules::database::documents::{
@@ -10,6 +13,7 @@ use crate::modules::database::documents::{
     database_document_from_json, database_document_to_json, vault_document_from_json,
     vault_document_to_json,
 };
+use crate::modules::database::remote::{PostgresFlavor, RemoteTarget, is_valid_postgres_schema};
 use crate::modules::database::store::{
     DatabaseStoreFactoryPort, DatabaseStorePort, DatabaseVaultRead, STORE_INSPECTION_SCAN_LIMIT,
     StoreError, StoreInspection, StoreProbe,
@@ -119,6 +123,26 @@ impl DatabaseStorePort for FileDatabaseStore<'_> {
         let container = FileContainer {
             database: database.clone(),
             vaults: vec![],
+        };
+        self.write_container(&container, true)
+    }
+
+    fn import_snapshot(
+        &mut self,
+        database: &DatabaseDocument,
+        vaults: &[VaultDocument],
+    ) -> Result<(), StoreError> {
+        crate::modules::database::store::validate_snapshot_routing(database, vaults)?;
+        let _mutation_lock = self.acquire_mutation_lock()?;
+        // A file container holds exactly one database: any existing
+        // container (this database or another) conflicts, and the create-only
+        // publication below also fails on any other occupied destination.
+        if self.read_container()?.is_some() {
+            return Err(StoreError::Conflict);
+        }
+        let container = FileContainer {
+            database: database.clone(),
+            vaults: vaults.to_vec(),
         };
         self.write_container(&container, true)
     }
@@ -467,6 +491,84 @@ impl DatabaseStorePort for MongoDatabaseStore {
             .run()
             .map_err(|error| map_mutation_error(&error))?;
         Ok(())
+    }
+
+    fn import_snapshot(
+        &mut self,
+        database: &DatabaseDocument,
+        vaults: &[VaultDocument],
+    ) -> Result<(), StoreError> {
+        use mongodb::bson::doc;
+        use mongodb::options::{ReadConcern, WriteConcern};
+        crate::modules::database::store::validate_snapshot_routing(database, vaults)?;
+        let mut session = self
+            .client
+            .start_session()
+            .run()
+            .map_err(|error| map_error(&error))?;
+        session
+            .start_transaction()
+            .read_concern(ReadConcern::snapshot())
+            .write_concern(
+                WriteConcern::builder()
+                    .w(mongodb::options::Acknowledgment::Majority)
+                    .journal(true)
+                    .build(),
+            )
+            .run()
+            .map_err(|_| StoreError::Unsupported)?;
+        let result = (|| -> Result<(), StoreError> {
+            let occupied = self
+                .databases()
+                .count_documents(doc! { "_id": database.id.clone() })
+                .session(&mut session)
+                .run()
+                .map_err(|error| map_error(&error))?;
+            if occupied != 0 {
+                return Err(StoreError::Conflict);
+            }
+            // Any vault row already routed to this database id — imported key
+            // or not — claims the database's vault namespace and must abort
+            // the import rather than merge with foreign records.
+            let stray_vaults = self
+                .vaults()
+                .count_documents(doc! {
+                    "_id": doc! { "$regex": format!("^{}:", regex_escape(&database.id)) }
+                })
+                .session(&mut session)
+                .run()
+                .map_err(|error| map_error(&error))?;
+            if stray_vaults != 0 {
+                return Err(StoreError::Conflict);
+            }
+            let mut db_document = bson_document(&database_document_to_json(database))?;
+            db_document.insert("_id", database.id.clone());
+            self.databases()
+                .insert_one(db_document)
+                .session(&mut session)
+                .run()
+                .map_err(|error| map_error(&error))?;
+            for vault in vaults {
+                let mut vault_document = bson_document(&vault_document_to_json(vault))?;
+                vault_document.insert("_id", format!("{}:{}", vault.database_id, vault.id));
+                self.vaults()
+                    .insert_one(vault_document)
+                    .session(&mut session)
+                    .run()
+                    .map_err(|error| map_error(&error))?;
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => session
+                .commit_transaction()
+                .run()
+                .map_err(|_| StoreError::Ambiguous),
+            Err(error) => {
+                let _ = session.abort_transaction().run();
+                Err(error)
+            }
+        }
     }
 
     fn create_vault_transactional(
@@ -970,10 +1072,11 @@ pub fn probe_mongo(uri: &str, allow_insecure_transport: bool) -> MongoProbeOutco
     }
 }
 
-/// Maximum number of MongoDB connection pools retained by one factory.
-/// A process normally serves one profile, so this bound only guards against
-/// unbounded growth when callers alternate URIs.
+/// Maximum number of remote connection pools retained by one factory per
+/// provider. A process normally serves one profile, so this bound only
+/// guards against unbounded growth when callers alternate URIs.
 const MAX_MONGO_CLIENTS: usize = 4;
+const MAX_POSTGRES_CLIENTS: usize = 4;
 
 /// Connection identity for one MongoDB client. The URI itself is digested
 /// rather than retained so a cached entry cannot extend the lifetime of
@@ -1026,6 +1129,30 @@ impl<K: PartialEq, V: Clone> ClientCache<K, V> {
         }
     }
 
+    fn get(&self, key: &K) -> Option<V> {
+        self.entries
+            .lock()
+            .ok()?
+            .iter()
+            .find(|(candidate, _)| candidate == key)
+            .map(|(_, value)| value.clone())
+    }
+
+    fn invalidate(&self, key: &K) {
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.retain(|(candidate, _)| candidate != key);
+        }
+    }
+
+    fn insert(&self, key: K, value: V) {
+        if let Ok(mut entries) = self.entries.lock() {
+            if entries.len() >= self.max_entries {
+                entries.clear();
+            }
+            entries.push((key, value));
+        }
+    }
+
     fn get_or_create<E>(&self, key: K, create: impl FnOnce() -> Result<V, E>) -> Result<V, E> {
         if let Ok(entries) = self.entries.lock()
             && let Some((_, value)) = entries.iter().find(|(candidate, _)| *candidate == key)
@@ -1046,6 +1173,7 @@ impl<K: PartialEq, V: Clone> ClientCache<K, V> {
 /// Production store factory implementing the inward feature port.
 pub struct LocalDatabaseStoreFactory {
     mongo_clients: ClientCache<MongoClientKey, mongodb::sync::Client>,
+    postgres_clients: ClientCache<postgres::PostgresClientKey, postgres::SharedClient>,
 }
 
 impl std::fmt::Debug for LocalDatabaseStoreFactory {
@@ -1068,17 +1196,8 @@ impl LocalDatabaseStoreFactory {
     pub fn new() -> Self {
         Self {
             mongo_clients: ClientCache::new(MAX_MONGO_CLIENTS),
+            postgres_clients: ClientCache::new(MAX_POSTGRES_CLIENTS),
         }
-    }
-}
-
-impl DatabaseStoreFactoryPort for LocalDatabaseStoreFactory {
-    fn file_store<'a>(
-        &'a self,
-        fs: &'a dyn ProtectedFileSystemPort,
-        path: ProtectedPathBuf,
-    ) -> Box<dyn DatabaseStorePort + 'a> {
-        Box::new(FileDatabaseStore::new(fs, path))
     }
 
     fn mongo_store(
@@ -1111,27 +1230,128 @@ impl DatabaseStoreFactoryPort for LocalDatabaseStoreFactory {
         )))
     }
 
-    fn validate_mongo_transport(
+    /// Opens (or reconnects) a shared PostgreSQL client. A cached client
+    /// whose connection has been closed is evicted and reconnected so server
+    /// restarts do not require a process restart.
+    fn postgres_client(
         &self,
-        uri: &str,
+        url: &str,
+        flavor: PostgresFlavor,
+        schema: &str,
         allow_insecure_transport: bool,
-    ) -> Result<(), StoreError> {
-        validate_transport_uri(uri, allow_insecure_transport).map(|_| ())
+    ) -> Result<postgres::SharedClient, StoreError> {
+        let key = postgres::postgres_client_key(url, flavor, schema, allow_insecure_transport);
+        if let Some(client) = self.postgres_clients.get(&key) {
+            let closed = client.lock().map_or(true, |guard| guard.is_closed());
+            if !closed {
+                return Ok(client);
+            }
+            self.postgres_clients.invalidate(&key);
+        }
+        let client = postgres::connect_postgres(url, flavor, allow_insecure_transport)?;
+        let shared: postgres::SharedClient = Arc::new(Mutex::new(client));
+        self.postgres_clients.insert(key, shared.clone());
+        Ok(shared)
+    }
+}
+
+impl DatabaseStoreFactoryPort for LocalDatabaseStoreFactory {
+    fn file_store<'a>(
+        &'a self,
+        fs: &'a dyn ProtectedFileSystemPort,
+        path: ProtectedPathBuf,
+    ) -> Box<dyn DatabaseStorePort + 'a> {
+        Box::new(FileDatabaseStore::new(fs, path))
     }
 
-    fn probe_mongo(&self, uri: &str, allow_insecure_transport: bool) -> StoreProbe {
-        let outcome = probe_mongo(uri, allow_insecure_transport);
-        StoreProbe {
-            ok: outcome.ok,
-            transaction_capable: outcome.transaction_capable,
-            state: outcome.state,
-            detail: outcome.detail,
+    fn remote_store(
+        &self,
+        target: &RemoteTarget,
+        database_url: &str,
+        allow_insecure_transport: bool,
+    ) -> Result<Box<dyn DatabaseStorePort>, StoreError> {
+        match target {
+            RemoteTarget::MongoDb {
+                database,
+                database_collection,
+                vault_collection,
+            } => self.mongo_store(
+                database_url,
+                database,
+                database_collection,
+                vault_collection,
+                allow_insecure_transport,
+            ),
+            RemoteTarget::Postgres { flavor, schema } => {
+                if !is_valid_postgres_schema(schema) {
+                    return Err(StoreError::Invalid);
+                }
+                let client =
+                    self.postgres_client(database_url, *flavor, schema, allow_insecure_transport)?;
+                // A recorded layout newer than this build fails closed on
+                // every connect, before any operation runs.
+                postgres::check_schema_version(&client, schema)?;
+                let reconnect_url = database_url.to_owned();
+                let flavor = *flavor;
+                Ok(Box::new(postgres::PostgresDatabaseStore::new(
+                    client,
+                    Box::new(move || {
+                        postgres::connect_postgres(&reconnect_url, flavor, allow_insecure_transport)
+                    }),
+                    schema,
+                )))
+            }
+        }
+    }
+
+    fn validate_remote_transport(
+        &self,
+        target: &RemoteTarget,
+        database_url: &str,
+        allow_insecure_transport: bool,
+    ) -> Result<(), StoreError> {
+        match target {
+            RemoteTarget::MongoDb { .. } => {
+                validate_transport_uri(database_url, allow_insecure_transport).map(|_| ())
+            }
+            RemoteTarget::Postgres { flavor, schema } => {
+                if !is_valid_postgres_schema(schema) {
+                    return Err(StoreError::Invalid);
+                }
+                postgres::validate_postgres_transport(
+                    database_url,
+                    *flavor,
+                    allow_insecure_transport,
+                )
+            }
+        }
+    }
+
+    fn probe_remote(
+        &self,
+        target: &RemoteTarget,
+        database_url: &str,
+        allow_insecure_transport: bool,
+    ) -> StoreProbe {
+        match target {
+            RemoteTarget::MongoDb { .. } => {
+                let outcome = probe_mongo(database_url, allow_insecure_transport);
+                StoreProbe {
+                    ok: outcome.ok,
+                    transaction_capable: outcome.transaction_capable,
+                    state: outcome.state,
+                    detail: outcome.detail,
+                }
+            }
+            RemoteTarget::Postgres { flavor, schema } => {
+                postgres::probe_postgres(*flavor, schema, database_url, allow_insecure_transport)
+            }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{classify_ping_failure, loopback_host, probe_mongo, validate_transport_uri};
     use crate::modules::database::store::ProbeState;
 
@@ -1272,10 +1492,10 @@ mod tests {
         assert_eq!(creations.load(Ordering::Relaxed), 4);
     }
 
-    const DIGEST: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    const TIMESTAMP: &str = "2024-01-01T00:00:00.000Z";
+    pub(crate) const DIGEST: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    pub(crate) const TIMESTAMP: &str = "2024-01-01T00:00:00.000Z";
 
-    fn sample_envelope(
+    pub(crate) fn sample_envelope(
         database_id: &str,
         vault_id: Option<&str>,
         entity_type: &str,
@@ -1306,7 +1526,7 @@ mod tests {
         }
     }
 
-    fn sample_database(
+    pub(crate) fn sample_database(
         id: &str,
         revision: u64,
     ) -> crate::modules::database::documents::DatabaseDocument {
@@ -1356,7 +1576,7 @@ mod tests {
         }
     }
 
-    fn sample_vault(
+    pub(crate) fn sample_vault(
         database_id: &str,
         id: &str,
     ) -> crate::modules::database::documents::VaultDocument {
@@ -1378,7 +1598,7 @@ mod tests {
                 "wrapped-vault-root",
                 id,
                 "vault-root",
-                0,
+                1,
             ),
             encrypted_payload: VaultEnvelope {
                 nonce: [3u8; AEAD_NONCE_BYTES],
@@ -1387,11 +1607,11 @@ mod tests {
                 aad: VaultAad {
                     version: 1,
                     vault_id: id.into(),
-                    entity_type: "vault-payload".into(),
+                    entity_type: "vault-preferences".into(),
                     entity_id: id.into(),
                     group_id: None,
                     parent_id: None,
-                    purpose: "vault-payload".into(),
+                    purpose: "vault-preferences".into(),
                     schema_version: 1,
                     key_version: 1,
                 },

@@ -56,7 +56,13 @@ mod migration_integration_test;
 #[cfg(test)]
 mod onboarding_integration_test;
 #[cfg(test)]
+mod postgres_integration_test;
+#[cfg(test)]
 mod security_key_adversarial_test;
+#[cfg(test)]
+mod storage_bench_test;
+#[cfg(test)]
+mod storage_migration_test;
 #[cfg(test)]
 mod workspace_integration_test;
 

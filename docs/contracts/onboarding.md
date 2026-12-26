@@ -17,15 +17,15 @@ The following operation names are stable for application-service and desktop IPC
 | --- | --- | --- |
 | `onboarding_status` | detect configured/incomplete installations | none |
 | `onboarding_defaults` | return platform-specific non-secret defaults | none |
-| `onboarding_validate_storage` | validate storage type, names, paths, TLS policy | MongoDB URI only in the secret-bearing request field |
-| `onboarding_test_connection` | connect, ping, and prove transaction capability | MongoDB URI only in the secret-bearing request field |
+| `onboarding_validate_storage` | validate storage type, names, paths, TLS policy | remote connection URL only in the secret-bearing request field |
+| `onboarding_test_connection` | connect, ping, and prove transaction capability | remote connection URL only in the secret-bearing request field |
 | `onboarding_generate_passphrase` | generate a passphrase embedding one 8-character reference word in cryptographically random characters | reference word and requested length |
 | `onboarding_validate_passphrase` | validate passphrase policy, confirmation, and strength | passphrase and confirmation |
 | `onboarding_validate_vault` | validate first-vault metadata | none |
 | `onboarding_validate_recovery` | validate recovery destination, independent passphrase, and master/recovery separation | master passphrase, recovery passphrase, and recovery confirmation |
-| `onboarding_preview` | validate every input and return a sanitized initialization plan | passphrases and MongoDB URI only as needed for validation |
-| `onboarding_initialize` | execute and verify initialization, emitting sanitized progress | master passphrase, recovery passphrase, optional MongoDB URI |
-| `onboarding_inspect_incomplete` | inspect retained partial artifacts and produce recovery guidance | optional in-memory MongoDB URI only when server-side MongoDB inspection is requested |
+| `onboarding_preview` | validate every input and return a sanitized initialization plan | passphrases and remote connection URL only as needed for validation |
+| `onboarding_initialize` | execute and verify initialization, emitting sanitized progress | master passphrase, recovery passphrase, optional remote connection URL |
+| `onboarding_inspect_incomplete` | inspect retained partial artifacts and produce recovery guidance | optional in-memory connection URL only when server-side remote inspection is requested |
 
 ### Installation status
 
@@ -38,8 +38,8 @@ interface defaults for a new installation, so a healthy vault is reported as
 already initialized rather than incomplete. Explicit routing flags still select the
 exact destinations being validated. `storageFilePresent` and `keyFilePresent` are
 verified filesystem presence for the resolved current profile (null when no profile
-resolves, and `storageFilePresent` is null for MongoDB routing).
-`currentProfileStorageFile` is null for MongoDB. These fields are non-secret
+resolves, and `storageFilePresent` is null for remote routing).
+`currentProfileStorageFile` is null for remote profiles. These fields are non-secret
 location metadata; they never include file content.
 
 ## Core types
@@ -47,16 +47,20 @@ location metadata; they never include file content.
 ### Storage configuration
 
 - `local`: encrypted local container. Required non-secret fields: `dataFile`.
-- `mongodb`: user-managed zero-knowledge MongoDB. Required non-secret fields: `database`, `databaseCollection`, `vaultCollection`. The connection URI is secret input, never persisted, logged, included in errors, or stored in profile configuration. `allowInsecureTransport` defaults to `false` and may apply only to explicitly isolated non-local deployments; loopback/plaintext local development is documented separately by storage validation.
+- `mongodb`: user-managed zero-knowledge MongoDB. Required non-secret fields: `database`, `databaseCollection`, `vaultCollection`.
+- `postgresql`: zero-knowledge PostgreSQL ≥ 13 (self-hosted or managed). Required non-secret field: `schema`.
+- `neon`: Neon serverless Postgres, same adapter as `postgresql` with mandatory TLS and pooled-endpoint handling. Required non-secret field: `schema`.
 
-MongoDB database and collection names use `[A-Za-z0-9_-]`, database length 1–63, collection length 1–64. Local paths and profile IDs use the existing opaque identifier/protected-path validation rules.
+For every remote provider the connection URL is secret input, never persisted, logged, included in errors, or stored in profile configuration. `allowInsecureTransport` defaults to `false` and may apply only to explicitly isolated non-local deployments (never for Neon); loopback/plaintext local development is documented separately by storage validation.
+
+MongoDB database and collection names use `[A-Za-z0-9_-]`, database length 1–63, collection length 1–64. PostgreSQL/Neon schema names use `^[a-z_][a-z0-9_]{0,62}$` (default `trvaru`; `pg_` prefix rejected). Local paths and profile IDs use the existing opaque identifier/protected-path validation rules.
 
 ### Initialization request
 
 ```text
 InitializationRequest {
   profileId: opaque id, default "default"
-  storage: local | mongodb
+  storage: local | mongodb | postgresql | neon
   keyFile: protected path
   recoveryFile: protected path
   vault: { name }
@@ -64,7 +68,7 @@ InitializationRequest {
   masterPassphraseConfirmation: secret
   recoveryPassphrase: secret
   recoveryPassphraseConfirmation: secret
-  mongoUri?: secret, only for mongodb
+  databaseUrl?: secret, required for remote providers
   configDir?: protected non-secret directory override (tests/advanced CLI)
 }
 ```
@@ -79,8 +83,8 @@ InitializationResult {
   profileId
   databaseId
   vaultId
-  storageType: "local" | "mongodb"
-  storageLocation: local path or redacted MongoDB database/collection summary
+  storageType: "local" | "mongodb" | "postgresql" | "neon"
+  storageLocation: local path or redacted remote database/collection-or-schema summary
   keyFile
   recoveryFile
   recoveryReady: true
@@ -102,15 +106,15 @@ InitializationResult {
 ```text
 InitializationPreview {
   profileId
-  storageType: "local" | "mongodb"
-  storageLocation: local path or redacted MongoDB database/collection summary
+  storageType: "local" | "mongodb" | "postgresql" | "neon"
+  storageLocation: local path or redacted remote database/collection-or-schema summary
   keyFile
   recoveryFile
   vaultName
 }
 ```
 
-The preview contains no passphrases, MongoDB URI, anchors, ciphertext metadata, or secret-bearing request state. It is not proof that concurrent occupancy cannot appear before initialization; initialization remains authoritative.
+The preview contains no passphrases, connection URLs, anchors, ciphertext metadata, or secret-bearing request state. It is not proof that concurrent occupancy cannot appear before initialization; initialization remains authoritative.
 
 ## Validation rules
 
@@ -119,7 +123,7 @@ The preview contains no passphrases, MongoDB URI, anchors, ciphertext metadata, 
 3. Vault names are trimmed, terminal-safe, 1–256 bytes, and default to `Personal`.
 4. Database, key-file, recovery-kit, revision-anchor, lock, registry, and temporary publication destinations must be distinct after canonical lexical resolution and conservative case folding.
 5. Protected files require owner-only creation, strict type/link/permission validation, bounded reads, and atomic same-directory publication where the platform supports rename semantics.
-6. MongoDB initialization requires a real connection, ping, and transaction-capable deployment evidence before initialization. TLS policy is validated before connecting; TLS-validation bypasses (`tlsInsecure`, `tlsAllowInvalidHostnames`, invalid-certificate acceptance) are always rejected, and insecure remote transport requires explicit operator opt-in. After connectivity proof and before the first mutation, the target database and vault collections undergo a bounded secret-free occupancy scan; any observed valid or malformed record fails closed as `existing-installation`.
+6. Remote initialization requires a real connection, ping, and transaction-capable deployment evidence before initialization. TLS policy is validated before connecting; TLS-validation bypasses (`tlsInsecure`, `tlsAllowInvalidHostnames`, `sslmode` variants that skip verification, invalid-certificate acceptance) are always rejected, and insecure remote transport requires explicit operator opt-in and is never valid for Neon. After connectivity proof and before the first mutation, the target collections/schema undergo a bounded secret-free occupancy scan; any observed valid or malformed record fails closed as `existing-installation`.
 7. Initialization is cross-process serialized by an initialization lock. Duplicate or concurrent requests fail rather than overwriting or merging state.
 
 ## Initialization lifecycle
@@ -158,7 +162,7 @@ When a storage backend cannot provide one cross-record transaction, the exact pu
 
 Failure responses use typed categories: `validation`, `existing-installation`, `unsafe-destination`, `connection`, `unsupported-storage`, `authentication`, `cancelled`, `conflict`, `incomplete`, `ambiguous`, `storage`, and `internal`.
 
-After failure, the engine preserves enough protected state for diagnosis and never silently deletes existing user data. `onboarding_inspect_incomplete` accepts non-secret artifact-location hints (`profileId`, storage metadata, owner-key path, recovery-kit path, and optional config directory). It never accepts passphrases or key material. For local-file storage those hints are sufficient. For MongoDB storage, truthful server-side inspection requires the deployment URI as an optional secret input; when supplied it is used in memory only for that inspection and is never persisted, logged, emitted, returned, or included in diagnostics. If the URI is absent, the operation must report MongoDB server state as unknown rather than inferring safety. It reports actual artifact paths, occupant kind, a tri-state secret-free structural `consistency` value (`consistent`, `inconsistent`, or `unknown`), profile-registration consistency, whether retry is safe, and exact non-destructive recovery guidance. Structural consistency compares strict database identifiers, key-slot identifiers, catalog revisions/digests, and vault heads that are visible without secrets; it never uses the misleading label `bound`, does not decrypt or authenticate artifacts, and does not prove passphrase or key correctness. A coherent retained partial state is therefore not automatically retry-safe at the same destinations: occupied destinations intentionally fail closed. `retrySafe` is true only when inspection finds no installation artifacts, profile registration, or lock/staging evidence at the supplied locations. Automatic cleanup may remove only artifacts conclusively created by the failed initialization before their first external publication boundary; ambiguity is always treated as retained state. A registered profile with all expected structurally consistent protected artifacts is reported as having no incomplete-setup evidence, while partial/mismatched state is incomplete or ambiguous.
+After failure, the engine preserves enough protected state for diagnosis and never silently deletes existing user data. `onboarding_inspect_incomplete` accepts non-secret artifact-location hints (`profileId`, storage metadata, owner-key path, recovery-kit path, and optional config directory). It never accepts passphrases or key material. For local-file storage those hints are sufficient. For remote storage, truthful server-side inspection requires the deployment URL as an optional secret input; when supplied it is used in memory only for that inspection and is never persisted, logged, emitted, returned, or included in diagnostics. If the URL is absent, the operation must report remote server state as unknown rather than inferring safety. It reports actual artifact paths, occupant kind, a tri-state secret-free structural `consistency` value (`consistent`, `inconsistent`, or `unknown`), profile-registration consistency, whether retry is safe, and exact non-destructive recovery guidance. Structural consistency compares strict database identifiers, key-slot identifiers, catalog revisions/digests, and vault heads that are visible without secrets; it never uses the misleading label `bound`, does not decrypt or authenticate artifacts, and does not prove passphrase or key correctness. A coherent retained partial state is therefore not automatically retry-safe at the same destinations: occupied destinations intentionally fail closed. `retrySafe` is true only when inspection finds no installation artifacts, profile registration, or lock/staging evidence at the supplied locations. Automatic cleanup may remove only artifacts conclusively created by the failed initialization before their first external publication boundary; ambiguity is always treated as retained state. A registered profile with all expected structurally consistent protected artifacts is reported as having no incomplete-setup evidence, while partial/mismatched state is incomplete or ambiguous.
 
 ## Interface parity
 
@@ -179,9 +183,9 @@ recovery-passphrase
 recovery-passphrase-confirm
 ```
 
-For MongoDB, one initial `mongodb-url` frame is prepended when `--database-url-stdin` is set; non-interactive MongoDB onboarding without `--database-url-stdin` is rejected as a usage error because no approved secret input channel exists for the URI. Frames are strict UTF-8 lines, CR/LF normalized, at most 1 MiB each and at most 5 frames for onboarding.
+For remote providers, one initial connection-URL frame is prepended when `--database-url-stdin` is set; non-interactive remote onboarding without `--database-url-stdin` is rejected as a usage error because no approved secret input channel exists for the URL. Frames are strict UTF-8 lines, CR/LF normalized, at most 1 MiB each and at most 5 frames for onboarding.
 
-The CLI storage-validation step performs the live connectivity probe when a MongoDB URI is present, so unreachable deployments fail at validation time with a typed `connection` category rather than only at initialization; transaction-capability proof remains an initialization-time engine gate. On Unix, the CLI installs first-signal SIGINT/SIGTERM cancellation immediately before artifact-producing initialization begins; cancellation is consumed at engine stage boundaries and a repeated termination signal remains a conventional abrupt exit.
+The CLI storage-validation step performs the live connectivity probe when a remote URL is present, so unreachable deployments fail at validation time with a typed `connection` category rather than only at initialization; transaction-capability proof remains an initialization-time engine gate. On Unix, the CLI installs first-signal SIGINT/SIGTERM cancellation immediately before artifact-producing initialization begins; cancellation is consumed at engine stage boundaries and a repeated termination signal remains a conventional abrupt exit.
 
 ## Archive import (desktop setup)
 

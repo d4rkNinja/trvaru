@@ -88,7 +88,7 @@ Use synthetic secrets and isolated/disposable infrastructure. Include malformed 
 | Agent config/run/session inspection | Required | Inspection/guided validation | Inspection/guided validation | Broker internals remain CLI/process mode |
 | Activity query/export | Required | Search/detail view | Search/detail view | Same audit query service |
 | Import/export/backup/recovery | Required | Guided workflows | Guided workflows | CLI owns scripting/stdin details |
-| Security inspection and owner-key lifecycle | Implemented core CLI subset including public `auth` recovery | Guided verify/rewrap/copy/share subset plus file-backed pre-launch recovery only | Guided verify/rewrap/copy/share plus typed `key_recovery_reset` dialog | Shared `KeyService`/`SecurityService`; TUI lacks in-app recovery and Mongo URI/profile override routing; desktop evidence is raw mock IPC plus jsdom, not production webview |
+| Security inspection and owner-key lifecycle | Implemented core CLI subset including public `auth` recovery | Guided verify/rewrap/copy/share subset plus file-backed pre-launch recovery only | Guided verify/rewrap/copy/share plus typed `key_recovery_reset` dialog | Shared `KeyService`/`SecurityService`; TUI lacks in-app recovery and remote connection-URL/profile override routing; desktop evidence is raw mock IPC plus jsdom, not production webview |
 | Diagnostics/repair/preferences | Required | Dashboard/settings | Dashboard/settings | Same system service |
 | Secret generation | Required | Required | Required | Explicit reveal/copy rules |
 | Stdin frames/exit codes | Required | Not applicable | Not applicable | Interface-specific exception |

@@ -4,9 +4,11 @@ import { LoaderCircle, SearchCheck, TriangleAlert } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import type { DetectedVaultPaths, OnboardingDraft } from "../contracts/form"
+import { storageProviderLabel } from "../contracts/form"
 import type { OnboardingIncompleteInspectionResult } from "../contracts"
 import { sanitizeDisplayText } from "../contracts/validation"
 import { normalizeOnboardingError, type OnboardingService } from "../service"
+import { buildStorageConfig } from "../hooks/request-mapping"
 import { SecretInput } from "./SecretInput"
 
 const INSPECTION_STATE_LABELS: Record<
@@ -21,7 +23,10 @@ const INSPECTION_STATE_LABELS: Record<
 const DATA_FILE_ARTIFACT = "data-file"
 const OWNER_KEY_ARTIFACT = "owner-key-file"
 const RECOVERY_KIT_ARTIFACT = "recovery-kit"
-const MONGODB_DATABASE_ARTIFACT = "mongodb-database"
+const REMOTE_DATABASE_ARTIFACTS = new Set([
+  "mongodb-database",
+  "postgres-database",
+])
 
 function artifactPaths(
   artifacts: OnboardingIncompleteInspectionResult["artifacts"],
@@ -79,13 +84,16 @@ export function IncompleteInspectionAction({
   const [inspection, setInspection] =
     useState<OnboardingIncompleteInspectionResult | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [mongoInspectionUri, setMongoInspectionUri] = useState("")
+  const [remoteInspectionUrl, setRemoteInspectionUrl] = useState("")
   const detectedVault = inspection
     ? detectedVaultPaths(inspection.artifacts)
     : null
-  const mongoDatabaseDetected =
+  const remoteDatabaseDetected =
     inspection !== null &&
-    artifactPaths(inspection.artifacts, MONGODB_DATABASE_ARTIFACT).length > 0
+    inspection.artifacts.some((artifact) =>
+      REMOTE_DATABASE_ARTIFACTS.has(artifact.artifactKind),
+    )
+  const providerLabel = storageProviderLabel(draft.storageType)
   const ambiguousLocalArtifacts =
     inspection !== null &&
     detectedVault === null &&
@@ -98,20 +106,11 @@ export function IncompleteInspectionAction({
     try {
       const result = await service.inspectIncomplete({
         profileId: draft.profileId,
-        storage:
-          draft.storageType === "mongodb"
-            ? {
-                type: "mongodb",
-                database: draft.mongoDatabase,
-                databaseCollection: draft.mongoDatabaseCollection,
-                vaultCollection: draft.mongoVaultCollection,
-                allowInsecureTransport: draft.mongoAllowInsecureTransport,
-              }
-            : { type: "local", dataFile: draft.localDataFile },
+        storage: buildStorageConfig(draft),
         keyFile: draft.keyFile,
         recoveryFile: draft.recoveryFile,
-        ...(draft.storageType === "mongodb" && mongoInspectionUri.length > 0
-          ? { mongoUri: mongoInspectionUri }
+        ...(draft.storageType !== "local" && remoteInspectionUrl.length > 0
+          ? { databaseUrl: remoteInspectionUrl }
           : {}),
       })
       setInspection(result)
@@ -122,7 +121,7 @@ export function IncompleteInspectionAction({
       // The one-time server-inspection credential is dropped immediately after
       // the IPC operation settles. JavaScript string erasure is best-effort,
       // but retaining it in React state would be an avoidable copy.
-      setMongoInspectionUri("")
+      setRemoteInspectionUrl("")
       setPending(false)
     }
   }
@@ -135,18 +134,22 @@ export function IncompleteInspectionAction({
           <p className="mt-1 text-caption text-muted-foreground">
             Inspection examines files left behind by an interrupted setup without
             decrypting them; it cannot prove a passphrase is correct. If you
-            supply the MongoDB URI, it is used once for a server lookup, held
+            supply the connection URL, it is used once for a server lookup, held
             only in memory, and never stored.
           </p>
         </div>
-        {draft.storageType === "mongodb" ? (
+        {draft.storageType !== "local" ? (
           <SecretInput
-            id="mongodb-inspection-uri"
-            label="MongoDB URI for one-time inspection"
-            value={mongoInspectionUri}
-            onChange={setMongoInspectionUri}
+            id="remote-inspection-url"
+            label={`${providerLabel} connection URL for one-time inspection`}
+            value={remoteInspectionUrl}
+            onChange={setRemoteInspectionUrl}
             description="Optional. Used only for this inspection, never persisted or returned. Leave empty to receive an explicit server-state-unknown result."
-            placeholder="mongodb://…"
+            placeholder={
+              draft.storageType === "mongodb"
+                ? "mongodb://…"
+                : "postgresql://…"
+            }
             disabled={pending || !service.isBackendAvailable()}
             autoComplete="off"
           />
@@ -259,11 +262,11 @@ export function IncompleteInspectionAction({
         </div>
       ) : null}
 
-      {inspection !== null && detectedVault === null && mongoDatabaseDetected ? (
+      {inspection !== null && detectedVault === null && remoteDatabaseDetected ? (
         <p className="mt-3 text-caption text-muted-foreground">
-          A MongoDB database was detected. Registering it needs a connection
-          URI, so no local path prefill is offered; enter the database details
-          and URI on the storage step.
+          A remote database was detected. Registering it needs a connection
+          URL, so no local path prefill is offered; enter the datastore details
+          and URL on the storage step.
         </p>
       ) : null}
 

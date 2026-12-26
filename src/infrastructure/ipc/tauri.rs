@@ -11,6 +11,7 @@ use crate::modules::credential::folders::FolderService;
 use crate::modules::credential::service::CredentialService;
 use crate::modules::credential::tags::TagService;
 use crate::modules::database::DatabaseService;
+use crate::modules::database::remote::{DEFAULT_POSTGRES_SCHEMA, PostgresFlavor, RemoteTarget};
 use crate::modules::environment::EnvironmentService;
 use crate::modules::execution::ExecutionService;
 use crate::modules::key::KeyService;
@@ -311,7 +312,7 @@ async fn onboarding_status(
                 key_file: Some(text("keyFile")),
                 recovery_file: Some(text("recoveryFile")),
                 config_dir: None,
-                mongo_uri: None,
+                database_url: None,
             })
             .map_err(|error| ipc_error(error.category, error.message))?;
         Ok(match inspection.assessment {
@@ -367,18 +368,38 @@ struct StorageConfig {
     database: Option<String>,
     database_collection: Option<String>,
     vault_collection: Option<String>,
+    schema: Option<String>,
     allow_insecure_transport: Option<bool>,
 }
 
 impl StorageConfig {
     fn selection(&self) -> StorageSelection {
+        let remote = |target: RemoteTarget| StorageSelection::Remote {
+            target,
+            allow_insecure_transport: self.allow_insecure_transport.unwrap_or(false),
+        };
         if self.kind == "mongodb" {
-            StorageSelection::MongoDb {
+            remote(RemoteTarget::MongoDb {
                 database: self.database.clone().unwrap_or_default(),
                 database_collection: self.database_collection.clone().unwrap_or_default(),
                 vault_collection: self.vault_collection.clone().unwrap_or_default(),
-                allow_insecure_transport: self.allow_insecure_transport.unwrap_or(false),
-            }
+            })
+        } else if self.kind == "postgresql" {
+            remote(RemoteTarget::Postgres {
+                flavor: PostgresFlavor::Standard,
+                schema: self
+                    .schema
+                    .clone()
+                    .unwrap_or_else(|| DEFAULT_POSTGRES_SCHEMA.to_owned()),
+            })
+        } else if self.kind == "neon" {
+            remote(RemoteTarget::Postgres {
+                flavor: PostgresFlavor::Neon,
+                schema: self
+                    .schema
+                    .clone()
+                    .unwrap_or_else(|| DEFAULT_POSTGRES_SCHEMA.to_owned()),
+            })
         } else if self.kind == "local" {
             StorageSelection::File {
                 data_file: self.data_file.clone().unwrap_or_default(),
@@ -436,7 +457,7 @@ struct InitTransport {
     #[serde(deserialize_with = "deserialize_secret_string")]
     recovery_passphrase_confirmation: SecretString,
     #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
-    mongo_uri: Option<SecretString>,
+    database_url: Option<SecretString>,
     config_dir: Option<String>,
 }
 
@@ -452,7 +473,7 @@ impl InitTransport {
             master_passphrase_confirmation: self.master_passphrase_confirmation,
             recovery_passphrase: self.recovery_passphrase,
             recovery_passphrase_confirmation: self.recovery_passphrase_confirmation,
-            mongo_uri: self.mongo_uri,
+            database_url: self.database_url,
             config_dir: self.config_dir,
         }
     }
@@ -497,7 +518,7 @@ fn destination_validation_failure(
     } else if error.message.starts_with("configuration directory") {
         ("storage.dataFile", "Configuration directory")
     } else {
-        ("mongoUri", "Storage")
+        ("databaseUrl", "Storage")
     };
     validation_failure(
         field,
@@ -588,7 +609,7 @@ struct ValidateStorageRequest {
     key_file: Option<String>,
     recovery_file: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
-    mongo_uri: Option<SecretString>,
+    database_url: Option<SecretString>,
 }
 
 #[tauri::command]
@@ -599,10 +620,10 @@ async fn onboarding_validate_storage(
     let service = state.service.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let selection = request.storage.selection();
-        let mongo_uri = request.mongo_uri;
+        let database_url = request.database_url;
         let result = service
             .engine()
-            .onboarding_validate_storage(&selection, mongo_uri.as_ref());
+            .onboarding_validate_storage(&selection, database_url.as_ref());
         let mut validation = match result {
             Ok(()) => validation_ok(),
             Err(error) => {
@@ -611,7 +632,7 @@ async fn onboarding_validate_storage(
                 let field = if error.message.starts_with("data file") {
                     "storage.dataFile"
                 } else {
-                    "mongoUri"
+                    "databaseUrl"
                 };
                 validation_failure(field, error)
             }
@@ -636,21 +657,24 @@ async fn onboarding_validate_storage(
                 validation = destination_validation_failure(&error);
             }
         }
-        // A reachable standalone mongod passes structural validation but
-        // cannot run Trvaru's transactions. Prove capability during this
-        // authoritative step validation so Continue stays blocked until the
-        // user edits the connection or switches to a local file. The probe
-        // is shared engine evidence; this adapter only maps its outcome.
+        // A reachable standalone mongod (or otherwise incapable remote
+        // deployment) passes structural validation but cannot run Trvaru's
+        // transactions. Prove capability during this authoritative step
+        // validation so Continue stays blocked until the user edits the
+        // connection or switches to a local file. The probe is shared engine
+        // evidence; this adapter only maps its outcome.
         if validation.valid
-            && let crate::modules::onboarding::service::StorageSelection::MongoDb {
+            && let crate::modules::onboarding::service::StorageSelection::Remote {
+                target,
                 allow_insecure_transport,
-                ..
             } = &selection
-            && let Some(uri) = mongo_uri.as_ref()
+            && let Some(url) = database_url.as_ref()
         {
-            let outcome = service
-                .engine()
-                .onboarding_test_connection(uri, *allow_insecure_transport);
+            let provider = target.provider_label();
+            let outcome =
+                service
+                    .engine()
+                    .onboarding_test_connection(target, url, *allow_insecure_transport);
             let connected = outcome
                 .get("ok")
                 .and_then(serde_json::Value::as_bool)
@@ -663,12 +687,12 @@ async fn onboarding_validate_storage(
                 validation = ValidationResult {
                     valid: false,
                     issues: vec![ValidationIssue {
-                        field: "mongoUri".into(),
+                        field: "databaseUrl".into(),
                         code: "connection".into(),
                         message: outcome
                             .get("detail")
                             .and_then(serde_json::Value::as_str)
-                            .unwrap_or("MongoDB connection failed")
+                            .unwrap_or("remote datastore connection failed")
                             .to_owned(),
                     }],
                 };
@@ -676,13 +700,11 @@ async fn onboarding_validate_storage(
                 validation = ValidationResult {
                     valid: false,
                     issues: vec![ValidationIssue {
-                        field: "mongoUri".into(),
+                        field: "databaseUrl".into(),
                         code: "unsupported-storage".into(),
-                        message: outcome
-                            .get("detail")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("MongoDB deployment does not support required transactions")
-                            .to_owned(),
+                        message: format!(
+                            "{provider} deployment does not support required transactions"
+                        ),
                     }],
                 };
             }
@@ -699,7 +721,7 @@ async fn onboarding_validate_storage(
 struct TestConnectionRequest {
     storage: StorageConfig,
     #[serde(deserialize_with = "deserialize_secret_string")]
-    mongo_uri: SecretString,
+    database_url: SecretString,
 }
 
 #[derive(Debug, Serialize)]
@@ -707,6 +729,12 @@ struct TestConnectionRequest {
 struct ConnectionTestResult {
     connected: bool,
     transaction_capable: bool,
+    /// Typed probe state (`available`, `timeout`, `tlsFailure`,
+    /// `notAuthorized`, `databaseMissing`, `permissionDenied`,
+    /// `disconnected`, …) so interfaces render actionable guidance.
+    state: String,
+    /// Sanitized probe detail; never contains the URL or credentials.
+    detail: String,
 }
 
 #[tauri::command]
@@ -716,17 +744,30 @@ async fn onboarding_test_connection(
 ) -> Result<ConnectionTestResult, IpcError> {
     let service = state.service.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let uri = request.mongo_uri;
-        let allow_insecure = match request.storage.selection() {
-            crate::modules::onboarding::service::StorageSelection::MongoDb {
+        let url = request.database_url;
+        let (target, allow_insecure) = match request.storage.selection() {
+            crate::modules::onboarding::service::StorageSelection::Remote {
+                target,
                 allow_insecure_transport,
-                ..
-            } => allow_insecure_transport,
-            crate::modules::onboarding::service::StorageSelection::File { .. } => false,
+            } => (target, allow_insecure_transport),
+            // A file-storage selection paired with a connection URL probes
+            // the deployment named by the URL's own scheme.
+            crate::modules::onboarding::service::StorageSelection::File { .. } => (
+                crate::modules::database::remote::remote_target_from_url_scheme(
+                    url.expose_secret(),
+                )
+                .ok_or_else(|| {
+                    ipc_error_named(
+                        "validation",
+                        "connection URL scheme must be mongodb or postgres",
+                    )
+                })?,
+                false,
+            ),
         };
         let value = service
             .engine()
-            .onboarding_test_connection(&uri, allow_insecure);
+            .onboarding_test_connection(&target, &url, allow_insecure);
         Ok(ConnectionTestResult {
             connected: value
                 .get("ok")
@@ -736,6 +777,16 @@ async fn onboarding_test_connection(
                 .get("transactionCapable")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
+            state: value
+                .get("state")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("disconnected")
+                .to_owned(),
+            detail: value
+                .get("detail")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
         })
     })
     .await
@@ -1199,8 +1250,10 @@ fn inspection_artifacts(
                 path,
                 if inspection.datastore_kind == "mongodb" {
                     "mongodb-database"
-                } else {
+                } else if inspection.datastore_kind == "file" {
                     "data-file"
+                } else {
+                    "postgres-database"
                 },
                 inspection.data_file,
                 inspection.data_consistency,
@@ -1261,12 +1314,12 @@ fn inspection_guidance(assessment: &str) -> (&'static str, bool, Vec<String>) {
                 "A lock or staging artifact remains even though no initialization artifacts were found. Verify that no initialization is still running before retrying.".to_owned(),
             ],
         ),
-        "ambiguous-mongodb-server-unverified" => (
+        "ambiguous-remote-server-unverified" => (
             "ambiguous",
             false,
             vec![
-                "MongoDB server-side initialization state could not be verified. Supply the deployment URI for a one-time in-memory inspection or verify the server manually before retrying.".to_owned(),
-                "The URI is never persisted or included in diagnostics. Do not assume the MongoDB collections are empty or complete while this state is unknown.".to_owned(),
+                "Remote server-side initialization state could not be verified. Supply the deployment URL for a one-time in-memory inspection or verify the server manually before retrying.".to_owned(),
+                "The URL is never persisted or included in diagnostics. Do not assume the remote datastore is empty or complete while this state is unknown.".to_owned(),
             ],
         ),
         "partial-artifacts-inconsistent" => (
@@ -1295,19 +1348,21 @@ fn inspection_guidance(assessment: &str) -> (&'static str, bool, Vec<String>) {
     }
 }
 
-fn mongodb_server_result(
+fn remote_server_result(
     inspection: &crate::modules::onboarding::service::IncompleteInspection,
-) -> Option<MongoServerInspectionResult> {
-    (inspection.datastore_kind == "mongodb").then(|| MongoServerInspectionResult {
-        state: inspection.mongo_server_inspection.state.as_str(),
-        database_revision: inspection.mongo_server_inspection.database_revision,
-        database_records_observed: inspection.mongo_server_inspection.database_records_observed,
+) -> Option<RemoteServerInspectionResult> {
+    (inspection.datastore_kind != "file").then(|| RemoteServerInspectionResult {
+        state: inspection.remote_server_inspection.state.as_str(),
+        database_revision: inspection.remote_server_inspection.database_revision,
+        database_records_observed: inspection
+            .remote_server_inspection
+            .database_records_observed,
         malformed_database_records_observed: inspection
-            .mongo_server_inspection
+            .remote_server_inspection
             .malformed_database_records_observed,
-        vault_records_observed: inspection.mongo_server_inspection.vault_records_observed,
+        vault_records_observed: inspection.remote_server_inspection.vault_records_observed,
         malformed_vault_records_observed: inspection
-            .mongo_server_inspection
+            .remote_server_inspection
             .malformed_vault_records_observed,
         consistency: inspection.data_consistency.as_str(),
     })
@@ -1323,12 +1378,12 @@ struct InspectIncompleteTransport {
     recovery_file: Option<String>,
     config_dir: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
-    mongo_uri: Option<SecretString>,
+    database_url: Option<SecretString>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct MongoServerInspectionResult {
+struct RemoteServerInspectionResult {
     state: &'static str,
     database_revision: Option<u64>,
     database_records_observed: Option<usize>,
@@ -1346,7 +1401,7 @@ struct IncompleteResult {
     artifacts: Vec<serde_json::Value>,
     guidance: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    mongodb_server: Option<MongoServerInspectionResult>,
+    remote_server: Option<RemoteServerInspectionResult>,
 }
 
 #[tauri::command]
@@ -1371,7 +1426,7 @@ async fn onboarding_inspect_incomplete(
             key_file: None,
             recovery_file: None,
             config_dir: None,
-            mongo_uri: None,
+            database_url: None,
         });
         let inspection = service
             .engine()
@@ -1381,19 +1436,19 @@ async fn onboarding_inspect_incomplete(
                 key_file: request.key_file,
                 recovery_file: request.recovery_file,
                 config_dir: request.config_dir,
-                mongo_uri: request.mongo_uri,
+                database_url: request.database_url,
             })
             .map_err(|error| ipc_error(error.category, error.message))?;
 
         let artifacts = inspection_artifacts(&inspection);
         let (state_name, retry_safe, guidance) = inspection_guidance(inspection.assessment);
-        let mongodb_server = mongodb_server_result(&inspection);
+        let remote_server = remote_server_result(&inspection);
         Ok(IncompleteResult {
             state: state_name,
             retry_safe,
             artifacts,
             guidance,
-            mongodb_server,
+            remote_server,
         })
     })
     .await
@@ -1566,9 +1621,13 @@ pub(crate) fn credential_organization_invoke_handler<R: tauri::Runtime>()
         super::storage::profile_status,
         super::storage::profile_use,
         super::storage::profile_remove,
+        super::storage::profile_rename,
+        super::storage::migration_preview,
         super::storage::profile_register,
         super::storage::database_status,
         super::storage::database_ping,
+        super::storage::postgres_compose_url,
+        super::storage::postgres_endpoint_info,
         super::storage::vault_admin_list,
         super::storage::vault_admin_create,
         super::storage::vault_admin_use,
@@ -1665,6 +1724,9 @@ fn onboarding_invoke_handler()
         onboarding_inspect_incomplete,
         onboarding_pick_directory,
         onboarding_pick_file,
+        // Wry-only like the other progress-emitting commands: AppHandle
+        // injection is not available under the mock runtime probes.
+        super::storage::migration_run,
         super::updater::updater_status,
         super::updater::updater_check,
         super::updater::updater_download,
@@ -1724,13 +1786,19 @@ fn run(
     folders: FolderService,
     tags: TagService,
     notes: NoteService,
+    migration: Arc<crate::modules::database::StorageMigrationService>,
 ) -> Result<(), IpcError> {
     let onboarding_state = DesktopOnboardingState::new(onboarding);
     let workspace_state = super::workspace::DesktopWorkspaceState::new(workspace);
     let organization_state =
         super::organization::DesktopOrganizationState::new(folders, tags, notes);
-    let storage_state =
-        super::storage::DesktopStorageState::new(profile, database, vault, credential.clone());
+    let storage_state = super::storage::DesktopStorageState::new(
+        profile,
+        database,
+        vault,
+        credential.clone(),
+        migration,
+    );
     let credential_state = DesktopCredentialState::new(credential.clone());
     let key_security_state = super::security::DesktopKeySecurityState::new(key, security);
     let execution_activity = super::updater::DesktopExecutionActivity::default();
@@ -1822,6 +1890,7 @@ pub struct TauriDesktopLauncher {
     folders: Arc<FolderService>,
     tags: Arc<TagService>,
     notes: Arc<NoteService>,
+    migration: Arc<crate::modules::database::StorageMigrationService>,
 }
 
 impl TauriDesktopLauncher {
@@ -1845,6 +1914,7 @@ impl TauriDesktopLauncher {
         folders: Arc<FolderService>,
         tags: Arc<TagService>,
         notes: Arc<NoteService>,
+        migration: Arc<crate::modules::database::StorageMigrationService>,
     ) -> Self {
         Self {
             onboarding,
@@ -1864,6 +1934,7 @@ impl TauriDesktopLauncher {
             folders,
             tags,
             notes,
+            migration,
         }
     }
 }
@@ -1888,6 +1959,7 @@ impl crate::core::contracts::DesktopLauncher for TauriDesktopLauncher {
             self.folders.as_ref().clone(),
             self.tags.as_ref().clone(),
             self.notes.as_ref().clone(),
+            self.migration.clone(),
         )
         .map_err(|error| crate::core::errors::AppError::unclassified(error.message))
     }
@@ -1897,9 +1969,10 @@ impl crate::core::contracts::DesktopLauncher for TauriDesktopLauncher {
 mod tests {
     use super::{
         CancellationSlotGuard, DefaultsResult, IncompleteResult, InitTransport,
-        InspectIncompleteTransport, IpcError, MongoServerInspectionResult, StorageConfig,
+        InspectIncompleteTransport, IpcError, RemoteServerInspectionResult, StorageConfig,
         VaultMetadataOut, failure_category_name, internal, valid_operation_id,
     };
+    use crate::modules::database::remote::RemoteTarget;
     use crate::modules::onboarding::service::{FailureCategory, StorageSelection};
     use crate::security::secrets::SecretString;
     use std::sync::atomic::AtomicBool;
@@ -1913,11 +1986,12 @@ mod tests {
             database: None,
             database_collection: None,
             vault_collection: None,
+            schema: None,
             allow_insecure_transport: None,
         };
         match storage.selection() {
             StorageSelection::File { data_file } => assert_eq!(data_file, ""),
-            StorageSelection::MongoDb { .. } => panic!("unexpected mongo selection"),
+            StorageSelection::Remote { .. } => panic!("unexpected remote selection"),
         }
     }
 
@@ -1934,7 +2008,7 @@ mod tests {
                 "masterPassphraseConfirmation":"master-passphrase-16+",
                 "recoveryPassphrase":"recovery-passphrase-16+",
                 "recoveryPassphraseConfirmation":"recovery-passphrase-16+",
-                "mongoUri":"mongodb://user:pass@127.0.0.1/trvaru",
+                "databaseUrl":"mongodb://user:pass@127.0.0.1/trvaru",
                 "configDir":"/safe/config"
             }"#,
         )
@@ -1950,14 +2024,20 @@ mod tests {
             "recovery-passphrase-16+"
         );
         assert_eq!(
-            request.mongo_uri.as_ref().map(SecretString::expose_secret),
+            request
+                .database_url
+                .as_ref()
+                .map(SecretString::expose_secret),
             Some("mongodb://user:pass@127.0.0.1/trvaru")
         );
         match request.storage {
-            StorageSelection::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
+            StorageSelection::Remote {
+                target:
+                    RemoteTarget::MongoDb {
+                        database,
+                        database_collection,
+                        vault_collection,
+                    },
                 allow_insecure_transport,
             } => {
                 assert_eq!(database, "trvaru");
@@ -1965,7 +2045,7 @@ mod tests {
                 assert_eq!(vault_collection, "vaults");
                 assert!(allow_insecure_transport);
             }
-            StorageSelection::File { .. } => panic!("unexpected local selection"),
+            _ => panic!("unexpected storage selection"),
         }
     }
 
@@ -1974,13 +2054,13 @@ mod tests {
         let transport: InspectIncompleteTransport = serde_json::from_str(
             r#"{
                 "profileId":"default",
-                "mongoUri":"mongodb://user:pass@127.0.0.1/trvaru"
+                "databaseUrl":"mongodb://user:pass@127.0.0.1/trvaru"
             }"#,
         )
         .expect("inspection transport must parse");
         assert_eq!(
             transport
-                .mongo_uri
+                .database_url
                 .as_ref()
                 .map(SecretString::expose_secret),
             Some("mongodb://user:pass@127.0.0.1/trvaru")
@@ -1991,13 +2071,13 @@ mod tests {
     }
 
     #[test]
-    fn incomplete_result_exposes_bounded_mongodb_state_without_secret_or_bound_field() {
+    fn incomplete_result_exposes_bounded_remote_state_without_secret_or_bound_field() {
         let result = IncompleteResult {
             state: "ambiguous",
             retry_safe: false,
             artifacts: Vec::new(),
             guidance: Vec::new(),
-            mongodb_server: Some(MongoServerInspectionResult {
+            remote_server: Some(RemoteServerInspectionResult {
                 state: "revision-1",
                 database_revision: Some(1),
                 database_records_observed: Some(1),
@@ -2009,9 +2089,9 @@ mod tests {
         };
         let value = serde_json::to_value(result).expect("serialize incomplete result");
         let server = value
-            .get("mongodbServer")
+            .get("remoteServer")
             .and_then(serde_json::Value::as_object)
-            .expect("MongoDB server object");
+            .expect("remote server object");
         assert_eq!(
             server.get("state").and_then(serde_json::Value::as_str),
             Some("revision-1")
@@ -2189,7 +2269,7 @@ mod tests {
         let text = value.to_string();
         for forbidden in [
             "passphrase",
-            "mongoUri",
+            "databaseUrl",
             "masterPassphrase",
             "recoveryPassphrase",
             "portableKey",

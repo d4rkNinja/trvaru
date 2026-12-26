@@ -1,8 +1,9 @@
 //! Inward storage port for encrypted database persistence. Implementations
-//! (file container, MongoDB) live in `infrastructure`; this contract is the
-//! only dependency direction feature modules may use.
+//! (file container, MongoDB, PostgreSQL) live in `infrastructure`; this
+//! contract is the only dependency direction feature modules may use.
 
 use crate::modules::database::documents::{DatabaseDocument, VaultDocument};
+pub(crate) use crate::modules::database::remote::{RemoteTarget, validate_remote_target};
 
 /// Number of collection entries inspected per onboarding reconciliation scan.
 ///
@@ -102,6 +103,24 @@ pub enum DatabaseVaultRead {
     },
 }
 
+/// Validates the routing invariants an [`DatabaseStorePort::import_snapshot`]
+/// call must satisfy before any storage write: every imported vault routes to
+/// the database being published and vault ids are unique. Violations are
+/// `Conflict` (the snapshot does not describe one coherent database), exactly
+/// like the vault-routing check in `create_vault_transactional`.
+pub(crate) fn validate_snapshot_routing(
+    database: &DatabaseDocument,
+    vaults: &[VaultDocument],
+) -> Result<(), StoreError> {
+    let mut seen = std::collections::HashSet::with_capacity(vaults.len());
+    for vault in vaults {
+        if vault.database_id != database.id || !seen.insert(vault.id.as_str()) {
+            return Err(StoreError::Conflict);
+        }
+    }
+    Ok(())
+}
+
 /// Zero-knowledge encrypted database store boundary. Implementations are
 /// structurally unable to decrypt: they only ever see ciphertext envelopes
 /// and non-secret routing metadata.
@@ -128,6 +147,27 @@ pub trait DatabaseStorePort: Send {
         &mut self,
         database: &DatabaseDocument,
         expected_revision: u64,
+    ) -> Result<(), StoreError>;
+
+    /// Atomically publishes a complete database snapshot — the database
+    /// document plus every vault document — into storage that does not yet
+    /// hold this database. Records are copied verbatim: ids, revisions, and
+    /// ciphertext envelopes are preserved exactly; nothing is re-encrypted
+    /// and no revision is bumped.
+    ///
+    /// Create-only contract used by cross-provider storage migration:
+    /// `Conflict` when that database id, any of the imported vault keys, or
+    /// (for container backends) an occupied destination file already exists.
+    /// Every imported vault must route to `database.id`; a foreign vault or
+    /// duplicate vault id is `Conflict`. The whole snapshot lands in one
+    /// atomic publication (file: one container write; MongoDB: one
+    /// multi-document transaction with majority+journal write concern;
+    /// PostgreSQL: one transaction including schema initialization), so a
+    /// failed import never leaves a partial database behind.
+    fn import_snapshot(
+        &mut self,
+        database: &DatabaseDocument,
+        vaults: &[VaultDocument],
     ) -> Result<(), StoreError>;
 
     /// Reads the database document by id.
@@ -215,7 +255,7 @@ pub trait DatabaseStorePort: Send {
 /// Connectivity state of a storage probe. `detail` is human-readable static
 /// text; this typed state is the machine-readable distinction consumers must
 /// switch on (metadata-only lookups never produce a probe at all, so a
-/// MongoDB profile that is merely registered is never reported with any of
+/// remote profile that is merely registered is never reported with any of
 /// these states, let alone as available).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProbeState {
@@ -229,6 +269,17 @@ pub enum ProbeState {
     /// The connection string or transport policy was rejected before any
     /// network contact.
     Invalid,
+    /// The server did not answer before the connect or probe deadline;
+    /// distinct from an outright refusal so operators can tell overload or
+    /// network latency apart from a closed port.
+    Timeout,
+    /// TLS negotiation or certificate verification failed.
+    TlsFailure,
+    /// The server answered but the named database does not exist.
+    DatabaseMissing,
+    /// The connection and credentials worked, but the role lacks the
+    /// privileges the storage contract requires.
+    PermissionDenied,
 }
 
 impl ProbeState {
@@ -240,11 +291,15 @@ impl ProbeState {
             Self::Disconnected => "disconnected",
             Self::NotAuthorized => "not-authorized",
             Self::Invalid => "invalid",
+            Self::Timeout => "timeout",
+            Self::TlsFailure => "tls-failure",
+            Self::DatabaseMissing => "database-missing",
+            Self::PermissionDenied => "permission-denied",
         }
     }
 }
 
-/// Sanitized MongoDB connectivity/transaction probe result.
+/// Sanitized remote-datastore connectivity/transaction probe result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreProbe {
     /// Whether the server was reachable and answered `ping`.
@@ -268,31 +323,40 @@ pub trait DatabaseStoreFactoryPort: Send + Sync {
         path: crate::shared::paths::ProtectedPathBuf,
     ) -> Box<dyn DatabaseStorePort + 'a>;
 
-    /// Connects to MongoDB using a secret URI supplied for this operation.
-    /// The implementation must use the URI in memory only.
+    /// Connects to the remote datastore described by `target` using a secret
+    /// connection URL supplied for this operation. The implementation must
+    /// use the URL in memory only.
     ///
     /// # Errors
-    /// Returns [`StoreError::Connection`] when the URI or connection is invalid.
-    fn mongo_store(
+    /// Returns [`StoreError::Connection`] when the URL or connection is
+    /// invalid, or [`StoreError::Authentication`] when credentials are
+    /// rejected.
+    fn remote_store(
         &self,
-        uri: &str,
-        database: &str,
-        database_collection: &str,
-        vault_collection: &str,
+        target: &RemoteTarget,
+        database_url: &str,
         allow_insecure_transport: bool,
     ) -> Result<Box<dyn DatabaseStorePort>, StoreError>;
 
-    /// Validates the URI transport policy without opening a connection.
+    /// Validates the URL transport policy without opening a connection.
     ///
     /// # Errors
-    /// Returns [`StoreError::Connection`] when the URI is invalid or uses
+    /// Returns [`StoreError::Connection`] when the URL is invalid or uses
     /// insecure non-loopback transport without explicit opt-in.
-    fn validate_mongo_transport(
+    fn validate_remote_transport(
         &self,
-        uri: &str,
+        target: &RemoteTarget,
+        database_url: &str,
         allow_insecure_transport: bool,
     ) -> Result<(), StoreError>;
 
-    /// Probes connectivity and transaction capability without persisting anything.
-    fn probe_mongo(&self, uri: &str, allow_insecure_transport: bool) -> StoreProbe;
+    /// Probes connectivity and transaction capability without persisting
+    /// anything. The `target` also scopes provider-specific capability and
+    /// schema-initialization checks.
+    fn probe_remote(
+        &self,
+        target: &RemoteTarget,
+        database_url: &str,
+        allow_insecure_transport: bool,
+    ) -> StoreProbe;
 }

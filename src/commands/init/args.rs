@@ -88,10 +88,12 @@ pub(crate) fn command() -> Command {
             "Set up your first encrypted vault. Interactive use is guided and defaults to local encrypted storage. \
              Non-interactive use requires --json (optionally --non-interactive) and exact newline stdin frames: \
              passphrase, passphrase confirmation, recovery passphrase, recovery passphrase confirmation. \
-             For MongoDB, --database-url-stdin prepends the MongoDB URL frame. Secrets are never accepted as arguments.",
+             For remote datastores (MongoDB, PostgreSQL, or Neon), --database-url-stdin prepends the connection URL frame. \
+             Secrets are never accepted as arguments.",
         )
         .mut_arg("datastore", |arg| {
-            arg.value_parser(["file", "local", "mongodb"]).hide_possible_values(false)
+            arg.value_parser(["file", "local", "mongodb", "postgresql", "postgres", "neon"])
+                .hide_possible_values(false)
         })
         .mut_arg("key-file", |arg| {
             arg.help("Protected portable-key file path (defaults to the platform onboarding location).")
@@ -107,6 +109,7 @@ pub(crate) fn command() -> Command {
         .mut_arg("collection", |arg| arg.hide(true))
         .mut_arg("database-collection", |arg| arg.hide(true))
         .mut_arg("vault-collection", |arg| arg.hide(true))
+        .mut_arg("schema", |arg| arg.hide(true))
         .mut_arg("allow-insecure-transport", |arg| arg.hide(true))
         .mut_arg("color", |arg| arg.conflicts_with("no-color"))
 }
@@ -166,6 +169,7 @@ mod tests {
             "collection",
             "database-collection",
             "vault-collection",
+            "schema",
             "database-url-stdin",
             "allow-insecure-transport",
         ] {
@@ -174,6 +178,26 @@ mod tests {
                 .find(|argument| argument.get_id() == id)
                 .expect("advanced argument is registered");
             assert!(argument.is_hide_set(), "{id} should be hidden");
+        }
+    }
+
+    #[test]
+    fn postgres_and_neon_datastores_are_accepted() {
+        for datastore in ["postgresql", "neon"] {
+            let matches = command()
+                .try_get_matches_from([
+                    "init",
+                    "--datastore",
+                    datastore,
+                    "--schema",
+                    "trvaru_app",
+                    "--database-url-stdin",
+                ])
+                .expect("valid PostgreSQL-family arguments");
+            assert_eq!(
+                matches.get_one::<String>("schema").map(String::as_str),
+                Some("trvaru_app")
+            );
         }
     }
 

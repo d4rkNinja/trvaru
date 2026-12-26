@@ -143,10 +143,10 @@ pub(crate) fn verify(
     let keys = context
         .services()
         .key_service::<crate::modules::key::KeyService>()?;
-    let (frames, mongo_uri) =
+    let (frames, database_url) =
         read_inputs_for_service(matches, keys.as_ref(), &["Key-file passphrase"])?;
     let verification = service
-        .verify_integrity(&request(matches, mongo_uri), &frames[0])
+        .verify_integrity(&request(matches, database_url), &frames[0])
         .map_err(key_error)?;
     let value = json!({
         "result": verification.result,

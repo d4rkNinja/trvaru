@@ -154,6 +154,16 @@ pub fn bootstrap() -> AppContext {
         clock.clone(),
     ));
     let database = Arc::new(DatabaseService::new(filesystem.clone(), stores.clone()));
+    let storage_migration = Arc::new(
+        crate::modules::database::migration::StorageMigrationService::new(
+            crypto.clone(),
+            filesystem.clone(),
+            locking.clone(),
+            stores.clone(),
+            profile.clone(),
+            clock.clone(),
+        ),
+    );
     let key = Arc::new(KeyService::new(
         crypto.clone(),
         filesystem.clone(),
@@ -171,6 +181,7 @@ pub fn bootstrap() -> AppContext {
         .with_service(FeatureArea::Database, database.clone())
         .with_profile_service(profile.clone())
         .with_database_service(database.clone())
+        .with_storage_migration_service(storage_migration.clone())
         .with_onboarding_service(onboarding.clone());
     let workspace = Arc::new(WorkspaceService::new(
         filesystem.clone(),
@@ -209,6 +220,7 @@ pub fn bootstrap() -> AppContext {
         folders,
         tags,
         notes,
+        storage_migration.clone(),
     )));
 
     AppContext::builder()

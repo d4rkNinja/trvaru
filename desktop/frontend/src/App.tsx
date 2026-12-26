@@ -310,7 +310,7 @@ function AppContent({
   // The profile/storage identity that unlocked the current shell. Lock
   // transitions must carry it onto the locked phase; starting from only a
   // vault id made every post-lock unlock fall back to local wording and the
-  // hidden optional URI branch even for MongoDB profiles.
+  // hidden optional URL branch even for remote-database profiles.
   const unlockedIdentityRef = useRef<{
     profileId?: string
     storageKind?: string
@@ -432,7 +432,7 @@ function AppContent({
         // engine verified is absent on this computer. There is nothing to
         // unlock, so route to onboarding (create new / register existing)
         // instead of showing an unlock form for a phantom vault. Flags that
-        // are true or absent (MongoDB, unlocked) keep the locked route.
+        // are true or absent (remote datastore, unlocked) keep the locked route.
         if (
           access.locked &&
           (access.storageFilePresent === false || access.keyFilePresent === false)
@@ -520,12 +520,9 @@ function AppContent({
               }
               unlockedIdentityRef.current = {
                 profileId: identity?.profileId,
-                storageKind:
-                  identity?.storageType === "mongodb"
-                    ? "mongodb"
-                    : identity?.storageType === "local"
-                      ? "local"
-                      : undefined,
+                // OnboardingStorageType already uses the datastore ids the
+                // unlock screen understands (local/mongodb/postgresql/neon).
+                storageKind: identity?.storageType,
                 storageLocation: identity?.storageLocation,
               }
               setPhase({

@@ -16,6 +16,10 @@ pub(crate) enum StorageKind {
     Local,
     /// User-managed zero-knowledge MongoDB storage.
     MongoDb,
+    /// User-managed zero-knowledge PostgreSQL storage.
+    PostgreSql,
+    /// Neon serverless zero-knowledge PostgreSQL storage.
+    Neon,
 }
 
 impl StorageKind {
@@ -24,7 +28,15 @@ impl StorageKind {
         match self {
             Self::Local => "local",
             Self::MongoDb => "mongodb",
+            Self::PostgreSql => "postgresql",
+            Self::Neon => "neon",
         }
+    }
+
+    /// Whether the selection routes to a remote datastore and therefore needs
+    /// a per-operation connection URL through the approved secret channel.
+    pub(crate) const fn is_remote(self) -> bool {
+        !matches!(self, Self::Local)
     }
 }
 
@@ -59,6 +71,7 @@ pub(crate) struct InitCliOptions {
     pub(crate) database: Option<String>,
     pub(crate) database_collection: Option<String>,
     pub(crate) vault_collection: Option<String>,
+    pub(crate) schema: Option<String>,
     pub(crate) flags: InitFlags,
 }
 
@@ -69,8 +82,12 @@ impl InitCliOptions {
     pub(crate) fn from_matches(matches: &ArgMatches) -> Result<Self, AppError> {
         let storage = explicit_value(matches, "datastore").map(|value| match value.as_str() {
             "mongodb" => StorageKind::MongoDb,
+            "postgresql" | "postgres" => StorageKind::PostgreSql,
+            "neon" => StorageKind::Neon,
             "file" | "local" => StorageKind::Local,
-            _ => unreachable!("clap restricts --datastore to file, local, or mongodb"),
+            _ => unreachable!(
+                "clap restricts --datastore to file, local, mongodb, postgresql, or neon"
+            ),
         });
 
         let legacy_vault_name = explicit_value(matches, "vault");
@@ -103,6 +120,7 @@ impl InitCliOptions {
             database: explicit_value(matches, "database"),
             database_collection: explicit_value(matches, "database-collection"),
             vault_collection: explicit_vault_collection.or(legacy_collection),
+            schema: explicit_value(matches, "schema"),
             flags: InitFlags {
                 legacy: matches.get_flag("legacy"),
                 no_tui: matches.get_flag("no-tui"),
@@ -136,39 +154,57 @@ impl InitCliOptions {
             ));
         }
 
-        match self.storage_or_default() {
-            StorageKind::Local => {
-                if self.flags.database_url_stdin {
-                    return Err(AppError::usage(
-                        "--database-url-stdin requires --datastore mongodb.",
-                    ));
-                }
-                if self.database.is_some()
-                    || self.database_collection.is_some()
-                    || self.vault_collection.is_some()
-                {
-                    return Err(AppError::usage(
-                        "MongoDB database and collection options require --datastore mongodb.",
-                    ));
-                }
-                if self.flags.allow_insecure_transport {
-                    return Err(AppError::usage(
-                        "--allow-insecure-transport requires --datastore mongodb.",
-                    ));
-                }
+        let storage = self.storage_or_default();
+        if !storage.is_remote() {
+            if self.flags.database_url_stdin {
+                return Err(AppError::usage(
+                    "--database-url-stdin requires a remote datastore (--datastore mongodb, postgresql, or neon).",
+                ));
             }
-            StorageKind::MongoDb => {
-                if self.data_file.is_some() {
-                    return Err(AppError::usage(
-                        "--data-file requires local encrypted file storage.",
-                    ));
-                }
-                if self.flags.non_interactive && !self.flags.database_url_stdin {
-                    return Err(AppError::usage(
-                        "Non-interactive MongoDB onboarding requires --database-url-stdin as the approved secret input channel.",
-                    ));
-                }
+            if self.database.is_some()
+                || self.database_collection.is_some()
+                || self.vault_collection.is_some()
+            {
+                return Err(AppError::usage(
+                    "MongoDB database and collection options require --datastore mongodb.",
+                ));
             }
+            if self.schema.is_some() {
+                return Err(AppError::usage(
+                    "--schema requires a PostgreSQL-family datastore (--datastore postgresql or neon).",
+                ));
+            }
+            if self.flags.allow_insecure_transport {
+                return Err(AppError::usage(
+                    "--allow-insecure-transport requires a remote datastore (--datastore mongodb, postgresql, or neon).",
+                ));
+            }
+            return Ok(());
+        }
+        if self.data_file.is_some() {
+            return Err(AppError::usage(
+                "--data-file requires local encrypted file storage.",
+            ));
+        }
+        if self.flags.non_interactive && !self.flags.database_url_stdin {
+            return Err(AppError::usage(format!(
+                "Non-interactive {} onboarding requires --database-url-stdin as the approved secret input channel.",
+                storage.as_str()
+            )));
+        }
+        if storage != StorageKind::MongoDb
+            && (self.database.is_some()
+                || self.database_collection.is_some()
+                || self.vault_collection.is_some())
+        {
+            return Err(AppError::usage(
+                "--database, --database-collection, and --vault-collection are MongoDB routing options and require --datastore mongodb.",
+            ));
+        }
+        if storage == StorageKind::MongoDb && self.schema.is_some() {
+            return Err(AppError::usage(
+                "--schema is a PostgreSQL-family routing option and requires --datastore postgresql or neon.",
+            ));
         }
         Ok(())
     }

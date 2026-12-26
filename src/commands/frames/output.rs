@@ -3,20 +3,20 @@
 pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     (
         "init",
-        "[mongodb-url only with --datastore mongodb --database-url-stdin,] passphrase, passphrase-confirm, recovery-passphrase, recovery-passphrase-confirm (modern database-container init; recovery frames are mandatory and --legacy is unsupported)",
+        "[database-url only with --datastore mongodb --database-url-stdin,] passphrase, passphrase-confirm, recovery-passphrase, recovery-passphrase-confirm (modern database-container init; recovery frames are mandatory and --legacy is unsupported)",
     ),
     ("auth status", "(none; reads no secrets)"),
     (
         "auth verify",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "auth change-passphrase",
-        "current-passphrase, new-passphrase, new-passphrase-confirm, [mongodb-url with --database-url-stdin]",
+        "current-passphrase, new-passphrase, new-passphrase-confirm, [database-url with --database-url-stdin]",
     ),
     (
         "auth recover",
-        "recovery-passphrase, new-owner-passphrase, new-owner-passphrase-confirm, [mongodb-url with --database-url-stdin]",
+        "recovery-passphrase, new-owner-passphrase, new-owner-passphrase-confirm, [database-url with --database-url-stdin]",
     ),
     (
         "destroy",
@@ -24,80 +24,86 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ),
     (
         "add",
-        "passphrase, [mongodb-url with --database-url-stdin,] then at most one command frame: value (--value-stdin/--value-stdin-base64), values-json (--values-stdin), or definition-json (--definition-stdin)",
+        "passphrase, [database-url with --database-url-stdin,] then at most one command frame: value (--value-stdin/--value-stdin-base64), values-json (--values-stdin), or definition-json (--definition-stdin)",
     ),
-    ("get", "passphrase, [mongodb-url with --database-url-stdin]"),
-    ("ls", "passphrase, [mongodb-url with --database-url-stdin]"),
+    (
+        "get",
+        "passphrase, [database-url with --database-url-stdin]",
+    ),
+    ("ls", "passphrase, [database-url with --database-url-stdin]"),
     (
         "list",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "edit",
-        "passphrase, [mongodb-url with --database-url-stdin,] values-json patch (only with --values-stdin)",
+        "passphrase, [database-url with --database-url-stdin,] values-json patch (only with --values-stdin)",
     ),
     (
         "remove",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "view",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "stats",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
-    ("has", "passphrase, [mongodb-url with --database-url-stdin]"),
-    ("rm", "passphrase, [mongodb-url with --database-url-stdin]"),
-    ("mv", "passphrase, [mongodb-url with --database-url-stdin]"),
+    (
+        "has",
+        "passphrase, [database-url with --database-url-stdin]",
+    ),
+    ("rm", "passphrase, [database-url with --database-url-stdin]"),
+    ("mv", "passphrase, [database-url with --database-url-stdin]"),
     (
         "credential create",
-        "passphrase, [mongodb-url with --database-url-stdin,] then at most one command frame: value (--value-stdin), values-json (--values-stdin), or definition-json (--definition-stdin)",
+        "passphrase, [database-url with --database-url-stdin,] then at most one command frame: value (--value-stdin), values-json (--values-stdin), or definition-json (--definition-stdin)",
     ),
     (
         "credential list",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "credential show",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "credential edit",
-        "passphrase, [mongodb-url with --database-url-stdin,] values-json patch (only with --values-stdin)",
+        "passphrase, [database-url with --database-url-stdin,] values-json patch (only with --values-stdin)",
     ),
     (
         "credential rename",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "credential duplicate",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "credential remove",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "credential field add",
-        "passphrase, [mongodb-url with --database-url-stdin,] then at most one direct-value frame: value (--value-stdin) or base64-value (--value-stdin-base64)",
+        "passphrase, [database-url with --database-url-stdin,] then at most one direct-value frame: value (--value-stdin) or base64-value (--value-stdin-base64)",
     ),
     (
         "credential field list",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "credential field get",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "credential field edit",
-        "passphrase, [mongodb-url with --database-url-stdin,] value (--value-stdin) or values-json patch (--values-stdin)",
+        "passphrase, [database-url with --database-url-stdin,] value (--value-stdin) or values-json patch (--values-stdin)",
     ),
     (
         "credential field remove",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     ("template list", "(none; reads no secrets)"),
     ("template show", "(none; reads no secrets)"),
@@ -107,51 +113,51 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ),
     (
         "vault list",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "vault status",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "item create",
-        "passphrase, [mongodb-url with --database-url-stdin,] then at most one command frame: value (--value-stdin), values-json (--values-stdin), or definition-json (--definition-stdin)",
+        "passphrase, [database-url with --database-url-stdin,] then at most one command frame: value (--value-stdin), values-json (--values-stdin), or definition-json (--definition-stdin)",
     ),
     (
         "item list",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "item show",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "item rename",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "item remove",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "field list",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "field get",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "field remove",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "doctor",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "doctor health",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     ("recovery create", "key-passphrase, recovery-passphrase"),
     ("recovery verify", "recovery-passphrase"),
@@ -163,59 +169,59 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ("recovery status", "(none; reads no secrets)"),
     (
         "key copy",
-        "source-passphrase, new-passphrase, new-passphrase-confirm, [mongodb-url with --database-url-stdin]",
+        "source-passphrase, new-passphrase, new-passphrase-confirm, [database-url with --database-url-stdin]",
     ),
     (
         "key rewrap",
-        "old-passphrase, new-passphrase, new-passphrase-confirm, [mongodb-url with --database-url-stdin]",
+        "old-passphrase, new-passphrase, new-passphrase-confirm, [database-url with --database-url-stdin]",
     ),
     (
         "db init",
-        "[mongodb-url,] label, passphrase, passphrase-confirm",
+        "[database-url,] label, passphrase, passphrase-confirm",
     ),
-    ("db status", "passphrase, [mongodb-url]"),
-    ("db key status", "passphrase, [mongodb-url]"),
-    ("db doctor health", "passphrase, [mongodb-url]"),
-    ("db vault create", "passphrase, [mongodb-url]"),
-    ("db vault list", "passphrase, [mongodb-url]"),
-    ("db vault status", "passphrase, [mongodb-url]"),
-    ("db vault rename", "passphrase, [mongodb-url]"),
-    ("db vault remove", "passphrase, [mongodb-url]"),
-    ("db vault use", "passphrase, [mongodb-url]"),
+    ("db status", "passphrase, [database-url]"),
+    ("db key status", "passphrase, [database-url]"),
+    ("db doctor health", "passphrase, [database-url]"),
+    ("db vault create", "passphrase, [database-url]"),
+    ("db vault list", "passphrase, [database-url]"),
+    ("db vault status", "passphrase, [database-url]"),
+    ("db vault rename", "passphrase, [database-url]"),
+    ("db vault remove", "passphrase, [database-url]"),
+    ("db vault use", "passphrase, [database-url]"),
     (
         "db key create",
-        "passphrase, share-passphrase, share-passphrase-confirm, [mongodb-url]",
+        "passphrase, share-passphrase, share-passphrase-confirm, [database-url]",
     ),
     (
         "db recovery create",
-        "[mongodb-url,] passphrase, rec-passphrase, rec-passphrase-confirm",
+        "[database-url,] passphrase, rec-passphrase, rec-passphrase-confirm",
     ),
     (
         "db recovery verify",
-        "[mongodb-url,] passphrase, rec-passphrase",
+        "[database-url,] passphrase, rec-passphrase",
     ),
-    ("db recovery status", "[mongodb-url,] passphrase"),
-    ("db recovery revoke", "[mongodb-url,] passphrase"),
+    ("db recovery status", "[database-url,] passphrase"),
+    ("db recovery revoke", "[database-url,] passphrase"),
     (
         "db recovery use",
         "routing frames, then recovery-passphrase, new-passphrase, new-passphrase-confirm",
     ),
     (
         "field set",
-        "passphrase, [mongodb-url with --database-url-stdin,] value (--value-stdin or --value-stdin-base64)",
+        "passphrase, [database-url with --database-url-stdin,] value (--value-stdin or --value-stdin-base64)",
     ),
-    ("note add", "passphrase, note-content, [mongodb-url]"),
-    ("policy mode", "[mongodb-url,] passphrase"),
-    ("grant create", "[mongodb-url,] passphrase"),
-    ("audit", "[mongodb-url,] passphrase"),
-    ("run", "passphrase, [mongodb-url]"),
+    ("note add", "passphrase, note-content, [database-url]"),
+    ("policy mode", "[database-url,] passphrase"),
+    ("grant create", "[database-url,] passphrase"),
+    ("audit", "[database-url,] passphrase"),
+    ("run", "passphrase, [database-url]"),
     (
         "env variable add",
-        "passphrase, [mongodb-url with --database-url-stdin,] then at most one direct-value frame: value (--value-stdin) or base64-value (--value-stdin-base64)",
+        "passphrase, [database-url with --database-url-stdin,] then at most one direct-value frame: value (--value-stdin) or base64-value (--value-stdin-base64)",
     ),
     (
         "env variable update",
-        "passphrase, [mongodb-url with --database-url-stdin,] then at most one direct-value frame: value (--value-stdin) or base64-value (--value-stdin-base64)",
+        "passphrase, [database-url with --database-url-stdin,] then at most one direct-value frame: value (--value-stdin) or base64-value (--value-stdin-base64)",
     ),
     (
         "backup create",
@@ -225,23 +231,23 @@ pub(crate) const CONTRACTS: &[(&str, &str)] = &[
     ("backup restore", "backup-passphrase"),
     (
         "backup restore-firewall",
-        "[mongodb-url with --database-url-stdin,] passphrase, archive-passphrase",
+        "[database-url with --database-url-stdin,] passphrase, archive-passphrase",
     ),
     (
         "import env",
-        "passphrase, [mongodb-url with --database-url-stdin]",
+        "passphrase, [database-url with --database-url-stdin]",
     ),
     (
         "import archive",
-        "[mongodb-url with --database-url-stdin,] passphrase, archive-passphrase",
+        "[database-url with --database-url-stdin,] passphrase, archive-passphrase",
     ),
     (
         "export",
-        "[mongodb-url with --database-url-stdin,] passphrase, archive-passphrase, archive-passphrase-confirm",
+        "[database-url with --database-url-stdin,] passphrase, archive-passphrase, archive-passphrase-confirm",
     ),
     (
         "generate",
-        "[mongodb-url with --database-url-stdin,] passphrase (only when storing under a name; --reveal reads no secrets)",
+        "[database-url with --database-url-stdin,] passphrase (only when storing under a name; --reveal reads no secrets)",
     ),
 ];
 
@@ -297,7 +303,7 @@ mod tests {
                 .find("passphrase")
                 .expect("passphrase frame documented");
             let mongo = rendered
-                .find("mongodb-url")
+                .find("database-url")
                 .expect("MongoDB frame documented");
             assert!(
                 passphrase < mongo,

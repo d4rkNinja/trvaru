@@ -36,7 +36,7 @@ interface ResetContextState {
   profileId: string
   configDir: string
   keyFile: string
-  mongoUri: string
+  databaseUrl: string
   allowInsecureTransport: boolean
 }
 
@@ -44,7 +44,7 @@ const emptyContext: ResetContextState = {
   profileId: "",
   configDir: "",
   keyFile: "",
-  mongoUri: "",
+  databaseUrl: "",
   allowInsecureTransport: false,
 }
 
@@ -53,7 +53,7 @@ function toKeyContext(context: ResetContextState): KeyContextInput {
     ...(context.profileId.trim() ? { profileId: context.profileId.trim() } : {}),
     ...(context.configDir.trim() ? { configDir: context.configDir.trim() } : {}),
     ...(context.keyFile.trim() ? { keyFile: context.keyFile.trim() } : {}),
-    ...(context.mongoUri ? { mongoUri: context.mongoUri } : {}),
+    ...(context.databaseUrl ? { databaseUrl: context.databaseUrl } : {}),
     ...(context.allowInsecureTransport ? { allowInsecureTransport: true } : {}),
   }
 }
@@ -140,11 +140,11 @@ function ContextFields({
           />
         </div>
         <SecretInput
-          id={`${idPrefix}-mongo-uri`}
-          label="MongoDB connection URI"
-          value={value.mongoUri}
+          id={`${idPrefix}-database-url`}
+          label="Remote database connection URL"
+          value={value.databaseUrl}
           disabled={disabled}
-          onChange={(mongoUri) => onChange({ ...value, mongoUri })}
+          onChange={(databaseUrl) => onChange({ ...value, databaseUrl })}
           autoComplete="off"
           description="Only needed when your vault uses remote database storage. Used once for this operation and never stored."
         />
@@ -198,7 +198,7 @@ export function RecoveryResetDialog({
     setRecoveryPassphrase("")
     setNewPassphrase("")
     setConfirmation("")
-    setContext((current) => ({ ...current, mongoUri: "" }))
+    setContext((current) => ({ ...current, databaseUrl: "" }))
   }
 
   const close = (next: boolean) => {

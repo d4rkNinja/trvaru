@@ -85,7 +85,7 @@ mod tests {
                         master_passphrase_confirmation: SecretString::new(MASTER.to_owned()),
                         recovery_passphrase: SecretString::new(RECOVERY.to_owned()),
                         recovery_passphrase_confirmation: SecretString::new(RECOVERY.to_owned()),
-                        mongo_uri: None,
+                        database_url: None,
                         config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
                     },
                     &NeverCancelled,
@@ -105,7 +105,7 @@ mod tests {
                     profile_id: None,
                     config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
                     vault_id: None,
-                    mongo_uri: None,
+                    database_url: None,
                     allow_insecure_transport: false,
                 })
                 .expect("unlock must succeed");

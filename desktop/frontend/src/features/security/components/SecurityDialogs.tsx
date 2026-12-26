@@ -28,14 +28,14 @@ import { normalizeSecurityError } from "../service"
 interface ContextState {
   profileId: string
   keyFile: string
-  mongoUri: string
+  databaseUrl: string
   allowInsecureTransport: boolean
 }
 
 const emptyContext: ContextState = {
   profileId: "",
   keyFile: "",
-  mongoUri: "",
+  databaseUrl: "",
   allowInsecureTransport: false,
 }
 
@@ -43,7 +43,7 @@ function transportContext(context: ContextState) {
   return {
     ...(context.profileId ? { profileId: context.profileId } : {}),
     ...(context.keyFile ? { keyFile: context.keyFile } : {}),
-    ...(context.mongoUri ? { mongoUri: context.mongoUri } : {}),
+    ...(context.databaseUrl ? { databaseUrl: context.databaseUrl } : {}),
     ...(context.allowInsecureTransport ? { allowInsecureTransport: true } : {}),
   }
 }
@@ -100,11 +100,11 @@ function ContextFields({
           />
         </div>
         <SecretInput
-          id={`${idPrefix}-mongo-uri`}
-          label="MongoDB URI for this operation"
-          value={value.mongoUri}
+          id={`${idPrefix}-database-url`}
+          label="Remote database connection URL for this operation"
+          value={value.databaseUrl}
           disabled={disabled}
-          onChange={(mongoUri) => onChange({ ...value, mongoUri })}
+          onChange={(databaseUrl) => onChange({ ...value, databaseUrl })}
           description="Used only for this operation. It is not stored in browser storage or profile configuration."
         />
         <label className="flex items-start gap-2 text-sm [&_[data-slot=checkbox]]:mt-px">
@@ -113,7 +113,7 @@ function ContextFields({
             disabled={disabled}
             onCheckedChange={(checked) => onChange({ ...value, allowInsecureTransport: checked === true })}
           />
-          <span>Allow insecure MongoDB transport for this operation. Prefer encrypted transport.</span>
+          <span>Allow insecure remote transport for this operation. Prefer encrypted transport.</span>
         </label>
       </CollapsibleContent>
     </Collapsible>
@@ -175,7 +175,7 @@ export function VerifySecurityDialog({
 
   const clearSecrets = () => {
     setPassphrase("")
-    setContext((current) => ({ ...current, mongoUri: "" }))
+    setContext((current) => ({ ...current, databaseUrl: "" }))
   }
   const close = (next: boolean) => {
     if (!next) {
@@ -284,7 +284,7 @@ export function ChangePassphraseDialog({
     setCurrentPassphrase("")
     setNewPassphrase("")
     setConfirmation("")
-    setContext((current) => ({ ...current, mongoUri: "" }))
+    setContext((current) => ({ ...current, databaseUrl: "" }))
   }
   const close = (next: boolean) => {
     if (!next) {
@@ -449,7 +449,7 @@ export function CopyProtectedKeyDialog({
     setCurrentPassphrase("")
     setDestinationPassphrase("")
     setConfirmation("")
-    setContext((current) => ({ ...current, mongoUri: "" }))
+    setContext((current) => ({ ...current, databaseUrl: "" }))
   }
   const close = (next: boolean) => {
     if (!next) {
@@ -620,7 +620,7 @@ export function CreateShareKeyDialog({
     setCurrentPassphrase("")
     setSharePassphrase("")
     setConfirmation("")
-    setContext((current) => ({ ...current, mongoUri: "" }))
+    setContext((current) => ({ ...current, databaseUrl: "" }))
   }
   const close = (next: boolean) => {
     if (!next) {

@@ -53,7 +53,7 @@ export function UnlockScreen({
   vaultId?: string
   /** Resolved profile id this unlock targets, when the engine reports it. */
   profileId?: string
-  /** "local" | "mongodb" for the stored profile this unlock targets. */
+  /** provider datastore id ("file" / "mongodb" / "postgresql" / "neon") for the stored profile this unlock targets. */
   storageKind?: string
   /**
    * Non-secret stored location (local data-file path, or database/collection).
@@ -84,7 +84,7 @@ export function UnlockScreen({
 }) {
   const [passphrase, setPassphrase] = useState("")
   const [showPassphrase, setShowPassphrase] = useState(false)
-  const [mongoUri, setMongoUri] = useState("")
+  const [databaseUrl, setDatabaseUrl] = useState("")
   const [phase, setPhase] = useState<UnlockPhase>("idle")
   const [error, setError] = useState<string | null>(null)
   const [authFailures, setAuthFailures] = useState(0)
@@ -96,7 +96,7 @@ export function UnlockScreen({
   // other secret surface. Non-secret fields keep their values.
   useClearOnWindowChange(() => {
     setPassphrase("")
-    setMongoUri("")
+    setDatabaseUrl("")
     setShowPassphrase(false)
   })
 
@@ -111,8 +111,18 @@ export function UnlockScreen({
   const storageMissing = storageFilePresent === false
   const keyMissing = keyFilePresent === false && !storageMissing
   const missingFile = storageMissing || keyFilePresent === false
-  const isMongo =
-    storageKind === "mongodb" || storageKind === "mongo" || storageKind === "remote"
+  const isRemote =
+    storageKind === "mongodb" || storageKind === "mongo" || storageKind === "remote" ||
+    storageKind === "postgresql" || storageKind === "neon"
+  const providerLabel =
+    storageKind === "postgresql"
+      ? "PostgreSQL"
+      : storageKind === "neon"
+        ? "Neon"
+        : "MongoDB"
+  const urlPlaceholder = storageKind === "postgresql" || storageKind === "neon"
+    ? "postgresql://…"
+    : "mongodb://…"
   const profileLabel = profileId ?? "the current profile"
   const lockState: LockMatrixState =
     phase === "success"
@@ -126,10 +136,10 @@ export function UnlockScreen({
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
-    if (isMongo && mongoUri.trim().length === 0) {
+    if (isRemote && databaseUrl.trim().length === 0) {
       setPhase("error")
       setError(
-        `Profile ${profileLabel} uses MongoDB storage. Enter its connection URI below; it is required for this unlock and is never saved.`,
+        `Profile ${profileLabel} uses ${providerLabel} storage. Enter its connection URL below; it is required for this unlock and is never saved.`,
       )
       return
     }
@@ -139,14 +149,14 @@ export function UnlockScreen({
       const status = await service.unlock({
         passphrase,
         ...(vaultId ? { vaultId } : {}),
-        ...(mongoUri.trim().length > 0 ? { mongoUri } : {}),
+        ...(databaseUrl.trim().length > 0 ? { databaseUrl } : {}),
       })
       // The engine authenticated the catalog but resolved no vault: this
       // profile has no default and the database holds several vaults. Offer
       // the vault choice in place instead of dead-ending the unlock.
       if (status.vaultSelectionRequired) {
         setPassphrase("")
-        setMongoUri("")
+        setDatabaseUrl("")
         try {
           const choices = await createTauriStorageService().listVaults()
           if (choices.length === 0) {
@@ -175,7 +185,7 @@ export function UnlockScreen({
       // secret fields are cleared before the beat, so no passphrase lingers
       // on screen while the mark settles.
       setPassphrase("")
-      setMongoUri("")
+      setDatabaseUrl("")
       setPhase("success")
       successTimer.current = window.setTimeout(() => onUnlocked(status), 420)
     } catch (cause) {
@@ -216,7 +226,7 @@ export function UnlockScreen({
         return
       }
       setPassphrase("")
-      setMongoUri("")
+      setDatabaseUrl("")
       setPhase("success")
       successTimer.current = window.setTimeout(() => onUnlocked(status), 420)
     } catch (cause) {
@@ -246,8 +256,8 @@ export function UnlockScreen({
             </div>
             <h1 className="text-3xl font-semibold tracking-tight">Unlock vault</h1>
             <p className="text-sm leading-6 text-muted-foreground">
-              {isMongo
-                ? `Unlock MongoDB profile ${profileLabel}. Enter the master passphrase and the connection URI for this session; the URI is required and never saved.`
+              {isRemote
+                ? `Unlock ${providerLabel} profile ${profileLabel}. Enter the master passphrase and the connection URL for this session; the URL is required and never saved.`
                 : vaultId
                   ? "Enter the master passphrase for the selected vault. Access stays scoped to it until you lock or switch."
                   : "Enter the master passphrase to unlock credential access for this session."}
@@ -316,7 +326,7 @@ export function UnlockScreen({
                 title={storageLocation}
               >
                 Stored vault: {storageLocation}
-                {storageKind === "mongodb" ? " (remote database)" : ""}
+                {isRemote ? " (remote database)" : ""}
               </p>
             ) : !storageMissing && !keyMissing ? (
               <p className="pt-1 text-caption text-muted-foreground">
@@ -402,22 +412,22 @@ export function UnlockScreen({
               </InputGroup>
             </div>
 
-            {isMongo ? (
+            {isRemote ? (
               <div className="grid gap-2">
-                <Label htmlFor="unlock-mongo-uri">
-                  MongoDB connection URI (required for profile {profileLabel})
+                <Label htmlFor="unlock-database-url">
+                  {providerLabel} connection URL (required for profile {profileLabel})
                 </Label>
                 <InputGroup>
                   <InputGroupInput
-                    id="unlock-mongo-uri"
+                    id="unlock-database-url"
                     type={showPassphrase ? "text" : "password"}
-                    value={mongoUri}
-                    onChange={(event) => setMongoUri(event.target.value)}
+                    value={databaseUrl}
+                    onChange={(event) => setDatabaseUrl(event.target.value)}
                     autoComplete="off"
                     autoCapitalize="off"
                     autoCorrect="off"
                     spellCheck={false}
-                    placeholder="mongodb://…"
+                    placeholder={urlPlaceholder}
                     required
                     disabled={busy}
                     aria-invalid={phase === "error" || undefined}
@@ -440,7 +450,7 @@ export function UnlockScreen({
                   </InputGroupAddon>
                 </InputGroup>
                 <p className="text-caption text-muted-foreground">
-                  Required to reach this MongoDB profile. Used once for this
+                  Required to reach this {providerLabel} profile. Used once for this
                   unlock session and never saved.
                 </p>
               </div>
@@ -459,7 +469,7 @@ export function UnlockScreen({
                 busy ||
                 missingFile ||
                 passphrase.length === 0 ||
-                (isMongo && mongoUri.trim().length === 0)
+                (isRemote && databaseUrl.trim().length === 0)
               }
             >
               {phase === "processing" ? (
@@ -515,7 +525,7 @@ export function UnlockScreen({
           <footer className="mx-auto mt-10 flex w-full max-w-md flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span>Locked</span>
           <span aria-hidden="true">·</span>
-          <span>{storageKind === "mongodb" ? "Remote database" : "On this device"}</span>
+          <span>{isRemote ? "Remote database" : "On this device"}</span>
           <span aria-hidden="true">·</span>
           <span className="font-technical">{APP_VERSION_LABEL}</span>
           <span aria-hidden="true">·</span>

@@ -445,7 +445,9 @@ cancels; a failed removal never advances the anchor.
 migrated-vault-label`; with `--initialize` (file destination): 7 frames —
 `[mongodb-url,] source-passphrase, expected-source-label,
 destination-passphrase, destination-passphrase-confirm, database-label,
-vault-label`.
+vault-label`. (This section describes the legacy command; the Rust
+implementation is a different cross-provider storage migration documented in
+`docs/cli/cli-commands.md` and `docs/migration/command-compatibility.md`.)
 
 ## 6. Hidden legacy commands
 

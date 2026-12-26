@@ -20,12 +20,12 @@ pub(crate) const MIGRATION_STATE_FILE: &str = "migration-state.json";
 pub(crate) const MIGRATION_STATE_VERSION: u32 = 1;
 pub(crate) const MIGRATION_STATE_MAX_BYTES: u64 = 64 * 1024;
 
-/// Migration request. The MongoDB URI is operation-scoped and never stored.
+/// Migration request. The remote datastore URL is operation-scoped and never stored.
 pub(crate) struct MigrateWorkspaceRequest {
     pub(crate) legacy_config_dir: Option<PathBuf>,
     pub(crate) workspace_path: PathBuf,
     pub(crate) profile_id: Option<String>,
-    pub(crate) mongo_uri: Option<SecretString>,
+    pub(crate) database_url: Option<SecretString>,
     pub(crate) allow_insecure_transport: bool,
     pub(crate) recovery_path: Option<PathBuf>,
     pub(crate) open_after: bool,

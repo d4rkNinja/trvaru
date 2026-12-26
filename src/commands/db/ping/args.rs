@@ -5,7 +5,7 @@ use clap::Command;
 pub(crate) const SPEC: crate::commands::support::CommandSpec =
     crate::commands::support::CommandSpec {
         name: "ping",
-        about: "Check direct MongoDB connectivity without unlocking a vault.",
+        about: "Check direct remote datastore connectivity without unlocking a vault.",
         hidden: false,
         positionals: &[],
         templates: &[crate::commands::support::OptionTemplate::ProfileSelection],
@@ -14,7 +14,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "datastore",
                 "datastore",
                 "type",
-                "Encrypted datastore for ping: must be mongodb.",
+                "Encrypted datastore for ping: mongodb, postgresql, or neon.",
             ),
             crate::commands::support::value(
                 "data-file",
@@ -25,18 +25,24 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
             crate::commands::support::flag(
                 "allow-insecure-transport",
                 "allow-insecure-transport",
-                "Explicitly permit unencrypted transport to a non-local MongoDB.",
+                "Explicitly permit unencrypted transport to a non-local remote datastore (isolated networks only; never valid for Neon).",
             ),
             crate::commands::support::flag(
                 "database-url-stdin",
                 "database-url-stdin",
-                "Read the MongoDB connection string from standard input.",
+                "Read the remote datastore connection URL from standard input.",
             ),
             crate::commands::support::value(
                 "database",
                 "database",
                 "name",
-                "MongoDB database name when it is not in the URI.",
+                "MongoDB database name when it is not in the URL.",
+            ),
+            crate::commands::support::value(
+                "schema",
+                "schema",
+                "name",
+                "PostgreSQL or Neon schema name for the probe.",
             ),
             crate::commands::support::defaulted_value(
                 "collection",

@@ -1,12 +1,19 @@
 import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core"
+import { listen as tauriListen } from "@tauri-apps/api/event"
 import type {
   DatabasePingResult,
   DatabaseStatus,
+  PostgresEndpointInfo,
   ProfileSummary,
   RegisterProfileInput,
+  StorageMigrationInput,
+  StorageMigrationPreview,
+  StorageMigrationProgressEvent,
+  StorageMigrationReceipt,
   StorageService,
   VaultMetadata,
 } from "./contracts"
+import { MIGRATION_PROGRESS_EVENT } from "./contracts"
 
 function unavailable(): never {
   throw new Error("The Trvaru backend is not connected to this window.")
@@ -28,17 +35,35 @@ function profileSummary(value: unknown, operation: string): ProfileSummary {
     typeof record.storage !== "object" ||
     record.storage === null ||
     typeof record.keyFilePresent !== "boolean" ||
-    // Null is valid: MongoDB profiles are registered but uninspected.
+    // Null is valid: remote-database profiles are registered but uninspected.
     !(typeof record.storagePresent === "boolean" || record.storagePresent === null)
   ) {
     throw new Error(`The ${operation} response was malformed.`)
   }
   // The Rust transport is secret-free by construction; refuse to surface a
   // response that violates that contract instead of rendering it.
-  if ("passphrase" in record || "mongoUri" in record) {
+  if ("passphrase" in record || "databaseUrl" in record) {
     throw new Error(`The ${operation} response violated the secret-free contract.`)
   }
   return value as ProfileSummary
+}
+
+function migrationRequestArgs(input: StorageMigrationInput) {
+  return {
+    profileId: input.profileId,
+    kind: input.kind,
+    dataFile: input.dataFile ?? null,
+    database: input.database ?? null,
+    databaseCollection: input.databaseCollection ?? null,
+    vaultCollection: input.vaultCollection ?? null,
+    schema: input.schema ?? null,
+    allowInsecureTransport: input.allowInsecureTransport ?? null,
+    passphrase: input.passphrase,
+    sourceDatabaseUrl: input.sourceDatabaseUrl ?? null,
+    destinationDatabaseUrl: input.destinationDatabaseUrl ?? null,
+    backupPath: input.backupPath ?? null,
+    configDir: input.configDir ?? null,
+  }
 }
 
 export function createTauriStorageService(): StorageService {
@@ -62,17 +87,17 @@ export function createTauriStorageService(): StorageService {
           allowInsecureTransport: input.allowInsecureTransport ?? null,
           keyFile: input.keyFile,
           passphrase: input.passphrase,
-          mongoUri: input.mongoUri ?? null,
+          databaseUrl: input.databaseUrl ?? null,
           configDir: input.configDir ?? null,
         },
       })
       return profileSummary(value, "profile_register")
     },
     databaseStatus: () => invoke<DatabaseStatus>("database_status"),
-    async pingDatabase(mongoUri?: string) {
+    async pingDatabase(databaseUrl?: string) {
       return await invoke<DatabasePingResult>("database_ping", {
         request: {
-          mongoUri: mongoUri ?? null,
+          databaseUrl: databaseUrl ?? null,
           allowInsecureTransport: false,
         },
       })
@@ -82,6 +107,37 @@ export function createTauriStorageService(): StorageService {
     },
     async removeProfile(profileId) {
       await invoke("profile_remove", { request: { profileId } })
+    },
+    async renameProfile(profileId, newProfileId) {
+      await invoke("profile_rename", { request: { profileId, newProfileId } })
+    },
+    async migrationPreview(input) {
+      return await invoke<StorageMigrationPreview>("migration_preview", {
+        request: migrationRequestArgs(input),
+      })
+    },
+    async migrationRun(input) {
+      return await invoke<StorageMigrationReceipt>("migration_run", {
+        request: migrationRequestArgs(input),
+      })
+    },
+    async subscribeMigrationProgress(handler) {
+      if (!isTauri()) unavailable()
+      return await tauriListen<StorageMigrationProgressEvent>(
+        MIGRATION_PROGRESS_EVENT,
+        (event) => handler(event.payload),
+      )
+    },
+    async postgresComposeUrl(input) {
+      const result = await invoke<{ url: string }>("postgres_compose_url", {
+        request: input,
+      })
+      return result.url
+    },
+    async postgresEndpointInfo(url) {
+      return await invoke<PostgresEndpointInfo | null>("postgres_endpoint_info", {
+        request: { url },
+      })
     },
     listVaults: () => invoke<VaultMetadata[]>("vault_admin_list"),
     async createVault(name) {
@@ -162,7 +218,7 @@ export function createTauriStorageService(): StorageService {
           legacyConfigDir: input.legacyConfigDir ?? null,
           workspacePath: input.workspacePath,
           profileId: input.profileId ?? null,
-          mongoUri: input.mongoUri ?? null,
+          databaseUrl: input.databaseUrl ?? null,
           allowInsecureTransport: input.allowInsecureTransport ?? false,
           recoveryPath: input.recoveryPath ?? null,
           openAfter: input.openAfter ?? false,

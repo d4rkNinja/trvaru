@@ -17,6 +17,17 @@ const draft: OnboardingDraft = {
   mongoDatabaseCollection: "databases",
   mongoVaultCollection: "vaults",
   mongoAllowInsecureTransport: false,
+  postgresInputMode: "url",
+  postgresSchema: "",
+  postgresHost: "",
+  postgresPort: "",
+  postgresDatabase: "",
+  postgresUsername: "",
+  postgresSslMode: "prefer",
+  postgresCaCertPath: "",
+  postgresConnectTimeout: "",
+  postgresAllowInsecureTransport: false,
+  neonSchema: "",
   keyFile: "/tmp/trvaru/owner.key",
   recoveryFile: "/tmp/trvaru/recovery.kvx",
   vaultName: "Personal",
@@ -40,13 +51,13 @@ describe("incomplete inspection action", () => {
       />,
     )
 
-    const input = screen.getByLabelText("MongoDB URI for one-time inspection")
+    const input = screen.getByLabelText("MongoDB connection URL for one-time inspection")
     await user.type(input, inspectionSecret)
     await user.click(screen.getByRole("button", { name: "Inspect incomplete setup" }))
 
     await waitFor(() => expect(service.inspectIncomplete).toHaveBeenCalledTimes(1))
     expect(service.inspectIncomplete).toHaveBeenCalledWith(
-      expect.objectContaining({ mongoUri: inspectionSecret }),
+      expect.objectContaining({ databaseUrl: inspectionSecret }),
     )
     await waitFor(() => expect(input).toHaveValue(""))
     expect(
@@ -73,7 +84,7 @@ describe("incomplete inspection action", () => {
 
     await waitFor(() => expect(service.inspectIncomplete).toHaveBeenCalledTimes(1))
     expect(service.inspectIncomplete).toHaveBeenCalledWith(
-      expect.not.objectContaining({ mongoUri: expect.anything() }),
+      expect.not.objectContaining({ databaseUrl: expect.anything() }),
     )
   })
 
@@ -89,7 +100,7 @@ describe("incomplete inspection action", () => {
     )
 
     expect(
-      screen.queryByLabelText("MongoDB URI for one-time inspection"),
+      screen.queryByLabelText("MongoDB connection URL for one-time inspection"),
     ).not.toBeInTheDocument()
   })
 
@@ -153,7 +164,7 @@ describe("incomplete inspection action", () => {
     expect(onStartFresh).not.toHaveBeenCalled()
   })
 
-  it("offers no local prefill when only a MongoDB database was detected", async () => {
+  it("offers no local prefill when only a remote database was detected", async () => {
     const service = createMockOnboardingService()
     service.inspectIncomplete = vi.fn(async () => ({
       state: "incomplete" as const,
@@ -183,7 +194,7 @@ describe("incomplete inspection action", () => {
     )
 
     expect(
-      await screen.findByText(/MongoDB database was detected/i),
+      await screen.findByText(/remote database was detected/i),
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Use detected vault" }),

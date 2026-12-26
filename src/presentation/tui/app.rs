@@ -73,29 +73,30 @@ const CLIPBOARD_CLEAR_SECONDS: u64 = 45;
 
 /// Routing context shared by key/security service calls.
 ///
-/// `mongo_uri` is invocation-scoped secret input: the command adapter collects
-/// it once for a MongoDB-backed profile, this context holds it only for the TUI
-/// session, and it is zeroized when the context is dropped. For local-file
-/// profiles it stays `None`.
+/// `database_url` is invocation-scoped secret input: the command adapter
+/// collects it once for a remote-backed profile, this context holds it only
+/// for the TUI session, and it is zeroized when the context is dropped. For
+/// local-file profiles it stays `None`.
 #[derive(Debug)]
 pub(crate) struct KeyContext {
     pub(crate) profile_id: Option<String>,
     pub(crate) config_dir: Option<String>,
     pub(crate) key_file_override: Option<String>,
-    pub(crate) mongo_uri: Option<SecretString>,
+    pub(crate) database_url: Option<SecretString>,
     pub(crate) allow_insecure_transport: bool,
 }
 
 impl KeyContext {
     /// Builds one invocation-scoped typed request. The request owns no cached
     /// key material; passphrases are supplied per operation by the flow, and
-    /// the MongoDB URI is copied only into the explicit operation request.
+    /// the remote connection URL is copied only into the explicit operation
+    /// request.
     fn request(&self) -> KeyContextRequest {
         KeyContextRequest {
             profile_id: self.profile_id.clone(),
             config_dir: self.config_dir.clone(),
             key_file_override: self.key_file_override.clone(),
-            mongo_uri: self.mongo_uri.as_ref().map(SecretString::clone_secret),
+            database_url: self.database_url.as_ref().map(SecretString::clone_secret),
             allow_insecure_transport: self.allow_insecure_transport,
         }
     }
@@ -4637,18 +4638,21 @@ mod tests {
     }
 
     #[test]
-    fn key_context_carries_the_session_mongo_uri_into_typed_requests() {
+    fn key_context_carries_the_session_database_url_into_typed_requests() {
         let uri = "mongodb://synthetic-user:synthetic-canary@127.0.0.1:27017/trvaru";
         let context = super::KeyContext {
             profile_id: Some("default".to_owned()),
             config_dir: None,
             key_file_override: None,
-            mongo_uri: Some(SecretString::new(uri)),
+            database_url: Some(SecretString::new(uri)),
             allow_insecure_transport: false,
         };
         let request = context.request();
         assert_eq!(
-            request.mongo_uri.as_ref().map(SecretString::expose_secret),
+            request
+                .database_url
+                .as_ref()
+                .map(SecretString::expose_secret),
             Some(uri)
         );
         let rendered = format!("{context:?} {request:?}");
@@ -4664,10 +4668,10 @@ mod tests {
             profile_id: Some("local".to_owned()),
             config_dir: None,
             key_file_override: None,
-            mongo_uri: None,
+            database_url: None,
             allow_insecure_transport: false,
         };
-        assert!(context.request().mongo_uri.is_none());
+        assert!(context.request().database_url.is_none());
     }
 
     #[test]
