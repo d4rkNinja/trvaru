@@ -5660,7 +5660,7 @@ mod tests {
         // dispatch can never diverge into a palette-only fake action.
         let candidates: Vec<KeyCode> = ('a'..='z')
             .chain('A'..='Z')
-            .chain('1'..='7')
+            .chain('1'..='8')
             .chain(['/', '?', '[', ']'])
             .map(KeyCode::Char)
             .chain([KeyCode::Delete, KeyCode::PageUp, KeyCode::PageDown])
@@ -5682,6 +5682,9 @@ mod tests {
                 reachable.push(action);
             }
             if let Some(action) = super::security_action_for_key(code) {
+                reachable.push(action);
+            }
+            if let Some(action) = super::super::keymap::storage_action(code) {
                 reachable.push(action);
             }
         }
@@ -5709,6 +5712,7 @@ mod tests {
                     super::details_action_for_key(code),
                     super::notes_action_for_key(code),
                     super::security_action_for_key(code),
+                    super::super::keymap::storage_action(code),
                 ]
                 .into_iter()
                 .flatten()

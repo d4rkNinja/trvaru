@@ -13,6 +13,7 @@ use super::super::storage::{storage_label, storage_routing_summary};
 use super::super::theme::Theme;
 
 /// Renders the storage-profile list with current and session-active markers.
+#[allow(clippy::too_many_lines)]
 pub(super) fn render(frame: &mut Frame, state: &AppState, theme: Theme, area: Rect) {
     let count = state.storage.profiles.len();
     let block = pane_block(&format!(" Storage profiles · {count} "), theme, true);

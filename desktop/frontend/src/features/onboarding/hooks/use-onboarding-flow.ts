@@ -577,7 +577,7 @@ export function useOnboardingFlow(service: OnboardingService) {
       })
     }
     return usable
-  }, [service, state.draft, state.formRevision, state.secrets, resolveDatabaseUrl])
+  }, [service, state.draft, state.formRevision, resolveDatabaseUrl])
 
   const validatePreview = useCallback(async (): Promise<boolean> => {
     if (previewInFlightRef.current) {
@@ -1139,7 +1139,7 @@ export function useOnboardingFlow(service: OnboardingService) {
     } finally {
       connectionInFlightRef.current = false
     }
-  }, [service, state.draft, state.secrets.databaseUrl, resolveDatabaseUrl])
+  }, [service, state.draft, resolveDatabaseUrl])
 
   /**
    * Non-secret endpoint readout for Neon/PostgreSQL URLs (host, database,

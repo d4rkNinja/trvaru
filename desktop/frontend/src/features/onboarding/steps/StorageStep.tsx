@@ -135,28 +135,33 @@ export function StorageStep({
   // Neon endpoint readout: non-secret host/database/direct-vs-pooler facts
   // from the engine's URL parser. It degrades to "unparseable" silently —
   // field validation is the honest signal, never a fabricated endpoint.
-  const [endpointInfo, setEndpointInfo] = useState<PostgresEndpointInfoResult | null>(null)
-  const [endpointChecking, setEndpointChecking] = useState(false)
+  const [endpointInspection, setEndpointInspection] = useState<{
+    neon: boolean
+    url: string
+    info: PostgresEndpointInfoResult | null
+  } | null>(null)
   useEffect(() => {
-    if (!isNeon || databaseUrl.trim().length === 0) {
-      setEndpointInfo(null)
-      setEndpointChecking(false)
-      return
-    }
     let cancelled = false
-    setEndpointChecking(true)
-    const timer = setTimeout(async () => {
-      const info = await onInspectEndpoint(databaseUrl)
-      if (!cancelled) {
-        setEndpointInfo(info)
-        setEndpointChecking(false)
-      }
+    const timer = setTimeout(() => {
+      void (async () => {
+        const active = isNeon && databaseUrl.trim().length > 0
+        const info = active ? await onInspectEndpoint(databaseUrl) : null
+        if (!cancelled) {
+          setEndpointInspection({ neon: isNeon, url: databaseUrl, info })
+        }
+      })()
     }, 400)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
   }, [isNeon, databaseUrl, onInspectEndpoint])
+  const currentInspection =
+    endpointInspection?.neon === isNeon && endpointInspection.url === databaseUrl
+      ? endpointInspection
+      : null
+  const endpointInfo = isNeon ? (currentInspection?.info ?? null) : null
+  const endpointChecking = isNeon && databaseUrl.trim().length > 0 && currentInspection === null
 
   async function chooseDataFile(): Promise<void> {
     setPickerMessage(null)

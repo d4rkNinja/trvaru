@@ -43,12 +43,8 @@ mod tests {
     use crate::modules::workspace::{LocalWorkspaceRegistry, WorkspaceService};
     use crate::presentation::tui::app::{KeyContext, OrgServices, handle_dialog_key};
     use crate::presentation::tui::screens;
-    use crate::presentation::tui::state::{
-        AppState, Dialog, PickerPurpose, TuiAction, View,
-    };
-    use crate::presentation::tui::storage::{
-        dispatch, picker_submitted, refresh, submit_field,
-    };
+    use crate::presentation::tui::state::{AppState, Dialog, PickerPurpose, TuiAction, View};
+    use crate::presentation::tui::storage::{dispatch, picker_submitted, refresh, submit_field};
     use crate::presentation::tui::theme::{Theme, ThemeId};
 
     const MASTER: &str = "owner-passphrase-16+";
@@ -213,7 +209,9 @@ mod tests {
     }
 
     fn data_file(dir: &std::path::Path, id: &str) -> String {
-        dir.join(format!("{id}.data")).to_string_lossy().into_owned()
+        dir.join(format!("{id}.data"))
+            .to_string_lossy()
+            .into_owned()
     }
 
     fn key_file(dir: &std::path::Path, id: &str) -> String {
@@ -261,15 +259,16 @@ mod tests {
         }
         assert!(state.storage.flow.is_none(), "add flow must close");
         assert_eq!(
-            state.storage.profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            state
+                .storage
+                .profiles
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
             vec![id],
             "profile must be registered through the shared service"
         );
-        assert!(
-            !state.status_is_error,
-            "add failed: {}",
-            state.status
-        );
+        assert!(!state.status_is_error, "add failed: {}", state.status);
     }
 
     #[test]
@@ -302,7 +301,7 @@ mod tests {
         dispatch(&org, &mut state, TuiAction::StorageRemoveProfile);
         assert!(matches!(state.dialog, Some(Dialog::Confirm(_))));
         handle_dialog_key(&credential, &org, &mut state, key(KeyCode::Char('y')));
-        assert!(state.storage.profiles.is_empty());
+        assert_eq!(state.storage.profiles.as_slice(), &[]);
         assert!(data.exists(), "data file must be preserved");
         assert!(key_path.exists(), "key file must be preserved");
 
@@ -431,16 +430,8 @@ mod tests {
         picker_submitted(&mut state, &PickerPurpose::StorageAddProvider, "file");
         picker_submitted(&mut state, &PickerPurpose::StorageAddMode, "register");
         submit_field(&org, &mut state, Zeroizing::new("reg".to_owned()));
-        submit_field(
-            &org,
-            &mut state,
-            Zeroizing::new(data_file(&dir, "reg")),
-        );
-        submit_field(
-            &org,
-            &mut state,
-            Zeroizing::new(key_file(&dir, "reg")),
-        );
+        submit_field(&org, &mut state, Zeroizing::new(data_file(&dir, "reg")));
+        submit_field(&org, &mut state, Zeroizing::new(key_file(&dir, "reg")));
 
         let Some(Dialog::Text(text)) = &state.dialog else {
             panic!("passphrase step must open a text dialog");
@@ -449,12 +440,7 @@ mod tests {
 
         // Type the canary through the real dialog key path, then render.
         for character in SECRET_CANARY.chars() {
-            handle_dialog_key(
-                &credential,
-                &org,
-                &mut state,
-                key(KeyCode::Char(character)),
-            );
+            handle_dialog_key(&credential, &org, &mut state, key(KeyCode::Char(character)));
         }
         let backend = TestBackend::new(120, 40);
         let mut terminal = Terminal::new(backend).unwrap();
@@ -484,7 +470,7 @@ mod tests {
         let dir = test_dir("small");
         let config_dir = dir.join("config");
         std::fs::create_dir_all(&config_dir).expect("config dir");
-        let (_credential, org) = services(&config_dir);
+        let (credential, org) = services(&config_dir);
         let mut state = AppState::new(None);
         add_initialized_file_profile(&org, &mut state, &dir, "alpha");
 
@@ -505,12 +491,7 @@ mod tests {
                 .draw(|frame| screens::render(frame, &state, theme()))
                 .unwrap();
         }
-        handle_dialog_key(
-            &_credential,
-            &org,
-            &mut state,
-            key(KeyCode::Esc),
-        );
+        handle_dialog_key(&credential, &org, &mut state, key(KeyCode::Esc));
 
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
@@ -534,7 +515,11 @@ mod tests {
 
         let backup = dir.join("alpha.backup");
         dispatch(&org, &mut state, TuiAction::StorageMoveStorage);
-        picker_submitted(&mut state, &PickerPurpose::StorageMigrateProvider, "postgresql");
+        picker_submitted(
+            &mut state,
+            &PickerPurpose::StorageMigrateProvider,
+            "postgresql",
+        );
         for value in [
             schema.clone(),
             backup.to_string_lossy().into_owned(),

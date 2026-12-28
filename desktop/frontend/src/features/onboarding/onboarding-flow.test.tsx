@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
@@ -465,6 +465,62 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     expect(document.body.innerHTML).not.toContain(mongoSecret)
     expect(window.localStorage.length).toBe(0)
     expect(window.sessionStorage.length).toBe(0)
+  })
+
+  it("debounces Neon endpoint details and never shows a stale host after editing", async () => {
+    const firstUrl = "postgresql://user@ep-first-pooler.east.aws.neon.tech/firstdb?sslmode=require"
+    const secondUrl = "postgresql://user@ep-second.east.aws.neon.tech/seconddb?sslmode=require"
+    const service = createMockOnboardingService()
+    service.postgresEndpointInfo = vi.fn(async (request) => {
+      if (request.url === firstUrl) {
+        return {
+          host: "ep-first-pooler.east.aws.neon.tech",
+          database: "firstdb",
+          endpoint: "pooler" as const,
+        }
+      }
+      if (request.url === secondUrl) {
+        return {
+          host: "ep-second.east.aws.neon.tech",
+          database: "seconddb",
+          endpoint: "direct" as const,
+        }
+      }
+      return null
+    })
+    const { user } = renderOnboarding(service)
+
+    await begin(user)
+    await user.click(
+      screen.getByRole("button", {
+        name: /Advanced storage: zero-knowledge remote database/i,
+      }),
+    )
+    await user.click(
+      await screen.findByRole("radio", { name: /Zero-knowledge Neon/i }),
+    )
+    const input = screen.getByLabelText("Neon connection string")
+    fireEvent.change(input, { target: { value: firstUrl } })
+
+    expect(await screen.findByText("Reading endpoint details…")).toBeInTheDocument()
+    expect(
+      await screen.findByText("ep-first-pooler.east.aws.neon.tech", {}, { timeout: 3_000 }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Pooled \(PgBouncer transaction mode\)/)).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: secondUrl } })
+    await waitFor(() =>
+      expect(screen.queryByText("ep-first-pooler.east.aws.neon.tech")).not.toBeInTheDocument(),
+    )
+    expect(screen.getByText("Reading endpoint details…")).toBeInTheDocument()
+    expect(
+      await screen.findByText("ep-second.east.aws.neon.tech", {}, { timeout: 3_000 }),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Direct connection")).toBeInTheDocument()
+    expect(vi.mocked(service.postgresEndpointInfo).mock.calls.map(([request]) => request.url)).toEqual([
+      firstUrl,
+      secondUrl,
+    ])
   })
 
   it("surfaces an unusable key destination from storage validation before any secret step", async () => {

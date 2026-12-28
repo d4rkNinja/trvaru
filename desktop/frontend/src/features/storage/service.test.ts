@@ -82,10 +82,10 @@ describe("storage service migration operations", () => {
     encryptedBytes: 4096,
     vaultRevisions: [2, 1],
     destinationState: "empty",
-    destinationSummary: "file container at C:\vaults\moved.vault",
+    destinationSummary: "file container at C:\\vaults\\moved.vault",
     destinationDetail: "destination is empty",
-    previousRouting: { kind: "file", dataFile: "C:\vaults\work.vault" },
-    destinationRouting: { kind: "file", dataFile: "C:\vaults\moved.vault" },
+    previousRouting: { kind: "file", dataFile: "C:\\vaults\\work.vault" },
+    destinationRouting: { kind: "file", dataFile: "C:\\vaults\\moved.vault" },
   }
 
   it("migration_preview sends the full camelCase transport contract", async () => {
@@ -125,7 +125,7 @@ describe("storage service migration operations", () => {
       ...previewFixture,
       imported: true,
       newRouting: previewFixture.destinationRouting,
-      backupPath: "C:\backups\mig.db",
+      backupPath: "C:\\backups\\mig.db",
       backupBytes: 5000,
       backupReadbackVerified: true,
     }
@@ -135,16 +135,16 @@ describe("storage service migration operations", () => {
       service.migrationRun({
         profileId: "work",
         kind: "file",
-        dataFile: "C:\vaults\moved.vault",
+        dataFile: "C:\\vaults\\moved.vault",
         passphrase: "test-passphrase",
-        backupPath: "C:\backups\mig.db",
+        backupPath: "C:\\backups\\mig.db",
       }),
     ).resolves.toEqual(receipt)
     expect(invoke).toHaveBeenCalledWith("migration_run", {
       request: expect.objectContaining({
         kind: "file",
-        dataFile: "C:\vaults\moved.vault",
-        backupPath: "C:\backups\mig.db",
+        dataFile: "C:\\vaults\\moved.vault",
+        backupPath: "C:\\backups\\mig.db",
       }),
     })
   })

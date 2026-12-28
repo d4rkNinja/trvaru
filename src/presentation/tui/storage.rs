@@ -382,6 +382,7 @@ pub(crate) fn handle_key(
 
 /// Begins a storage workflow on the selected profile. Actions with no flow
 /// execute immediately; the rest open a picker or the first field dialog.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn dispatch(org: &OrgServices, state: &mut AppState, action: TuiAction) {
     use TuiAction as A;
     match action {
@@ -502,7 +503,6 @@ pub(crate) fn dispatch(org: &OrgServices, state: &mut AppState, action: TuiActio
 
 fn open_provider_picker(state: &mut AppState, purpose: PickerPurpose) {
     let title = match purpose {
-        PickerPurpose::StorageAddProvider => "Storage provider",
         PickerPurpose::StorageMigrateProvider => "Move storage to",
         _ => "Storage provider",
     };
@@ -769,7 +769,7 @@ fn finish_flow(org: &OrgServices, state: &mut AppState) {
     };
     match flow.kind {
         StorageFlowKind::AddProfile => finish_add(org, state, flow),
-        StorageFlowKind::RenameProfile => finish_rename(org, state, flow),
+        StorageFlowKind::RenameProfile => finish_rename(org, state, &flow),
         StorageFlowKind::TestConnection => finish_test(org, state, flow),
         StorageFlowKind::MoveStorage => finish_migrate_preview(org, state, flow),
     }
@@ -915,7 +915,7 @@ fn finish_add(org: &OrgServices, state: &mut AppState, mut flow: StorageFlow) {
     }
 }
 
-fn finish_rename(org: &OrgServices, state: &mut AppState, flow: StorageFlow) {
+fn finish_rename(org: &OrgServices, state: &mut AppState, flow: &StorageFlow) {
     let Some(target) = flow.target.as_ref() else {
         return;
     };
@@ -928,7 +928,7 @@ fn finish_rename(org: &OrgServices, state: &mut AppState, flow: StorageFlow) {
         .profiles
         .rename(org.key_context.config_dir.as_deref(), &target.id, &new_id)
     {
-        Ok(_) => {
+        Ok(()) => {
             refresh(org, state);
             state.set_status(
                 format!("Profile renamed to '{}'.", sanitize_control_text(&new_id)),
@@ -944,19 +944,19 @@ fn finish_test(org: &OrgServices, state: &mut AppState, mut flow: StorageFlow) {
         return;
     };
     let url = take_secret_opt(&mut flow.values.url);
-    run_probe(org, state, target, url);
+    run_probe(org, state, target, url.as_ref());
 }
 
 fn run_probe(
     org: &OrgServices,
     state: &mut AppState,
     profile: &ProfileSummary,
-    url: Option<SecretString>,
+    url: Option<&SecretString>,
 ) {
     match org.profiles.test_connection(
         org.key_context.config_dir.as_deref(),
         Some(&profile.id),
-        url.as_ref(),
+        url,
         org.key_context.allow_insecure_transport,
     ) {
         Ok(probe) => {
@@ -1110,9 +1110,9 @@ pub(crate) fn run_migration(org: &OrgServices, state: &mut AppState) {
             );
         }
         Err(error) => {
-            let stage = stages.last().copied().unwrap_or("no stage completed");
+            let last_stage = stages.last().copied().unwrap_or("no stage completed");
             state.set_status(
-                format!("Migration failed after {stage}: {}", error.message),
+                format!("Migration failed after {last_stage}: {}", error.message),
                 true,
             );
         }
@@ -1145,24 +1145,22 @@ fn migration_request(
             .as_ref()
             .map_or_else(String::new, |target| target.id.clone()),
         destination,
-        passphrase: clone_secret(&flow.values.passphrase),
-        source_database_url: clone_secret_opt(&flow.values.source_url),
-        destination_database_url: clone_secret_opt(&flow.values.url),
+        passphrase: clone_secret(flow.values.passphrase.as_ref()),
+        source_database_url: clone_secret_opt(flow.values.source_url.as_ref()),
+        destination_database_url: clone_secret_opt(flow.values.url.as_ref()),
         backup_path: flow.values.backup_path.trim().to_owned(),
         config_dir: org.key_context.config_dir.clone(),
         confirmed,
     }
 }
 
-fn clone_secret(value: &Option<Zeroizing<String>>) -> SecretString {
-    value.as_ref().map_or_else(
+fn clone_secret(value: Option<&Zeroizing<String>>) -> SecretString {
+    value.map_or_else(
         || SecretString::new(String::new()),
         |value| SecretString::new(value.as_str().to_owned()),
     )
 }
 
-fn clone_secret_opt(value: &Option<Zeroizing<String>>) -> Option<SecretString> {
-    value
-        .as_ref()
-        .map(|value| SecretString::new(value.as_str().to_owned()))
+fn clone_secret_opt(value: Option<&Zeroizing<String>>) -> Option<SecretString> {
+    value.map(|value| SecretString::new(value.as_str().to_owned()))
 }
