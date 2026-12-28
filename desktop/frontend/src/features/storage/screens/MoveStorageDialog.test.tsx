@@ -188,6 +188,67 @@ describe("move storage dialog", () => {
     ).toBeInTheDocument()
   })
 
+  it("never offers or sends insecure transport for a Neon destination", async () => {
+    const user = userEvent.setup()
+    const service = stubService()
+    render(
+      <MoveStorageDialog
+        profile={profile}
+        service={service}
+        onOpenChange={vi.fn()}
+        onMigrated={vi.fn()}
+      />,
+    )
+    const dialog = screen.getByRole("dialog")
+
+    await user.click(
+      within(dialog).getByRole("radio", { name: "User-managed MongoDB" }),
+    )
+    expect(
+      within(dialog).getByText(/Allow unencrypted transport/),
+    ).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("checkbox"))
+
+    await user.click(
+      within(dialog).getByRole("radio", { name: "Neon serverless Postgres" }),
+    )
+    expect(
+      within(dialog).queryByText(/Allow unencrypted transport/),
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      within(dialog).getByRole("radio", { name: "User-managed MongoDB" }),
+    )
+    expect(within(dialog).getByRole("checkbox")).not.toBeChecked()
+    await user.click(
+      within(dialog).getByRole("radio", { name: "Neon serverless Postgres" }),
+    )
+
+    await user.type(
+      within(dialog).getByLabelText("Neon connection string"),
+      "postgresql://vault@ep-test-pooler.east.aws.neon.tech/trvaru?sslmode=require",
+    )
+    await user.type(
+      within(dialog).getByLabelText("Owner key passphrase"),
+      "test-passphrase",
+    )
+    await user.type(
+      within(dialog).getByLabelText("Backup file path"),
+      "C:\\backups\\mig.db",
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Preview migration" }))
+
+    expect(await screen.findByText("Vaults to copy")).toBeInTheDocument()
+    expect(service.migrationPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "neon",
+        allowInsecureTransport: false,
+        destinationDatabaseUrl:
+          "postgresql://vault@ep-test-pooler.east.aws.neon.tech/trvaru?sslmode=require",
+      }),
+    )
+  })
+
   it("asks for a source connection URL when the profile is remote", () => {
     render(
       <MoveStorageDialog

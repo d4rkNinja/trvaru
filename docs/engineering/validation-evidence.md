@@ -1537,7 +1537,8 @@ The upstream `zbus-5.19.1` release notes explicitly state that unknown D-Bus
 header fields and unknown message flags are now ignored as required for
 RUSTSEC-2026-0724.
 
-Verified results on the final working tree:
+Verified results on the then-current working tree, before the frontend-only
+Neon transport-policy correction described below:
 
 - Rust quality gates passed: `cargo fmt --all -- --check`,
   `cargo check --locked --all-targets` (7.60s), and
@@ -1578,8 +1579,8 @@ Security scanner status is intentionally **not** green yet:
 - OSV-Scanner v2.7.1 with the repository's exact configuration reports no
   frontend-lockfile issues, but the Cargo lockfile scan fails only for the
   same zbus advisory and still lists `6.9.0` as the only fixed version.
-- Gitleaks v8.30.1 scanned the full Git history through the final branch
-  commit (550 commits, 34.43 MB) and found no leaks.
+- Gitleaks v8.30.1 scanned the full Git history through the then-current
+  branch commit (550 commits, 34.43 MB) and found no leaks.
 - This is scanner metadata lag rather than an unfixed dependency in the
   lockfile: `5.19.1` is the upstream security backport, while RustSec
   advisory-db PR 3841 (which adds the 5.x fixed-version metadata) is still
@@ -1587,6 +1588,23 @@ Security scanner status is intentionally **not** green yet:
   both reflect the backport, or a deliberately reviewed time-bounded exception
   is approved, the required Cargo audit/Cargo deny/OSV gates are expected to
   remain red and the release must not proceed.
+
+Post-sweep interface-policy correction: a final desktop review found that the
+Move storage dialog exposed the generic insecure-transport checkbox while a
+Neon destination was selected, contradicting both the Neon copy ("transport is
+always encrypted") and the contract that insecure transport is never valid for
+Neon. The dialog now hides that control for Neon, resets any prior insecure
+opt-in when the destination kind changes, and always sends
+`allowInsecureTransport: false` for Neon migration requests. The regression
+`never offers or sends insecure transport for a Neon destination` passes in
+`MoveStorageDialog.test.tsx` (5/5 targeted tests). After that frontend-only
+correction, `npm --prefix desktop/frontend run typecheck` passed,
+`npm --prefix desktop/frontend run lint` exited 0 with the same 21 pre-existing
+warnings, the full Vitest suite passed 99/99 files and 878/878 tests in
+111.59 seconds, and `npm --prefix desktop/frontend run build` passed. These
+results supersede the earlier 877-test frontend count for the final branch
+content; the Rust/storage evidence above remains applicable because the
+correction changed no Rust source, manifest, lockfile, or storage engine code.
 
 Limits: no live managed Neon endpoint evidence (the adapter is shared with
 PostgreSQL; Neon-specific routing and TLS policy are tested without a managed

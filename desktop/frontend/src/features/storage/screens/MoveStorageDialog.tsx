@@ -207,7 +207,7 @@ function MoveStorageDialogInner({
       databaseCollection: kind === "mongodb" ? databaseCollection.trim() || null : null,
       vaultCollection: kind === "mongodb" ? vaultCollection.trim() || null : null,
       schema: kind === "postgresql" || kind === "neon" ? schema.trim() || null : null,
-      allowInsecureTransport: allowInsecure || null,
+      allowInsecureTransport: kind === "neon" ? false : allowInsecure || null,
       passphrase,
       sourceDatabaseUrl: sourceRemote ? sourceUrl.trim() || null : null,
       destinationDatabaseUrl,
@@ -338,6 +338,7 @@ function MoveStorageDialogInner({
                     next === "neon"
                   ) {
                     setKind(next)
+                    setAllowInsecure(false)
                     setEndpointInfo(null)
                     setEndpointError(null)
                   }
@@ -646,7 +647,7 @@ function MoveStorageDialogInner({
               </p>
             </div>
 
-            {destinationRemote ? (
+            {destinationRemote && kind !== "neon" ? (
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
                   checked={allowInsecure}
