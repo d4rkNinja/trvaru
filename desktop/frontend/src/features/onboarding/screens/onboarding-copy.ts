@@ -19,7 +19,7 @@ export const ONBOARDING_STEP_COPY: Record<
   storage: {
     heading: "Choose storage",
     summary:
-      "Store an encrypted container on this device, or use your own MongoDB deployment. Neither location holds readable secrets.",
+      "Store an encrypted container on this device, or use your own remote database (MongoDB, PostgreSQL, or Neon). Neither location holds readable secrets.",
   },
   security: {
     heading: "Protect the owner key",
@@ -61,7 +61,7 @@ export const ONBOARDING_EXISTING_STEP_COPY: Record<
   storage: {
     heading: "Locate the existing vault",
     summary:
-      "Point to the encrypted container file (or MongoDB database) of the vault you already initialized. It is only read, never rewritten.",
+      "Point to the encrypted container file (or remote database) of the vault you already initialized. It is only read, never rewritten.",
   },
   security: {
     heading: "Prove owner-key access",

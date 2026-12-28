@@ -60,25 +60,25 @@ export interface CredentialAccessStatus {
    * choice instead of opening credential access.
    */
   vaultSelectionRequired?: boolean
-  /** "local" | "mongodb" for the resolved profile; absent when unresolved. */
+  /** datastore id ("local" / "mongodb" / "postgresql" / "neon") for the resolved profile; absent when unresolved. */
   storageKind?: string
   /**
    * Non-secret storage location of the resolved profile: a local data-file
-   * path, or "database/collection" for MongoDB. Never a URI or credential.
+   * path, or the remote database location. Never a URL or credential.
    */
   storageLocation?: string
   /**
    * Engine-verified presence of the local storage file on disk right now.
    * `false` means the profile points at a file that is absent (or unsafe) on
    * this computer — there is nothing to unlock. Absent when not applicable
-   * (MongoDB, unlocked session, or no resolved profile).
+   * (remote datastore, unlocked session, or no resolved profile).
    */
   storageFilePresent?: boolean
   /**
    * Engine-verified presence of the owner key file on disk right now.
    * `false` means the key file is absent (or unsafe) on this computer and
    * unlock cannot proceed until it is restored. Absent when not applicable
-   * (MongoDB, unlocked session, or no resolved profile).
+   * (remote datastore, unlocked session, or no resolved profile).
    */
   keyFilePresent?: boolean
 }
@@ -87,8 +87,8 @@ export interface CredentialUnlockRequest {
   passphrase: string
   profileId?: string
   vaultId?: string
-  /** Secret MongoDB routing URI held in memory only; never persisted. */
-  mongoUri?: string
+  /** Secret remote-database routing URL held in memory only; never persisted. */
+  databaseUrl?: string
   allowInsecureTransport?: boolean
 }
 

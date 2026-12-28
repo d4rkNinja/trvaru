@@ -202,21 +202,27 @@ fn storage_step(
             "",
             "1. Local encrypted file (recommended for one device)",
             "2. MongoDB advanced (your own zero-knowledge deployment)",
+            "3. PostgreSQL advanced (your own zero-knowledge server)",
+            "4. Neon advanced (zero-knowledge serverless PostgreSQL)",
             "",
-            "MongoDB settings stay hidden unless you choose the advanced option.",
+            "Remote datastore settings stay hidden unless you choose an advanced option.",
             "MongoDB deployments must be replica sets or sharded clusters:",
             "Trvaru transactions do not work on a standalone mongod. A",
             "single-member replica set (one node with a replica-set name)",
             "is supported and is different from a standalone server.",
+            "PostgreSQL deployments must be version 13 or newer with a",
+            "transaction-capable role; Neon endpoints are always TLS.",
         ],
     )?;
     loop {
         let current = match draft.storage_or_default() {
             StorageKind::Local => "1",
             StorageKind::MongoDb => "2",
+            StorageKind::PostgreSql => "3",
+            StorageKind::Neon => "4",
         };
         let answer = terminal.visible_line(
-            "Choose storage [1/2, Enter=default, b=back, q=cancel]",
+            "Choose storage [1-4, Enter=default, b=back, q=cancel]",
             Some(current),
             false,
         )?;
@@ -231,9 +237,17 @@ fn storage_step(
                     draft.storage = Some(StorageKind::MongoDb);
                     return Ok(Navigation::Next);
                 }
+                "3" | "postgres" | "postgresql" => {
+                    draft.storage = Some(StorageKind::PostgreSql);
+                    return Ok(Navigation::Next);
+                }
+                "4" | "neon" => {
+                    draft.storage = Some(StorageKind::Neon);
+                    return Ok(Navigation::Next);
+                }
                 _ => write_line(
                     terminal,
-                    "Choose 1 for local encrypted file or 2 for MongoDB.",
+                    "Choose 1 for local encrypted file, 2 for MongoDB, 3 for PostgreSQL, or 4 for Neon.",
                 )?,
             },
         }
@@ -258,6 +272,8 @@ fn destinations_step(
     let storage_name = match storage {
         StorageKind::Local => "LOCAL DESTINATIONS",
         StorageKind::MongoDb => "MONGODB ADVANCED DESTINATIONS",
+        StorageKind::PostgreSql => "POSTGRESQL ADVANCED DESTINATIONS",
+        StorageKind::Neon => "NEON ADVANCED DESTINATIONS",
     };
     write_lines(
         terminal,
@@ -386,6 +402,13 @@ fn destination_fields(
                 default: choose(&draft.vault_collection, &defaults.vault_collection),
             });
         }
+        StorageKind::PostgreSql | StorageKind::Neon => {
+            fields.push(DestinationField {
+                key: "schema",
+                prompt: "Datastore schema name",
+                default: choose(&draft.schema, &defaults.schema),
+            });
+        }
     }
     fields.push(DestinationField {
         key: "key-file",
@@ -414,12 +437,21 @@ fn apply_destination_values(
             draft.database = None;
             draft.database_collection = None;
             draft.vault_collection = None;
+            draft.schema = None;
         }
         StorageKind::MongoDb => {
             draft.data_file = None;
+            draft.schema = None;
             draft.database = values.get("database").cloned();
             draft.database_collection = values.get("database-collection").cloned();
             draft.vault_collection = values.get("vault-collection").cloned();
+        }
+        StorageKind::PostgreSql | StorageKind::Neon => {
+            draft.data_file = None;
+            draft.database = None;
+            draft.database_collection = None;
+            draft.vault_collection = None;
+            draft.schema = values.get("schema").cloned();
         }
     }
 }
@@ -444,6 +476,8 @@ fn storage_validation_input(
             .then(|| choose(&draft.database_collection, &defaults.database_collection)),
         vault_collection: (kind == StorageKind::MongoDb)
             .then(|| choose(&draft.vault_collection, &defaults.vault_collection)),
+        schema: matches!(kind, StorageKind::PostgreSql | StorageKind::Neon)
+            .then(|| choose(&draft.schema, &defaults.schema)),
         allow_insecure_transport: draft.flags.allow_insecure_transport,
         config_dir: draft.config_dir.clone(),
     }
@@ -649,13 +683,20 @@ fn protection_step(
             "",
             "Masked prompts now collect secret material. Nothing you type will be echoed.",
             "Use independent master and recovery passphrases. Ctrl+C cancels before initialization.",
-            "At any masked prompt, type b alone to go back instead of entering a secret. If the MongoDB URL is rejected, you will be offered Retry, Back to Storage, or Cancel.",
+            "At any masked prompt, type b alone to go back instead of entering a secret. If the connection URL is rejected, you will be offered Retry, Back to Storage, or Cancel.",
         ],
     )?;
 
-    let mongo_uri = if draft.storage_or_default() == StorageKind::MongoDb {
+    let storage_kind = draft.storage_or_default();
+    let database_url = if storage_kind.is_remote() {
+        let url_prompt = match storage_kind {
+            StorageKind::MongoDb => "MongoDB URL",
+            StorageKind::PostgreSql => "PostgreSQL URL",
+            StorageKind::Neon => "Neon connection URL",
+            StorageKind::Local => unreachable!("remote-only URL prompt"),
+        };
         loop {
-            let candidate = match terminal.secret_line("MongoDB URL") {
+            let candidate = match terminal.secret_line(url_prompt) {
                 Ok(candidate) => candidate,
                 Err(TerminalError::Back) => {
                     return Ok(ProtectionNavigation::BackTo(Step::Storage, None));
@@ -667,7 +708,7 @@ fn protection_step(
                 Ok(()) => break Some(candidate),
                 Err(error) if error.is_user_correctable_input() => {
                     write_validation_error(terminal, &error)?;
-                    if is_mongo_uri_field(error.field.as_deref())
+                    if is_database_url_field(error.field.as_deref())
                         || (error.field.is_none()
                             && matches!(
                                 error.category,
@@ -812,7 +853,7 @@ fn protection_step(
         master_passphrase_confirmation,
         recovery_passphrase,
         recovery_passphrase_confirmation,
-        mongo_uri,
+        database_url,
     }))
 }
 
@@ -893,19 +934,29 @@ fn request_summary_lines(request: &InitializationRequest) -> Vec<String> {
             lines.push("Storage: local encrypted file".to_owned());
             lines.push(format!("Database file: {}", sanitize_inline(data_file)));
         }
-        crate::commands::init::backend::StorageConfiguration::MongoDb {
-            database,
-            database_collection,
-            vault_collection,
+        crate::commands::init::backend::StorageConfiguration::Remote {
+            target,
             allow_insecure_transport,
         } => {
-            lines.push("Storage: MongoDB (URI hidden)".to_owned());
-            lines.push(format!("Database: {}", sanitize_inline(database)));
-            lines.push(format!(
-                "Collections: {} / {}",
-                sanitize_inline(database_collection),
-                sanitize_inline(vault_collection)
-            ));
+            match target {
+                crate::modules::database::remote::RemoteTarget::MongoDb {
+                    database,
+                    database_collection,
+                    vault_collection,
+                } => {
+                    lines.push("Storage: MongoDB (URL hidden)".to_owned());
+                    lines.push(format!("Database: {}", sanitize_inline(database)));
+                    lines.push(format!(
+                        "Collections: {} / {}",
+                        sanitize_inline(database_collection),
+                        sanitize_inline(vault_collection)
+                    ));
+                }
+                crate::modules::database::remote::RemoteTarget::Postgres { flavor, schema } => {
+                    lines.push(format!("Storage: {} (URL hidden)", flavor.provider_label()));
+                    lines.push(format!("Schema: {}", sanitize_inline(schema)));
+                }
+            }
             lines.push(format!(
                 "Insecure transport opt-in: {}",
                 if *allow_insecure_transport {
@@ -973,18 +1024,18 @@ fn write_validation_error(
     )
 }
 
-fn is_mongo_uri_field(field: Option<&str>) -> bool {
+fn is_database_url_field(field: Option<&str>) -> bool {
     field.is_some_and(|field| {
         matches!(
             normalized_field(field).as_str(),
-            "mongouri" | "mongourl" | "mongodburl" | "databaseurl"
+            "mongouri" | "mongourl" | "mongodburl" | "databaseurl" | "postgresurl" | "neonurl"
         )
     })
 }
 
 fn step_for_field(field: &str) -> Step {
     let normalized = normalized_field(field);
-    if normalized.contains("passphrase") || is_mongo_uri_field(Some(field)) {
+    if normalized.contains("passphrase") || is_database_url_field(Some(field)) {
         Step::Protection
     } else if matches!(
         normalized.as_str(),
@@ -1039,6 +1090,7 @@ mod tests {
             database: "trvaru".to_owned(),
             database_collection: "trvaru_databases".to_owned(),
             vault_collection: "trvaru_vaults".to_owned(),
+            schema: "trvaru".to_owned(),
         }
     }
 
@@ -1084,9 +1136,9 @@ mod tests {
         fn validate_storage(
             &self,
             _input: &StorageValidationInput,
-            mongo_uri: Option<&SecretString>,
+            database_url: Option<&SecretString>,
         ) -> Result<(), BackendError> {
-            if mongo_uri.is_some() {
+            if database_url.is_some() {
                 Self::pop(&self.mongo)
             } else {
                 Self::pop(&self.storage)
@@ -1268,9 +1320,9 @@ mod tests {
         let request = guided(&visible, &secrets, &FakeBackend::default()).expect("mongo flow");
         assert!(matches!(
             request.storage,
-            crate::commands::init::backend::StorageConfiguration::MongoDb { .. }
+            crate::commands::init::backend::StorageConfiguration::Remote { .. }
         ));
-        assert!(request.secrets.mongo_uri.is_some());
+        assert!(request.secrets.database_url.is_some());
     }
 
     #[test]
@@ -1352,7 +1404,7 @@ mod tests {
         let backend = FakeBackend::default();
         backend.mongo.borrow_mut().push_back(
             BackendError::new(BackendErrorCategory::Connection, "server unreachable")
-                .with_field("mongoUri"),
+                .with_field("databaseUrl"),
         );
         let visible = ["", "2", "", "", "", "", "", "", "", "", ""];
         let secrets = [
@@ -1370,7 +1422,7 @@ mod tests {
         assert_eq!(
             request
                 .secrets
-                .mongo_uri
+                .database_url
                 .as_ref()
                 .expect("mongo uri")
                 .expose_secret(),
@@ -1389,7 +1441,7 @@ mod tests {
             BackendErrorCategory::UnsupportedStorage,
             "This server is running standalone. Trvaru requires a replica set with transaction support. A one-member replica set is supported but has no failover.",
         )
-        .with_field("mongoUri"));
+        .with_field("databaseUrl"));
         // Welcome, Storage=2, Destinations x6, Vault. After Back: Storage=1
         // (local file), Destinations x4, Vault, Review.
         let visible = [
@@ -1404,7 +1456,7 @@ mod tests {
         ];
         let request = guided_with_choices(&visible, &secrets, &[1], &backend)
             .expect("back to storage then local setup");
-        assert!(request.secrets.mongo_uri.is_none());
+        assert!(request.secrets.database_url.is_none());
         assert!(matches!(
             request.storage,
             crate::commands::init::backend::StorageConfiguration::Local { .. }
@@ -1422,7 +1474,7 @@ mod tests {
             BackendErrorCategory::UnsupportedStorage,
             "This server is running standalone. Trvaru requires a replica set with transaction support. A one-member replica set is supported but has no failover.",
         )
-        .with_field("mongoUri"));
+        .with_field("databaseUrl"));
         let visible = ["", "2", "", "", "", "", "", "", ""];
         let secrets = ["mongodb://127.0.0.1:27017/admin"];
         let result = guided_with_choices(&visible, &secrets, &[2], &backend);
@@ -1445,7 +1497,7 @@ mod tests {
             BackendErrorCategory::UnsupportedStorage,
             "This server is running standalone. Trvaru requires a replica set with transaction support. A one-member replica set is supported but has no failover.",
         )
-        .with_field("mongoUri"));
+        .with_field("databaseUrl"));
         let visible = ["", "2", "", "", "", "", "", "", "", "", ""];
         let secrets = [
             "mongodb://127.0.0.1:27017/admin",
@@ -1460,7 +1512,7 @@ mod tests {
         assert_eq!(
             request
                 .secrets
-                .mongo_uri
+                .database_url
                 .as_ref()
                 .expect("mongo uri")
                 .expose_secret(),
@@ -1619,7 +1671,7 @@ mod tests {
         );
         assert!(matches!(
             request.storage,
-            crate::commands::init::backend::StorageConfiguration::MongoDb { .. }
+            crate::commands::init::backend::StorageConfiguration::Remote { .. }
         ));
     }
 
@@ -1631,7 +1683,7 @@ mod tests {
         let backend = FakeBackend::default();
         backend.mongo.borrow_mut().push_back(
             BackendError::new(BackendErrorCategory::Connection, "server unreachable")
-                .with_field("mongoUri"),
+                .with_field("databaseUrl"),
         );
         // Welcome, Storage=2, Destinations x6, Vault, then after Back:
         // Storage=2, Destinations x6, Vault, Review. Counted from the
@@ -1653,7 +1705,7 @@ mod tests {
         assert_eq!(
             request
                 .secrets
-                .mongo_uri
+                .database_url
                 .as_ref()
                 .expect("mongo uri")
                 .expose_secret(),
@@ -1680,7 +1732,7 @@ mod tests {
             "synthetic recovery pass",
         ];
         let request = guided(&visible, &secrets, &backend).expect("typed b then local setup");
-        assert!(request.secrets.mongo_uri.is_none());
+        assert!(request.secrets.database_url.is_none());
         assert!(matches!(
             request.storage,
             crate::commands::init::backend::StorageConfiguration::Local { .. }
@@ -1704,7 +1756,7 @@ mod tests {
             step_for_field("masterPassphraseConfirmation"),
             Step::Protection
         );
-        assert_eq!(step_for_field("mongoUri"), Step::Protection);
+        assert_eq!(step_for_field("databaseUrl"), Step::Protection);
         assert_eq!(step_for_field("vaultCollection"), Step::Destinations);
         assert_eq!(step_for_field("storage.type"), Step::Storage);
         assert_eq!(

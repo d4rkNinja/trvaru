@@ -1357,9 +1357,9 @@ impl VaultService {
         };
         let data_file = match &state.routing {
             StorageRouting::File { data_file } => data_file.clone(),
-            StorageRouting::MongoDb { .. } => {
+            StorageRouting::Remote { .. } => {
                 return Err(invalid(
-                    "database destruction currently supports file-backed storage only; MongoDB collection destruction is intentionally unsupported",
+                    "database destruction currently supports file-backed storage only; remote datastore destruction is intentionally unsupported",
                 ));
             }
         };
@@ -1727,7 +1727,7 @@ impl VaultService {
 
     /// Destroys the authenticated file-backed database and explicitly selected
     /// key/recovery artifacts. All deletion scope is validated before the
-    /// first destructive filesystem operation. MongoDB collection destruction
+    /// first destructive filesystem operation. Remote datastore destruction
     /// remains intentionally unsupported rather than pretending local file
     /// deletion is equivalent.
     pub(crate) fn destroy_database(

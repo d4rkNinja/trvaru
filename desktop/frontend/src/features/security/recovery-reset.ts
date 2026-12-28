@@ -12,7 +12,7 @@ import { normalizeSecurityError, SecurityServiceError } from "./service"
  * This is the single place where the recovery-reset request is shaped for the
  * wire and where its response is parsed, so minor backend field-name or
  * payload corrections stay confined to this file. Secret-bearing fields
- * (recovery passphrase, new passphrases, optional MongoDB URI) travel only in
+ * (recovery passphrase, new passphrases, optional remote database URL) travel only in
  * the request and are never persisted or rendered by the frontend.
  */
 
@@ -76,7 +76,7 @@ const FORBIDDEN_RESPONSE_KEYS = new Set([
   "newpassphrase",
   "newpassphraseconfirmation",
   "passphraseconfirmation",
-  "mongouri",
+  "databaseurl",
   "portablekey",
   "rootkey",
   "databaseroot",
@@ -163,7 +163,7 @@ export function buildKeyRecoveryResetPayload(
         ...(context.profileId ? { profileId: context.profileId } : {}),
         ...(context.configDir ? { configDir: context.configDir } : {}),
         ...(context.keyFile ? { keyFile: context.keyFile } : {}),
-        ...(context.mongoUri ? { mongoUri: context.mongoUri } : {}),
+        ...(context.databaseUrl ? { databaseUrl: context.databaseUrl } : {}),
         ...(context.allowInsecureTransport
           ? { allowInsecureTransport: true }
           : {}),

@@ -43,6 +43,7 @@ The routes below are wired to the shared credential, organization, and migration
 
 - `migrate preview [--vault <id>] [--json]` — read-only combined inspection/dry-run of the legacy context/service → folder/tag mapping with the full conflict report.
 - `migrate apply --backup-file <path> [--vault <id>] [--confirm] [--json]` — verified migration-scoped encrypted backup, explicit confirmation, atomic single-mutation apply, post-migration verification. CLI-only; see `docs/migration/organization-migration.md` for the backup-format and no-restore-workflow limitations.
+- `db migrate --source-profile <id> --datastore <file|mongodb|postgresql|neon> [routing flags] --backup <path> --preview|--yes [--secrets-stdin] [--json]` — moves one profile's encrypted database to different storage; records are copied verbatim (same ids, revisions, envelopes) and the source is never modified or deleted. Destination routing flags: `--data-file` (file), `--database`/`--database-collection`/`--vault-collection` (mongodb), `--schema` (postgresql/neon). `--preview` authenticates the source and classifies the destination (`empty`/`identical`/`conflicting`) without writing; a run writes a verified encrypted backup to the create-only `--backup` path, imports atomically, re-verifies the destination, and switches only that profile's routing. `--secrets-stdin` frames: passphrase, then source URL (remote source), then destination URL (remote destination). See `docs/cli/remote-storage.md`.
 
 ## Sharing a database with another device/person
 
@@ -133,13 +134,20 @@ trvaru add peer-note --profile <profile-id> --config-dir <recipient-config-dir> 
 trvaru get peer-note --profile <owner-profile> --config-dir <owner-config-dir> --passphrase-stdin --reveal
 ```
 
-### MongoDB-backed write/read proof
+### Remote-storage write/read proof
+
+The same profile flows work for every remote provider: substitute
+`--datastore postgresql --schema <name>` or `--datastore neon --schema
+<name>` wherever `--datastore mongodb --database <name>
+--database-collection <name> --vault-collection <name>` appears (Neon needs
+no routing flag beyond `--schema` and always uses TLS). The connection-URL
+flag is required even for a profile created with `db profile add`:
 
 The URI flag is required even for a profile created with `db profile add`:
-profile registration does not persist the MongoDB URI. Each command reads it
-from protected stdin. `--allow-insecure-transport` is needed only when the
-MongoDB URI is non-local plaintext; it is not needed for the local
-`127.0.0.1` examples.
+profile registration does not persist the connection URL. Each command reads
+it from protected stdin. `--allow-insecure-transport` is needed only when the
+URL is non-local plaintext (never valid for Neon); it is not needed for the
+local `127.0.0.1` examples.
 
 ```sh
 # Owner writes; stdin: owner-passphrase, mongodb-uri, owner-value.
@@ -167,7 +175,7 @@ rotation), not deleting a seat.
 Frames are strict UTF-8 lines (CRLF normalized, at most 1 MiB each, at most 5 total):
 
 1. `--passphrase-stdin` — vault passphrase.
-2. `--database-url-stdin` — MongoDB connection URI.
+2. `--database-url-stdin` — remote connection URL (MongoDB, PostgreSQL, or Neon).
 3. Command stdin flags in spec declaration order (`--value-stdin`, `--values-stdin`, `--definition-stdin`).
 
 Non-interactive invocations without `--passphrase-stdin` fail with a usage error; secrets are never accepted as argv. A single leading UTF-8 byte-order mark on the stdin stream is ignored because Windows PowerShell 5.1 can prepend one when piping to native commands.

@@ -18,7 +18,7 @@ export const ONBOARDING_STEPS = [
   {
     id: "storage",
     title: "Storage",
-    description: "Local container or advanced MongoDB",
+    description: "Local container or remote database",
   },
   {
     id: "security",
@@ -110,6 +110,18 @@ export interface OnboardingDraft {
   mongoDatabaseCollection: string
   mongoVaultCollection: string
   mongoAllowInsecureTransport: boolean
+  /** PostgreSQL manual entry: connection URL or individual fields. */
+  postgresInputMode: "url" | "fields"
+  postgresSchema: string
+  postgresHost: string
+  postgresPort: string
+  postgresDatabase: string
+  postgresUsername: string
+  postgresSslMode: "prefer" | "require" | "verify-ca" | "verify-full" | "disable"
+  postgresCaCertPath: string
+  postgresConnectTimeout: string
+  postgresAllowInsecureTransport: boolean
+  neonSchema: string
   keyFile: string
   recoveryFile: string
   vaultName: string
@@ -144,7 +156,12 @@ export interface DetectedVaultPaths {
  * never written to browser storage by this feature.
  */
 export interface OnboardingSecretDraft {
-  mongoUri: string
+  databaseUrl: string
+  /**
+   * PostgreSQL manual-fields mode only: the password is composed into the
+   * connection URL by the engine and never persisted.
+   */
+  postgresPassword: string
   masterPassphrase: string
   masterPassphraseConfirmation: string
   recoveryPassphrase: string
@@ -206,6 +223,8 @@ export interface OnboardingBackendProbeState {
 export interface OnboardingConnectionCheckState {
   status: "idle" | "pending" | "succeeded" | "failed" | "unavailable"
   transactionCapable: boolean | null
+  /** Typed engine probe state ("timeout", "tlsFailure", …) when probed. */
+  probeState: string | null
   message: string | null
 }
 
@@ -253,9 +272,24 @@ export const ONBOARDING_STEP_DEPENDENTS: Record<
   completion: [],
 }
 
+/** Human-readable provider label for a storage type. */
+export function storageProviderLabel(type: OnboardingStorageType): string {
+  switch (type) {
+    case "local":
+      return "local"
+    case "mongodb":
+      return "MongoDB"
+    case "postgresql":
+      return "PostgreSQL"
+    case "neon":
+      return "Neon"
+  }
+}
+
 export function createEmptyOnboardingSecrets(): OnboardingSecretDraft {
   return {
-    mongoUri: "",
+    databaseUrl: "",
+    postgresPassword: "",
     masterPassphrase: "",
     masterPassphraseConfirmation: "",
     recoveryPassphrase: "",
@@ -275,6 +309,17 @@ export function createInitialOnboardingDraft(): OnboardingDraft {
     mongoDatabaseCollection: "",
     mongoVaultCollection: "",
     mongoAllowInsecureTransport: false,
+    postgresInputMode: "url",
+    postgresSchema: "",
+    postgresHost: "",
+    postgresPort: "",
+    postgresDatabase: "",
+    postgresUsername: "",
+    postgresSslMode: "prefer",
+    postgresCaCertPath: "",
+    postgresConnectTimeout: "",
+    postgresAllowInsecureTransport: false,
+    neonSchema: "",
     keyFile: "",
     recoveryFile: "",
     vaultName: "Personal",

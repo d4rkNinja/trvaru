@@ -320,6 +320,7 @@ pub struct ServiceRegistry {
     note_service: Option<Arc<dyn Any + Send + Sync>>,
     profile_service: Option<Arc<dyn Any + Send + Sync>>,
     database_service: Option<Arc<dyn Any + Send + Sync>>,
+    storage_migration_service: Option<Arc<dyn Any + Send + Sync>>,
     vault_service: Option<Arc<dyn Any + Send + Sync>>,
     key_service: Option<Arc<dyn Any + Send + Sync>>,
     security_service: Option<Arc<dyn Any + Send + Sync>>,
@@ -356,6 +357,7 @@ impl ServiceRegistry {
             note_service: None,
             profile_service: None,
             database_service: None,
+            storage_migration_service: None,
             vault_service: None,
             key_service: None,
             security_service: None,
@@ -614,6 +616,30 @@ impl ServiceRegistry {
     {
         self.database_service = Some(service);
         self
+    }
+
+    /// Injects the typed cross-provider storage migration service.
+    #[must_use]
+    pub fn with_storage_migration_service<T>(mut self, service: Arc<T>) -> Self
+    where
+        T: Send + Sync + 'static,
+    {
+        self.storage_migration_service = Some(service);
+        self
+    }
+
+    /// Returns the typed cross-provider storage migration service.
+    ///
+    /// # Errors
+    /// Returns an internal error when the exact service type was not composed.
+    pub fn storage_migration_service<T>(&self) -> Result<Arc<T>, AppError>
+    where
+        T: Send + Sync + 'static,
+    {
+        self.storage_migration_service
+            .clone()
+            .and_then(|service| service.downcast::<T>().ok())
+            .ok_or_else(|| AppError::internal("The storage migration service is not composed."))
     }
 
     /// Returns the typed database service.

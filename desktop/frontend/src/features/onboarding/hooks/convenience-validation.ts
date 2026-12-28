@@ -135,7 +135,7 @@ function storageIssues(
     draft.mongoVaultCollection,
     "The MongoDB vault collection",
   )
-  requireSecret(issues, "mongoUri", secrets.mongoUri, "The MongoDB connection URI")
+  requireSecret(issues, "databaseUrl", secrets.databaseUrl, "The MongoDB connection URI")
   return issues
 }
 

@@ -454,21 +454,22 @@ fn legacy_database_only_args(command: Command) -> Command {
             "datastore",
             "datastore",
             "type",
-            "Encrypted datastore: file or mongodb.",
+            "Encrypted datastore: file, mongodb, postgresql, or neon.",
             "file",
         )))
         .arg(opt("data-file", "data-file", "path", "Encrypted local vault file path."))
         .arg(flg(
             "allow-insecure-transport",
             "allow-insecure-transport",
-            "Explicitly permit unencrypted transport to a non-local MongoDB (isolated networks only).",
+            "Explicitly permit unencrypted transport to a non-local remote datastore (isolated networks only; never valid for Neon).",
         ))
         .arg(flg(
             "database-url-stdin",
             "database-url-stdin",
-            "Read the MongoDB connection string from standard input (never from an argument).",
+            "Read the remote datastore connection URL from standard input (never from an argument).",
         ))
-        .arg(opt("database", "database", "name", "MongoDB database name when it is not in the URI."))
+        .arg(opt("database", "database", "name", "MongoDB database name when it is not in the URL."))
+        .arg(opt("schema", "schema", "name", "PostgreSQL or Neon schema name."))
         .arg(option_arg(&defaulted_value(
             "collection",
             "collection",
@@ -498,6 +499,7 @@ fn legacy_database_args(command: Command) -> Command {
         .mut_arg("data-file", |arg| arg.hide(true))
         .mut_arg("database", |arg| arg.hide(true))
         .mut_arg("collection", |arg| arg.hide(true))
+        .mut_arg("schema", |arg| arg.hide(true))
         .mut_arg("session", |arg| arg.hide(true))
         .mut_arg("datastore", |arg| {
             arg.help(
@@ -563,6 +565,7 @@ fn structured_database_args(command: Command) -> Command {
             "name",
             "MongoDB vault collection name.",
         ))
+        .arg(opt("schema", "schema", "name", "PostgreSQL or Neon schema name."))
         .arg(opt(
             "key-file",
             "key-file",
@@ -575,11 +578,12 @@ fn structured_database_args(command: Command) -> Command {
         .mut_arg("data-file", |arg| arg.hide(true))
         .mut_arg("database", |arg| arg.hide(true))
         .mut_arg("collection", |arg| arg.hide(true))
+        .mut_arg("schema", |arg| arg.hide(true))
         .mut_arg("key-file", |arg| arg.hide(true))
         .arg(flg(
             "database-url-stdin",
             "database-url-stdin",
-            "Read the MongoDB URL from protected stdin.",
+            "Read the remote datastore connection URL from protected stdin.",
         ))
         // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
@@ -590,7 +594,7 @@ fn structured_database_args(command: Command) -> Command {
         .arg(flg(
             "allow-insecure-transport",
             "allow-insecure-transport",
-            "Allow explicitly requested insecure MongoDB transport.",
+            "Allow explicitly requested insecure remote datastore transport.",
         ))
 }
 
@@ -606,6 +610,7 @@ fn execution_routing_args(command: Command) -> Command {
         .arg(opt("data-file", "data-file", "path", "Local database file override."))
         .arg(opt("database", "database", "name", "MongoDB database name override."))
         .arg(opt("collection", "collection", "name", "MongoDB vault collection override."))
+        .arg(opt("schema", "schema", "name", "PostgreSQL or Neon schema name override."))
         .arg(opt("key-file", "key-file", "path", "Protected key file path override."))
         // Direct routing overrides are unsupported by the credential engine.
         // Keep parsing them for compatibility diagnostics without advertising
@@ -613,11 +618,12 @@ fn execution_routing_args(command: Command) -> Command {
         .mut_arg("data-file", |arg| arg.hide(true))
         .mut_arg("database", |arg| arg.hide(true))
         .mut_arg("collection", |arg| arg.hide(true))
+        .mut_arg("schema", |arg| arg.hide(true))
         .mut_arg("key-file", |arg| arg.hide(true))
         .arg(flg(
             "database-url-stdin",
             "database-url-stdin",
-            "Read the MongoDB URI from standard input.",
+            "Read the remote datastore connection URL from standard input.",
         ))
         // Clap help text names the flag; it does not contain a secret value.
         .arg(flg(
@@ -628,7 +634,7 @@ fn execution_routing_args(command: Command) -> Command {
         .arg(flg(
             "allow-insecure-transport",
             "allow-insecure-transport",
-            "Explicitly permit unencrypted transport to a non-local MongoDB (isolated networks only).",
+            "Explicitly permit unencrypted transport to a non-local remote datastore (isolated networks only; never valid for Neon).",
         ))
         .arg(
             option_arg(&defaulted_value(
@@ -656,7 +662,7 @@ fn transfer_routing_args(command: Command) -> Command {
 fn database_owner_args(command: Command, include_key: bool) -> Command {
     let command = profile_config_args(command)
         .arg(opt("profile", "profile", "id", "Protected datastore profile alias."))
-        .arg(opt("datastore", "datastore", "type", "Encrypted datastore: file or mongodb."))
+        .arg(opt("datastore", "datastore", "type", "Encrypted datastore: file, mongodb, postgresql, or neon."))
         .arg(opt("data-file", "data-file", "path", "Encrypted local database path."))
         .arg(opt("database", "database", "name", "MongoDB database routing name."))
         .arg(opt(
@@ -671,10 +677,16 @@ fn database_owner_args(command: Command, include_key: bool) -> Command {
             "name",
             "MongoDB vault document collection.",
         ))
+        .arg(opt(
+            "schema",
+            "schema",
+            "name",
+            "PostgreSQL or Neon schema routing name.",
+        ))
         .arg(flg(
             "allow-insecure-transport",
             "allow-insecure-transport",
-            "Explicitly permit unencrypted transport to a non-local MongoDB (isolated networks only).",
+            "Explicitly permit unencrypted transport to a non-local remote datastore (isolated networks only; never valid for Neon).",
         ));
     if include_key {
         command.arg(opt(
@@ -703,6 +715,7 @@ fn database_vault_routing_args(command: Command) -> Command {
         .mut_arg("database", |arg| arg.hide(true))
         .mut_arg("database-collection", |arg| arg.hide(true))
         .mut_arg("vault-collection", |arg| arg.hide(true))
+        .mut_arg("schema", |arg| arg.hide(true))
         .mut_arg("key-file", |arg| arg.hide(true))
 }
 
@@ -722,7 +735,7 @@ fn database_stdin_frame_args(command: Command) -> Command {
         .arg(flg(
             "database-url-stdin",
             "database-url-stdin",
-            "Read the MongoDB connection URI as a protected stdin frame.",
+            "Read the remote datastore connection URL as a protected stdin frame.",
         ))
 }
 
@@ -737,12 +750,12 @@ fn profile_unlock_input_args(command: Command) -> Command {
         .arg(flg(
             "allow-insecure-transport",
             "allow-insecure-transport",
-            "Explicitly permit unencrypted transport to a non-local MongoDB.",
+            "Explicitly permit unencrypted transport to a non-local remote datastore (never valid for Neon).",
         ))
         .arg(flg(
             "database-url-stdin",
             "database-url-stdin",
-            "Read the MongoDB connection URI as a protected stdin frame.",
+            "Read the remote datastore connection URL as a protected stdin frame.",
         ))
         .arg(opt(
             "key-file",
@@ -770,12 +783,12 @@ fn key_only_args(command: Command) -> Command {
         .arg(flg(
             "allow-insecure-transport",
             "allow-insecure-transport",
-            "Explicitly permit unencrypted transport to a non-local MongoDB.",
+            "Explicitly permit unencrypted transport to a non-local remote datastore (never valid for Neon).",
         ))
         .arg(flg(
             "database-url-stdin",
             "database-url-stdin",
-            "Read the MongoDB connection URI as a protected stdin frame.",
+            "Read the remote datastore connection URL as a protected stdin frame.",
         ))
         .arg(option_arg(&defaulted_value(
             "key-file",
@@ -805,7 +818,7 @@ fn tui_routing_args(command: Command) -> Command {
     profile_selection_args(command).arg(flg(
         "allow-insecure-transport",
         "allow-insecure-transport",
-        "Permit non-TLS MongoDB transport for remote hosts on explicitly isolated networks.",
+        "Permit non-TLS remote datastore transport for remote hosts on explicitly isolated networks (never valid for Neon).",
     ))
 }
 

@@ -47,6 +47,7 @@ function createInitialConnectionCheckState(): OnboardingConnectionCheckState {
   return {
     status: "idle",
     transactionCapable: null,
+    probeState: null,
     message: null,
   }
 }
@@ -240,6 +241,14 @@ function applyDefaults(
     }
     next.mongoAllowInsecureTransport = defaults.mongodb.allowInsecureTransport
   }
+  if (defaults.postgres !== undefined) {
+    if (next.postgresSchema.length === 0) {
+      next.postgresSchema = defaults.postgres.schema
+    }
+    if (next.neonSchema.length === 0) {
+      next.neonSchema = defaults.postgres.schema
+    }
+  }
 
   if (!draft.additionalProfile && next.keyFile.length === 0) {
     next.keyFile = defaults.keyFile
@@ -341,6 +350,7 @@ export type OnboardingFlowAction =
       type: "connection-check-settled"
       status: "succeeded" | "failed" | "unavailable"
       transactionCapable: boolean | null
+      probeState: string | null
       message: string | null
     }
   | {
@@ -366,8 +376,10 @@ export function onboardingFlowReducer(
       }
       const draft = { ...state.draft, ...action.patch }
       const secrets =
-        action.patch.storageType === "local" && state.secrets.mongoUri.length > 0
-          ? { ...state.secrets, mongoUri: "" }
+        action.patch.storageType === "local" &&
+        (state.secrets.databaseUrl.length > 0 ||
+          state.secrets.postgresPassword.length > 0)
+          ? { ...state.secrets, databaseUrl: "", postgresPassword: "" }
           : state.secrets
       if (action.step === "welcome") {
         // The setup-mode choice is a routing decision, not an editable
@@ -602,7 +614,7 @@ export function onboardingFlowReducer(
       const validation = { ...state.validation }
       const stepOutcomes = { ...state.stepOutcomes }
       const retrySteps: ValidatableOnboardingStepId[] = [
-        ...(state.draft.storageType === "mongodb"
+        ...(state.draft.storageType !== "local"
           ? (["storage"] as ValidatableOnboardingStepId[])
           : []),
         "security",
@@ -668,6 +680,7 @@ export function onboardingFlowReducer(
         connectionCheck: {
           status: "pending",
           transactionCapable: null,
+          probeState: null,
           message: null,
         },
       }
@@ -677,6 +690,7 @@ export function onboardingFlowReducer(
         connectionCheck: {
           status: action.status,
           transactionCapable: action.transactionCapable,
+          probeState: action.probeState,
           message: action.message,
         },
       }

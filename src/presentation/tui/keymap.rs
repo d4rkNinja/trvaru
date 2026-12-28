@@ -100,6 +100,13 @@ pub(crate) const SHARED_NAV: &[NavBinding] = &[
         "Security",
         "Sec",
     ),
+    nav(
+        '8',
+        TuiAction::OpenStorageView,
+        "Storage",
+        "Storage",
+        "Stor",
+    ),
 ];
 
 /// Every top-level navigation binding, used for global key handling and help.
@@ -147,6 +154,13 @@ pub(crate) const ALL_NAV: &[NavBinding] = &[
         "Security",
         "Security",
         "Sec",
+    ),
+    nav(
+        '8',
+        TuiAction::OpenStorageView,
+        "Storage",
+        "Storage",
+        "Stor",
     ),
 ];
 
@@ -298,6 +312,22 @@ pub(crate) const SECURITY_BINDINGS: &[ActionBinding] = &[
     bind!('S', TuiAction::CloseSecurityView),
 ];
 
+/// Storage-profile view bindings.
+pub(crate) const STORAGE_BINDINGS: &[ActionBinding] = &[
+    bind!('q', TuiAction::Quit),
+    bind!('L', TuiAction::LockAndExit),
+    bind!('?', TuiAction::ShowHelp),
+    bind!('R', TuiAction::RefreshStorage, "refresh"),
+    bind!('a', TuiAction::StorageAddProfile, "add profile"),
+    bind!('m', TuiAction::StorageRenameProfile, "rename"),
+    bind!('u', TuiAction::StorageUseProfile, "use profile"),
+    bind!('D', TuiAction::StorageRemoveProfile, "remove"),
+    bind!('t', TuiAction::StorageTestConnection, "test connection"),
+    bind!('M', TuiAction::StorageMoveStorage, "move storage"),
+    bind!('b', TuiAction::CloseStorageView),
+    bind!('8', TuiAction::CloseStorageView),
+];
+
 fn lookup(bindings: &[ActionBinding], code: KeyCode) -> Option<TuiAction> {
     bindings
         .iter()
@@ -327,6 +357,12 @@ pub(crate) fn notes_action(code: KeyCode) -> Option<TuiAction> {
 #[must_use]
 pub(crate) fn security_action(code: KeyCode) -> Option<TuiAction> {
     lookup(SECURITY_BINDINGS, code)
+}
+
+/// Action lookup for storage profiles.
+#[must_use]
+pub(crate) fn storage_action(code: KeyCode) -> Option<TuiAction> {
+    lookup(STORAGE_BINDINGS, code)
 }
 
 /// A row rendered in the help overlay.
@@ -488,6 +524,17 @@ fn contextual_help(state: &AppState) -> HelpGroup {
                 local("R", "refresh"),
                 local("Esc", "back"),
             ],
+        },
+        View::Storage => HelpGroup {
+            title: "Storage profiles",
+            rows: {
+                let mut rows = vec![
+                    local("j/k or arrows", "move"),
+                    local("g / G", "first / last"),
+                ];
+                rows.extend(binding_help(STORAGE_BINDINGS));
+                rows
+            },
         },
         View::Security => HelpGroup {
             title: "Security",

@@ -85,7 +85,7 @@ mod tests {
                 recovery_passphrase_confirmation: SecretString::new(
                     "recovery-passphrase-16+".to_owned(),
                 ),
-                mongo_uri: None,
+                database_url: None,
                 config_dir: Some(config_dir.to_string_lossy().into_owned()),
             };
             engine
@@ -108,7 +108,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(self.dir.join("config").to_string_lossy().into_owned()),
                 key_file_override: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             }
         }
@@ -334,7 +334,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(fixture.dir.join("config").to_string_lossy().into_owned()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
             .expect("owner unlock before vault rename");
@@ -605,7 +605,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(config_dir.to_string_lossy().into_owned()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
             .unwrap_or_else(|error| panic!("client unlock must succeed: {error:?}"));
@@ -959,7 +959,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(share_config.to_string_lossy().into_owned()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
             .expect_err("wrong share passphrase must fail");
@@ -975,7 +975,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(owner_config.to_string_lossy().into_owned()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
             .expect_err("wrong owner passphrase must fail");
@@ -1086,7 +1086,7 @@ mod tests {
             profile_id: None,
             config_dir: Some(share_config.to_string_lossy().into_owned()),
             vault_id: None,
-            mongo_uri: None,
+            database_url: None,
             allow_insecure_transport: false,
         });
         assert!(
@@ -1176,7 +1176,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(fixture.dir.join("config").to_string_lossy().into_owned()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
         };

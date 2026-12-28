@@ -12,6 +12,9 @@ use super::credential::{credential_error, explicit, flag, json_requested, unlock
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome};
 use crate::core::errors::{AppError, ErrorCode};
+use crate::modules::database::remote::{
+    DEFAULT_POSTGRES_SCHEMA, PostgresFlavor, RemoteTarget, remote_target_for_datastore,
+};
 use crate::modules::database::{
     DatabaseError, DatabaseErrorCategory, DatabaseService, DatabaseStatus,
 };
@@ -56,7 +59,7 @@ fn json_outcome(value: &Value) -> Result<CommandOutcome, AppError> {
     )))
 }
 
-fn profile_error(error: ProfileError) -> AppError {
+pub(crate) fn profile_error(error: ProfileError) -> AppError {
     let (code, message) = match error.category {
         ProfileErrorCategory::Missing => (
             ErrorCode::CredentialMissing,
@@ -92,22 +95,28 @@ fn database_error(error: DatabaseError) -> AppError {
     AppError::new(code, sanitize_control_text(&message))
 }
 
-fn storage_json(storage: &crate::modules::profile::registry::ProfileStorage) -> Value {
+pub(crate) fn storage_json(storage: &crate::modules::profile::registry::ProfileStorage) -> Value {
     match storage {
         crate::modules::profile::registry::ProfileStorage::File { data_file } => json!({
             "type":"file",
             "dataFile": sanitize_control_text(data_file),
         }),
-        crate::modules::profile::registry::ProfileStorage::MongoDb {
-            database,
-            database_collection,
-            vault_collection,
-        } => json!({
-            "type":"mongodb",
-            "database": sanitize_control_text(database),
-            "databaseCollection": sanitize_control_text(database_collection),
-            "vaultCollection": sanitize_control_text(vault_collection),
-        }),
+        crate::modules::profile::registry::ProfileStorage::Remote(target) => match target {
+            RemoteTarget::MongoDb {
+                database,
+                database_collection,
+                vault_collection,
+            } => json!({
+                "type":"mongodb",
+                "database": sanitize_control_text(database),
+                "databaseCollection": sanitize_control_text(database_collection),
+                "vaultCollection": sanitize_control_text(vault_collection),
+            }),
+            RemoteTarget::Postgres { flavor, schema } => json!({
+                "type": flavor.datastore_id(),
+                "schema": sanitize_control_text(schema),
+            }),
+        },
     }
 }
 
@@ -120,8 +129,9 @@ fn profile_json(profile: &ProfileSummary) -> Value {
         "databaseId": profile.database_id,
         "defaultVaultId": profile.default_vault_id,
         "keyFilePresent": profile.key_file_present,
-        // Null for MongoDB: registered, but storage was never inspected,
-        // so presence/reachability cannot be claimed from a listing call.
+        // Null for remote storage: registered, but storage was never
+        // inspected, so presence/reachability cannot be claimed from a
+        // listing call.
         "storagePresent": profile.storage_present,
     })
 }
@@ -130,14 +140,14 @@ fn storage_presence_label(present: Option<bool>) -> &'static str {
     match present {
         Some(true) => "present",
         Some(false) => "absent",
-        None => "not inspected (MongoDB profile is registered; supply a connection URI to inspect)",
+        None => "not inspected (remote profile is registered; supply a connection URL to inspect)",
     }
 }
 
 fn profile_text(profile: &ProfileSummary) -> String {
     let backend = match &profile.storage {
         crate::modules::profile::registry::ProfileStorage::File { .. } => "file",
-        crate::modules::profile::registry::ProfileStorage::MongoDb { .. } => "mongodb",
+        crate::modules::profile::registry::ProfileStorage::Remote(target) => target.datastore_id(),
     };
     format!(
         "{}{}\n  backend: {}\n  key file: {}\n  database id: {}\n  default vault: {}\n  storage: {}",
@@ -256,21 +266,66 @@ pub(crate) fn run_profile_remove(
     }
 }
 
-fn profile_storage_input(matches: &ArgMatches) -> Result<ProfileStorageInput, AppError> {
+/// `trvaru db profile rename`. Only the registry label changes: anchors, key
+/// files, and the encrypted database bind the database identity, never the
+/// profile id, so no stored trust state needs re-sealing.
+pub(crate) fn run_profile_rename(
+    matches: &ArgMatches,
+    invocation: &CommandInvocation,
+    context: &AppContext,
+) -> Result<CommandOutcome, AppError> {
+    let id = matches
+        .get_one::<String>("id")
+        .ok_or_else(|| usage("a profile id is required"))?;
+    let new_id = matches
+        .get_one::<String>("newId")
+        .ok_or_else(|| usage("a new profile id is required"))?;
+    profile_service(context)?
+        .rename(config_dir(matches).as_deref(), id, new_id)
+        .map_err(profile_error)?;
+    if json_requested(matches, invocation.json_requested()) {
+        json_outcome(&json!({"renamed": id, "newId": new_id}))
+    } else {
+        text_outcome(format!(
+            "Renamed datastore profile {} to {}.",
+            sanitize_control_text(id),
+            sanitize_control_text(new_id)
+        ))
+    }
+}
+
+pub(crate) fn profile_storage_input(matches: &ArgMatches) -> Result<ProfileStorageInput, AppError> {
+    let schema =
+        || explicit(matches, "schema").unwrap_or_else(|| DEFAULT_POSTGRES_SCHEMA.to_owned());
+    let remote = |target| {
+        Ok(ProfileStorageInput::Remote {
+            target,
+            allow_insecure_transport: flag(matches, "allow-insecure-transport"),
+        })
+    };
     match explicit(matches, "datastore").as_deref() {
         Some("file" | "local") => Ok(ProfileStorageInput::File {
             data_file: explicit(matches, "data-file")
                 .ok_or_else(|| usage("--data-file is required for file datastore profiles"))?,
         }),
-        Some("mongodb" | "mongo") => Ok(ProfileStorageInput::MongoDb {
+        Some("mongodb" | "mongo") => remote(RemoteTarget::MongoDb {
             database: explicit(matches, "database").unwrap_or_else(|| "trvaru".into()),
             database_collection: explicit(matches, "database-collection")
                 .unwrap_or_else(|| "trvaru_databases".into()),
             vault_collection: explicit(matches, "vault-collection")
                 .unwrap_or_else(|| "trvaru_vaults".into()),
-            allow_insecure_transport: flag(matches, "allow-insecure-transport"),
         }),
-        Some(_) => Err(usage("datastore must be file or mongodb")),
+        Some("postgresql" | "postgres") => remote(RemoteTarget::Postgres {
+            flavor: PostgresFlavor::Standard,
+            schema: schema(),
+        }),
+        Some("neon") => remote(RemoteTarget::Postgres {
+            flavor: PostgresFlavor::Neon,
+            schema: schema(),
+        }),
+        Some(_) => Err(usage(
+            "datastore must be file, mongodb, postgresql, or neon",
+        )),
         None => Err(usage("--datastore is required")),
     }
 }
@@ -291,10 +346,16 @@ pub(crate) fn run_profile_add(
         .clone();
     let storage = profile_storage_input(matches)?;
     let initialize = flag(matches, "initialize");
-    let needs_mongo = matches!(storage, ProfileStorageInput::MongoDb { .. });
+    let needs_database_url = matches!(storage, ProfileStorageInput::Remote { .. });
+    let url_prompt = match &storage {
+        ProfileStorageInput::Remote { target, .. } => {
+            format!("{} connection URL", target.provider_label())
+        }
+        ProfileStorageInput::File { .. } => "connection URL".to_owned(),
+    };
     let frame_count = if initialize {
-        if needs_mongo { 5 } else { 4 }
-    } else if needs_mongo {
+        if needs_database_url { 5 } else { 4 }
+    } else if needs_database_url {
         2
     } else {
         1
@@ -314,26 +375,23 @@ pub(crate) fn run_profile_add(
             let master_confirm = prompt("Confirm master passphrase")?;
             let recovery = prompt("Recovery passphrase")?;
             let recovery_confirm = prompt("Confirm recovery passphrase")?;
-            let mongo = if needs_mongo {
-                Some(prompt("MongoDB connection URI")?)
+            let url = if needs_database_url {
+                Some(prompt(&url_prompt)?)
             } else {
                 None
             };
             vec![master, master_confirm, recovery, recovery_confirm]
                 .into_iter()
-                .chain(mongo)
+                .chain(url)
                 .collect::<Vec<_>>()
         } else {
             let passphrase = prompt("Key-file passphrase")?;
-            let mongo = if needs_mongo {
-                Some(prompt("MongoDB connection URI")?)
+            let url = if needs_database_url {
+                Some(prompt(&url_prompt)?)
             } else {
                 None
             };
-            vec![passphrase]
-                .into_iter()
-                .chain(mongo)
-                .collect::<Vec<_>>()
+            vec![passphrase].into_iter().chain(url).collect::<Vec<_>>()
         }
     } else {
         let mut stdin = std::io::stdin().lock();
@@ -347,22 +405,22 @@ pub(crate) fn run_profile_add(
         let master_confirm = frames.remove(0);
         let recovery = frames.remove(0);
         let recovery_confirm = frames.remove(0);
-        let mongo_uri = if needs_mongo { frames.pop() } else { None };
+        let database_url = if needs_database_url {
+            frames.pop()
+        } else {
+            None
+        };
         let selection = match &storage {
             ProfileStorageInput::File { data_file } => {
                 crate::modules::onboarding::service::StorageSelection::File {
                     data_file: data_file.clone(),
                 }
             }
-            ProfileStorageInput::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
+            ProfileStorageInput::Remote {
+                target,
                 allow_insecure_transport,
-            } => crate::modules::onboarding::service::StorageSelection::MongoDb {
-                database: database.clone(),
-                database_collection: database_collection.clone(),
-                vault_collection: vault_collection.clone(),
+            } => crate::modules::onboarding::service::StorageSelection::Remote {
+                target: target.clone(),
                 allow_insecure_transport: *allow_insecure_transport,
             },
         };
@@ -379,7 +437,7 @@ pub(crate) fn run_profile_add(
                 master_passphrase_confirmation: master_confirm,
                 recovery_passphrase: recovery,
                 recovery_passphrase_confirmation: recovery_confirm,
-                mongo_uri,
+                database_url,
                 config_dir: config_dir(matches),
             })
             .map_err(profile_error)?;
@@ -413,13 +471,17 @@ pub(crate) fn run_profile_add(
 
     let mut frames = frames;
     let passphrase = frames.remove(0);
-    let mongo_uri = if needs_mongo { frames.pop() } else { None };
+    let database_url = if needs_database_url {
+        frames.pop()
+    } else {
+        None
+    };
     let request = RegisterProfileRequest {
         profile_id: id.clone(),
         storage,
         key_file: explicit(matches, "key-file").ok_or_else(|| usage("--key-file is required"))?,
         passphrase,
-        mongo_uri,
+        database_url,
         config_dir: config_dir(matches),
         // Registration never silently switches the current profile. The
         // engine still selects a first-ever profile when none is current;
@@ -501,11 +563,11 @@ pub(crate) fn run_database_ping(
     context: &AppContext,
 ) -> Result<CommandOutcome, AppError> {
     // An explicit datastore selection must agree with the probe inputs.
-    // In particular `--datastore mongodb` with a URI is a direct MongoDB
+    // In particular `--datastore mongodb` with a URL is a direct MongoDB
     // probe: it must never fall back to a saved file profile, and
     // `--data-file` (a local-file target) conflicts with it outright.
     let datastore = explicit(matches, "datastore");
-    let mongo_uri = if flag(matches, "database-url-stdin") {
+    let database_url = if flag(matches, "database-url-stdin") {
         let mut stdin = std::io::stdin().lock();
         crate::commands::init::frames::read_secret_frames(&mut stdin, 1)
             .map_err(|error| usage(error.message()))?
@@ -513,49 +575,51 @@ pub(crate) fn run_database_ping(
     } else {
         None
     };
-    let wants_mongo = matches!(datastore.as_deref(), Some("mongodb" | "mongo"))
-        || (mongo_uri.is_some() && explicit(matches, "profile").is_none());
-    if mongo_uri.is_some() && explicit(matches, "data-file").is_some() {
+    if database_url.is_some() && explicit(matches, "data-file").is_some() {
         return Err(usage(
-            "--data-file selects a local vault file and conflicts with a MongoDB probe (--database-url-stdin); omit one of them",
+            "--data-file selects a local vault file and conflicts with a remote datastore probe (--database-url-stdin); omit one of them",
         ));
     }
+    let schema = || explicit(matches, "schema");
     match datastore.as_deref() {
-        Some("mongodb" | "mongo") => {
-            if mongo_uri.is_none() {
-                return Err(usage(
-                    "--datastore mongodb requires --database-url-stdin with a per-operation MongoDB connection URI",
-                ));
+        Some(remote @ ("mongodb" | "mongo" | "postgresql" | "postgres" | "neon")) => {
+            if database_url.is_none() {
+                return Err(usage(format!(
+                    "--datastore {remote} requires --database-url-stdin with a per-operation connection URL",
+                )));
             }
         }
         Some("file" | "local") => {
-            if mongo_uri.is_some() {
+            if database_url.is_some() {
                 return Err(usage(
-                    "--datastore file conflicts with --database-url-stdin (a MongoDB probe); use --datastore mongodb for a direct MongoDB probe",
+                    "--datastore file conflicts with --database-url-stdin (a remote datastore probe); use a remote --datastore for a direct probe",
                 ));
             }
         }
         Some(other) => {
             return Err(usage(format!(
-                "unsupported datastore {other} for db ping; expected mongodb"
+                "unsupported datastore {other} for db ping; expected mongodb, postgresql, or neon"
             )));
         }
-        None if mongo_uri.is_none() && explicit(matches, "profile").is_none() => {
+        None if database_url.is_none() && explicit(matches, "profile").is_none() => {
             return Err(usage(
-                "db ping needs a target: pass --datastore mongodb --database-url-stdin for a direct MongoDB probe, or --profile <id> for a saved profile",
+                "db ping needs a target: pass --datastore mongodb|postgresql|neon --database-url-stdin for a direct remote probe, or --profile <id> for a saved profile",
             ));
         }
         None => {}
     }
-    let _ = wants_mongo;
+    let probe_target = datastore
+        .as_deref()
+        .and_then(|value| remote_target_for_datastore(value, schema().as_deref()));
     let probe = database_service(context)?
         .test_connection(
             config_dir(matches).as_deref(),
             // Only an explicitly named profile scopes the probe. The
-            // service never resolves a saved profile when a URI is given
+            // service never resolves a saved profile when a URL is given
             // without one, so a direct probe cannot be rerouted locally.
             explicit(matches, "profile").as_deref(),
-            mongo_uri.as_ref(),
+            probe_target.as_ref(),
+            database_url.as_ref(),
             flag(matches, "allow-insecure-transport"),
         )
         .map_err(database_error)?;
@@ -567,8 +631,9 @@ pub(crate) fn run_database_ping(
             // not-authorized, or invalid. Consumers must switch on this,
             // never on the human-readable detail text.
             "state": probe.state.as_str(),
-            // Backend actually checked (mongodb or file). A direct MongoDB
-            // probe reports mongodb even when profiles exist locally.
+            // Backend actually checked (mongodb, postgresql, neon, or file).
+            // A direct remote probe reports its datastore even when profiles
+            // exist locally.
             "backend": probe.backend,
             "detail": sanitize_control_text(&probe.detail),
         }))

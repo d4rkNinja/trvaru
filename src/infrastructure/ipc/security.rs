@@ -79,7 +79,7 @@ pub(crate) struct KeyContextTransport {
     #[serde(default)]
     key_file: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
-    mongo_uri: Option<SecretString>,
+    database_url: Option<SecretString>,
     #[serde(default)]
     allow_insecure_transport: bool,
 }
@@ -93,7 +93,7 @@ impl KeyContextTransport {
             "configuration directory",
         )?;
         bounded_optional(self.key_file.as_ref(), MAX_PATH_BYTES, "key file")?;
-        if let Some(uri) = &self.mongo_uri {
+        if let Some(uri) = &self.database_url {
             bounded(
                 uri.expose_secret(),
                 MAX_SECRET_TRANSPORT_BYTES,
@@ -104,7 +104,7 @@ impl KeyContextTransport {
             profile_id: self.profile_id,
             config_dir: self.config_dir,
             key_file_override: self.key_file,
-            mongo_uri: self.mongo_uri,
+            database_url: self.database_url,
             allow_insecure_transport: self.allow_insecure_transport,
         })
     }

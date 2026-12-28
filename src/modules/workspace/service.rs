@@ -519,7 +519,7 @@ impl WorkspaceService {
             master_passphrase_confirmation: request.master_confirmation.clone_secret(),
             recovery_passphrase: request.recovery_passphrase.clone_secret(),
             recovery_passphrase_confirmation: request.recovery_confirmation.clone_secret(),
-            mongo_uri: None,
+            database_url: None,
             config_dir: Some(layout.config_directory().to_string_lossy().into_owned()),
         };
         self.onboarding
@@ -615,7 +615,7 @@ impl WorkspaceService {
                         data_file: portable_relative(root, &data_file)?,
                     };
                 }
-                ProfileStorage::MongoDb { .. } => {
+                ProfileStorage::Remote(_) => {
                     return Err(unsupported(
                         "workspace storage format v1 supports local encrypted file storage only",
                     ));
@@ -652,7 +652,7 @@ impl WorkspaceService {
                         data_file: data_file.to_string_lossy().into_owned(),
                     };
                 }
-                ProfileStorage::MongoDb { .. } => {
+                ProfileStorage::Remote(_) => {
                     return Err(unsupported(
                         "workspace storage format v1 supports local encrypted file storage only",
                     ));
@@ -725,7 +725,7 @@ impl WorkspaceService {
                     profile_id: Some(profile.id.clone()),
                     config_dir: Some(self.local.base_dir().to_string_lossy().into_owned()),
                     vault_id,
-                    mongo_uri: None,
+                    database_url: None,
                     allow_insecure_transport: false,
                 })
                 .map_err(|error| Self::classify_unlock_error(&error))?;
@@ -1131,7 +1131,7 @@ impl WorkspaceService {
                     profile_id: profile.as_ref().map(|profile| profile.id.clone()),
                     config_dir: Some(self.local.base_dir().to_string_lossy().into_owned()),
                     vault_id,
-                    mongo_uri: None,
+                    database_url: None,
                     allow_insecure_transport: false,
                 }) {
                     Ok(_) => {
@@ -1901,9 +1901,9 @@ impl WorkspaceService {
     }
 
     /// Reads the legacy source encrypted database without decrypting it.
-    /// File-backed profiles are read directly; MongoDB profiles are copied
+    /// File-backed profiles are read directly; remote profiles are copied
     /// record-for-record through the zero-knowledge store when the caller
-    /// supplies the deployment URI for this operation only.
+    /// supplies the deployment URL for this operation only.
     fn migration_source_container(
         &self,
         profile: &ProfileEntry,
@@ -1915,54 +1915,45 @@ impl WorkspaceService {
                 let container = discovery::read_container(self.fs.as_ref(), &path)?;
                 Ok((container, path.to_string_lossy().into_owned()))
             }
-            ProfileStorage::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
-            } => {
-                let uri = request.mongo_uri.as_ref().ok_or_else(|| {
+            ProfileStorage::Remote(target) => {
+                let url = request.database_url.as_ref().ok_or_else(|| {
                     validation(
-                        "MongoDB migration requires the deployment URI through --database-url-stdin",
+                        "remote datastore migration requires the deployment URL through --database-url-stdin",
                     )
                 })?;
                 let mut store = self
                     .stores
-                    .mongo_store(
-                        uri.expose_secret(),
-                        database,
-                        database_collection,
-                        vault_collection,
+                    .remote_store(
+                        target,
+                        url.expose_secret(),
                         request.allow_insecure_transport,
                     )
-                    .map_err(|_| storage("MongoDB connection for migration failed"))?;
+                    .map_err(|_| storage("remote datastore connection for migration failed"))?;
                 let database_id = if let Some(id) = &profile.database_id {
                     id.clone()
                 } else {
                     let inspection = store
                         .inspect_contents()
-                        .map_err(|_| storage("MongoDB contents cannot be inspected"))?;
+                        .map_err(|_| storage("remote datastore contents cannot be inspected"))?;
                     if inspection.database_records.len() != 1 {
                         return Err(WorkspaceError::new(
                             WorkspaceFailure::Conflict,
-                            "MongoDB holds no single unambiguous database to migrate",
+                            "remote datastore holds no single unambiguous database to migrate",
                         ));
                     }
                     inspection.database_records[0].id.clone()
                 };
                 let (database, vaults) = store
                     .read_database_with_vaults(&database_id)
-                    .map_err(|_| storage("MongoDB database cannot be read for migration"))?
+                    .map_err(|_| storage("remote datastore database cannot be read for migration"))?
                     .ok_or_else(|| {
                         WorkspaceError::new(
                             WorkspaceFailure::NotFound,
-                            "MongoDB database identity is registered but absent",
+                            "remote datastore database identity is registered but absent",
                         )
                     })?;
-                let database_label = database.id.clone();
-                Ok((
-                    FileContainer { database, vaults },
-                    format!("mongodb:{database_label}.{database_collection}"),
-                ))
+                let location = target.inspection_location(&database.id);
+                Ok((FileContainer { database, vaults }, location))
             }
         }
     }

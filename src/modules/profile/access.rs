@@ -1,6 +1,6 @@
 //! Reusable non-secret profile routing resolution.
 //!
-//! Profiles never contain passphrases, MongoDB URIs, portable keys, or vault
+//! Profiles never contain passphrases, remote connection URLs, portable keys, or vault
 //! key material. This module only reads the protected registry and resolves
 //! non-secret routing metadata for feature services.
 

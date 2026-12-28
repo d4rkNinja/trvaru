@@ -4,6 +4,7 @@ export type StorageRouting = {
   database?: string | null
   databaseCollection?: string | null
   vaultCollection?: string | null
+  schema?: string | null
 }
 
 export type ProfileSummary = {
@@ -15,7 +16,7 @@ export type ProfileSummary = {
   defaultVaultId?: string | null
   keyFilePresent: boolean
   /**
-   * Verified local-file presence, or null for MongoDB profiles, which a
+   * Verified local-file presence, or null for remote-database profiles, which a
    * list/status call never inspects. Null means "registered, reachability
    * unknown" and must never render as present.
    */
@@ -28,7 +29,7 @@ export type DatabaseStatus = {
   databaseId?: string | null
   defaultVaultId?: string | null
   storageLocation: string
-  /** Null when storage was not inspected (MongoDB without a URI). */
+  /** Null when storage was not inspected (remote datastore without a URL). */
   storagePresent: boolean | null
   databasePresent: boolean
   databaseRevision?: number | null
@@ -58,8 +59,11 @@ export type DatabasePingResult = {
   ok: boolean
   transactionCapable: boolean
   state: "available" | "disconnected" | "not-authorized" | "invalid"
-  /** Backend actually checked: "mongodb" for a MongoDB probe, "file" for a local profile check. */
-  backend: "mongodb" | "file"
+  /**
+   * Backend actually checked: a datastore id ("mongodb" / "postgresql" /
+   * "neon") for a remote probe, "file" for a local profile check.
+   */
+  backend: string
   detail: string
 }
 
@@ -73,7 +77,7 @@ export type RegisterProfileInput = {
   allowInsecureTransport?: boolean | null
   keyFile: string
   passphrase: string
-  mongoUri?: string | null
+  databaseUrl?: string | null
   configDir?: string | null
 }
 
@@ -212,9 +216,10 @@ export interface StorageService {
   profileStatus(profileId?: string | null): Promise<ProfileSummary>
   registerProfile(input: RegisterProfileInput): Promise<ProfileSummary>
   databaseStatus(): Promise<DatabaseStatus>
-  pingDatabase(mongoUri?: string): Promise<DatabasePingResult>
+  pingDatabase(databaseUrl?: string): Promise<DatabasePingResult>
   useProfile(profileId: string): Promise<ProfileSummary>
   removeProfile(profileId: string): Promise<void>
+  renameProfile(profileId: string, newProfileId: string): Promise<void>
   listVaults(): Promise<VaultMetadata[]>
   createVault(name: string): Promise<void>
   useVault(vaultId: string): Promise<void>
@@ -253,9 +258,133 @@ export interface StorageService {
     legacyConfigDir?: string | null
     workspacePath: string
     profileId?: string | null
-    mongoUri?: string | null
+    databaseUrl?: string | null
     allowInsecureTransport?: boolean
     recoveryPath?: string | null
     openAfter?: boolean
   }): Promise<WorkspaceMigrationReceipt>
+  /** Preview a cross-provider storage migration; reads only. */
+  migrationPreview(input: StorageMigrationInput): Promise<StorageMigrationPreview>
+  /**
+   * Run a confirmed storage migration. Emits `MIGRATION_PROGRESS_EVENT`
+   * stages between stages; the source is never deleted.
+   */
+  migrationRun(input: StorageMigrationInput): Promise<StorageMigrationReceipt>
+  /** Subscribe to migration stage progress. */
+  subscribeMigrationProgress(
+    handler: (event: StorageMigrationProgressEvent) => void,
+  ): Promise<() => void>
+  /**
+   * Compose a `postgresql://` URL in Rust from manual fields. The result
+   * embeds the password and is held in memory only.
+   */
+  postgresComposeUrl(input: PostgresComposeUrlInput): Promise<string>
+  /**
+   * Extract non-secret endpoint facts (host, database, direct/pooler) from
+   * a PostgreSQL URL. Returns null when the URL is not parseable.
+   */
+  postgresEndpointInfo(url: string): Promise<PostgresEndpointInfo | null>
+}
+
+/** Destination datastore a profile's encrypted database can be moved to. */
+export type MigrationDestinationKind = "file" | "mongodb" | "postgresql" | "neon"
+
+/**
+ * One storage-migration request. The passphrase and any connection URLs are
+ * per-operation secrets: sent once for the preview or run, never persisted.
+ */
+export type StorageMigrationInput = {
+  /** Existing profile whose routed storage is the migration source. */
+  profileId: string
+  /** Destination datastore. */
+  kind: MigrationDestinationKind
+  dataFile?: string | null
+  database?: string | null
+  databaseCollection?: string | null
+  vaultCollection?: string | null
+  schema?: string | null
+  allowInsecureTransport?: boolean | null
+  /** Key-file passphrase; authenticates the source snapshot. */
+  passphrase: string
+  /** Connection URL for a remote source profile. */
+  sourceDatabaseUrl?: string | null
+  /** Connection URL for a remote destination. */
+  destinationDatabaseUrl?: string | null
+  /** Create-only backup artifact path; required for the run. */
+  backupPath?: string | null
+  configDir?: string | null
+}
+
+/** Observed state of the destination namespace for this database. */
+export type MigrationDestinationState = "empty" | "identical" | "conflicting"
+
+/** Secret-free preview of a planned storage migration. */
+export type StorageMigrationPreview = {
+  profileId: string
+  databaseId: string
+  databaseRevision: number
+  vaultCount: number
+  encryptedBytes: number
+  vaultRevisions: number[]
+  destinationState: MigrationDestinationState
+  destinationSummary: string
+  destinationDetail: string
+  previousRouting: StorageRouting
+  destinationRouting: StorageRouting
+}
+
+/** Secret-free migration receipt; the source is never deleted. */
+export type StorageMigrationReceipt = {
+  profileId: string
+  databaseId: string
+  databaseRevision: number
+  vaultCount: number
+  encryptedBytes: number
+  /** False when an interrupted earlier run already committed the import. */
+  imported: boolean
+  previousRouting: StorageRouting
+  newRouting: StorageRouting
+  backupPath: string
+  backupBytes: number
+  backupReadbackVerified: boolean
+}
+
+/** Stage progress emitted as `trvaru://storage-migration-progress`. */
+export type StorageMigrationProgressEvent = {
+  stage: string
+  sequence: number
+  total: number
+}
+
+export const MIGRATION_PROGRESS_EVENT = "trvaru://storage-migration-progress"
+
+export const MIGRATION_STAGES = [
+  "acquire-transition-lock",
+  "authenticate-source",
+  "classify-destination",
+  "write-verified-backup",
+  "import-snapshot",
+  "verify-destination",
+  "recheck-source",
+  "switch-routing",
+] as const
+
+/** Non-secret fields of a manually entered PostgreSQL connection. */
+export type PostgresComposeUrlInput = {
+  host: string
+  port?: number
+  database: string
+  username?: string
+  /** Secret input; embedded in the composed URL and never persisted. */
+  password?: string
+  sslMode?: string
+  sslRootCert?: string
+  connectTimeoutSeconds?: number
+}
+
+/** Non-secret endpoint readout; `endpoint` distinguishes Neon's pooler. */
+export type PostgresEndpointInfo = {
+  host: string
+  database: string
+  endpoint: "direct" | "pooler"
 }

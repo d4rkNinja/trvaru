@@ -473,7 +473,7 @@ pub(crate) struct UnlockTransport {
     profile_id: Option<String>,
     vault_id: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
-    mongo_uri: Option<SecretString>,
+    database_url: Option<SecretString>,
     #[serde(default)]
     allow_insecure_transport: bool,
 }
@@ -497,7 +497,7 @@ pub(crate) async fn credential_unlock(
                 profile_id: request.profile_id,
                 config_dir: None,
                 vault_id: request.vault_id,
-                mongo_uri: request.mongo_uri,
+                database_url: request.database_url,
                 allow_insecure_transport: request.allow_insecure_transport,
             })
             .map_err(credential_error)?;

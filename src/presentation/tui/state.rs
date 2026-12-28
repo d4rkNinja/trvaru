@@ -138,6 +138,9 @@ pub(crate) enum TextAction {
     RunWorkingDirectory,
     /// Timeout in seconds for the managed-run builder (0 disables).
     RunTimeout,
+    /// One field of a storage-profile workflow; the specific field is held
+    /// by the active `StorageFlow` step, so secrets never reach this enum.
+    StorageField,
 }
 
 /// Action approved through an explicit confirmation dialog.
@@ -177,6 +180,13 @@ pub(crate) enum ConfirmAction {
     RemoveVariable,
     /// Run the managed command built in the run builder.
     RunExecution,
+    /// Remove the selected storage profile (data is preserved).
+    RemoveProfile,
+    /// Confirm the previewed storage migration run.
+    ConfirmStorageMigration,
+    /// Acknowledge the storage-migration receipt (locks and exits when the
+    /// migrated profile is the session's active one).
+    MigrationReceiptAck,
 }
 
 /// Single-line text input dialog with an optional mask.
@@ -498,6 +508,24 @@ pub(crate) enum TuiAction {
     SwitchToFolders,
     /// Open the reusable tag inventory inside the credentials workspace.
     SwitchToTags,
+    /// Open the shared storage-profile management view.
+    OpenStorageView,
+    /// Return from the storage view to its originating content view.
+    CloseStorageView,
+    /// Reload the profile list on the storage view.
+    RefreshStorage,
+    /// Register or initialize a new storage profile.
+    StorageAddProfile,
+    /// Rename the selected storage profile.
+    StorageRenameProfile,
+    /// Make the selected storage profile current.
+    StorageUseProfile,
+    /// Remove the selected storage profile (data preserved).
+    StorageRemoveProfile,
+    /// Probe the selected profile's storage reachability.
+    StorageTestConnection,
+    /// Move the selected profile's encrypted database to new storage.
+    StorageMoveStorage,
 }
 
 /// One static command-palette row. Titles and keywords are trusted static
@@ -587,6 +615,60 @@ pub(crate) const PALETTE_ENTRIES: &[PaletteEntry] = &[
         title: "Open security and key management",
         keywords: "security keys crypto status verify passphrase share",
         key_hint: "S",
+    },
+    PaletteEntry {
+        action: TuiAction::OpenStorageView,
+        title: "Open storage profiles",
+        keywords: "storage profiles provider migrate move connection",
+        key_hint: "8",
+    },
+    PaletteEntry {
+        action: TuiAction::CloseStorageView,
+        title: "Back to previous view",
+        keywords: "storage close back",
+        key_hint: "Esc",
+    },
+    PaletteEntry {
+        action: TuiAction::RefreshStorage,
+        title: "Refresh storage profiles",
+        keywords: "storage profiles reload list",
+        key_hint: "R",
+    },
+    PaletteEntry {
+        action: TuiAction::StorageAddProfile,
+        title: "Add storage profile",
+        keywords: "storage profile add register initialize provider",
+        key_hint: "a",
+    },
+    PaletteEntry {
+        action: TuiAction::StorageRenameProfile,
+        title: "Rename storage profile",
+        keywords: "storage profile rename id",
+        key_hint: "m",
+    },
+    PaletteEntry {
+        action: TuiAction::StorageUseProfile,
+        title: "Use storage profile",
+        keywords: "storage profile use switch current select",
+        key_hint: "u",
+    },
+    PaletteEntry {
+        action: TuiAction::StorageRemoveProfile,
+        title: "Remove storage profile",
+        keywords: "storage profile remove registry unregister",
+        key_hint: "D",
+    },
+    PaletteEntry {
+        action: TuiAction::StorageTestConnection,
+        title: "Test storage connection",
+        keywords: "storage profile test probe ping connection url",
+        key_hint: "t",
+    },
+    PaletteEntry {
+        action: TuiAction::StorageMoveStorage,
+        title: "Move storage to another provider",
+        keywords: "storage profile move migrate provider backup",
+        key_hint: "M",
     },
     PaletteEntry {
         action: TuiAction::CloseSecurityView,
@@ -1008,6 +1090,17 @@ pub(crate) fn action_available(state: &AppState, action: TuiAction) -> bool {
         }
         TuiAction::SwitchToTags => state.org.view != View::Tags,
         TuiAction::OpenUsageView => state.org.view != View::Usage,
+        TuiAction::OpenStorageView => state.org.view != View::Storage,
+        TuiAction::CloseStorageView | TuiAction::RefreshStorage | TuiAction::StorageAddProfile => {
+            state.org.view == View::Storage
+        }
+        TuiAction::StorageRenameProfile
+        | TuiAction::StorageUseProfile
+        | TuiAction::StorageRemoveProfile
+        | TuiAction::StorageTestConnection
+        | TuiAction::StorageMoveStorage => {
+            state.org.view == View::Storage && state.storage.selected_profile().is_some()
+        }
         TuiAction::CloseSecurityView
         | TuiAction::RefreshSecurity
         | TuiAction::ToggleSecurityDetails
@@ -1016,27 +1109,29 @@ pub(crate) fn action_available(state: &AppState, action: TuiAction) -> bool {
         | TuiAction::ChangeKeyPassphrase
         | TuiAction::CopyProtectedKey
         | TuiAction::CreateShareKey => state.org.view == View::Security,
-        TuiAction::OpenSecurityView
-        | TuiAction::StartSearch
+        TuiAction::OpenSecurityView => state.org.view != View::Security,
+        TuiAction::StartSearch
         | TuiAction::RefreshList
         | TuiAction::CreateCredential
         | TuiAction::CyclePane
         | TuiAction::CyclePaneBack
         | TuiAction::ToggleNotesView
         | TuiAction::ToggleProjectsView
-        | TuiAction::CreateNote => state.org.view != View::Security,
+        | TuiAction::CreateNote => !matches!(state.org.view, View::Security | View::Storage),
         TuiAction::NextPage => {
-            state.org.view != View::Security
+            !matches!(state.org.view, View::Security | View::Storage)
                 && next_page_offset(state.offset, state.total, PAGE_SIZE).is_some()
         }
         TuiAction::PrevPage => {
-            state.org.view != View::Security && prev_page_offset(state.offset, PAGE_SIZE).is_some()
+            !matches!(state.org.view, View::Security | View::Storage)
+                && prev_page_offset(state.offset, PAGE_SIZE).is_some()
         }
         TuiAction::RenameCredential
         | TuiAction::EditDescription
         | TuiAction::DuplicateCredential
         | TuiAction::RemoveCredential => {
-            state.org.view != View::Security && state.selected_summary().is_some()
+            !matches!(state.org.view, View::Security | View::Storage)
+                && state.selected_summary().is_some()
         }
         TuiAction::AddCustomField => details_focused && state.details.is_some(),
         TuiAction::EditFieldValue
@@ -1238,6 +1333,8 @@ pub(crate) enum View {
     /// Usage and execution observability. This view is reachable from both
     /// top-level modes; `UsagePanel::return_view` remembers where to go back.
     Usage,
+    /// Storage-profile management (shared page like Security).
+    Storage,
 }
 
 impl View {
@@ -1645,6 +1742,12 @@ pub(crate) enum PickerPurpose {
     UsageEnvironmentFilter,
     /// Usage filter by execution status.
     UsageStatusFilter,
+    /// Provider for a new storage profile.
+    StorageAddProvider,
+    /// Register-existing versus initialize-new for a new storage profile.
+    StorageAddMode,
+    /// Destination provider for moving a profile's storage.
+    StorageMigrateProvider,
 }
 
 /// Generic row-picker dialog for folder/tag/strategy selection.
@@ -2079,6 +2182,8 @@ pub(crate) struct AppState {
     pub(crate) org: OrgState,
     /// Security inspection, verification results, and key-flow state.
     pub(crate) security: SecurityUiState,
+    /// Storage-profile list and workflow state.
+    pub(crate) storage: super::storage::StorageUiState,
     /// Projects workspace navigation and run-builder state. Kept separate
     /// from credential state so mode switching never loses either side's
     /// selection or filters.
@@ -2127,6 +2232,7 @@ impl AppState {
             lock_requested: false,
             org: OrgState::default(),
             security: SecurityUiState::default(),
+            storage: super::storage::StorageUiState::default(),
             projects: super::projects::Workspace::default(),
             usage: super::usage::Panel::default(),
             dashboard: super::dashboard::Dashboard::default(),
@@ -2244,6 +2350,7 @@ impl AppState {
         match self.org.view {
             View::Usage => self.usage.return_view,
             View::Security => self.security.return_view,
+            View::Storage => self.storage.return_view,
             view => view,
         }
     }

@@ -994,7 +994,7 @@ describe("credentials screens", () => {
     )
     expect(screen.getByText(/Profile team/)).toBeInTheDocument()
     expect(screen.getByText(/Unlock MongoDB profile team/)).toBeInTheDocument()
-    const uriInput = screen.getByLabelText(/MongoDB connection URI \(required/)
+    const uriInput = screen.getByLabelText(/MongoDB connection URL \(required/)
     expect(uriInput).toHaveAttribute("type", "password")
     expect(screen.queryByText(/Advanced: remote database connection/)).not.toBeInTheDocument()
     expect(screen.queryByPlaceholderText("Optional")).not.toBeInTheDocument()
@@ -1007,7 +1007,7 @@ describe("credentials screens", () => {
     await waitFor(() => expect(unlock).toHaveBeenCalledTimes(1))
     expect(unlock).toHaveBeenCalledWith(
       expect.objectContaining({
-        mongoUri: "mongodb://user:secret@db.internal:27017/trvaru",
+        databaseUrl: "mongodb://user:secret@db.internal:27017/trvaru",
       }),
     )
   })
@@ -1074,7 +1074,7 @@ describe("credentials screens", () => {
     expect(screen.getByText(/Stored vault:/)).toBeInTheDocument()
     const input = screen.getByLabelText("Master passphrase")
     expect(input).toHaveAttribute("type", "password")
-    expect(screen.queryByLabelText(/MongoDB connection URI/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/MongoDB connection URL/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Connection URI \(only if/)).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Show passphrase" }))
     expect(input).toHaveAttribute("type", "text")
@@ -1408,23 +1408,23 @@ describe("credentials screens", () => {
     )
     const passphrase = screen.getByLabelText("Master passphrase")
     await user.type(passphrase, "correct horse")
-    const mongoUri = screen.getByLabelText(/MongoDB connection URI \(required/)
-    await user.type(mongoUri, "mongodb://user:secret@db.internal:27017")
+    const databaseUrl = screen.getByLabelText(/MongoDB connection URL \(required/)
+    await user.type(databaseUrl, "mongodb://user:secret@db.internal:27017")
     await user.click(screen.getByRole("button", { name: "Show passphrase" }))
     expect(passphrase).toHaveAttribute("type", "text")
 
     fireEvent.blur(window)
 
     expect(passphrase).toHaveValue("")
-    expect(mongoUri).toHaveValue("")
+    expect(databaseUrl).toHaveValue("")
     expect(passphrase).toHaveAttribute("type", "password")
 
     await user.type(passphrase, "another horse")
-    await user.type(mongoUri, "mongodb://again")
+    await user.type(databaseUrl, "mongodb://again")
     fireEvent(document, new Event("visibilitychange"))
 
     expect(passphrase).toHaveValue("")
-    expect(mongoUri).toHaveValue("")
+    expect(databaseUrl).toHaveValue("")
   })
 
   it("LockMatrix reflects each lifecycle state without color-only meaning", () => {

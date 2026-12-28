@@ -34,7 +34,7 @@ function stepTitle(step: OnboardingStepId): string {
 }
 
 function stepForIssue(field: string): OnboardingStepId {
-  if (field.startsWith("storage.") || field === "mongoUri") {
+  if (field.startsWith("storage.") || field === "databaseUrl") {
     return "storage"
   }
   if (field.startsWith("master") || field === "keyFile") {
@@ -80,7 +80,7 @@ function initializationFailureGuidance(
     return "Do not delete or move any retained files yourself. Inspect the incomplete setup below for safe recovery guidance before trying again."
   }
   if (category === "cancelled") {
-    return "Cancellation does not mean setup completed. For safety, your passphrases and MongoDB URI were cleared. Enter them again before retrying."
+    return "Cancellation does not mean setup completed. For safety, your passphrases and connection URL were cleared. Enter them again before retrying."
   }
   if (category === "authentication") {
     return "The master passphrase did not open this owner key file. Check the passphrase, and confirm the key file belongs to this container. Passphrases were cleared from the form; enter them again before retrying."
@@ -94,7 +94,7 @@ function initializationFailureGuidance(
   if (category === "unsafe-destination" || category === "storage") {
     return "The engine refused the paths or could not read them safely. Inspect the permissions and ownership of the container, owner key, and recovery files, and confirm they exist and are readable by you only. Passphrases were cleared from the form; enter them again before retrying."
   }
-  return "Your non-secret entries were kept, but passphrases and the MongoDB URI were cleared immediately. Enter them again before retrying. Partially created files are never silently deleted."
+  return "Your non-secret entries were kept, but passphrases and the connection URL were cleared immediately. Enter them again before retrying. Partially created files are never silently deleted."
 }
 
 function ReviewRow({
@@ -167,7 +167,7 @@ export function ReviewStep({
   initialization,
   masterSecretPresent,
   recoverySecretPresent,
-  mongoSecretPresent,
+  remoteSecretPresent,
   canValidate,
   service,
   onValidatePreview,
@@ -182,7 +182,7 @@ export function ReviewStep({
   initialization: OnboardingInitializationState
   masterSecretPresent: boolean
   recoverySecretPresent: boolean
-  mongoSecretPresent: boolean
+  remoteSecretPresent: boolean
   canValidate: boolean
   service: OnboardingService
   onValidatePreview: () => Promise<boolean>
@@ -196,29 +196,37 @@ export function ReviewStep({
     plan?.storageLocation ??
     (draft.storageType === "local"
       ? safe(draft.localDataFile)
-      : safe(
-          `${draft.mongoDatabase}/${draft.mongoDatabaseCollection}, ${draft.mongoVaultCollection}`,
-        ))
+      : draft.storageType === "mongodb"
+        ? safe(
+            `${draft.mongoDatabase}/${draft.mongoDatabaseCollection}, ${draft.mongoVaultCollection}`,
+          )
+        : safe(
+            `schema ${draft.storageType === "postgresql" ? draft.postgresSchema : draft.neonSchema}`,
+          ))
+  const storageTypeLabel =
+    draft.storageType === "local"
+      ? "Local encrypted container"
+      : draft.storageType === "mongodb"
+        ? "Zero-knowledge MongoDB"
+        : draft.storageType === "postgresql"
+          ? "Zero-knowledge PostgreSQL"
+          : "Zero-knowledge Neon"
+  const insecureTransportOptIn =
+    (draft.storageType === "mongodb" && draft.mongoAllowInsecureTransport) ||
+    (draft.storageType === "postgresql" && draft.postgresAllowInsecureTransport)
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col divide-y">
         <ReviewSection title="Storage" onEdit={() => onNavigateToStep("storage")}>
           <dl className="divide-y">
-            <ReviewRow
-              label="Type"
-              value={
-                draft.storageType === "local"
-                  ? "Local encrypted container"
-                  : "Zero-knowledge MongoDB"
-              }
-            />
+            <ReviewRow label="Type" value={storageTypeLabel} />
             <ReviewRow label="Location" value={storageLocation} mono />
-            {draft.storageType === "mongodb" ? (
+            {draft.storageType !== "local" ? (
               <ReviewRow
-                label="MongoDB URI"
-                value={mongoSecretPresent ? "entered" : "not entered"}
-                sensitive={mongoSecretPresent}
+                label="Connection URL"
+                value={remoteSecretPresent ? "entered" : "not entered"}
+                sensitive={remoteSecretPresent}
               />
             ) : null}
           </dl>
@@ -258,10 +266,10 @@ export function ReviewStep({
         )}
       </div>
 
-      {draft.storageType === "mongodb" && draft.mongoAllowInsecureTransport ? (
+      {insecureTransportOptIn ? (
         <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
-          <AlertTitle>Insecure MongoDB transport is explicitly enabled</AlertTitle>
+          <AlertTitle>Insecure remote transport is explicitly enabled</AlertTitle>
           <AlertDescription>
             Trvaru may still reject the deployment. Zero-knowledge storage does
             not hide connection metadata or make insecure remote transport safe.

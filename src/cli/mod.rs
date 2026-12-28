@@ -174,12 +174,17 @@ mod tests {
             .filter(|subcommand| !subcommand.is_hide_set())
             .map(clap::Command::get_name)
             .collect::<Vec<_>>();
-        for leaf in ["recovery", "init", "migrate"] {
+        for leaf in ["recovery", "init"] {
             assert!(
                 !visible_db.contains(&leaf),
                 "db {leaf} must be hidden (Phase 1 stub)"
             );
         }
+        // Cross-provider storage migration is implemented and visible.
+        assert!(
+            visible_db.contains(&"migrate"),
+            "db migrate must be visible"
+        );
         let doctor = db.find_subcommand("doctor").expect("db doctor group");
         let visible_doctor = doctor
             .get_subcommands()

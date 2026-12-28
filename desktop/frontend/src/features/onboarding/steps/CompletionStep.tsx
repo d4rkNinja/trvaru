@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { IncompleteInspectionAction } from "../components/IncompleteInspectionAction"
 import type { OnboardingInitializationResult } from "../contracts"
 import type { OnboardingDraft } from "../contracts/form"
+import { storageProviderLabel } from "../contracts/form"
 import { sanitizeDisplayText } from "../contracts/validation"
 import {
   normalizeOnboardingError,
@@ -86,8 +87,8 @@ export function CompletionStep({
               </h2>
               <p className="mt-1 text-caption text-muted-foreground">
                 {registered
-                  ? `Your passphrase opened the owner key file and the key is bound to a database in this ${result.storageType === "local" ? "local" : "MongoDB"} storage. The vault itself was not changed.`
-                  : `The engine verified every protected artifact before reporting this ${result.storageType === "local" ? "local" : "MongoDB"} result.`}
+                  ? `Your passphrase opened the owner key file and the key is bound to a database in this ${storageProviderLabel(result.storageType)} storage. The vault itself was not changed.`
+                  : `The engine verified every protected artifact before reporting this ${storageProviderLabel(result.storageType)} result.`}
               </p>
             </div>
           </div>

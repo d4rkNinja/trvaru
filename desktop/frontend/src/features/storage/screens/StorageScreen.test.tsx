@@ -151,6 +151,7 @@ function makeService(overrides: Partial<StorageService> = {}): StorageService {
     useProfile: vi.fn(async () => profile),
     removeVault: vi.fn(async () => undefined),
     removeProfile: vi.fn(async () => undefined),
+    renameProfile: vi.fn(async () => undefined),
     pickDirectory: vi.fn(async () => null),
     workspaceActive: vi.fn(async () => null),
     workspaceList: vi.fn(async () => []),

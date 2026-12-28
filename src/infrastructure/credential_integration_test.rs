@@ -92,7 +92,7 @@ mod tests {
                 recovery_passphrase_confirmation: SecretString::new(
                     "recovery-passphrase-16+".to_string(),
                 ),
-                mongo_uri: None,
+                database_url: None,
                 config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
             };
             engine
@@ -111,7 +111,7 @@ mod tests {
                     profile_id: None,
                     config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
                     vault_id: None,
-                    mongo_uri: None,
+                    database_url: None,
                     allow_insecure_transport: false,
                 })
                 .expect("unlock must succeed");
@@ -146,7 +146,7 @@ mod tests {
                 profile_id: profile_id.map(str::to_owned),
                 config_dir: Some(fixture.dir.join("config").to_string_lossy().into_owned()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
             .expect("fresh unlock must succeed");
@@ -191,7 +191,7 @@ mod tests {
                     .to_string_lossy()
                     .into_owned(),
                 passphrase: SecretString::new("owner-passphrase-16+".to_string()),
-                mongo_uri: None,
+                database_url: None,
                 config_dir: Some(fixture.dir.join("config").to_string_lossy().into_owned()),
                 select: false,
             })
@@ -422,7 +422,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
             .expect("independent unlock");
@@ -1326,7 +1326,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(fixture.dir.join("config").to_string_lossy().into_owned()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
             .expect("unlock second service");
@@ -3865,7 +3865,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(config_dir.clone()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
         };
@@ -3896,7 +3896,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(config_dir),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
             .expect_err("absent vault file must not unlock");
@@ -3932,7 +3932,7 @@ mod tests {
                 profile_id: None,
                 config_dir: Some(dir.join("config").to_string_lossy().into_owned()),
                 vault_id: None,
-                mongo_uri: None,
+                database_url: None,
                 allow_insecure_transport: false,
             })
             .expect("unlock extra service");

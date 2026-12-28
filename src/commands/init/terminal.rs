@@ -1,8 +1,8 @@
 //! Terminal interaction boundary for guided onboarding.
 //!
 //! Visible prompts collect only non-secret routing/metadata. Passphrases and
-//! MongoDB URIs use dialoguer's masked terminal input and are moved directly
-//! into zeroizing secret containers.
+//! remote connection URLs use dialoguer's masked terminal input and are moved
+//! directly into zeroizing secret containers.
 
 use std::io::Write as _;
 
@@ -61,7 +61,7 @@ pub(crate) trait TerminalInteraction {
     /// Presents a visible, non-secret choice list and returns the selected
     /// index. The user never types free text into this prompt, so navigation
     /// after a secret-input failure (for example returning from the masked
-    /// MongoDB URI prompt to Storage) never depends on typing a word into a
+    /// connection URL prompt to Storage) never depends on typing a word into a
     /// secret field. Ctrl-C maps to `Cancelled` like every other prompt.
     fn choice(
         &mut self,

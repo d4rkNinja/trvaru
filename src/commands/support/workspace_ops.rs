@@ -706,7 +706,7 @@ pub(crate) fn run_migrate(
 ) -> Result<CommandOutcome, AppError> {
     let workspace_path = path_option(matches, "path")
         .ok_or_else(|| AppError::usage("--path is required to migrate an installation"))?;
-    let mongo_uri = if matches.get_flag("database-url-stdin") {
+    let database_url = if matches.get_flag("database-url-stdin") {
         read_frames(1)?.into_iter().next()
     } else {
         None
@@ -716,7 +716,7 @@ pub(crate) fn run_migrate(
             legacy_config_dir: path_option(matches, "from"),
             workspace_path,
             profile_id: matches.get_one::<String>("profile").cloned(),
-            mongo_uri,
+            database_url,
             allow_insecure_transport: matches.get_flag("allow-insecure-transport"),
             recovery_path: path_option(matches, "recovery-file"),
             open_after: matches.get_flag("open"),

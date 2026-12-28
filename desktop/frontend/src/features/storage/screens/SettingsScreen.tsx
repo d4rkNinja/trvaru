@@ -25,6 +25,7 @@ import {
   SwitchVaultDialog,
   VaultsSection,
 } from "./SettingsSections"
+import { MoveStorageDialog } from "./MoveStorageDialog"
 import { WorkspaceSection } from "./WorkspaceSection"
 import { useSettingsData } from "./settings-data"
 
@@ -60,6 +61,8 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
   const [createVaultOpen, setCreateVaultOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<VaultMetadata | null>(null)
   const [switchProfileTarget, setSwitchProfileTarget] = useState<ProfileSummary | null>(null)
+  const [renameProfileTarget, setRenameProfileTarget] = useState<ProfileSummary | null>(null)
+  const [moveStorageTarget, setMoveStorageTarget] = useState<ProfileSummary | null>(null)
   const [removeProfileTarget, setRemoveProfileTarget] = useState<ProfileSummary | null>(null)
   const [switchVaultTarget, setSwitchVaultTarget] = useState<VaultMetadata | null>(null)
   const [removeVaultTarget, setRemoveVaultTarget] = useState<VaultMetadata | null>(null)
@@ -244,6 +247,8 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
                 data={data}
                 divided
                 onUseProfile={setSwitchProfileTarget}
+                onRenameProfile={setRenameProfileTarget}
+                onMoveStorage={setMoveStorageTarget}
                 onRemoveProfile={setRemoveProfileTarget}
               />
             </div>
@@ -372,6 +377,31 @@ export function SettingsScreen({ service, onProfileChanged, onVaultChanged, sett
           if (switched) onProfileChanged()
           return switched
         }}
+      />
+      <NameVaultDialog
+        open={renameProfileTarget !== null}
+        maxLength={64}
+        busy={data.busy}
+        submitLabel="Rename profile"
+        title={renameProfileTarget ? `Rename profile ${renameProfileTarget.id}` : "Rename profile"}
+        description="Only the profile id changes; the database identity, owner key binding, revision anchors, and stored data are unchanged."
+        fieldLabel="Profile id"
+        initialName={renameProfileTarget?.id ?? ""}
+        onOpenChange={(open) => !open && setRenameProfileTarget(null)}
+        onSubmit={async (newId) => {
+          if (!renameProfileTarget) return false
+          const renamed = await data.run(async () => {
+            await service.renameProfile(renameProfileTarget.id, newId)
+          })
+          if (renamed) onProfileChanged()
+          return renamed
+        }}
+      />
+      <MoveStorageDialog
+        profile={moveStorageTarget}
+        service={service}
+        onOpenChange={(open) => !open && setMoveStorageTarget(null)}
+        onMigrated={onProfileChanged}
       />
       <RemoveProfileDialog
         profile={removeProfileTarget}

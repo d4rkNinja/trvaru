@@ -1470,3 +1470,147 @@ Evidence:
   above used isolated `APPDATA` roots under `target/trvaru-test-tmp`.
   No production registry pruning was performed.
 - Limit: no live Tauri webview pass for the import dialog receipt note.
+
+## 2026-12-26 PostgreSQL/Neon storage providers and cross-provider migration (Windows)
+
+Scope: native Windows x86_64 host, `feat/postgres-neon-storage` branch. Adds PostgreSQL ≥13 and Neon (shared adapter) as zero-knowledge remote providers next to MongoDB and local file, provider-aware CLI/desktop/TUI surfaces, profile rename/remove, cross-provider `db migrate` / desktop "Move storage", and storage benchmarks. Loopback-only test servers; synthetic credentials; no production vault used.
+
+Evidence:
+
+- PostgreSQL: portable server binaries under `target/trvaru-pg/` (loopback cluster, generated test CA, TLS listener, least-privilege and denied roles; provisioner `scripts/postgres-test-server.sh`, env `target/trvaru-test-tmp/postgres/test-env.sh`). `cargo test --locked infrastructure::postgres_integration_test -- --include-ignored` passes 17/17: full store contract, stale-revision conflict, two concurrent writers (exactly one wins), concurrent schema init, least-privilege role on pre-created schema, DML-only role on fully pre-created schema (`least_privilege_dml_only_role_on_fully_precreated_schema` — the documented GRANT set), denied role, wrong password, missing database, newer layout version refused on all paths, tampered row, multiple databases/schemas, server restart/reconnect, TLS success with custom CA, TLS failure without CA and with hostname mismatch, and end-to-end onboarding → unlock → credential round-trip.
+- Migration: `src/infrastructure/storage_migration_test.rs` passes 14/14 including all file⇄postgresql⇄mongodb direction pairs against the live servers, multi-vault, retry-after-interruption (`identical` destination classification), conflicting destination, tampered source, concurrent source change, wrong passphrase, PostgreSQL-to-PostgreSQL movement across independent servers, Neon plaintext-transport refusal, and privilege-denied destination. A real classify bug was found and fixed: an occupied file destination holding a different database now classifies `Conflicting` instead of `Empty`.
+- MongoDB regression: both `TRVARU_MONGOD`-gated tests pass against a single-node `rs0` replica set (`target/trvaru-mongo/`, loopback); CLI `init`/`db ping`/`db vault create`/`add`/`get --reveal`/`db status` smoke verified end-to-end. `profiles.json` round-trip serialization for file and mongodb entries verified byte-identical against the pre-change format (`postgres_and_neon_entries_round_trip_with_schema`, `legacy_v2_file_and_mongodb_registry_reserializes_byte_identically` in `src/modules/profile/registry.rs`).
+- CLI drives vs the live servers: `init --datastore postgresql|mongodb`, `db ping`, `db status`, `db profile add|rename|remove`, `db vault create|list`, `add`/`get --reveal`, and `db migrate` in all provider directions including preview → run → receipt → credential readback.
+- Desktop: raw-IPC probe (`raw_ipc_postgres_remote_profile_probes`, `src/infrastructure/ipc/probe_tests.rs`) exercised `postgres_compose_url`, `postgres_endpoint_info`, `database_ping`, `profile_list`, `profile_rename`, `profile_remove`, `migration_preview` against the live server; all four registration layers present for every new command.
+- Benchmarks: `target/trvaru-bench/results.jsonl`, table in `docs/performance/benchmark-results.md`. The 100,000-credential cell fails `Crypto` (payload exceeds `MAX_ENVELOPE_CIPHERTEXT_BYTES`) on all backends — reported as the deliberate limit.
+- Gates in this session: `cargo fmt --all -- --check`, `cargo check --locked --all-targets`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (library 729 passed / 29 ignored, cli_blackbox 53/53, org_parity 7/7), `cargo check --locked --no-default-features --bin trvaru`, repository policy scripts, frontend typecheck/lint/test/build, release build, and release CLI smoke. The final pre-PR sweep, including live PostgreSQL/MongoDB evidence and the remaining advisory-metadata blocker, is recorded in the 2026-12-28 entry below.
+
+Limits: no live Neon endpoint evidence (adapter shared with PostgreSQL; routing/TLS-policy tested only); Docker setup documented but unverified (Docker unavailable on the host); the TUI Storage view manages profiles and migrations through the shared services (state/key-level evidence plus one live file→PostgreSQL migration; interactive-PTY coverage of the view itself remains open); PostgreSQL verification is single-host Windows loopback, not a remote or HA topology.
+
+## 2026-12-26 — TUI storage-profile management surface
+
+The Ratatui TUI gained a `View::Storage` screen (`8` navigation) for
+profile/storage parity with Desktop Settings → Profiles, built strictly over
+the shared `ProfileService` and `StorageMigrationService` injected through
+`OrgServices` — no interface-local business logic. Verified:
+
+- `presentation::tui::storage::tests` (real file-backed services):
+  `add_list_rename_use_remove_with_real_services` registers a second
+  file-backed profile through the provider/mode pickers and field steps and
+  drives rename, use, and the confirm-dialog remove by real key events;
+  `masked_storage_secret_never_reaches_the_frame` asserts a typed connection
+  URL never reaches the rendered buffer and Esc drops the zeroizing buffers;
+  `migration_preview_then_cancel_writes_nothing` proves a cancelled preview
+  creates neither destination nor backup; and
+  `confirmed_file_to_file_migration_switches_routing_and_ends_session`
+  verifies the confirmed run switches registry routing, writes the verified
+  backup, and sets `lock_requested` after receipt acknowledgement because
+  the migrated profile was session-active.
+- `storage_view_renders_at_small_and_too_small_sizes`: the view renders the
+  profile table at the 56x12 minimum and the too-small notice below it.
+- `file_to_postgres_migration_against_live_server` (ignored; requires
+  `TRVARU_TEST_POSTGRES_URL`): the same flow migrated a file profile to a
+  fresh schema on the loopback PostgreSQL test server and re-pointed routing.
+- Masked URLs and passphrases are collected in zeroizing dialog buffers,
+  converted to `SecretString` only at the service call, never rendered or
+  included in status/error text; Neon destinations never carry
+  `allow_insecure_transport`. Probe failures render the shared typed
+  `ProbeState` messages moved to `src/presentation/probe.rs` (also used by
+  the `trvaru tui` unlock loop).
+
+Limits: stage progress during `run` is collected and reported in the receipt
+because the service runs synchronously inside one dispatch (no mid-run
+repaint); interactive-PTY coverage of the new view is not yet recorded.
+
+## 2026-12-28 — Final pre-PR gate sweep for PostgreSQL/Neon storage
+
+The branch tip was remediated and re-verified on native Windows before the
+pull request. The remediation corrected the TUI command-palette reachability
+oracle for the storage view (`8` and the storage action bindings), removed a
+desktop onboarding endpoint-inspection effect loop and added a regression
+proving that editing a Neon/PostgreSQL URL can never render a stale endpoint
+host, escaped Windows fixture paths in storage service tests, refreshed
+`field-offset` from yanked/unsound `0.3.6` to `0.3.8` (the upstream release
+makes `FieldOffset` invariant in the struct and field types), and refreshed
+`zbus`/`zbus_macros` from `5.19.0` to upstream security backport `5.19.1`.
+The upstream `zbus-5.19.1` release notes explicitly state that unknown D-Bus
+header fields and unknown message flags are now ignored as required for
+RUSTSEC-2026-0724.
+
+Verified results on the then-current working tree, before the frontend-only
+Neon transport-policy correction described below:
+
+- Rust quality gates passed: `cargo fmt --all -- --check`,
+  `cargo check --locked --all-targets` (7.60s), and
+  `cargo clippy --locked --all-targets -- -D warnings` (11.79s).
+- Repository policy gates passed: module boundaries, UI anti-slop, version
+  consistency, branding consistency, workflow policy, and desktop IPC parity
+  (155 commands across all four registration layers).
+- Full `cargo test --locked` passed: library 729 passed / 29 ignored
+  (live-service or environment-gated tests), CLI black-box 53/53 in
+  1622.14s, organization parity 7/7 in 87.09s, and zero doc-tests. The raw
+  output is retained at `target/trvaru-test-tmp/pr-final-gates/cargo-test-full.log`.
+- Live integration evidence on the final tree passed against the repository-local
+  loopback services: TUI file→PostgreSQL migration (24.27s), raw desktop IPC
+  PostgreSQL register/ping/rename/remove/preview probes (37.73s), MongoDB
+  onboarding against a single-node replica set (15.90s), and MongoDB typed
+  probe states (6.00s). Earlier in the same branch verification, the complete
+  PostgreSQL adapter matrix passed 17/17 and the cross-provider migration
+  matrix passed 14/14 against the same disposable loopback services.
+- Frontend gates passed: typecheck, lint (zero errors; 21 pre-existing
+  accessibility warnings), 99 test files / 877 tests, and production build.
+- `cargo build --locked --release` passed after the final frontend production
+  assets were generated (12m 24s). The release CLI smoke passed:
+  `target/release/trvaru.exe --version` prints `0.1.0-beta.11`, general help
+  renders, and `db profile --help` includes the implemented `rename` route.
+- `cargo fetch --locked --target x86_64-unknown-linux-gnu` passed, proving the
+  Linux dependency set resolves with the lockfile. A full local Linux compile
+  is not claimed because this Windows host has no Linux pango/cairo/gdk
+  sysroot; native Ubuntu CI remains the Linux evidence gate.
+
+Security scanner status is intentionally **not** green yet:
+
+- `cargo audit --file Cargo.lock` exits 1 only for RUSTSEC-2026-0724 against
+  `zbus 5.19.1`, while also reporting the three already-allowed unmaintained
+  zbus ecosystem warnings (`zbus_names`, `zvariant`, `zvariant_derive`).
+- `cargo deny --locked check all` has passing bans, licenses, and sources;
+  advisories fail only for the same zbus advisory. The prior yanked
+  `field-offset 0.3.6` failure is resolved by `0.3.8`.
+- OSV-Scanner v2.7.1 with the repository's exact configuration reports no
+  frontend-lockfile issues, but the Cargo lockfile scan fails only for the
+  same zbus advisory and still lists `6.9.0` as the only fixed version.
+- Gitleaks v8.30.1 scanned the full Git history through the then-current
+  branch commit (550 commits, 34.43 MB) and found no leaks.
+- This is scanner metadata lag rather than an unfixed dependency in the
+  lockfile: `5.19.1` is the upstream security backport, while RustSec
+  advisory-db PR 3841 (which adds the 5.x fixed-version metadata) is still
+  unmerged and OSV has not ingested that correction. Until RustSec and OSV
+  both reflect the backport, or a deliberately reviewed time-bounded exception
+  is approved, the required Cargo audit/Cargo deny/OSV gates are expected to
+  remain red and the release must not proceed.
+
+Post-sweep interface-policy correction: a final desktop review found that the
+Move storage dialog exposed the generic insecure-transport checkbox while a
+Neon destination was selected, contradicting both the Neon copy ("transport is
+always encrypted") and the contract that insecure transport is never valid for
+Neon. The dialog now hides that control for Neon, resets any prior insecure
+opt-in when the destination kind changes, and always sends
+`allowInsecureTransport: false` for Neon migration requests. The regression
+`never offers or sends insecure transport for a Neon destination` passes in
+`MoveStorageDialog.test.tsx` (5/5 targeted tests). After that frontend-only
+correction, `npm --prefix desktop/frontend run typecheck` passed,
+`npm --prefix desktop/frontend run lint` exited 0 with the same 21 pre-existing
+warnings, the full Vitest suite passed 99/99 files and 878/878 tests in
+111.59 seconds, and `npm --prefix desktop/frontend run build` passed. These
+results supersede the earlier 877-test frontend count for the final branch
+content; the Rust/storage evidence above remains applicable because the
+correction changed no Rust source, manifest, lockfile, or storage engine code.
+
+Limits: no live managed Neon endpoint evidence (the adapter is shared with
+PostgreSQL; Neon-specific routing and TLS policy are tested without a managed
+endpoint); PostgreSQL evidence is single-host loopback rather than a remote or
+HA topology; MongoDB evidence is a single-node local replica set; Docker setup
+remains documented but unverified because Docker is unavailable on the host;
+interactive-PTY coverage of the TUI storage view remains open. Scanner results
+above are exact native Windows evidence for the committed lockfile, not a claim
+that the required security gate has passed.

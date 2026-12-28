@@ -57,6 +57,8 @@ import { CopyValue } from "@/components/ui/copy-value"
 function backendLabel(backend: string): string {
   if (backend === "file" || backend === "local") return "Local file"
   if (backend === "mongodb") return "MongoDB"
+  if (backend === "postgresql") return "PostgreSQL"
+  if (backend === "neon") return "Neon"
   return backend
 }
 
@@ -100,11 +102,14 @@ function databaseState(
             : "The storage path is occupied by an unsafe object.",
     }
   }
-  if (database.storagePresent === null || database.backend === "mongodb") {
+  if (
+    database.storagePresent === null ||
+    (database.backend !== "file" && database.backend !== "local")
+  ) {
     return {
       status: "locked",
       label: "Not inspected",
-      hint: "Registered, but MongoDB inspection needs a connection URI; verify by unlocking or testing the connection.",
+      hint: `Registered, but ${backendLabel(database.backend)} inspection needs a connection URL; verify by unlocking or testing the connection.`,
     }
   }
   if (!database.storagePresent) {
@@ -254,12 +259,16 @@ export function ProfilesSection({
   data,
   divided = false,
   onUseProfile,
+  onRenameProfile,
+  onMoveStorage,
   onRemoveProfile,
 }: {
   data: SettingsData
   /** Separator above the section when stacked on the long Settings page. */
   divided?: boolean
   onUseProfile: (profile: ProfileSummary) => void
+  onRenameProfile: (profile: ProfileSummary) => void
+  onMoveStorage: (profile: ProfileSummary) => void
   onRemoveProfile: (profile: ProfileSummary) => void
 }) {
   const { profiles, profilesError, loading, busy, refresh } = data
@@ -361,7 +370,7 @@ export function ProfilesSection({
                   {!profile.keyFilePresent
                     ? "Owner key file not found"
                     : profile.storagePresent === null
-                      ? "Registered. Storage not inspected (MongoDB reachability is unknown until you connect)"
+                      ? "Registered. Storage not inspected (remote reachability is unknown until you connect)"
                       : !profile.storagePresent
                         ? "Storage not found"
                         : "Owner key file and storage present"}
@@ -383,14 +392,20 @@ export function ProfilesSection({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {!profile.current ? (
-                    <>
-                      <DropdownMenuItem onClick={() => onUseProfile(profile)}>
-                        Use profile
-                      </DropdownMenuItem>
-                      <DropdownMenuItem variant="destructive" onClick={() => onRemoveProfile(profile)}>
-                        <Trash2 aria-hidden="true" /> Remove profile
-                      </DropdownMenuItem>
-                    </>
+                    <DropdownMenuItem onClick={() => onUseProfile(profile)}>
+                      Use profile
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem onClick={() => onMoveStorage(profile)}>
+                    <Database aria-hidden="true" /> Move storage
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => onRenameProfile(profile)}>
+                    <Pencil aria-hidden="true" /> Rename profile
+                  </DropdownMenuItem>
+                  {!profile.current ? (
+                    <DropdownMenuItem variant="destructive" onClick={() => onRemoveProfile(profile)}>
+                      <Trash2 aria-hidden="true" /> Remove profile
+                    </DropdownMenuItem>
                   ) : (
                     <DropdownMenuItem disabled>
                       Current profile — switch to another profile to remove this one
@@ -585,6 +600,7 @@ export function NameVaultDialog({
   submitLabel,
   title,
   description,
+  fieldLabel = "Vault name",
   initialName,
   onOpenChange,
   onSubmit,
@@ -595,6 +611,7 @@ export function NameVaultDialog({
   submitLabel: string
   title: string
   description: string
+  fieldLabel?: string
   initialName: string
   onOpenChange: (open: boolean) => void
   onSubmit: (name: string) => Promise<boolean>
@@ -639,7 +656,7 @@ export function NameVaultDialog({
             void submit()
           }}
         >
-          <Label htmlFor="vault-name-input">Vault name</Label>
+          <Label htmlFor="vault-name-input">{fieldLabel}</Label>
           <Input
             id="vault-name-input"
             value={name}

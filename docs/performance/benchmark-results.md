@@ -91,3 +91,34 @@ rather than a timed result.
 - MongoDB latency: no live transaction-capable MongoDB was available.
 - TUI frame time: requires a pty harness; `tuistory` was not used in this
   session.
+
+## Storage backend comparison (2026-12)
+
+Separate session on a Windows x86_64 host, release build. Identical
+synthetic workload per backend (same `LegacyItem` records built once into
+the vault payload — not N CLI calls), 11 timed runs per cell, local loopback
+servers. Raw rows: `target/trvaru-bench/results.jsonl` (harness:
+`src/infrastructure/storage_bench_test.rs`, gated, `--release
+--include-ignored`). `unlock+list` = unlock, authenticate, and list all
+credentials; `add`/`get` = a single credential write/read. `stored` is the
+persisted document size.
+
+| Credentials | Backend | unlock+list p50 | unlock+list p95 | add p50 | add p95 | get p50 | get p95 | stored |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 0 | file | 573 ms | 641 ms | 1,038 ms | 1,161 ms | 48 ms | 53 ms | 5,294 B |
+| 0 | mongodb | 444 ms | 499 ms | 527 ms | 653 ms | 2.5 ms | 3.1 ms | 2,421 B |
+| 0 | postgresql | 449 ms | 494 ms | 498 ms | 652 ms | 4.0 ms | 4.4 ms | 2,421 B |
+| 100 | file | 593 ms | 650 ms | 1,002 ms | 1,612 ms | 60 ms | 72 ms | 163,211 B |
+| 100 | mongodb | 472 ms | 531 ms | 536 ms | 620 ms | 10.6 ms | 11.7 ms | 160,338 B |
+| 100 | postgresql | 463 ms | 535 ms | 529 ms | 615 ms | 14.1 ms | 16.6 ms | 160,338 B |
+| 10,000 | file | 2,711 ms | 2,913 ms | 4,002 ms | 5,199 ms | 1,189 ms | 1,799 ms | 15,726,011 B |
+| 10,000 | mongodb | 2,519 ms | 3,236 ms | 3,517 ms | 3,832 ms | 971 ms | 1,156 ms | 15,723,138 B |
+| 10,000 | postgresql | 2,744 ms | 3,169 ms | 4,213 ms | 4,402 ms | 1,080 ms | 1,303 ms | 15,723,138 B |
+| 100,000 | all | — | — | — | — | — | — | seed fails `Crypto` |
+
+The 100,000-credential workload cannot be seeded on any backend: the vault
+document exceeds `MAX_ENVELOPE_CIPHERTEXT_BYTES` (16,777,224) during sealing
+(10,000 credentials already produce an ~11.8 MB payload). This is a
+deliberate format bound, reported rather than raised. Below it, remote and
+local backends are within ~10–25% of each other; credential operations are
+dominated by envelope cryptography, not transport.

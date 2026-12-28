@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
@@ -108,7 +108,7 @@ async function selectMongoStorage(
 ) {
   await user.click(
     screen.getByRole("button", {
-      name: /Advanced storage: zero-knowledge MongoDB/i,
+      name: /Advanced storage: zero-knowledge remote database/i,
     }),
   )
   await user.click(
@@ -446,7 +446,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     await begin(user)
     await user.click(
       screen.getByRole("button", {
-        name: /Advanced storage: zero-knowledge MongoDB/i,
+        name: /Advanced storage: zero-knowledge remote database/i,
       }),
     )
     await user.click(
@@ -460,11 +460,67 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
     await pathInput(user, "Owner key file")
     expect(service.validateStorage).toHaveBeenCalledWith(
-      expect.objectContaining({ mongoUri: mongoSecret }),
+      expect.objectContaining({ databaseUrl: mongoSecret }),
     )
     expect(document.body.innerHTML).not.toContain(mongoSecret)
     expect(window.localStorage.length).toBe(0)
     expect(window.sessionStorage.length).toBe(0)
+  })
+
+  it("debounces Neon endpoint details and never shows a stale host after editing", async () => {
+    const firstUrl = "postgresql://user@ep-first-pooler.east.aws.neon.tech/firstdb?sslmode=require"
+    const secondUrl = "postgresql://user@ep-second.east.aws.neon.tech/seconddb?sslmode=require"
+    const service = createMockOnboardingService()
+    service.postgresEndpointInfo = vi.fn(async (request) => {
+      if (request.url === firstUrl) {
+        return {
+          host: "ep-first-pooler.east.aws.neon.tech",
+          database: "firstdb",
+          endpoint: "pooler" as const,
+        }
+      }
+      if (request.url === secondUrl) {
+        return {
+          host: "ep-second.east.aws.neon.tech",
+          database: "seconddb",
+          endpoint: "direct" as const,
+        }
+      }
+      return null
+    })
+    const { user } = renderOnboarding(service)
+
+    await begin(user)
+    await user.click(
+      screen.getByRole("button", {
+        name: /Advanced storage: zero-knowledge remote database/i,
+      }),
+    )
+    await user.click(
+      await screen.findByRole("radio", { name: /Zero-knowledge Neon/i }),
+    )
+    const input = screen.getByLabelText("Neon connection string")
+    fireEvent.change(input, { target: { value: firstUrl } })
+
+    expect(await screen.findByText("Reading endpoint details…")).toBeInTheDocument()
+    expect(
+      await screen.findByText("ep-first-pooler.east.aws.neon.tech", {}, { timeout: 3_000 }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Pooled \(PgBouncer transaction mode\)/)).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: secondUrl } })
+    await waitFor(() =>
+      expect(screen.queryByText("ep-first-pooler.east.aws.neon.tech")).not.toBeInTheDocument(),
+    )
+    expect(screen.getByText("Reading endpoint details…")).toBeInTheDocument()
+    expect(
+      await screen.findByText("ep-second.east.aws.neon.tech", {}, { timeout: 3_000 }),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Direct connection")).toBeInTheDocument()
+    expect(vi.mocked(service.postgresEndpointInfo).mock.calls.map(([request]) => request.url)).toEqual([
+      firstUrl,
+      secondUrl,
+    ])
   })
 
   it("surfaces an unusable key destination from storage validation before any secret step", async () => {
@@ -485,7 +541,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     await begin(user)
     await user.click(
       screen.getByRole("button", {
-        name: /Advanced storage: zero-knowledge MongoDB/i,
+        name: /Advanced storage: zero-knowledge remote database/i,
       }),
     )
     await user.click(
@@ -518,10 +574,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
   it("blocks Continue after a standalone MongoDB test result and offers Edit connection or Local file", async () => {
     const service = createMockOnboardingService()
-    vi.mocked(service.testConnection).mockResolvedValue({
-      connected: true,
-      transactionCapable: false,
-    })
+    vi.mocked(service.testConnection).mockResolvedValue({ connected: true, transactionCapable: false, state: "available", detail: "" })
     const { user } = renderOnboarding(service)
 
     await begin(user)
@@ -560,10 +613,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
   it("clears a standalone failure when the connection URI is edited", async () => {
     const service = createMockOnboardingService()
-    vi.mocked(service.testConnection).mockResolvedValue({
-      connected: true,
-      transactionCapable: false,
-    })
+    vi.mocked(service.testConnection).mockResolvedValue({ connected: true, transactionCapable: false, state: "available", detail: "" })
     const { user } = renderOnboarding(service)
 
     await begin(user)
@@ -590,10 +640,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
   it("shows Edit connection as the URI focus action after a standalone rejection", async () => {
     const service = createMockOnboardingService()
-    vi.mocked(service.testConnection).mockResolvedValue({
-      connected: true,
-      transactionCapable: false,
-    })
+    vi.mocked(service.testConnection).mockResolvedValue({ connected: true, transactionCapable: false, state: "available", detail: "" })
     const { user } = renderOnboarding(service)
 
     await begin(user)
@@ -607,10 +654,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
   it("allows Continue after a successful replica-set transaction-capability test", async () => {
     const service = createMockOnboardingService()
-    vi.mocked(service.testConnection).mockResolvedValue({
-      connected: true,
-      transactionCapable: true,
-    })
+    vi.mocked(service.testConnection).mockResolvedValue({ connected: true, transactionCapable: true, state: "available", detail: "" })
     const { user } = renderOnboarding(service)
 
     await begin(user)
@@ -631,8 +675,8 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
   it("rechecks transaction capability at setup and blocks creation if MongoDB became standalone", async () => {
     const service = createMockOnboardingService()
     vi.mocked(service.testConnection)
-      .mockResolvedValueOnce({ connected: true, transactionCapable: true })
-      .mockResolvedValueOnce({ connected: true, transactionCapable: false })
+      .mockResolvedValueOnce({ connected: true, transactionCapable: true, state: "available", detail: "" })
+      .mockResolvedValueOnce({ connected: true, transactionCapable: false, state: "available", detail: "" })
     const { user } = renderOnboarding(service)
 
     await begin(user)
@@ -669,10 +713,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
   it("blocks MongoDB registration before submission when the recheck finds no transaction support", async () => {
     const service = createMockOnboardingService()
-    vi.mocked(service.testConnection).mockResolvedValue({
-      connected: true,
-      transactionCapable: false,
-    })
+    vi.mocked(service.testConnection).mockResolvedValue({ connected: true, transactionCapable: false, state: "available", detail: "" })
     const { user } = renderOnboarding(service)
 
     await user.click(screen.getByLabelText("Use an existing vault"))
@@ -726,9 +767,9 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     // The deployment flips only between the preview recheck and the final
     // submission recheck, so both gates are exercised before registration.
     vi.mocked(service.testConnection)
-      .mockResolvedValueOnce({ connected: true, transactionCapable: true })
-      .mockResolvedValueOnce({ connected: true, transactionCapable: true })
-      .mockResolvedValueOnce({ connected: true, transactionCapable: false })
+      .mockResolvedValueOnce({ connected: true, transactionCapable: true, state: "available", detail: "" })
+      .mockResolvedValueOnce({ connected: true, transactionCapable: true, state: "available", detail: "" })
+      .mockResolvedValueOnce({ connected: true, transactionCapable: false, state: "available", detail: "" })
     const { user } = renderOnboarding(service)
 
     await user.click(screen.getByLabelText("Use an existing vault"))
@@ -906,7 +947,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /Advanced storage: zero-knowledge MongoDB/i,
+        name: /Advanced storage: zero-knowledge remote database/i,
       }),
     )
     await user.click(
@@ -999,7 +1040,7 @@ describe("onboarding flow", { timeout: 20_000 }, () => {
     await begin(user)
     await user.click(
       screen.getByRole("button", {
-        name: /Advanced storage: zero-knowledge MongoDB/i,
+        name: /Advanced storage: zero-knowledge remote database/i,
       }),
     )
     await user.click(

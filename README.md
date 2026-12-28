@@ -110,6 +110,15 @@ release build, dependency advisories, and dependency policy. Cross-platform,
 MongoDB, keychain, and real workflow claims require platform/integration
 evidence and are not implied by this foundation gate.
 
+## Storage providers
+
+Encrypted vault storage runs on an owner-protected local file (default) or a
+zero-knowledge remote provider — MongoDB, PostgreSQL ≥ 13, or Neon — selected
+per profile. Records are ciphertext plus minimum routing metadata only, and
+`db migrate` moves a profile's database between providers without
+re-encryption. Setup, least-privilege grants, TLS policy, migration, and
+known limitations: `docs/cli/remote-storage.md`.
+
 ## License
 
 MIT — see `LICENSE`.

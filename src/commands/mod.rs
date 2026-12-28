@@ -538,6 +538,8 @@ pub(crate) enum CommandRoute {
     DbProfileStatus,
     /// `trvaru db profile remove`.
     DbProfileRemove,
+    /// `trvaru db profile rename`.
+    DbProfileRename,
     /// `trvaru db ping`.
     DbPing,
     /// `trvaru db migrate`.
@@ -819,6 +821,7 @@ pub(crate) const EXECUTABLE_ROUTE_CATALOG: &[(CommandRoute, &[&str])] = &[
     (CommandRoute::DbProfileUse, &["db", "profile", "use"]),
     (CommandRoute::DbProfileStatus, &["db", "profile", "status"]),
     (CommandRoute::DbProfileRemove, &["db", "profile", "remove"]),
+    (CommandRoute::DbProfileRename, &["db", "profile", "rename"]),
     (CommandRoute::DbPing, &["db", "ping"]),
     (CommandRoute::DbMigrate, &["db", "migrate"]),
 ];
@@ -1410,6 +1413,9 @@ pub(crate) fn execute_route(
         CommandRoute::DbProfileRemove => {
             crate::commands::db::profile::remove::execute(matches, invocation, context)
         }
+        CommandRoute::DbProfileRename => {
+            crate::commands::db::profile::rename::execute(matches, invocation, context)
+        }
         CommandRoute::DbPing => crate::commands::db::ping::execute(matches, invocation, context),
         CommandRoute::DbMigrate => {
             crate::commands::db::migrate::execute(matches, invocation, context)
@@ -1425,8 +1431,8 @@ mod tests {
     fn catalog_contains_exactly_the_approved_executable_surface() {
         // 166 existing routes + 25 additive project, environment, and usage
         // routes + 5 additive secure-note history routes (duplicate, restore,
-        // history list/show/restore).
-        assert_eq!(EXECUTABLE_ROUTE_CATALOG.len(), 211);
+        // history list/show/restore) + 1 additive db profile rename route.
+        assert_eq!(EXECUTABLE_ROUTE_CATALOG.len(), 212);
     }
 
     #[test]

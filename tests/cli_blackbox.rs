@@ -844,19 +844,9 @@ fn unavailable_stub_routes_fail_closed_with_guidance_and_never_succeed() {
         (&["doctor"], "security verify"),
         (&["stats"], "usage stats"),
         (&["db", "init"], "workspace create"),
-        (
-            &[
-                "db",
-                "migrate",
-                "--source-profile",
-                "a",
-                "--destination-profile",
-                "b",
-                "--source-vault",
-                "c",
-            ],
-            "workspace export",
-        ),
+        // `db migrate` is an implemented route (cross-provider storage
+        // migration), not an unavailable stub; its usage validation is
+        // covered by the command's own contract tests.
         (&["db", "recovery", "status"], "workspace verify"),
     ];
     for (args, guidance) in cases {

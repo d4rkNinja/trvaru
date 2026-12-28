@@ -1,9 +1,9 @@
 //! Owned datastore-profile application service.
 //!
 //! The service owns profile-registry lifecycle and non-secret routing rules.
-//! It never persists MongoDB URIs, passphrases, key material, or decrypted
-//! database content. Secret-bearing validation is performed only in memory
-//! through the composed cryptography/storage ports.
+//! It never persists remote connection URLs, passphrases, key material, or
+//! decrypted database content. Secret-bearing validation is performed only
+//! in memory through the composed cryptography/storage ports.
 
 use std::sync::Arc;
 
@@ -12,10 +12,11 @@ use crate::core::contracts::{CommandInvocation, CommandOutcome, FeatureService};
 use crate::core::errors::AppError;
 use crate::core::types::time::Clock;
 use crate::modules::database::keyfile::{KEYFILE_MAX_BYTES, open_key_file};
-use crate::modules::database::store::DatabaseStoreFactoryPort;
+use crate::modules::database::remote::RemoteTarget;
+use crate::modules::database::store::{DatabaseStoreFactoryPort, validate_remote_target};
 use crate::modules::onboarding::application::OnboardingService;
 use crate::modules::onboarding::service::{
-    InitializationRequest, NeverCancelled, validate_identifier, validate_mongo_name,
+    InitializationRequest, NeverCancelled, validate_identifier,
 };
 use crate::modules::profile::access::{read_registry, registry_path, resolve_profile};
 use crate::modules::profile::registry::{
@@ -82,10 +83,11 @@ pub(crate) enum ProfileStorageInput {
     File {
         data_file: String,
     },
-    MongoDb {
-        database: String,
-        database_collection: String,
-        vault_collection: String,
+    /// Remote datastore routing plus this operation's insecure-transport
+    /// opt-in. The connection URL itself is a per-operation secret, never
+    /// part of the stored profile.
+    Remote {
+        target: RemoteTarget,
         allow_insecure_transport: bool,
     },
 }
@@ -96,16 +98,7 @@ impl ProfileStorageInput {
             Self::File { data_file } => ProfileStorage::File {
                 data_file: data_file.clone(),
             },
-            Self::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
-                ..
-            } => ProfileStorage::MongoDb {
-                database: database.clone(),
-                database_collection: database_collection.clone(),
-                vault_collection: vault_collection.clone(),
-            },
+            Self::Remote { target, .. } => ProfileStorage::Remote(target.clone()),
         }
     }
 }
@@ -117,7 +110,7 @@ pub(crate) struct RegisterProfileRequest {
     pub(crate) storage: ProfileStorageInput,
     pub(crate) key_file: String,
     pub(crate) passphrase: SecretString,
-    pub(crate) mongo_uri: Option<SecretString>,
+    pub(crate) database_url: Option<SecretString>,
     pub(crate) config_dir: Option<String>,
     pub(crate) select: bool,
 }
@@ -132,7 +125,7 @@ pub(crate) struct ProfileSummary {
     pub(crate) default_vault_id: Option<String>,
     pub(crate) current: bool,
     pub(crate) key_file_present: bool,
-    /// Verified local-file presence. `None` for MongoDB profiles: their
+    /// Verified local-file presence. `None` for remote profiles: their
     /// storage is never inspected by listing, so "registered" must never be
     /// rendered as "present" or "reachable".
     pub(crate) storage_present: Option<bool>,
@@ -160,8 +153,8 @@ impl ProfileSummary {
                         )
                     }),
             ),
-            // Listing never connects to MongoDB, so presence is unknown.
-            ProfileStorage::MongoDb { .. } => None,
+            // Listing never connects to remote storage, so presence is unknown.
+            ProfileStorage::Remote(_) => None,
         };
         Self {
             id: entry.id.clone(),
@@ -363,7 +356,7 @@ impl ProfileService {
     fn validate_storage(
         &self,
         storage: &ProfileStorageInput,
-        mongo_uri: Option<&SecretString>,
+        database_url: Option<&SecretString>,
     ) -> Result<(), ProfileError> {
         match storage {
             ProfileStorageInput::File { data_file } => {
@@ -373,32 +366,30 @@ impl ProfileService {
                 ProtectedPathBuf::new(data_file)
                     .map_err(|_| validation("database file path is invalid"))?;
             }
-            ProfileStorageInput::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
+            ProfileStorageInput::Remote {
+                target,
                 allow_insecure_transport,
             } => {
-                validate_mongo_name(database, "database name", 63)
-                    .map_err(|error| validation(error.message))?;
-                validate_mongo_name(database_collection, "database collection", 64)
-                    .map_err(|error| validation(error.message))?;
-                validate_mongo_name(vault_collection, "vault collection", 64)
-                    .map_err(|error| validation(error.message))?;
-                if database_collection == vault_collection {
-                    return Err(validation("database and vault collections must differ"));
-                }
-                let Some(uri) = mongo_uri else {
-                    return Err(validation(
-                        "MongoDB profile operations require a per-operation connection URI",
-                    ));
+                validate_remote_target(target).map_err(validation)?;
+                let Some(url) = database_url else {
+                    return Err(validation(format!(
+                        "{} profile operations require a per-operation connection URL",
+                        target.provider_label()
+                    )));
                 };
                 self.stores
-                    .validate_mongo_transport(uri.expose_secret(), *allow_insecure_transport)
+                    .validate_remote_transport(
+                        target,
+                        url.expose_secret(),
+                        *allow_insecure_transport,
+                    )
                     .map_err(|_| {
                         ProfileError::new(
                             ProfileErrorCategory::Connection,
-                            "MongoDB connection string is invalid or uses insecure remote transport without explicit opt-in",
+                            format!(
+                                "{} connection URL is invalid or uses insecure remote transport without explicit opt-in",
+                                target.provider_label()
+                            ),
                         )
                     })?;
             }
@@ -452,7 +443,7 @@ impl ProfileService {
         request: RegisterProfileRequest,
     ) -> Result<ProfileSummary, ProfileError> {
         Self::validate_profile_id(&request.profile_id)?;
-        self.validate_storage(&request.storage, request.mongo_uri.as_ref())?;
+        self.validate_storage(&request.storage, request.database_url.as_ref())?;
         let key_path = ProtectedPathBuf::new(&request.key_file)
             .map_err(|_| validation("key file path is invalid"))?;
         let key_bytes = self
@@ -470,7 +461,7 @@ impl ProfileService {
                 "key file passphrase or binding is invalid",
             )
         })?;
-        let mut store = self.open_store(&request.storage, request.mongo_uri.as_ref())?;
+        let mut store = self.open_store(&request.storage, request.database_url.as_ref())?;
         let database = store
             .read_database(&database_id)
             .map_err(|_| {
@@ -523,7 +514,7 @@ impl ProfileService {
     fn open_store<'a>(
         &'a self,
         storage: &ProfileStorageInput,
-        mongo_uri: Option<&'a SecretString>,
+        database_url: Option<&'a SecretString>,
     ) -> Result<Box<dyn crate::modules::database::store::DatabaseStorePort + 'a>, ProfileError>
     {
         match storage {
@@ -532,23 +523,18 @@ impl ProfileService {
                     .map_err(|_| validation("database file path is invalid"))?;
                 Ok(self.stores.file_store(self.fs.as_ref(), path))
             }
-            ProfileStorageInput::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
+            ProfileStorageInput::Remote {
+                target,
                 allow_insecure_transport,
             } => {
-                let uri = mongo_uri.ok_or_else(|| {
-                    validation("MongoDB profile operations require a per-operation connection URI")
+                let url = database_url.ok_or_else(|| {
+                    validation(format!(
+                        "{} profile operations require a per-operation connection URL",
+                        target.provider_label()
+                    ))
                 })?;
                 self.stores
-                    .mongo_store(
-                        uri.expose_secret(),
-                        database,
-                        database_collection,
-                        vault_collection,
-                        *allow_insecure_transport,
-                    )
+                    .remote_store(target, url.expose_secret(), *allow_insecure_transport)
                     .map_err(|error| {
                         ProfileError::new(
                             match error {
@@ -560,7 +546,7 @@ impl ProfileService {
                                 }
                                 _ => ProfileErrorCategory::Connection,
                             },
-                            "MongoDB connection failed",
+                            format!("{} connection failed", target.provider_label()),
                         )
                     })
             }
@@ -596,7 +582,6 @@ impl ProfileService {
 
     /// Renames a profile id without changing the underlying database routing
     /// or identity binding.
-    #[allow(dead_code)]
     pub(crate) fn rename(
         &self,
         config_dir: Option<&str>,
@@ -646,25 +631,12 @@ impl ProfileService {
                 "at least one profile routing update is required",
             ));
         }
-        // Validation cannot authenticate MongoDB without a URI; structural
-        // collection validation still runs here and connection validation is
-        // performed by status/test operations with the operator's URI.
-        if let Some(ProfileStorageInput::MongoDb {
-            database,
-            database_collection,
-            vault_collection,
-            ..
-        }) = &storage
-        {
-            validate_mongo_name(database, "database name", 63)
-                .map_err(|error| validation(error.message))?;
-            validate_mongo_name(database_collection, "database collection", 64)
-                .map_err(|error| validation(error.message))?;
-            validate_mongo_name(vault_collection, "vault collection", 64)
-                .map_err(|error| validation(error.message))?;
-            if database_collection == vault_collection {
-                return Err(validation("database and vault collections must differ"));
-            }
+        // Validation cannot authenticate remote storage without a URL;
+        // structural routing validation still runs here and connection
+        // validation is performed by status/test operations with the
+        // operator's per-operation URL.
+        if let Some(ProfileStorageInput::Remote { target, .. }) = &storage {
+            validate_remote_target(target).map_err(validation)?;
         }
         if let Some(key_file) = &key_file {
             ProtectedPathBuf::new(key_file).map_err(|_| validation("key file path is invalid"))?;
@@ -710,14 +682,14 @@ impl ProfileService {
         })
     }
 
-    /// Tests non-secret storage reachability. MongoDB URIs remain per-operation
-    /// secrets and are never copied into the profile registry.
+    /// Tests non-secret storage reachability. Remote connection URLs remain
+    /// per-operation secrets and are never copied into the profile registry.
     #[allow(dead_code)]
     pub(crate) fn test_connection(
         &self,
         config_dir: Option<&str>,
         profile_id: Option<&str>,
-        mongo_uri: Option<&SecretString>,
+        database_url: Option<&SecretString>,
         allow_insecure_transport: bool,
     ) -> Result<crate::modules::database::store::StoreProbe, ProfileError> {
         let profile = self.status(config_dir, profile_id)?;
@@ -753,13 +725,16 @@ impl ProfileService {
                     }),
                 }
             }
-            ProfileStorage::MongoDb { .. } => {
-                let uri = mongo_uri.ok_or_else(|| {
-                    validation("MongoDB connection tests require a per-operation connection URI")
+            ProfileStorage::Remote(target) => {
+                let url = database_url.ok_or_else(|| {
+                    validation(format!(
+                        "{} connection tests require a per-operation connection URL",
+                        target.provider_label()
+                    ))
                 })?;
                 Ok(self
                     .stores
-                    .probe_mongo(uri.expose_secret(), allow_insecure_transport))
+                    .probe_remote(target, url.expose_secret(), allow_insecure_transport))
             }
         }
     }

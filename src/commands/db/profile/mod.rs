@@ -1,6 +1,7 @@
 pub(crate) mod add;
 pub(crate) mod list;
 pub(crate) mod remove;
+pub(crate) mod rename;
 pub(crate) mod status;
 #[path = "use/mod.rs"]
 pub(crate) mod r#use;
@@ -15,6 +16,7 @@ pub(crate) fn command() -> clap::Command {
         .subcommand(add::command())
         .subcommand(list::command())
         .subcommand(remove::command())
+        .subcommand(rename::command())
         .subcommand(status::command())
         .subcommand(r#use::command())
 }

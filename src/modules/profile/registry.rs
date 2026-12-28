@@ -1,9 +1,10 @@
 //! Datastore profile registry model (version 2) with sensitive-key
-//! rejection. Never stores MongoDB URIs, passphrases, tokens, or key
+//! rejection. Never stores connection URLs, passphrases, tokens, or key
 //! material. Canonical-JSON persistence through the protected filesystem.
 
 use serde_json::{Map, Value, json};
 
+use crate::modules::database::remote::{PostgresFlavor, RemoteTarget, is_valid_postgres_schema};
 use crate::shared::serialization::canonical_json;
 
 pub const PROFILE_REGISTRY_VERSION: u32 = 2;
@@ -26,11 +27,10 @@ pub enum ProfileStorage {
     File {
         data_file: String,
     },
-    MongoDb {
-        database: String,
-        database_collection: String,
-        vault_collection: String,
-    },
+    /// Remote datastore routing. The variant carries no URL or credentials;
+    /// every remote provider shares this single shape so business rules stay
+    /// provider-independent.
+    Remote(RemoteTarget),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,15 +88,19 @@ pub fn registry_to_json(registry: &ProfileRegistry) -> Value {
                     object.insert("datastore".into(), json!("file"));
                     object.insert("dataFile".into(), json!(data_file));
                 }
-                ProfileStorage::MongoDb {
+                ProfileStorage::Remote(RemoteTarget::MongoDb {
                     database,
                     database_collection,
                     vault_collection,
-                } => {
+                }) => {
                     object.insert("datastore".into(), json!("mongodb"));
                     object.insert("database".into(), json!(database));
                     object.insert("databaseCollection".into(), json!(database_collection));
                     object.insert("vaultCollection".into(), json!(vault_collection));
+                }
+                ProfileStorage::Remote(RemoteTarget::Postgres { flavor, schema }) => {
+                    object.insert("datastore".into(), json!(flavor.datastore_id()));
+                    object.insert("schema".into(), json!(schema));
                 }
             }
             if let Some(database_id) = &profile.database_id {
@@ -183,7 +187,7 @@ pub fn registry_from_bytes(bytes: &[u8]) -> Result<ProfileRegistry, ProfileRegis
                     .ok_or(ProfileRegistryError::Malformed)?
                     .to_string(),
             },
-            "mongodb" => ProfileStorage::MongoDb {
+            "mongodb" => ProfileStorage::Remote(RemoteTarget::MongoDb {
                 database: object
                     .get("database")
                     .and_then(Value::as_str)
@@ -199,7 +203,25 @@ pub fn registry_from_bytes(bytes: &[u8]) -> Result<ProfileRegistry, ProfileRegis
                     .and_then(Value::as_str)
                     .ok_or(ProfileRegistryError::Malformed)?
                     .to_string(),
-            },
+            }),
+            datastore @ ("postgresql" | "neon") => {
+                let schema = object
+                    .get("schema")
+                    .and_then(Value::as_str)
+                    .ok_or(ProfileRegistryError::Malformed)?
+                    .to_string();
+                if !is_valid_postgres_schema(&schema) {
+                    return Err(ProfileRegistryError::Malformed);
+                }
+                ProfileStorage::Remote(RemoteTarget::Postgres {
+                    flavor: if datastore == "neon" {
+                        PostgresFlavor::Neon
+                    } else {
+                        PostgresFlavor::Standard
+                    },
+                    schema,
+                })
+            }
             _ => return Err(ProfileRegistryError::Malformed),
         };
         let database_id = object
@@ -227,4 +249,55 @@ pub fn registry_from_bytes(bytes: &[u8]) -> Result<ProfileRegistry, ProfileRegis
         return Err(ProfileRegistryError::Missing);
     }
     Ok(ProfileRegistry { current, profiles })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ProfileRegistryError, registry_from_bytes, registry_to_bytes};
+
+    /// Registry bytes exactly as `origin/main` (registry version 2) wrote
+    /// them — canonical sorted-key JSON, one file profile and one MongoDB
+    /// profile — must load and re-serialize byte-identically. Remote
+    /// providers added later must never change this persisted shape.
+    #[test]
+    fn legacy_v2_file_and_mongodb_registry_reserializes_byte_identically() {
+        let legacy: &[u8] = br#"{"current":"mongo-prod","profiles":[{"dataFile":"D:/vaults/local.vault","databaseId":"db_local","datastore":"file","id":"local","keyFile":"D:/keys/local.key"},{"database":"trvaru","databaseCollection":"trvaru_databases","databaseId":"db_remote","datastore":"mongodb","defaultVaultId":"vault_abc","id":"mongo-prod","keyFile":"D:/keys/mongo.key","vaultCollection":"trvaru_vaults"}],"version":2}
+"#;
+        let registry = registry_from_bytes(legacy).expect("legacy registry must load");
+        assert_eq!(registry.current.as_deref(), Some("mongo-prod"));
+        assert_eq!(registry.profiles.len(), 2);
+        assert_eq!(registry_to_bytes(&registry), legacy);
+    }
+
+    /// A version-2 registry without a current selection and without
+    /// optional database/vault ids — the minimal shape older writers could
+    /// emit — also re-serializes byte-identically.
+    #[test]
+    fn legacy_v2_minimal_registry_reserializes_byte_identically() {
+        let legacy: &[u8] = br#"{"current":null,"profiles":[{"dataFile":"vault.vault","datastore":"file","id":"only","keyFile":"owner.key"}],"version":2}
+"#;
+        let registry = registry_from_bytes(legacy).expect("legacy registry must load");
+        assert_eq!(registry_to_bytes(&registry), legacy);
+    }
+
+    /// The new postgresql/neon datastore values serialize with `schema` and
+    /// load back into the same storage routing.
+    #[test]
+    fn postgres_and_neon_entries_round_trip_with_schema() {
+        let bytes: &[u8] = br#"{"current":null,"profiles":[{"datastore":"neon","id":"neon","keyFile":"neon.key","schema":"tenant_1"},{"datastore":"postgresql","id":"pg","keyFile":"pg.key","schema":"trvaru"}],"version":2}
+"#;
+        let registry = registry_from_bytes(bytes).expect("remote registry must load");
+        assert_eq!(registry_to_bytes(&registry), bytes);
+    }
+
+    /// Unknown datastore values fail closed rather than silently degrading.
+    #[test]
+    fn unknown_datastore_is_malformed() {
+        let bytes: &[u8] = br#"{"current":null,"profiles":[{"datastore":"sqlite","id":"x","keyFile":"x.key"}],"version":2}
+"#;
+        assert_eq!(
+            registry_from_bytes(bytes),
+            Err(ProfileRegistryError::Malformed)
+        );
+    }
 }

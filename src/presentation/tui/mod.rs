@@ -13,6 +13,7 @@ pub mod projects;
 pub mod screens;
 pub mod spacing;
 pub mod state;
+pub mod storage;
 pub mod theme;
 pub mod transition;
 pub mod usage;

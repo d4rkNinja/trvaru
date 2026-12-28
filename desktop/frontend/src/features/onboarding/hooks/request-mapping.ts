@@ -4,6 +4,7 @@ import type {
   OnboardingRegisterExistingRequest,
   OnboardingSecretDraft,
   OnboardingStorageConfig,
+  PostgresComposeUrlRequest,
 } from "../contracts"
 
 export function buildStorageConfig(
@@ -13,6 +14,22 @@ export function buildStorageConfig(
     return {
       type: "local",
       dataFile: draft.localDataFile,
+    }
+  }
+  if (draft.storageType === "postgresql") {
+    return {
+      type: "postgresql",
+      schema: draft.postgresSchema,
+      allowInsecureTransport: draft.postgresAllowInsecureTransport,
+    }
+  }
+  if (draft.storageType === "neon") {
+    return {
+      type: "neon",
+      schema: draft.neonSchema,
+      // Neon transport policy requires TLS regardless; the flag stays false
+      // so a stale insecure opt-in can never be replayed against it.
+      allowInsecureTransport: false,
     }
   }
 
@@ -25,11 +42,51 @@ export function buildStorageConfig(
   }
 }
 
+/** Manual-fields PostgreSQL entry resolved into parts for engine URL assembly. */
+export function buildPostgresUrlParts(
+  draft: OnboardingDraft,
+  secrets: OnboardingSecretDraft,
+): PostgresComposeUrlRequest | null {
+  const port = draft.postgresPort.trim()
+  const timeout = draft.postgresConnectTimeout.trim()
+  const parsedPort = port.length === 0 ? undefined : Number.parseInt(port, 10)
+  const parsedTimeout =
+    timeout.length === 0 ? undefined : Number.parseInt(timeout, 10)
+  if (
+    (parsedPort !== undefined &&
+      (!Number.isSafeInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)) ||
+    (parsedTimeout !== undefined &&
+      (!Number.isSafeInteger(parsedTimeout) || parsedTimeout < 0 || parsedTimeout > 600))
+  ) {
+    return null
+  }
+  return {
+    host: draft.postgresHost.trim(),
+    ...(parsedPort === undefined ? {} : { port: parsedPort }),
+    database: draft.postgresDatabase.trim(),
+    ...(draft.postgresUsername.trim().length === 0
+      ? {}
+      : { username: draft.postgresUsername.trim() }),
+    ...(secrets.postgresPassword.length === 0
+      ? {}
+      : { password: secrets.postgresPassword }),
+    sslMode: draft.postgresSslMode,
+    ...(draft.postgresCaCertPath.trim().length === 0
+      ? {}
+      : { sslRootCert: draft.postgresCaCertPath.trim() }),
+    ...(parsedTimeout === undefined
+      ? {}
+      : { connectTimeoutSeconds: parsedTimeout }),
+  }
+}
+
 export function buildInitializationRequest(
   draft: OnboardingDraft,
   secrets: OnboardingSecretDraft,
+  databaseUrl?: string,
 ): OnboardingInitializationRequest {
   const storage = buildStorageConfig(draft)
+  const url = databaseUrl ?? secrets.databaseUrl
   return {
     ...(draft.additionalProfile ? { additionalProfile: true } : {}),
     profileId: draft.profileId,
@@ -41,8 +98,8 @@ export function buildInitializationRequest(
     masterPassphraseConfirmation: secrets.masterPassphraseConfirmation,
     recoveryPassphrase: secrets.recoveryPassphrase,
     recoveryPassphraseConfirmation: secrets.recoveryPassphraseConfirmation,
-    ...(storage.type === "mongodb" && secrets.mongoUri.length > 0
-      ? { mongoUri: secrets.mongoUri }
+    ...(storage.type !== "local" && url.length > 0
+      ? { databaseUrl: url }
       : {}),
   }
 }
@@ -55,15 +112,17 @@ export function buildInitializationRequest(
 export function buildRegisterExistingRequest(
   draft: OnboardingDraft,
   secrets: OnboardingSecretDraft,
+  databaseUrl?: string,
 ): OnboardingRegisterExistingRequest {
   const storage = buildStorageConfig(draft)
+  const url = databaseUrl ?? secrets.databaseUrl
   return {
     profileId: draft.profileId,
     storage,
     keyFile: draft.keyFile,
     passphrase: secrets.masterPassphrase,
-    ...(storage.type === "mongodb" && secrets.mongoUri.length > 0
-      ? { mongoUri: secrets.mongoUri }
+    ...(storage.type !== "local" && url.length > 0
+      ? { databaseUrl: url }
       : {}),
   }
 }

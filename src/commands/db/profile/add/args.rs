@@ -15,7 +15,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "datastore",
                 "datastore",
                 "type",
-                "Datastore type: mongodb or file.",
+                "Datastore type: file, mongodb, postgresql, or neon.",
             ),
             crate::commands::support::value(
                 "database-id",
@@ -42,6 +42,12 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
                 "MongoDB vault document collection.",
             ),
             crate::commands::support::value(
+                "schema",
+                "schema",
+                "name",
+                "PostgreSQL or Neon schema routing name.",
+            ),
+            crate::commands::support::value(
                 "data-file",
                 "data-file",
                 "path",
@@ -50,7 +56,7 @@ pub(crate) const SPEC: crate::commands::support::CommandSpec =
             crate::commands::support::flag(
                 "allow-insecure-transport",
                 "allow-insecure-transport",
-                "Explicitly permit unencrypted transport to a non-local MongoDB.",
+                "Explicitly permit unencrypted transport to a non-local remote datastore (isolated networks only; never valid for Neon).",
             ),
             crate::commands::support::flag(
                 "initialize",

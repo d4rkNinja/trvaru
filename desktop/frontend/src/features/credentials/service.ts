@@ -60,7 +60,7 @@ const FORBIDDEN_RESPONSE_KEYS = new Set([
   "secret",
   "secrets",
   "passphrase",
-  "mongouri",
+  "databaseurl",
   "recoverykey",
   "portablekey",
 ])

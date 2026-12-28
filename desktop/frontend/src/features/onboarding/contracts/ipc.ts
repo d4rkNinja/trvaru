@@ -18,6 +18,46 @@ export const ONBOARDING_PICKER_OPERATIONS = {
   pickFile: "onboarding_pick_file",
 } as const
 
+/**
+ * Provider-agnostic PostgreSQL URL helpers shared by the storage step's
+ * manual-fields mode and the Neon endpoint readout. URL assembly happens in
+ * Rust so the webview never builds a credential-bearing string itself.
+ */
+export const POSTGRES_OPERATIONS = {
+  composeUrl: "postgres_compose_url",
+  endpointInfo: "postgres_endpoint_info",
+} as const
+
+/** Non-secret fields of a manually entered PostgreSQL connection. */
+export interface PostgresComposeUrlRequest {
+  host: string
+  port?: number
+  database: string
+  username?: string
+  /** Secret input; embedded in the composed URL and never persisted. */
+  password?: string
+  sslMode?: string
+  sslRootCert?: string
+  connectTimeoutSeconds?: number
+}
+
+export interface PostgresComposeUrlResult {
+  /** Secret output: the assembled URL contains the password. */
+  url: string
+}
+
+export interface PostgresEndpointInfoRequest {
+  /** Secret input; parsed in memory only. */
+  url: string
+}
+
+/** Non-secret endpoint readout; `endpoint` distinguishes Neon's pooler. */
+export interface PostgresEndpointInfoResult {
+  host: string
+  database: string
+  endpoint: "direct" | "pooler"
+}
+
 export const ONBOARDING_PROGRESS_EVENT = "onboarding://progress"
 
 export const ONBOARDING_PROGRESS_STAGES = [
@@ -39,7 +79,11 @@ export type OnboardingOperationName =
 export type OnboardingProgressStage =
   (typeof ONBOARDING_PROGRESS_STAGES)[number]
 
-export type OnboardingStorageType = "local" | "mongodb"
+export type OnboardingStorageType =
+  | "local"
+  | "mongodb"
+  | "postgresql"
+  | "neon"
 
 export interface OnboardingLocalStorageConfig {
   type: "local"
@@ -54,9 +98,26 @@ export interface OnboardingMongoStorageConfig {
   allowInsecureTransport: boolean
 }
 
+export interface OnboardingPostgresStorageConfig {
+  type: "postgresql"
+  schema: string
+  allowInsecureTransport: boolean
+}
+
+export interface OnboardingNeonStorageConfig {
+  type: "neon"
+  schema: string
+  allowInsecureTransport: boolean
+}
+
+export type OnboardingRemoteStorageConfig =
+  | OnboardingMongoStorageConfig
+  | OnboardingPostgresStorageConfig
+  | OnboardingNeonStorageConfig
+
 export type OnboardingStorageConfig =
   | OnboardingLocalStorageConfig
-  | OnboardingMongoStorageConfig
+  | OnboardingRemoteStorageConfig
 
 export interface OnboardingVaultMetadata {
   name: string
@@ -79,7 +140,7 @@ export interface OnboardingInitializationRequest {
   masterPassphraseConfirmation: string
   recoveryPassphrase: string
   recoveryPassphraseConfirmation: string
-  mongoUri?: string
+  databaseUrl?: string
   configDir?: string
 }
 
@@ -93,7 +154,7 @@ export interface OnboardingDefaultsRequest {
 
 export interface OnboardingValidateStorageRequest {
   storage: OnboardingStorageConfig
-  mongoUri?: string
+  databaseUrl?: string
   /**
    * File destinations validated alongside storage before any secret step.
    * The engine proves them vacant and creatably parented (application-owned
@@ -105,8 +166,8 @@ export interface OnboardingValidateStorageRequest {
 }
 
 export interface OnboardingTestConnectionRequest {
-  storage: OnboardingMongoStorageConfig
-  mongoUri: string
+  storage: OnboardingRemoteStorageConfig
+  databaseUrl: string
 }
 
 export interface OnboardingValidatePassphraseRequest {
@@ -147,8 +208,8 @@ export interface OnboardingInspectIncompleteRequest {
   keyFile?: string
   recoveryFile?: string
   configDir?: string
-  /** Secret, in-memory-only server inspection credential for MongoDB. */
-  mongoUri?: string
+  /** Secret, in-memory-only server inspection credential for remote storage. */
+  databaseUrl?: string
 }
 
 export interface OnboardingValidationIssue {
@@ -183,6 +244,14 @@ export interface OnboardingPassphraseValidationResult
 export interface OnboardingConnectionTestResult {
   connected: boolean
   transactionCapable: boolean
+  /**
+   * Typed probe state from the engine ("available", "timeout",
+   * "tlsFailure", "notAuthorized", "databaseMissing", "permissionDenied",
+   * "disconnected", …) for actionable connection-test feedback.
+   */
+  state: string
+  /** Sanitized probe detail; never contains the URL or credentials. */
+  detail: string
 }
 
 export interface OnboardingPreviewPlan {
@@ -236,7 +305,7 @@ export interface OnboardingRegisterExistingRequest {
   storage: OnboardingStorageConfig
   keyFile: string
   passphrase: string
-  mongoUri?: string
+  databaseUrl?: string
 }
 
 /**
@@ -279,7 +348,7 @@ export interface OnboardingStatusResult {
    * verified present on disk by the engine. `false` means a profile exists
    * but the file is not on this computer — setup must say so instead of
    * claiming the installation is usable. Absent when not applicable
-   * (MongoDB routing or no resolved profile).
+   * (remote datastore routing or no resolved profile).
    */
   storageFilePresent?: boolean
   keyFilePresent?: boolean
@@ -293,10 +362,15 @@ export interface OnboardingMongoDefaults {
   allowInsecureTransport: boolean
 }
 
+export interface OnboardingPostgresDefaults {
+  schema: string
+}
+
 export interface OnboardingDefaultsResult {
   profileId: string
   storage: OnboardingStorageConfig
   mongodb?: OnboardingMongoDefaults
+  postgres?: OnboardingPostgresDefaults
   keyFile: string
   recoveryFile: string
   vault: OnboardingVaultMetadata
@@ -309,7 +383,7 @@ export interface OnboardingIncompleteArtifact {
   consistency: "consistent" | "inconsistent" | "unknown"
 }
 
-export type OnboardingMongoServerState =
+export type OnboardingRemoteServerState =
   | "not-applicable"
   | "unknown-uri-absent"
   | "unknown-identity-unavailable"
@@ -323,8 +397,8 @@ export type OnboardingMongoServerState =
   | "mismatched"
   | "multiple-or-ambiguous"
 
-export interface OnboardingMongoServerInspection {
-  state: OnboardingMongoServerState
+export interface OnboardingRemoteServerInspection {
+  state: OnboardingRemoteServerState
   databaseRevision: number | null
   databaseRecordsObserved: number | null
   malformedDatabaseRecordsObserved: number | null
@@ -338,7 +412,7 @@ export interface OnboardingIncompleteInspectionResult {
   retrySafe: boolean
   artifacts: OnboardingIncompleteArtifact[]
   guidance: string[]
-  mongodbServer?: OnboardingMongoServerInspection
+  remoteServer?: OnboardingRemoteServerInspection
 }
 
 export interface OnboardingProgressEventPayload {

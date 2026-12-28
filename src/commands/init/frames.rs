@@ -2,8 +2,8 @@
 //!
 //! This parser implements only the documented interface frame shape: strict
 //! UTF-8 lines, CRLF normalization, exact frame count, and explicit byte/count
-//! bounds. Passphrase and MongoDB URI validation remains owned by the
-//! onboarding service.
+//! bounds. Passphrase and remote connection URL validation remains owned by
+//! the onboarding service.
 
 use std::io::Read;
 
@@ -13,7 +13,7 @@ use crate::security::secrets::SecretString;
 
 /// Maximum bytes in one protected stdin frame.
 pub(crate) const MAX_FRAME_BYTES: usize = 1_048_576;
-/// Maximum number of onboarding frames (MongoDB URL plus four passphrase frames).
+/// Maximum number of onboarding frames (remote connection URL plus four passphrase frames).
 pub(crate) const MAX_ONBOARDING_FRAMES: usize = 5;
 
 /// Deterministic protected-frame input failure. Messages intentionally never

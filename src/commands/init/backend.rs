@@ -9,6 +9,7 @@
 
 use crate::commands::init::model::{InitCliOptions, StorageKind};
 use crate::core::errors::{AppError, ErrorCode};
+use crate::modules::database::remote::{PostgresFlavor, RemoteTarget};
 use crate::modules::onboarding::service::CancellationToken;
 use crate::presentation::terminal::sanitize_control_text;
 use crate::security::secrets::SecretString;
@@ -56,6 +57,7 @@ pub(crate) struct OnboardingDefaults {
     pub(crate) database: String,
     pub(crate) database_collection: String,
     pub(crate) vault_collection: String,
+    pub(crate) schema: String,
 }
 
 /// Secret-free storage validation input.
@@ -68,6 +70,7 @@ pub(crate) struct StorageValidationInput {
     pub(crate) database: Option<String>,
     pub(crate) database_collection: Option<String>,
     pub(crate) vault_collection: Option<String>,
+    pub(crate) schema: Option<String>,
     pub(crate) allow_insecure_transport: bool,
     pub(crate) config_dir: Option<String>,
 }
@@ -91,10 +94,11 @@ pub(crate) enum StorageConfiguration {
     Local {
         data_file: String,
     },
-    MongoDb {
-        database: String,
-        database_collection: String,
-        vault_collection: String,
+    /// Remote datastore routing. The target carries every non-secret routing
+    /// value the provider needs; the per-operation URL is secret input kept
+    /// in [`SecretInput`].
+    Remote {
+        target: RemoteTarget,
         allow_insecure_transport: bool,
     },
 }
@@ -114,7 +118,7 @@ pub(crate) struct SecretInput {
     pub(crate) master_passphrase_confirmation: SecretString,
     pub(crate) recovery_passphrase: SecretString,
     pub(crate) recovery_passphrase_confirmation: SecretString,
-    pub(crate) mongo_uri: Option<SecretString>,
+    pub(crate) database_url: Option<SecretString>,
 }
 
 /// Complete typed initialization request crossing the adapter/service seam.
@@ -297,7 +301,7 @@ pub(crate) trait InitBackend {
     fn validate_storage(
         &self,
         input: &StorageValidationInput,
-        mongo_uri: Option<&SecretString>,
+        database_url: Option<&SecretString>,
     ) -> Result<(), BackendError>;
 
     fn validate_vault(&self, input: &VaultValidationInput) -> Result<(), BackendError>;
@@ -345,6 +349,10 @@ pub(crate) fn storage_configuration_for(
     options: &InitCliOptions,
     defaults: &OnboardingDefaults,
 ) -> StorageConfiguration {
+    let remote = |target: RemoteTarget| StorageConfiguration::Remote {
+        target,
+        allow_insecure_transport: options.flags.allow_insecure_transport,
+    };
     match options.storage_or_default() {
         StorageKind::Local => StorageConfiguration::Local {
             data_file: options
@@ -352,7 +360,7 @@ pub(crate) fn storage_configuration_for(
                 .clone()
                 .unwrap_or_else(|| defaults.data_file.clone()),
         },
-        StorageKind::MongoDb => StorageConfiguration::MongoDb {
+        StorageKind::MongoDb => remote(RemoteTarget::MongoDb {
             database: options
                 .database
                 .clone()
@@ -365,8 +373,21 @@ pub(crate) fn storage_configuration_for(
                 .vault_collection
                 .clone()
                 .unwrap_or_else(|| defaults.vault_collection.clone()),
-            allow_insecure_transport: options.flags.allow_insecure_transport,
-        },
+        }),
+        StorageKind::PostgreSql => remote(RemoteTarget::Postgres {
+            flavor: PostgresFlavor::Standard,
+            schema: options
+                .schema
+                .clone()
+                .unwrap_or_else(|| defaults.schema.clone()),
+        }),
+        StorageKind::Neon => remote(RemoteTarget::Postgres {
+            flavor: PostgresFlavor::Neon,
+            schema: options
+                .schema
+                .clone()
+                .unwrap_or_else(|| defaults.schema.clone()),
+        }),
     }
 }
 
@@ -425,6 +446,7 @@ mod tests {
             database: "trvaru".to_owned(),
             database_collection: "trvaru_databases".to_owned(),
             vault_collection: "trvaru_vaults".to_owned(),
+            schema: crate::modules::database::remote::DEFAULT_POSTGRES_SCHEMA.to_owned(),
         }
     }
 
@@ -434,7 +456,7 @@ mod tests {
             master_passphrase_confirmation: SecretString::new("synthetic master"),
             recovery_passphrase: SecretString::new("synthetic recovery"),
             recovery_passphrase_confirmation: SecretString::new("synthetic recovery"),
-            mongo_uri: None,
+            database_url: None,
         }
     }
 
@@ -464,10 +486,12 @@ mod tests {
         let request = build_initialization_request(&options, &defaults(), secrets());
         assert!(matches!(
             request.storage,
-            StorageConfiguration::MongoDb {
-                ref database,
-                ref database_collection,
-                ref vault_collection,
+            StorageConfiguration::Remote {
+                target: crate::modules::database::remote::RemoteTarget::MongoDb {
+                    ref database,
+                    ref database_collection,
+                    ref vault_collection,
+                },
                 allow_insecure_transport: true
             } if database == "db" && database_collection == "dbs" && vault_collection == "vaults"
         ));

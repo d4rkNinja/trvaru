@@ -33,6 +33,7 @@ use crate::modules::credential::service::{
     RevealedFieldValue, UpdateCredentialRequest, UpdateCustomFieldLabelRequest, UpdateFieldRequest,
 };
 use crate::modules::credential::tags::{CreateTagRequest, TagService, UpdateTagRequest};
+use crate::modules::database::migration::StorageMigrationService;
 use crate::modules::environment::EnvironmentService;
 use crate::modules::execution::ExecutionService;
 use crate::modules::key::{KeyContextRequest, KeyService};
@@ -40,6 +41,7 @@ use crate::modules::note::{
     CreateNoteRequest, ListNotesRequest, NoteFormat, NoteListPage, NoteReference, NoteSensitivity,
     NoteService, NoteSort, UpdateNoteRequest,
 };
+use crate::modules::profile::ProfileService;
 use crate::modules::project::ProjectService;
 use crate::modules::security::SecurityService;
 use crate::modules::workspace::{ExportMode, WorkspaceExportRequest, WorkspaceService};
@@ -73,29 +75,30 @@ const CLIPBOARD_CLEAR_SECONDS: u64 = 45;
 
 /// Routing context shared by key/security service calls.
 ///
-/// `mongo_uri` is invocation-scoped secret input: the command adapter collects
-/// it once for a MongoDB-backed profile, this context holds it only for the TUI
-/// session, and it is zeroized when the context is dropped. For local-file
-/// profiles it stays `None`.
+/// `database_url` is invocation-scoped secret input: the command adapter
+/// collects it once for a remote-backed profile, this context holds it only
+/// for the TUI session, and it is zeroized when the context is dropped. For
+/// local-file profiles it stays `None`.
 #[derive(Debug)]
 pub(crate) struct KeyContext {
     pub(crate) profile_id: Option<String>,
     pub(crate) config_dir: Option<String>,
     pub(crate) key_file_override: Option<String>,
-    pub(crate) mongo_uri: Option<SecretString>,
+    pub(crate) database_url: Option<SecretString>,
     pub(crate) allow_insecure_transport: bool,
 }
 
 impl KeyContext {
     /// Builds one invocation-scoped typed request. The request owns no cached
     /// key material; passphrases are supplied per operation by the flow, and
-    /// the MongoDB URI is copied only into the explicit operation request.
+    /// the remote connection URL is copied only into the explicit operation
+    /// request.
     fn request(&self) -> KeyContextRequest {
         KeyContextRequest {
             profile_id: self.profile_id.clone(),
             config_dir: self.config_dir.clone(),
             key_file_override: self.key_file_override.clone(),
-            mongo_uri: self.mongo_uri.as_ref().map(SecretString::clone_secret),
+            database_url: self.database_url.as_ref().map(SecretString::clone_secret),
             allow_insecure_transport: self.allow_insecure_transport,
         }
     }
@@ -115,6 +118,11 @@ pub(crate) struct OrgServices {
     pub(crate) environments: Arc<EnvironmentService>,
     pub(crate) usage: Arc<UsageService>,
     pub(crate) execution: Arc<ExecutionService>,
+    /// Shared profile service; storage-view operations reuse exactly the
+    /// CLI `db profile *` operations through this instance.
+    pub(crate) profiles: Arc<ProfileService>,
+    /// Shared cross-provider migration service (`db migrate`).
+    pub(crate) migration: Arc<StorageMigrationService>,
     pub(crate) key_context: KeyContext,
 }
 
@@ -736,7 +744,7 @@ fn input_from_text(
     }
 }
 
-fn open_text_dialog(
+pub(crate) fn open_text_dialog(
     state: &mut AppState,
     title: impl Into<String>,
     masked: bool,
@@ -782,7 +790,7 @@ fn reopen_text_with_error(
     }
 }
 
-fn open_confirm(
+pub(crate) fn open_confirm(
     state: &mut AppState,
     title: impl Into<String>,
     lines: Vec<String>,
@@ -803,7 +811,12 @@ fn open_confirm(
     state.mode = Mode::ConfirmDialog;
 }
 
-fn handle_key(service: &CredentialService, org: &OrgServices, state: &mut AppState, key: KeyEvent) {
+pub(crate) fn handle_key(
+    service: &CredentialService,
+    org: &OrgServices,
+    state: &mut AppState,
+    key: KeyEvent,
+) {
     // Top-level mode switching is presentation-only and deliberately global
     // to the normal/detail focus, but never while the run builder owns an
     // unsaved draft.
@@ -998,6 +1011,10 @@ fn handle_normal_key(
 ) {
     if state.org.view == View::Security {
         handle_security_key(service, org, state, key);
+        return;
+    }
+    if state.org.view == View::Storage {
+        super::storage::handle_key(service, org, state, key);
         return;
     }
     // Workspace operations are available from every normal-mode view.
@@ -1301,6 +1318,7 @@ pub(crate) fn switch_workspace(org: &OrgServices, state: &mut AppState, target: 
         }
         View::Notes => refresh_notes(org, state),
         View::Tags => refresh_org(org, state),
+        View::Storage => super::storage::refresh(org, state),
         View::Credentials | View::Security => {}
     }
 }
@@ -1341,13 +1359,16 @@ fn clear_transient_overlays(state: &mut AppState) {
     state.palette = None;
     // Staged import/variable buffers may hold plaintext secrets.
     state.projects.clear_pending();
+    // Staged storage-flow buffers may hold URLs and passphrases.
+    state.storage.flow = None;
+    state.storage.lock_after_receipt = false;
 }
 
 /// Central action dispatcher. Keybindings and command-palette rows both
 /// resolve to `TuiAction` variants and converge here, so a palette row can
 /// never diverge from or bypass the keybinding action path.
 #[allow(clippy::too_many_lines)] // Flat action router; each arm delegates to one service operation.
-fn dispatch(
+pub(crate) fn dispatch(
     service: &CredentialService,
     org: &OrgServices,
     state: &mut AppState,
@@ -1359,6 +1380,48 @@ fn dispatch(
         TuiAction::ShowHelp => {
             state.help_scroll.set(0);
             state.mode = Mode::Help;
+        }
+        TuiAction::OpenStorageView => {
+            if state.org.view != View::Storage {
+                state.storage.return_view = state.org.view;
+                state.org.view = View::Storage;
+                state.org.pane = Pane::List;
+                state.mode = Mode::Normal;
+                state.storage.loaded = false;
+                super::storage::refresh(org, state);
+                state.set_status("Storage profiles loaded.", false);
+            }
+        }
+        TuiAction::CloseStorageView => {
+            if state.org.view == View::Storage {
+                // Closing drops any staged workflow secrets.
+                state.storage.flow = None;
+                state.storage.lock_after_receipt = false;
+                state.org.view = state.storage.return_view;
+                state.org.pane = Pane::List;
+                state.mode = Mode::Normal;
+                match state.org.view {
+                    View::Notes => refresh_notes(org, state),
+                    View::Tags => refresh_org(org, state),
+                    View::Projects => super::projects::refresh(org, state),
+                    View::CredentialsDashboard | View::ProjectsDashboard => {
+                        super::dashboard::refresh(org, state);
+                    }
+                    View::Credentials | View::Security | View::Usage | View::Storage => {
+                        refresh_list_and_details(service, state);
+                    }
+                }
+                state.set_status("Returned to the previous view.", false);
+            }
+        }
+        TuiAction::RefreshStorage
+        | TuiAction::StorageAddProfile
+        | TuiAction::StorageRenameProfile
+        | TuiAction::StorageUseProfile
+        | TuiAction::StorageRemoveProfile
+        | TuiAction::StorageTestConnection
+        | TuiAction::StorageMoveStorage => {
+            super::storage::dispatch(org, state, action);
         }
         TuiAction::OpenSecurityView => {
             if state.org.view != View::Security {
@@ -1382,7 +1445,7 @@ fn dispatch(
                     View::CredentialsDashboard | View::ProjectsDashboard => {
                         super::dashboard::refresh(org, state);
                     }
-                    View::Credentials | View::Security | View::Usage => {
+                    View::Credentials | View::Security | View::Usage | View::Storage => {
                         refresh_list_and_details(service, state);
                     }
                 }
@@ -1575,6 +1638,7 @@ fn dispatch(
                 View::Notes
                 | View::Tags
                 | View::Security
+                | View::Storage
                 | View::Projects
                 | View::Usage
                 | View::CredentialsDashboard
@@ -3235,7 +3299,7 @@ fn confirm_approves(action: ConfirmAction, key: KeyEvent) -> bool {
 }
 
 #[allow(clippy::too_many_lines)] // Flat modal router; arms delegate to one submit path each.
-fn handle_dialog_key(
+pub(crate) fn handle_dialog_key(
     service: &CredentialService,
     org: &OrgServices,
     state: &mut AppState,
@@ -3368,10 +3432,40 @@ fn handle_dialog_key(
                     | ConfirmAction::RunExecution => {
                         super::projects::confirm(org, state, confirm.action);
                     }
+                    ConfirmAction::RemoveProfile => {
+                        if let Some(profile) = state.storage.selected_profile().cloned() {
+                            match org
+                                .profiles
+                                .remove(org.key_context.config_dir.as_deref(), &profile.id)
+                            {
+                                Ok(()) => {
+                                    super::storage::refresh(org, state);
+                                    state.set_status(
+                                        "Profile removed; its storage data is preserved."
+                                            .to_owned(),
+                                        false,
+                                    );
+                                }
+                                Err(error) => state.set_status(error.to_string(), true),
+                            }
+                        }
+                    }
+                    ConfirmAction::ConfirmStorageMigration => {
+                        super::storage::run_migration(org, state);
+                    }
+                    ConfirmAction::MigrationReceiptAck => {
+                        super::storage::receipt_acknowledged(state);
+                    }
                 }
             } else if key.code == KeyCode::Esc {
                 if is_key_flow_confirm_action(confirm.action) {
                     state.security.flow = None;
+                }
+                if confirm.action == ConfirmAction::ConfirmStorageMigration {
+                    state.storage.flow = None;
+                }
+                if confirm.action == ConfirmAction::MigrationReceiptAck {
+                    super::storage::receipt_acknowledged(state);
                 }
                 state.mode = confirm.return_mode;
             } else {
@@ -3382,6 +3476,7 @@ fn handle_dialog_key(
         Dialog::ListPicker(mut picker) => match key.code {
             KeyCode::Esc => {
                 super::projects::picker_cancelled(state, &picker.purpose);
+                super::storage::picker_cancelled(state, &picker.purpose);
                 state.mode = picker.return_mode;
             }
             KeyCode::Char('j') | KeyCode::Down => {
@@ -3424,6 +3519,9 @@ fn handle_dialog_key(
             KeyCode::Esc => {
                 if is_key_flow_text_action(text.action) {
                     state.security.flow = None;
+                }
+                if text.action == TextAction::StorageField {
+                    state.storage.flow = None;
                 }
                 state.mode = text.return_mode;
             }
@@ -3494,6 +3592,7 @@ fn submit_text(
         | TextAction::KeyFlowConfirmPassphrase => {
             submit_key_flow_text(org, state, action, buffer);
         }
+        TextAction::StorageField => super::storage::submit_field(org, state, buffer),
         TextAction::DuplicateName => {
             let Some(reference) = selected_reference(state) else {
                 return;
@@ -3742,6 +3841,15 @@ fn submit_picker(
     purpose: &PickerPurpose,
     value: &str,
 ) {
+    if matches!(
+        purpose,
+        PickerPurpose::StorageAddProvider
+            | PickerPurpose::StorageAddMode
+            | PickerPurpose::StorageMigrateProvider
+    ) {
+        super::storage::picker_submitted(state, purpose, value);
+        return;
+    }
     if super::projects::submit_picker(org, state, purpose, value) {
         return;
     }
@@ -4637,18 +4745,21 @@ mod tests {
     }
 
     #[test]
-    fn key_context_carries_the_session_mongo_uri_into_typed_requests() {
+    fn key_context_carries_the_session_database_url_into_typed_requests() {
         let uri = "mongodb://synthetic-user:synthetic-canary@127.0.0.1:27017/trvaru";
         let context = super::KeyContext {
             profile_id: Some("default".to_owned()),
             config_dir: None,
             key_file_override: None,
-            mongo_uri: Some(SecretString::new(uri)),
+            database_url: Some(SecretString::new(uri)),
             allow_insecure_transport: false,
         };
         let request = context.request();
         assert_eq!(
-            request.mongo_uri.as_ref().map(SecretString::expose_secret),
+            request
+                .database_url
+                .as_ref()
+                .map(SecretString::expose_secret),
             Some(uri)
         );
         let rendered = format!("{context:?} {request:?}");
@@ -4664,10 +4775,10 @@ mod tests {
             profile_id: Some("local".to_owned()),
             config_dir: None,
             key_file_override: None,
-            mongo_uri: None,
+            database_url: None,
             allow_insecure_transport: false,
         };
-        assert!(context.request().mongo_uri.is_none());
+        assert!(context.request().database_url.is_none());
     }
 
     #[test]
@@ -5549,7 +5660,7 @@ mod tests {
         // dispatch can never diverge into a palette-only fake action.
         let candidates: Vec<KeyCode> = ('a'..='z')
             .chain('A'..='Z')
-            .chain('1'..='7')
+            .chain('1'..='8')
             .chain(['/', '?', '[', ']'])
             .map(KeyCode::Char)
             .chain([KeyCode::Delete, KeyCode::PageUp, KeyCode::PageDown])
@@ -5571,6 +5682,9 @@ mod tests {
                 reachable.push(action);
             }
             if let Some(action) = super::security_action_for_key(code) {
+                reachable.push(action);
+            }
+            if let Some(action) = super::super::keymap::storage_action(code) {
                 reachable.push(action);
             }
         }
@@ -5598,6 +5712,7 @@ mod tests {
                     super::details_action_for_key(code),
                     super::notes_action_for_key(code),
                     super::security_action_for_key(code),
+                    super::super::keymap::storage_action(code),
                 ]
                 .into_iter()
                 .flatten()

@@ -10,6 +10,7 @@ import type {
   OnboardingProgressEventPayload,
   OnboardingRegisterExistingRequest,
   OnboardingService,
+  PostgresComposeUrlRequest,
 } from "@/features/onboarding"
 
 export interface MockOnboardingService extends OnboardingService {
@@ -123,7 +124,12 @@ export function createMockOnboardingService({
         },
     ),
     validateStorage: vi.fn(async () => ({ valid: true, issues: [] })),
-    testConnection: vi.fn(async () => ({ connected: true, transactionCapable: true })),
+    testConnection: vi.fn(async () => ({
+      connected: true,
+      transactionCapable: true,
+      state: "available",
+      detail: "",
+    })),
     generatePassphrase: vi.fn(
       async ({ reference, length }: OnboardingGeneratePassphraseRequest) => ({
         passphrase: `${reference}!Aa9${"mQ2#".repeat(32)}`.slice(
@@ -189,6 +195,19 @@ export function createMockOnboardingService({
       artifacts: [],
       guidance: [],
     })),
+    postgresComposeUrl: vi.fn(
+      async (request: PostgresComposeUrlRequest) => ({
+        url:
+          `postgresql://` +
+          (request.username !== undefined
+            ? `${encodeURIComponent(request.username)}${request.password !== undefined ? `:${encodeURIComponent(request.password)}` : ""}@`
+            : "") +
+          `${request.host}${request.port !== undefined ? `:${request.port}` : ""}` +
+          `/${request.database}` +
+          (request.sslMode !== undefined ? `?sslmode=${request.sslMode}` : ""),
+      }),
+    ),
+    postgresEndpointInfo: vi.fn(async () => null),
     pickDirectory: vi.fn(async () => {
       if (!available) {
         throw unavailable

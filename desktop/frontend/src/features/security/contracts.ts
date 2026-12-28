@@ -17,7 +17,7 @@ export interface KeyContextInput {
   profileId?: string
   configDir?: string
   keyFile?: string
-  mongoUri?: string
+  databaseUrl?: string
   allowInsecureTransport?: boolean
 }
 

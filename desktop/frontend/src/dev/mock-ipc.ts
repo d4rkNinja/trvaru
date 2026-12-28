@@ -39,6 +39,31 @@ const PREVIEW_UNLOCK_FAIL =
 const PREVIEW_VAULT_MISSING =
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).get("vault") === "missing"
+/** `?onboarding=1` starts the preview unconfigured so the seven-step
+ * onboarding flow (including the storage-provider step) can be exercised. */
+const PREVIEW_ONBOARDING =
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("onboarding") === "1"
+/** `?storage=postgresql|neon|mongodb` makes the locked preview's profile a
+ * remote profile so the provider-aware unlock copy can be exercised. */
+const PREVIEW_STORAGE =
+  typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("storage")
+    : null
+const PREVIEW_REMOTE =
+  PREVIEW_STORAGE === "postgresql" || PREVIEW_STORAGE === "neon"
+    ? PREVIEW_STORAGE
+    : PREVIEW_STORAGE === "mongodb"
+      ? "mongodb"
+      : null
+const PREVIEW_STORAGE_KIND = PREVIEW_REMOTE ?? "local"
+const PREVIEW_STORAGE_LOCATION = PREVIEW_REMOTE
+    ? PREVIEW_REMOTE === "mongodb"
+      ? "mongodb://db.internal/Trvaru"
+      : PREVIEW_REMOTE === "neon"
+        ? "ep-preview-pooler.region.aws.neon.tech/Trvaru"
+        : "db.internal:5432/Trvaru"
+    : "/Users/preview/.Trvaru/Trvaru.db"
 let previewUnlocked = !PREVIEW_LOCKED
 let previewUnlockAttempts = 0
 
@@ -1014,7 +1039,13 @@ const handlers: Record<string, Handler> = {
   desktop_request_quit: () => undefined,
   desktop_request_relaunch: () => undefined,
   onboarding_status: () =>
-    PREVIEW_VAULT_MISSING
+    PREVIEW_ONBOARDING
+      ? {
+          state: "not-configured",
+          canInitialize: true,
+          message: "No existing installation was detected.",
+        }
+      : PREVIEW_VAULT_MISSING
       ? {
           state: "configured",
           canInitialize: false,
@@ -1112,12 +1143,12 @@ const handlers: Record<string, Handler> = {
 
   credential_status: () =>
     previewUnlocked
-      ? { locked: false, profileId: PROFILE_ID, databaseId: DATABASE, vaultId: VAULT, storageKind: "local", storageLocation: "/Users/preview/.Trvaru/Trvaru.db", storageFilePresent: true, keyFilePresent: true }
+      ? { locked: false, profileId: PROFILE_ID, databaseId: DATABASE, vaultId: VAULT, storageKind: PREVIEW_STORAGE_KIND, storageLocation: PREVIEW_STORAGE_LOCATION, storageFilePresent: true, keyFilePresent: true }
       : {
           locked: true,
           profileId: PROFILE_ID,
-          storageKind: "local",
-          storageLocation: "/Users/preview/.Trvaru/Trvaru.db",
+          storageKind: PREVIEW_STORAGE_KIND,
+          storageLocation: PREVIEW_STORAGE_LOCATION,
           storageFilePresent: !PREVIEW_VAULT_MISSING,
           keyFilePresent: !PREVIEW_VAULT_MISSING,
         },
@@ -1712,6 +1743,75 @@ const handlers: Record<string, Handler> = {
   }),
   profile_use: () => PROFILE_SUMMARY,
   profile_remove: () => null,
+  profile_rename: () => null,
+  postgres_compose_url: (args) => {
+    const req = request(args)
+    const host = text(req.host, "localhost")
+    const port = typeof req.port === "number" ? req.port : 5432
+    const database = text(req.database, "postgres")
+    const username = text(req.username)
+    return {
+      url: `postgresql://${username ? `${encodeURIComponent(username)}@` : ""}${host}:${port}/${encodeURIComponent(database)}?sslmode=${text(req.sslMode, "verify-full")}`,
+    }
+  },
+  postgres_endpoint_info: (args) => {
+    const req = request(args)
+    try {
+      const url = new URL(text(req.url))
+      const pooled = url.hostname.includes("-pooler")
+      return {
+        host: url.hostname,
+        database: url.pathname.replace(/^\//, "") || null,
+        endpoint: pooled ? "pooler" : "direct",
+      }
+    } catch {
+      return null
+    }
+  },
+  migration_preview: (args) => {
+    const req = request(args)
+    const kind = text(req.kind, "file")
+    return {
+      profileId: text(req.profileId, PROFILE_ID),
+      databaseId: DATABASE,
+      databaseRevision: 12,
+      vaultCount: 1,
+      encryptedBytes: 18432,
+      vaultRevisions: [42],
+      destinationState: "empty",
+      destinationSummary:
+        kind === "file"
+          ? `file container at ${text(req.dataFile, "/Users/preview/moved.db")}`
+          : `${kind} namespace`,
+      destinationDetail:
+        "Destination is reachable, transaction-capable, and holds no records for this database.",
+      previousRouting: PROFILE_SUMMARY.storage,
+      destinationRouting:
+        kind === "file"
+          ? { kind: "file", dataFile: text(req.dataFile, "/Users/preview/moved.db") }
+          : { kind, schema: text(req.schema, "trvaru") },
+    }
+  },
+  migration_run: (args) => {
+    const req = request(args)
+    const kind = text(req.kind, "file")
+    return {
+      profileId: text(req.profileId, PROFILE_ID),
+      databaseId: DATABASE,
+      databaseRevision: 12,
+      vaultCount: 1,
+      encryptedBytes: 18432,
+      imported: true,
+      previousRouting: PROFILE_SUMMARY.storage,
+      newRouting:
+        kind === "file"
+          ? { kind: "file", dataFile: text(req.dataFile, "/Users/preview/moved.db") }
+          : { kind, schema: text(req.schema, "trvaru") },
+      backupPath: text(req.backupPath, "/Users/preview/backups/migration-backup.db"),
+      backupBytes: 19280,
+      backupReadbackVerified: true,
+    }
+  },
   vault_admin_list: () => VAULT_METADATA,
   vault_admin_create: () => null,
   vault_admin_use: () => null,
@@ -2026,8 +2126,27 @@ function executionDetails(executionId: string): Request {
 export function installMockIpc(): void {
   const target = window as unknown as Record<string, unknown>
   target.isTauri = true
+  // Minimal event-plugin bridge so `listen()` resolves in the preview;
+  // preview fixtures never emit events, so registrations are inert.
+  const callbacks: Record<number, (response: unknown) => void> = {}
+  let nextCallbackId = 0
+  let nextEventId = 0
   target.__TAURI_INTERNALS__ = {
+    transformCallback: (callback?: (response: unknown) => void) => {
+      const id = ++nextCallbackId
+      if (callback) callbacks[id] = callback
+      return id
+    },
+    unregisterCallback: (id: number) => {
+      delete callbacks[id]
+    },
+    runCallback: (id: number, response: unknown) => {
+      callbacks[id]?.(response)
+    },
+    callbacks,
     invoke: async (command: string, args?: Args) => {
+      if (command === "plugin:event|listen") return ++nextEventId
+      if (command === "plugin:event|unlisten" || command === "plugin:event|emit") return null
       const handler = handlers[command]
       if (!handler) {
         throw {

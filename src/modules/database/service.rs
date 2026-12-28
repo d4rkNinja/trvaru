@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::core::context::AppContext;
 use crate::core::contracts::{CommandInvocation, CommandOutcome, FeatureService};
 use crate::core::errors::AppError;
+use crate::modules::database::remote::RemoteTarget;
 use crate::modules::database::store::DatabaseStoreFactoryPort;
 use crate::modules::profile::access::{read_registry, registry_path, resolve_profile};
 use crate::modules::profile::registry::{ProfileEntry, ProfileStorage};
@@ -61,9 +62,9 @@ pub(crate) struct DatabaseStatus {
     pub(crate) default_vault_id: Option<String>,
     pub(crate) storage_location: String,
     /// Verified presence at the routed location. `None` when the backend
-    /// was not inspected (MongoDB without a per-operation URI): the profile
-    /// is registered, but reachability is unknown and must not be reported
-    /// as present.
+    /// was not inspected (remote storage without a per-operation URL): the
+    /// profile is registered, but reachability is unknown and must not be
+    /// reported as present.
     pub(crate) storage_present: Option<bool>,
     pub(crate) database_present: bool,
     pub(crate) database_revision: Option<u64>,
@@ -82,10 +83,11 @@ pub(crate) struct DatabaseConnectionStatus {
     /// not on the human-readable detail text.
     pub(crate) state: crate::modules::database::store::ProbeState,
     pub(crate) detail: String,
-    /// Backend that was actually checked: `mongodb` for a direct or
-    /// profile-routed MongoDB probe, `file` for a local-file profile
-    /// check. Responses must name it so a local-file result can never be
-    /// mistaken for the requested MongoDB server (or vice versa).
+    /// Backend that was actually checked: the remote datastore id
+    /// (`mongodb`, `postgresql`, `neon`) for a direct or profile-routed
+    /// remote probe, `file` for a local-file profile check. Responses must
+    /// name it so a local-file result can never be mistaken for the
+    /// requested remote server (or vice versa).
     pub(crate) backend: &'static str,
 }
 
@@ -235,67 +237,92 @@ impl DatabaseService {
                     detail: detail.into(),
                 })
             }
-            ProfileStorage::MongoDb {
-                database,
-                database_collection,
-                vault_collection,
-            } => Ok(DatabaseStatus {
+            ProfileStorage::Remote(target) => Ok(DatabaseStatus {
                 profile_id: profile.id,
-                backend: "mongodb".into(),
+                backend: target.datastore_id().into(),
                 database_id: profile.database_id,
                 default_vault_id: profile.default_vault_id,
-                storage_location: format!("{database}.{database_collection}/{vault_collection}"),
-                // Registered only: without a per-operation URI nothing was
+                storage_location: target.status_location(),
+                // Registered only: without a per-operation URL nothing was
                 // inspected, so presence/reachability stay unknown.
                 storage_present: None,
                 database_present: false,
                 database_revision: None,
                 vault_count: None,
                 malformed: false,
-                detail: "MongoDB profile is registered but not inspected; inspection requires a per-operation connection URI".into(),
+                detail: format!(
+                    "{} profile is registered but not inspected; inspection requires a per-operation connection URL",
+                    target.provider_label()
+                ),
             }),
         }
     }
 
-    /// Tests backend connectivity. For MongoDB the URI is supplied only for
-    /// this operation and is never persisted in profile metadata.
+    /// Tests backend connectivity. For remote datastores the connection URL
+    /// is supplied only for this operation and is never persisted in profile
+    /// metadata.
     ///
     /// Routing is explicit and never substitutions-based:
     ///
-    /// - A supplied MongoDB URI is authoritative. It is probed directly,
-    ///   without reading any profile registry, so a direct probe works from
-    ///   a clean or mixed registry. `--profile` only scopes that probe: a
-    ///   named profile must exist and be a MongoDB profile, otherwise the
-    ///   combination is rejected instead of probing a different backend.
-    /// - Without a URI, the resolved profile is the target. A MongoDB
-    ///   profile then fails closed (a live check needs a per-operation URI),
-    ///   while a file profile performs the local structural check and
+    /// - A supplied URL is authoritative. It is probed directly, without
+    ///   reading any profile registry, so a direct probe works from a clean
+    ///   or mixed registry. `remote_target` selects the datastore for a
+    ///   direct probe; when absent, the URL scheme is the explicit routing.
+    ///   `--profile` only scopes that probe: a named profile must exist and
+    ///   be a remote profile whose datastore matches the requested probe
+    ///   datastore, otherwise the combination is rejected instead of
+    ///   probing a different backend.
+    /// - Without a URL, the resolved profile is the target. A remote
+    ///   profile then fails closed (a live check needs a per-operation
+    ///   URL), while a file profile performs the local structural check and
     ///   reports `backend: "file"`.
     pub(crate) fn test_connection(
         &self,
         config_dir: Option<&str>,
         profile_id: Option<&str>,
-        mongo_uri: Option<&SecretString>,
+        remote_target: Option<&RemoteTarget>,
+        database_url: Option<&SecretString>,
         allow_insecure_transport: bool,
     ) -> Result<DatabaseConnectionStatus, DatabaseError> {
-        if let Some(uri) = mongo_uri {
-            if let Some(requested) = profile_id {
+        if let Some(url) = database_url {
+            let target = if let Some(requested) = profile_id {
                 let profile = self.resolve_profile(config_dir, Some(requested))?;
-                if !matches!(profile.storage, ProfileStorage::MongoDb { .. }) {
+                let ProfileStorage::Remote(profile_target) = &profile.storage else {
                     return Err(validation(format!(
-                        "profile {requested} is a file profile, not MongoDB; refusing to substitute its local database for the requested MongoDB probe (omit --profile for a direct MongoDB probe)"
+                        "profile {requested} is a file profile, not remote; refusing to substitute its local database for the requested remote probe (omit --profile for a direct remote probe)"
+                    )));
+                };
+                if let Some(selected) = remote_target
+                    && selected.datastore_id() != profile_target.datastore_id()
+                {
+                    return Err(validation(format!(
+                        "profile {requested} routes to {} storage, not the requested {} datastore",
+                        profile_target.provider_label(),
+                        selected.provider_label()
                     )));
                 }
-            }
-            let probe = self
-                .stores
-                .probe_mongo(uri.expose_secret(), allow_insecure_transport);
+                profile_target.clone()
+            } else if let Some(selected) = remote_target {
+                selected.clone()
+            } else {
+                crate::modules::database::remote::remote_target_from_url_scheme(
+                    url.expose_secret(),
+                )
+                .ok_or_else(|| {
+                    validation(
+                        "remote probe target is ambiguous: pass --datastore mongodb|postgresql|neon for the supplied connection URL",
+                    )
+                })?
+            };
+            let probe =
+                self.stores
+                    .probe_remote(&target, url.expose_secret(), allow_insecure_transport);
             return Ok(DatabaseConnectionStatus {
                 ok: probe.ok,
                 transaction_capable: probe.transaction_capable,
                 state: probe.state,
                 detail: probe.detail,
-                backend: "mongodb",
+                backend: target.datastore_id(),
             });
         }
         let profile = self.resolve_profile(config_dir, profile_id)?;
@@ -316,9 +343,10 @@ impl DatabaseService {
                     backend: "file",
                 })
             }
-            ProfileStorage::MongoDb { .. } => Err(validation(
-                "MongoDB connection tests require a per-operation connection URI (pass --database-url-stdin for a direct probe)",
-            )),
+            ProfileStorage::Remote(target) => Err(validation(format!(
+                "{} connection tests require a per-operation connection URL (pass --database-url-stdin for a direct probe)",
+                target.provider_label()
+            ))),
         }
     }
 

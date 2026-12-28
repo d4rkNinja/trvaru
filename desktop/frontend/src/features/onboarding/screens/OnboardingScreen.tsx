@@ -106,21 +106,21 @@ export function OnboardingScreen({
         return (
           <StorageStep
             draft={state.draft}
-            mongoUri={state.secrets.mongoUri}
+            databaseUrl={state.secrets.databaseUrl}
+            postgresPassword={state.secrets.postgresPassword}
             validation={state.validation.storage}
             connectionCheck={state.connectionCheck}
             importState={state.importState}
             disabled={initializing}
             onDraftChange={(patch) => flow.updateDraft("storage", patch)}
-            onMongoUriChange={(value) =>
-              flow.updateSecrets("storage", { mongoUri: value })
-            }
+            onSecretsChange={(patch) => flow.updateSecrets("storage", patch)}
             onPickFile={() => flow.pickFile("local-data-file")}
             onPickArchive={() => flow.pickFile("workspace-archive-file")}
             onPickDestination={() =>
               flow.pickDirectory("local-storage-directory")
             }
-            onTestConnection={flow.testMongoConnection}
+            onTestConnection={flow.testRemoteConnection}
+            onInspectEndpoint={flow.inspectPostgresEndpoint}
             onImport={flow.importArchive}
           />
         )
@@ -169,7 +169,10 @@ export function OnboardingScreen({
             initialization={state.initialization}
             masterSecretPresent={state.secrets.masterPassphrase.length > 0}
             recoverySecretPresent={state.secrets.recoveryPassphrase.length > 0}
-            mongoSecretPresent={state.secrets.mongoUri.length > 0}
+            remoteSecretPresent={
+              state.secrets.databaseUrl.length > 0 ||
+              state.secrets.postgresPassword.length > 0
+            }
             canValidate={flow.canValidatePreview}
             service={service}
             onValidatePreview={flow.validatePreview}
@@ -234,16 +237,16 @@ export function OnboardingScreen({
     (state.currentStep === "recovery" && state.validation.recovery.status === "pending")
   const primaryPending =
     validationPending || (onReview && state.preview.status === "pending")
-  // A tested non-transaction-capable MongoDB deployment is not merely an
+  // A tested non-transaction-capable remote deployment is not merely an
   // invalid form value: its outcome is recorded by the engine probe, so
   // Continue is disabled until the user edits the connection (including the
-  // URI, which clears this recorded state) or selects local storage.
-  const blockedByStandaloneMongo =
+  // URL, which clears this recorded state) or selects local storage.
+  const blockedByIncapableRemote =
     state.currentStep === "storage" &&
-    state.draft.storageType === "mongodb" &&
+    state.draft.storageType !== "local" &&
     state.connectionCheck.status === "failed" &&
     state.connectionCheck.transactionCapable === false
-  const primaryDisabled = primaryPending || blockedByStandaloneMongo
+  const primaryDisabled = primaryPending || blockedByIncapableRemote
 
   function onSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
