@@ -4,9 +4,24 @@ All notable Trvaru release changes are documented here. Versions use semantic ve
 
 ## [Unreleased]
 
+## [0.1.0-beta.12] - 2026-12-28
+
+### Added
+
+- **PostgreSQL and Neon zero-knowledge remote storage.** PostgreSQL 13 or later and Neon can now back the encrypted datastore alongside local files and MongoDB. The shared PostgreSQL adapter uses an authenticated three-table schema, compare-and-swap revision writes, transactional snapshot reads, lazy schema initialization, explicit TLS policy, strict schema-name validation, and least-privilege operation. Neon connection strings are classified as direct or pooled endpoints for operator guidance, and plaintext Neon transport is refused.
+- **Cross-provider storage migration.** `trvaru db migrate`, Desktop **Move storage**, and the TUI Move storage flow can move an encrypted datastore between file, MongoDB, PostgreSQL, and Neon profiles. Migration authenticates the source snapshot, classifies an empty/identical/conflicting destination, writes and reads back a verified backup before import, copies encrypted envelopes verbatim without exposing plaintext, verifies the destination, detects concurrent source changes, and only then switches profile routing.
+- **Storage-profile management across interfaces.** CLI, desktop, and TUI surfaces now support provider-aware profile registration and initialization, list/status/use/remove/rename, connection probes with typed availability/authentication/authorization states, and migration preview/confirmation/receipt flows. Desktop onboarding can compose PostgreSQL/Neon connection strings and show non-secret endpoint details without retaining or rendering the secret URL.
+
 ### Fixed
 
 - **Concurrent Windows vault mutations no longer strand the transition lock.** Windows lock handles now permit deletion while still denying read/write sharing, and lock cleanup unlinks before closing the handle. A contender can no longer open the old lock during the close/delete gap, make removal fail, and leave a live-owner stale lock that forces unrelated mutations to exhaust the 180-second contention budget with `REVISION_CONFLICT`.
+- **Desktop endpoint inspection cannot show a stale host.** Editing a PostgreSQL/Neon connection string invalidates the previous endpoint readout while the replacement probe is debounced and in flight.
+
+### Known limitations
+
+- No managed Neon service endpoint was used in validation. Neon shares the verified PostgreSQL adapter; Neon-specific routing, endpoint classification, and TLS policy are covered without live managed-endpoint evidence.
+- PostgreSQL validation used a single loopback server rather than a remote or high-availability topology, and MongoDB validation used a single-node local replica set.
+- TUI storage management is covered by real-service state/key tests and a live file-to-PostgreSQL migration, but not by an interactive pseudo-terminal recording.
 
 ## [0.1.0-beta.11] - 2026-12-23
 
