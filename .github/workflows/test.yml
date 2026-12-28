@@ -290,7 +290,7 @@ jobs:
 
       - name: Install nextest
         continue-on-error: true
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: nextest
 
@@ -496,7 +496,7 @@ jobs:
           rustc --version --verbose
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-llvm-cov
 
