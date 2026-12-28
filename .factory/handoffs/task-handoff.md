@@ -1,3 +1,44 @@
+# Addendum — Beta 12 release preparation (2026-12-28)
+
+## State
+
+The maintainer explicitly authorized preparing and publishing `v0.1.0-beta.12`
+after the PostgreSQL/Neon storage pull request merged into `main`, conditional
+on every required pull-request gate passing. PR #70 was squash-merged as
+`062425a595ad5c2407e9052d75a39e4c23681f90` only after the required gates passed on head
+`7c78d00bc122f78b80be419af9d0e26c566a2a09`; the three initial security-scanner
+failures were metadata lag for RUSTSEC-2026-0724, not an unfixed lockfile:
+zbus `5.19.1` is the upstream security backport, RustSec/advisory-db PR 3841
+added it to the patched versions, and OSV subsequently reflected the
+correction. This release branch aligns the Cargo, Tauri, frontend, lockfile,
+pre-auth fallback, and README beta-link surfaces to `0.1.0-beta.12` and adds
+the beta.12 changelog section. No beta.12 tag or release object exists at
+preparation time. Required PR checks, release preflight, the tag-triggered
+signed release gates, and post-publish artifact verification remain mandatory.
+
+## Preparation verification
+
+- `scripts/check-versions.py --tag v0.1.0-beta.12` passed.
+- `scripts/ci/check-readme-release-links.py --tag v0.1.0-beta.12` passed, and
+  `extract-release-notes.py` produced the expected PostgreSQL/Neon storage
+  release notes (2761 bytes before any date-only edit).
+- `scripts/ci/check-release-ready.py --tag v0.1.0-beta.12 --no-ancestry`
+  passed before merge; the ancestry check must run after the release commit is
+  merged into `main`.
+- `validate-local.py --stage scripts --stage workflows` passed with pinned
+  actionlint v1.7.12: module boundaries, documentation consistency, UI
+  anti-slop, versions, branding, desktop IPC parity for 155 commands across
+  four layers, offline CI regression tests, and workflow policy. (The host's
+  older PATH actionlint v1.7.7 still rejects the already-approved
+  `macos-15-intel` label; pinned v1.7.12 is the applicable lint evidence.)
+- `cargo check --locked --all-targets` passed after the version bump, and
+  `npm --prefix desktop/frontend run typecheck` passed. Full test,
+  release-build, security, signed-artifact, and publish verification remain
+  mandatory in required PR CI and the tag-triggered release pipeline rather
+  than being bypassed by this preparation evidence.
+
+---
+
 # Addendum — Windows transition-lock close/delete race fix validated locally (2026-12-24)
 
 ## State
